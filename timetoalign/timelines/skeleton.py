@@ -30,12 +30,12 @@ one row writes it.
   does not print (inferred; its label is ``125``). Page numbers continue
   across parts: a part's row without ``page`` begins at the next page, and
   one writing a later page of the same numeral system implies the pages
-  between. A part's row writing an earlier or equal page restarts the
-  numbering, as does a change of numeral system (Arabic, upper or lower
-  case Roman) anywhere, so that front matter ``i`` … ``xii`` may be
-  followed by ``1``. An implied
-  page continues the numeral system and case of the page before it and is
-  printed: brackets are never implied.
+  between. A part's row writing an earlier or equal page, or a page of
+  another numeral system (Arabic, upper or lower case Roman), restarts the
+  numbering, so that front matter ``i`` … ``xii`` written as a part of its
+  own may be followed by ``1``; inside a part the numeral system does not
+  change. An implied page continues the numeral system and case of the
+  page before it and is printed: brackets are never implied.
 - ``acc``: the accolade, an integer from 1; ``0`` states a page without
   accolades (the row holds no measure then).
 - ``piece``: any identifier, kept verbatim; each piece once.
@@ -67,9 +67,8 @@ Expansion
 Rows are in reading order, numbered from 1 as given. A table in which every
 row writes ``page`` (and ``acc``, at accolade level or finer) is keyed: it
 is sorted by part (in order of first appearance; a row's part is the last
-one named before it as given), numeral system (in order of first
-appearance within the part), page number and accolade, stably, before it is
-expanded. A table neither in reading order nor keyed is refused, naming the
+one named before it as given), page number and accolade, stably, before it
+is expanded. A table neither in reading order nor keyed is refused, naming the
 first row out of order.
 
 1. An unwritten item is the default successor of the one before it: same
@@ -160,17 +159,23 @@ The timeline
 ------------
 
 :meth:`SkeletonTable.create_timeline` builds the skeleton (unit
-``ordinals``, number type fraction). IDs: the root's is given or the
-table's :attr:`~SkeletonTable.timeline_id`; a part's ``<root>_<k>`` (the
+``ordinals``, number type fraction). IDs: the root's is the table's
+:attr:`~SkeletonTable.timeline_id`, fixed when the table is built; a
+part's ``<root>_<k>`` (the
 k-th part, from 1), a page's ``<parent>_p<label>``, an accolade's
 ``<page>_a<n>``, a measure's ``<accolade>_m<k>`` (its position in the
 accolade, from 1). Names: a part's is its value, a page's ``p. <label>``,
 an accolade's ``acc. <n>``, a measure's ``m. <label>``. An inferred page
 carries ``meta`` ``{"page_number": "inferred"}``. Pieces are regions of the
-root named by their identifiers.
+root named by their identifiers. The regions' and flow-control elements'
+IDs are minted, in that order, from a fresh ``IdMinter`` seeded by the
+root's ID and the full rows: every build of a table gives the same IDs,
+whatever was built before it (:meth:`SkeletonTable.create_measure_maps`
+included), and tables of other content or root never share one.
 
 Flow control lies on the root, written through
-:class:`~timetoalign.timelines.flow.measures.FlowControlDraft`:
+:class:`~timetoalign.timelines.flow.measures.FlowControlDraft` (the D.C.,
+D.S., Fine and To Coda as a score loader writes them):
 
 - ``|:``, ``:|`` and ``volta`` as a measure map's ``start_repeat``,
   ``end_repeat`` and ``volta`` (:func:`~timetoalign.timelines.flow.measures.
@@ -184,9 +189,11 @@ Flow control lies on the root, written through
   region>, repeat_count: 1, reset: false}`` (without place outside a
   piece); ``DS``, ``DS-fine``, ``DS-coda`` likewise ``to`` their segno;
 - ``fine``: a ``Break`` at the measure's end, ``ends`` after the D.C. or
-  D.S. al Fine of its number where there is one;
+  D.S. al Fine of its number where there is one, else from its second
+  arrival on (``ends: {passes: {from: 2}}``);
 - ``to-coda``: a destination ``{to: <its coda>, after: <its D.C. or D.S. al
-  Coda>}``;
+  Coda>}``; one lying on the barline of that leap is refused, since the two
+  cannot be told apart;
 - ``||``, ``|]``: a ``Barline`` (``double_barline``, ``final_barline``).
 
 Endings are thus flow control too (a Jump before the brackets, a
@@ -195,29 +202,35 @@ Endings are thus flow control too (a Jump before the brackets, a
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from timetoalign.core import Coordinate, NumberType, TimeUnit
 from timetoalign.core.enums import FlowManifestation
-from timetoalign.core.ids import IdMinter, content_minter, timeline_id_prefix
+from timetoalign.core.ids import (
+    REGION_PREFIX,
+    IdMinter,
+    content_minter,
+    seed_from,
+    timeline_id_prefix,
+)
 from timetoalign.core.time import number_to_json
 
-from .flow.engine import play
-from .flow.measures import FlowControlDraft
+from .flow.engine import _letters, play
+from .flow.measures import FlowControlDraft, measure_keys_from_flow_control
 from .flowcontrol import (
     Barline,
     Break,
     DestinationReference,
-    FlowCondition,
     FlowControlElement,
     Jump,
-    JumpDestination,
     JumpTarget,
     SectionBreak,
 )
@@ -249,6 +262,23 @@ COLUMNS: tuple[str, ...] = (
 _MEASURE_COLUMNS = ("mn", "volta", "ts", "act_dur", "flow")
 _UNIT = TimeUnit.ordinals
 _INFERRED_META = {"page_number": "inferred"}
+
+_PACKAGE = os.path.dirname(os.path.dirname(__file__)) + os.sep
+
+
+def _warn(message: str) -> None:
+    """Warn with a ``UserWarning`` at the first frame outside this package.
+
+    The frame is the caller's whichever way the call came in: a table built
+    directly, or through a loader's door.
+    """
+    frame = sys._getframe(0)
+    level = 1
+    while frame.f_back is not None and frame.f_code.co_filename.startswith(_PACKAGE):
+        frame = frame.f_back
+        level += 1
+    warnings.warn(message, UserWarning, stacklevel=level)
+
 
 # region Flow words
 
@@ -289,6 +319,8 @@ _WORD_LIST = (
 
 _Word = tuple[str, int]
 """A flow word: its base and its number (1 for none)."""
+
+_Key = TypeVar("_Key", int, str)
 
 
 def _kind(base: str) -> str | None:
@@ -583,14 +615,6 @@ def _nominal(signature: str | None) -> Fraction | None:
     return Fraction(4 * int(numerator), int(denominator))
 
 
-def _letters(number: int) -> str:
-    text = ""
-    while number:
-        number, rest = divmod(number - 1, 26)
-        text = chr(ord("a") + rest) + text
-    return text
-
-
 def _letters_value(text: str) -> int:
     value = 0
     for character in text:
@@ -635,19 +659,17 @@ def _out_of_order(row: int, what: str, level: SkeletonLevel) -> ValueError:
     )
 
 
-def _sorted_keyed(cells: list[_Cells], level: SkeletonLevel) -> list[_Cells]:
-    """Sort a keyed table by part, numeral system, page and accolade, stably."""
+def _sorted_keyed(cells: list[_Cells]) -> list[_Cells]:
+    """Sort a keyed table by part, page and accolade, stably."""
     parts: dict[str | None, int] = {}
-    systems: dict[tuple[str | None, str], int] = {}
-    keys: list[tuple[int, int, int, int]] = []
+    keys: list[tuple[int, int, int]] = []
     part: str | None = None
     for cell in cells:
         if cell.part is not None:
             part = cell.part
         parts.setdefault(part, len(parts))
         assert cell.page is not None
-        system = systems.setdefault((part, cell.page.system), len(systems))
-        keys.append((parts[part], system, cell.page.value, cell.acc or 0))
+        keys.append((parts[part], cell.page.value, cell.acc or 0))
     order = sorted(range(len(cells)), key=lambda index: keys[index])
     return [cells[index] for index in order]
 
@@ -834,10 +856,18 @@ class _Expander:
         current = self.page
         page = cells.page
         if page is not None:
-            if current is None or page.system != current.system:
+            if current is None:
                 return page
-            if cells.part is not None and page.value <= current.value:
+            if cells.part is not None and (
+                page.system != current.system or page.value <= current.value
+            ):
                 return page
+            if page.system != current.system:
+                raise ValueError(
+                    f"Skeleton table row {cells.row}, column page: page "
+                    f"{page.written} follows page {current.written} in another "
+                    "numeral system; write the new numbering as a part of its own"
+                )
             if page.value < current.value:
                 raise _out_of_order(
                     cells.row, f"page {page.label} follows page {current.label}", level
@@ -854,12 +884,10 @@ class _Expander:
                     self.page = implied
                     self.items.append(self._item(acc=None, row=None))
                     continue
-                warnings.warn(
+                _warn(
                     f"Page {implied.label} is not written: it lies between pages "
                     f"{current.label} and {page.label}, and is expanded as a page "
-                    "without accolades",
-                    UserWarning,
-                    stacklevel=5,
+                    "without accolades"
                 )
                 self._empty_page(implied, None)
                 self.acc = 0
@@ -972,7 +1000,7 @@ def _label_measures(items: Sequence[dict[str, Any]]) -> None:
             for part, measure in enumerate(run, start=1):
                 label = str(measure["mn"])
                 if measure["volta"] is not None:
-                    label += _letters(measure["volta"])
+                    label += _letters(measure["volta"] - 1).lower()
                 if len(run) > 1:
                     label += f".{part}"
                 measure["label"] = label
@@ -987,6 +1015,26 @@ class _Entry:
     number: int
 
 
+class _Linked(Generic[_Key]):
+    """Keys linked to one another, directly or through others (union-find)."""
+
+    def __init__(self) -> None:
+        self._parent: dict[_Key, _Key] = {}
+
+    def find(self, key: _Key) -> _Key:
+        """Return the key standing for every key linked to *key*."""
+        parent = self._parent
+        while (above := parent.get(key, key)) != key:
+            key = above
+        return key
+
+    def link(self, first: _Key, second: _Key) -> None:
+        """Link *first* to *second*."""
+        root_first, root_second = self.find(first), self.find(second)
+        if root_first != root_second:
+            self._parent[root_first] = root_second
+
+
 def _canonical_numbers(
     entries: list[_Entry], links: list[tuple[int, int]]
 ) -> list[int]:
@@ -996,19 +1044,12 @@ def _canonical_numbers(
     of their first word (measure, then vocabulary), each the lowest number no
     group already holding it shares a kind with or would be bound to.
     """
-    parent = list(range(len(entries)))
-
-    def find(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
+    linked: _Linked[int] = _Linked()
     for left, right in links:
-        parent[find(left)] = find(right)
+        linked.link(left, right)
     components: dict[int, list[int]] = {}
     for index in range(len(entries)):
-        components.setdefault(find(index), []).append(index)
+        components.setdefault(linked.find(index), []).append(index)
 
     def first(component: list[int]) -> tuple[int, int, int]:
         return min(
@@ -1145,7 +1186,7 @@ def _expand(
         for cell in cells
     )
     if keyed:
-        cells = _sorted_keyed(cells, level)
+        cells = _sorted_keyed(cells)
     expander = _Expander(level)
     for cell in cells:
         expander.add(cell)
@@ -1551,7 +1592,8 @@ class SkeletonTable:
             measure_maps: The measure maps of its pieces, as
                 :meth:`create_measure_maps` builds them (a dict of them or
                 the maps alone); without them a measure has no time
-                signature and no length.
+                signature and no length. Given, they describe every
+                measure of the skeleton and nothing else.
 
         Returns:
             The table, its :attr:`timeline_id` the timeline's ID.
@@ -1559,9 +1601,136 @@ class SkeletonTable:
         Raises:
             ValueError: If the timeline is no skeleton: not in ``ordinals``,
                 a name that is no page or measure name, or a flow-control
-                element no flow word states.
+                element no flow word states; or if *measure_maps* are given
+                and no row of them describes a measure of the skeleton, or a
+                row names no measure of it (the first of each named).
         """
-        return cls._read_timeline(timeline, measure_maps)
+        if timeline.unit is not _UNIT:
+            raise ValueError(
+                f"Timeline {timeline.id!r} is in {timeline.unit}, a skeleton in "
+                f"{_UNIT}"
+            )
+        maps: Iterable[MeasureMap] = (
+            measure_maps.values()
+            if isinstance(measure_maps, Mapping)
+            else measure_maps or ()
+        )
+        described = {measure.id: measure for each in maps for measure in each}
+        top = [child for _, _, child in _segments(timeline)]
+        with_parts = any(child.length != _coordinate(Fraction(1)) for child in top) or (
+            bool(top) and not all((child.name or "").startswith("p. ") for child in top)
+        )
+        pages: list[tuple[str | None, Timeline, Fraction]] = []
+        for _, offset, child in _segments(timeline):
+            if with_parts:
+                for _, page_offset, page in _segments(child):
+                    pages.append(
+                        (
+                            child.name,
+                            page,
+                            Fraction(offset.value) + Fraction(page_offset.value),
+                        )
+                    )
+            else:
+                pages.append((None, child, Fraction(offset.value)))
+        first_page = pages[0][1] if pages else None
+        level: SkeletonLevel = "page"
+        if first_page is not None and isinstance(first_page, SegmentLineMixin):
+            segment_type = first_page.segment_type
+            level = (
+                "measure"
+                if segment_type is not None
+                and issubclass(segment_type, SegmentLineMixin)
+                else "accolade"
+            )
+        regions = sorted(
+            timeline.iter_regions(), key=lambda region: Fraction(region.start.value)
+        )
+
+        def piece_at(start: Fraction) -> str | None:
+            for region in regions:
+                if Fraction(region.start.value) <= start < Fraction(region.end.value):
+                    return region.name
+            return None
+
+        rows: list[dict[str, Any]] = []
+        starts: list[Fraction] = []
+        ends: list[Fraction] = []
+        for part, page, page_start in pages:
+            label = _name_label(page, "p. ")
+            base = {
+                "part": part,
+                "page": label,
+                "page_inferred": page.meta.get("page_number") == "inferred",
+            }
+            accolades = list(_segments(page)) if level != "page" else []
+            if not accolades:
+                row = {**base, "acc": None if level == "page" else 0}
+                rows.append(row)
+                starts.append(page_start)
+                ends.append(page_start + 1)
+                continue
+            for number, (_, accolade_offset, accolade) in enumerate(accolades, start=1):
+                accolade_start = page_start + Fraction(accolade_offset.value)
+                measures = list(_segments(accolade)) if level == "measure" else []
+                if not measures:
+                    rows.append({**base, "acc": number})
+                    starts.append(accolade_start)
+                    length = accolade.length
+                    assert length is not None
+                    ends.append(accolade_start + Fraction(length.value))
+                    continue
+                for _, measure_offset, measure in measures:
+                    rows.append({**base, "acc": number, "_measure": measure})
+                    start = accolade_start + Fraction(measure_offset.value)
+                    starts.append(start)
+                    length = measure.length
+                    assert length is not None
+                    ends.append(start + Fraction(length.value))
+        for row, start in zip(rows, starts, strict=True):
+            row["piece"] = piece_at(start)
+        if measure_maps is not None:
+            held = [row["_measure"].id for row in rows if "_measure" in row]
+            undescribed = [uid for uid in held if uid not in described][:1]
+            known = set(held)
+            stray = [uid for uid in described if uid not in known][:1]
+            if undescribed or stray:
+                clauses = [
+                    f"no row describes its measure {uid!r}" for uid in undescribed
+                ]
+                clauses += [
+                    f"the row {uid!r} names none of its measures" for uid in stray
+                ]
+                raise ValueError(
+                    f"The measure maps given do not describe skeleton {timeline.id!r}: "
+                    + "; ".join(clauses)
+                )
+        if level == "measure":
+            for row in rows:
+                measure = row.pop("_measure", None)
+                row.update(
+                    mn=None,
+                    label=None,
+                    volta=None,
+                    ts=None,
+                    nominal=None,
+                    act_dur=None,
+                    flow=[],
+                )
+                if measure is None:
+                    continue
+                label = _name_label(measure, "m. ")
+                number, volta = _read_label(label)
+                row.update(mn=number, label=label, volta=volta)
+                if measure.id in described:
+                    row.update(
+                        ts=described[measure.id].time_signature,
+                        nominal=described[measure.id].nominal_length,
+                        act_dur=described[measure.id].actual_length,
+                    )
+            _read_flow(timeline, rows, starts, ends)
+            _canonical_flow(rows)
+        return cls(_public(rows, level), level=level, timeline_id=timeline.id)
 
     def __init__(
         self,
@@ -1653,8 +1822,9 @@ class SkeletonTable:
 
     # region Building
 
-    def _layout(self, root_id: str) -> _Layout:
+    def _layout(self) -> _Layout:
         rows = self._rows
+        root_id = self._timeline_id
         starts = [Fraction(0)] * len(rows)
         lengths = [Fraction(0)] * len(rows)
         ids = [""] * len(rows)
@@ -1695,28 +1865,25 @@ class SkeletonTable:
                         ids[index] = f"{accolade_id}_m{k + 1}"
         return _Layout(starts, lengths, ids, Fraction(page_number))
 
-    def create_timeline(
-        self,
-        *,
-        id: str | None = None,  # noqa: A002 - the manifest's key
-        name: str | None = None,
-    ) -> SegmentLine:
+    def create_timeline(self, *, name: str | None = None) -> SegmentLine:
         """Build the skeleton (module docstring, "The timeline").
 
+        Its root's ID is :attr:`timeline_id`, fixed when the table is built.
+
         Args:
-            id: The root's ID; :attr:`timeline_id` when None.
             name: The root's name (the edition's).
 
         Returns:
             The root: a nested segment line in ``ordinals``, fraction.
 
         Raises:
-            ValueError: If the table is empty.
+            ValueError: If the table is empty, or a To Coda lies on the
+                barline of the D.C. or D.S. al Coda it follows.
         """
         rows = self._rows
         if not rows:
             raise ValueError("An empty skeleton table describes no skeleton")
-        root_id = self._timeline_id if id is None else id
+        root_id = self._timeline_id
         level = self._level
         leaf = ContinuousLogicalTimeline
         accolade_class: type[Timeline] = (
@@ -1817,11 +1984,27 @@ class SkeletonTable:
             if with_parts:
                 root.append_segment(parent)
 
-        layout = self._layout(root_id)
-        regions = self._add_regions(root, layout)
+        layout = self._layout()
+        minter = self._element_minter()
+        regions = self._add_regions(root, layout, minter)
         if level == "measure":
-            root.flow_control.add_all(self._flow_elements(layout, regions))
+            root.flow_control.add_all(self._flow_elements(layout, regions, minter))
         return root
+
+    def _element_minter(self) -> IdMinter:
+        """A fresh minter of the regions' and flow control's IDs.
+
+        Seeded by the root's ID and the full rows, so that every build of
+        the table mints the same IDs, whatever was built before it.
+        """
+        return IdMinter(
+            seed_from(
+                "SkeletonTable",
+                self._timeline_id,
+                self._level,
+                [repr(dict(row)) for row in self._rows],
+            )
+        )
 
     def _piece_spans(self, layout: _Layout) -> list[tuple[str, Fraction, Fraction]]:
         spans: list[tuple[str, Fraction, Fraction]] = []
@@ -1835,20 +2018,27 @@ class SkeletonTable:
                 previous = row["piece"]
         return spans
 
-    def _add_regions(self, root: Timeline, layout: _Layout) -> dict[str, str]:
+    def _add_regions(
+        self, root: Timeline, layout: _Layout, minter: IdMinter
+    ) -> dict[str, str]:
         """Add a region per piece; return the regions' IDs by piece."""
         ids: dict[str, str] = {}
         for piece, start, end in self._piece_spans(layout):
             region = root.add_region(
-                Region(_coordinate(start), _coordinate(end), name=piece)
+                Region(
+                    _coordinate(start),
+                    _coordinate(end),
+                    name=piece,
+                    id=minter.mint(REGION_PREFIX),
+                )
             )
             ids[piece] = region.id
         return ids
 
     def _flow_elements(
-        self, layout: _Layout, regions: Mapping[str, str]
+        self, layout: _Layout, regions: Mapping[str, str], minter: IdMinter
     ) -> list[FlowControlElement]:
-        draft = FlowControlDraft(unit=_UNIT)
+        draft = FlowControlDraft(minter, unit=_UNIT)
         for _, piece_start, _ in self._piece_spans(layout):
             if piece_start > 0:
                 draft.add(SectionBreak, piece_start)
@@ -1891,55 +2081,39 @@ class SkeletonTable:
                         start(entry.measure),
                         manifestation=FlowManifestation(entry.base),
                     ).id
-            leaps: dict[tuple[int, str | None], tuple[Fraction, str | None]] = {}
+            leaps: dict[tuple[int, str | None], DestinationReference] = {}
             for entry in entries:
                 if entry.base not in _LEAPS:
                     continue
-                to = (
-                    targets[(entry.number, "segno")]
-                    if entry.base in _TO_SEGNO
-                    else region
-                )
-                at = end(entry.measure)
-                draft.add_destination(
-                    at,
-                    JumpDestination(
-                        to=to,
-                        repeat_count=1,
-                        reset=False,
-                        manifestation=_LEAP_MANIFESTATIONS[entry.base],
+                leaps[(entry.number, _kind(entry.base))] = draft.add_leap(
+                    end(entry.measure),
+                    _LEAP_MANIFESTATIONS[entry.base],
+                    to=(
+                        targets[(entry.number, "segno")]
+                        if entry.base in _TO_SEGNO
+                        else region
                     ),
                 )
-                leaps[(entry.number, _kind(entry.base))] = (at, to)
             for entry in entries:
                 if entry.base == "fine":
-                    leap = leaps.get((entry.number, "fine-leap"))
-                    draft.add(
-                        Break,
+                    draft.add_fine(
                         end(entry.measure),
-                        manifestation=FlowManifestation.fine,
-                        ends=(
-                            None
-                            if leap is None
-                            else FlowCondition(
-                                after=DestinationReference(
-                                    jump=draft.jump_at(leap[0]), to=leap[1]
-                                )
-                            )
-                        ),
+                        after=leaps.get((entry.number, "fine-leap")),
                     )
                 elif entry.base == "to-coda":
-                    leap = leaps[(entry.number, "coda-leap")]
-                    draft.add_destination(
+                    written = draft.add_to_coda(
                         end(entry.measure),
-                        JumpDestination(
-                            to=targets[(entry.number, "coda")],
-                            after=DestinationReference(
-                                jump=draft.jump_at(leap[0]), to=leap[1]
-                            ),
-                            manifestation=FlowManifestation.to_coda,
-                        ),
+                        targets[(entry.number, "coda")],
+                        after=leaps[(entry.number, "coda-leap")],
                     )
+                    if written is None:
+                        raise ValueError(
+                            f"Measure {group[entry.measure]['label']} of piece "
+                            f"{piece!r}: its "
+                            f"{_word_text(('to-coda', entry.number))!r} lies on the "
+                            "barline of the D.C. or D.S. al Coda it follows; the two "
+                            "cannot be told apart"
+                        )
             for position, row in enumerate(group):
                 for word in row["flow"]:
                     if word in ("||", "|]"):
@@ -1954,9 +2128,7 @@ class SkeletonTable:
                         )
         return draft.elements()
 
-    def create_measure_maps(
-        self, *, id: str | None = None  # noqa: A002 - the root's ID
-    ) -> dict[str | None, MeasureMap]:
+    def create_measure_maps(self) -> dict[str | None, MeasureMap]:
         """Build one measure map per piece (module docstring).
 
         Each map, named by its piece, holds the piece's measures in order:
@@ -1970,16 +2142,17 @@ class SkeletonTable:
         Each row's ``ID`` is the ID of the skeleton measure it describes.
         The measures before the first piece, if any, are the map keyed None.
 
-        Args:
-            id: The ID of the skeleton's root, as given to
-                :meth:`create_timeline`; :attr:`timeline_id` when None.
-
         Returns:
             The maps by piece, in order.
 
         Raises:
             ValueError: If the table is not one of measures, writes no
-                ``ts``, or a measure has no time signature.
+                ``ts``, a measure has no time signature, or a To Coda lies on
+                the barline of the D.C. or D.S. al Coda it follows.
+
+        Warns:
+            UserWarning: For each piece with measures the default flow never
+                reaches (naming them): their rows state no ``next``.
         """
         if self._level != "measure":
             raise ValueError(
@@ -1994,16 +2167,16 @@ class SkeletonTable:
             )
         # The flow is played on the root's axis alone: its regions and flow
         # control, which is all the engine reads.
-        root_id = self._timeline_id if id is None else id
-        layout = self._layout(root_id)
+        layout = self._layout()
         axis = ContinuousLogicalTimeline(
             length=layout.length,
             unit=_UNIT,
             number_type=NumberType.fraction,
-            uid=root_id,
+            uid=self._timeline_id,
         )
+        minter = self._element_minter()
         axis.flow_control.add_all(
-            self._flow_elements(layout, self._add_regions(axis, layout))
+            self._flow_elements(layout, self._add_regions(axis, layout, minter), minter)
         )
         length = axis.length
         assert length is not None
@@ -2024,9 +2197,25 @@ class SkeletonTable:
             if after not in following:
                 following.append(after)
 
+        reached = set(played)
         maps: dict[str | None, MeasureMap] = {}
         for indices in _measure_groups(rows):
             piece = rows[indices[0]]["piece"]
+            unreached = [
+                rows[index]["label"] for index in indices if index not in reached
+            ]
+            if unreached:
+                where = (
+                    f"of piece {piece!r}"
+                    if piece is not None
+                    else "before the first piece"
+                )
+                _warn(
+                    f"The default flow never reaches measure"
+                    f"{'s' if len(unreached) > 1 else ''} {', '.join(unreached)} "
+                    f"{where}: the measure map states no next for "
+                    f"{'them' if len(unreached) > 1 else 'it'}"
+                )
             documents: list[dict[str, Any]] = []
             offset = Fraction(0)
             for position, index in enumerate(indices):
@@ -2069,128 +2258,6 @@ class SkeletonTable:
 
     # endregion
 
-    # region Reading a skeleton
-
-    @classmethod
-    def _read_timeline(
-        cls,
-        timeline: Timeline,
-        measure_maps: Mapping[Any, MeasureMap] | Iterable[MeasureMap] | None,
-    ) -> SkeletonTable:
-        if timeline.unit is not _UNIT:
-            raise ValueError(
-                f"Timeline {timeline.id!r} is in {timeline.unit}, a skeleton in "
-                f"{_UNIT}"
-            )
-        maps: Iterable[MeasureMap] = (
-            measure_maps.values()
-            if isinstance(measure_maps, Mapping)
-            else measure_maps or ()
-        )
-        described = {measure.id: measure for each in maps for measure in each}
-        top = [child for _, _, child in _segments(timeline)]
-        with_parts = any(child.length != _coordinate(Fraction(1)) for child in top) or (
-            bool(top) and not all((child.name or "").startswith("p. ") for child in top)
-        )
-        pages: list[tuple[str | None, Timeline, Fraction]] = []
-        for _, offset, child in _segments(timeline):
-            if with_parts:
-                for _, page_offset, page in _segments(child):
-                    pages.append(
-                        (
-                            child.name,
-                            page,
-                            Fraction(offset.value) + Fraction(page_offset.value),
-                        )
-                    )
-            else:
-                pages.append((None, child, Fraction(offset.value)))
-        first_page = pages[0][1] if pages else None
-        level: SkeletonLevel = "page"
-        if first_page is not None and isinstance(first_page, SegmentLineMixin):
-            segment_type = first_page.segment_type
-            level = (
-                "measure"
-                if segment_type is not None
-                and issubclass(segment_type, SegmentLineMixin)
-                else "accolade"
-            )
-        regions = sorted(
-            timeline.iter_regions(), key=lambda region: Fraction(region.start.value)
-        )
-
-        def piece_at(start: Fraction) -> str | None:
-            for region in regions:
-                if Fraction(region.start.value) <= start < Fraction(region.end.value):
-                    return region.name
-            return None
-
-        rows: list[dict[str, Any]] = []
-        starts: list[Fraction] = []
-        ends: list[Fraction] = []
-        for part, page, page_start in pages:
-            label = _name_label(page, "p. ")
-            base = {
-                "part": part,
-                "page": label,
-                "page_inferred": page.meta.get("page_number") == "inferred",
-            }
-            accolades = list(_segments(page)) if level != "page" else []
-            if not accolades:
-                row = {**base, "acc": None if level == "page" else 0}
-                rows.append(row)
-                starts.append(page_start)
-                ends.append(page_start + 1)
-                continue
-            for number, (_, accolade_offset, accolade) in enumerate(accolades, start=1):
-                accolade_start = page_start + Fraction(accolade_offset.value)
-                measures = list(_segments(accolade)) if level == "measure" else []
-                if not measures:
-                    rows.append({**base, "acc": number})
-                    starts.append(accolade_start)
-                    length = accolade.length
-                    assert length is not None
-                    ends.append(accolade_start + Fraction(length.value))
-                    continue
-                for _, measure_offset, measure in measures:
-                    rows.append({**base, "acc": number, "_measure": measure})
-                    start = accolade_start + Fraction(measure_offset.value)
-                    starts.append(start)
-                    length = measure.length
-                    assert length is not None
-                    ends.append(start + Fraction(length.value))
-        for row, start in zip(rows, starts, strict=True):
-            row["piece"] = piece_at(start)
-        if level == "measure":
-            for row in rows:
-                measure = row.pop("_measure", None)
-                row.update(
-                    mn=None,
-                    label=None,
-                    volta=None,
-                    ts=None,
-                    nominal=None,
-                    act_dur=None,
-                    flow=[],
-                )
-                if measure is None:
-                    continue
-                label = _name_label(measure, "m. ")
-                number, volta = _read_label(label)
-                row.update(mn=number, label=label, volta=volta)
-                described_measure = described.get(measure.id)
-                if described_measure is not None:
-                    row.update(
-                        ts=described_measure.time_signature,
-                        nominal=described_measure.nominal_length,
-                        act_dur=described_measure.actual_length,
-                    )
-            _read_flow(timeline, rows, starts, ends)
-            _canonical_flow(rows)
-        return cls(_public(rows, level), level=level, timeline_id=timeline.id)
-
-    # endregion
-
 
 def _split_word(text: str) -> _Word:
     match = _WORD_PATTERN.match(text)
@@ -2222,10 +2289,13 @@ def _read_flow(
 ) -> None:
     """Read the flow words of the measures from the root's flow control.
 
-    Each word is read with a provisional number of its own; the links between
-    the words (a D.S. to its segno, a Fine after its D.C. or D.S., a To Coda
-    to its coda and after its leap) are given as shared numbers, which
-    :func:`_canonical_flow` then makes canonical.
+    ``|:`` and ``:|`` are the row keys ``start_repeat`` and ``end_repeat``
+    the flow control states (:func:`~timetoalign.timelines.flow.measures.
+    measure_keys_from_flow_control`); endings come from the measures'
+    labels. Every other word is read with a provisional number of its own;
+    the links between the words (a D.S. to its segno, a Fine after its D.C.
+    or D.S., a To Coda to its coda and after its leap) are given as shared
+    numbers, which :func:`_canonical_flow` then makes canonical.
 
     Raises:
         ValueError: If an element states no flow word of a measure.
@@ -2234,8 +2304,24 @@ def _read_flow(
     beginning = {starts[index]: index for index in measures}
     ending = {ends[index]: index for index in measures}
     elements = list(timeline.flow_control.elements)
+    keys = measure_keys_from_flow_control(
+        elements,
+        [
+            {
+                "count": count,
+                "qstamp": starts[index],
+                "actual_length": ends[index] - starts[index],
+            }
+            for count, index in enumerate(measures, start=1)
+        ],
+    )
+    for index, key in zip(measures, keys, strict=True):
+        if key["start_repeat"]:
+            rows[index]["flow"].append(("|:", 1))
+        if key["end_repeat"]:
+            rows[index]["flow"].append((":|", 1))
     words: list[tuple[int, str, str]] = []  # (row, base, key)
-    group_of: dict[str, str] = {}
+    linked: _Linked[str] = _Linked()
 
     def where(table: Mapping[Fraction, int], element: FlowControlElement) -> int:
         at = Fraction(element.coordinate.value)
@@ -2246,16 +2332,6 @@ def _read_flow(
             )
         return table[at]
 
-    def union(first: str, second: str) -> None:
-        root_first, root_second = find(first), find(second)
-        if root_first != root_second:
-            group_of[root_first] = root_second
-
-    def find(key: str) -> str:
-        while group_of.get(key, key) != key:
-            key = group_of[key]
-        return key
-
     for element in elements:
         if isinstance(element, SectionBreak):
             continue
@@ -2264,11 +2340,9 @@ def _read_flow(
             if manifestation is FlowManifestation.volta:
                 continue
             index = where(beginning, element)
-            if manifestation is FlowManifestation.repeat_start:
-                rows[index]["flow"].append(("|:", 1))
-            elif manifestation in (FlowManifestation.segno, FlowManifestation.coda):
+            if manifestation in (FlowManifestation.segno, FlowManifestation.coda):
                 words.append((index, str(manifestation), element.id))
-            else:
+            elif manifestation is not FlowManifestation.repeat_start:
                 raise ValueError(
                     f"jump_target {element.id!r} ({manifestation}) states no flow word"
                 )
@@ -2282,7 +2356,7 @@ def _read_flow(
             words.append((where(ending, element), "fine", element.id))
             if element.ends is not None and element.ends.after is not None:
                 after = element.ends.after
-                union(element.id, f"{after.jump}|{after.to}")
+                linked.link(element.id, f"{after.jump}|{after.to}")
         elif isinstance(element, Barline):
             word = None
             if element.manifestation is FlowManifestation.double_barline:
@@ -2301,9 +2375,7 @@ def _read_flow(
                     continue
                 key = f"{element.id}|{destination.to}"
                 if manifestation is FlowManifestation.repeat_end:
-                    row = rows[where(ending, element)]
-                    if (":|", 1) not in row["flow"]:
-                        row["flow"].append((":|", 1))
+                    where(ending, element)
                 elif (
                     isinstance(manifestation, FlowManifestation)
                     and manifestation in _LEAP_WORDS
@@ -2311,13 +2383,14 @@ def _read_flow(
                     base = _LEAP_WORDS[manifestation]
                     words.append((where(ending, element), base, key))
                     if base in _TO_SEGNO and destination.to is not None:
-                        union(key, destination.to)
+                        linked.link(key, destination.to)
                 elif manifestation is FlowManifestation.to_coda:
                     words.append((where(ending, element), "to-coda", key))
                     if destination.to is not None:
-                        union(key, destination.to)
+                        linked.link(key, destination.to)
                     if destination.after is not None:
-                        union(key, f"{destination.after.jump}|{destination.after.to}")
+                        after = destination.after
+                        linked.link(key, f"{after.jump}|{after.to}")
                 else:
                     raise ValueError(
                         f"a destination of jump {element.id!r} ({manifestation}) states "
@@ -2328,6 +2401,5 @@ def _read_flow(
     # Provisional numbers: one per group of linked words.
     numbers: dict[str, int] = {}
     for index, base, key in words:
-        group = find(key)
-        number = numbers.setdefault(group, len(numbers) + 1)
+        number = numbers.setdefault(linked.find(key), len(numbers) + 1)
         rows[index]["flow"].append((base, number))

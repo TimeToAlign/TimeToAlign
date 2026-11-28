@@ -55,11 +55,14 @@ no measure). Each row's `ID` is the ID of the skeleton measure it describes
 
 ### 2. Coordinates, IDs, regions and flow control (`test_skeleton_timeline.py`)
 
-The rows of pages 82–84 alone, as a table of their own: 3 pages, 18
-accolades, 96 measures. Coordinates follow from page = 1, accolade = 1/n,
-measure = 1/(n·m): page 83 accolade 3 measure 13 (its 3rd of 6) starts at
-1 + 2/6 + 2/36 = 25/18 on the root, and its ID is `ed_p83_a3_m3` for a root
-`ed`; names `p. 83`, `acc. 3`, `m. 13`. Regions `3`, `4`, `5` lie at
+The rows of pages 82–84 alone, as a table of their own whose root ID is
+given when it is built (`from_rows(..., timeline_id="ed")`; the root ID is
+the table's, so `create_timeline` and `create_measure_maps` take none): 3
+pages, 18 accolades, 96 measures. Coordinates follow from page = 1,
+accolade = 1/n, measure = 1/(n·m): page 83 has 6 accolades and its accolade
+3 has 6 measures (both counted on the built timeline), so its measure 13
+(the accolade's 3rd) starts at 1 + 2/6 + 2/36 = 25/18 on the root, and its
+ID is `ed_p83_a3_m3`; names `p. 83`, `acc. 3`, `m. 13`. Regions `3`, `4`, `5` lie at
 [0, 1), [1, 2), [2, 3). The repeat signs are checked through the registry's
 own `place_of` (where each destination goes on), so the representation is
 proved by what the flow engine reads, not by element counts: the repeat ends
@@ -75,6 +78,33 @@ final barline after m. 8; piece B on page 2: Fine and a double barline after
 m. 2, D.C. al Fine after m. 4) are proved by the flow played: `[0, 3/4)
 [1/4, 1/2) [3/4, 2) [1, 3/2)`; the D.C. goes to the region of piece B, the
 Fine ends after it; measure maps: A m. 4 → 5, 7; A m. 6 → 3; B m. 4 → 1.
+
+A Fine that no D.C. or D.S. al Fine of its number pairs is written as the
+score loaders write it (one sign, one representation): a break `ends:
+{passes: {from: 2}}`, ending the flow from its second arrival on. Piece A
+of four 4/4 measures on one accolade: `fine` at m. 2 and a plain `DC` at
+m. 4 play `[0, 1) [0, 1/2)` (all four measures, the D.C., then up to the
+Fine), m. 4 → 1; `fine` at m. 2 alone plays `[0, 1)`; both read back to
+their tables.
+
+A measure the default flow never reaches gets no `next`, so
+`create_measure_maps()` warns, naming it: piece A, m. 2 `to-coda`, m. 3
+`DC-coda`, m. 5 `coda`, m. 6: the flow plays `[0, 1/2) [0, 1/3) [2/3, 1)`
+(m. 1–3, the D.C., m. 1–2, the coda m. 5–6), so m. 4 is never played, and
+exactly one `UserWarning` reads `The default flow never reaches measure 4
+of piece 'A': the measure map states no next for it`. No other table of
+this folder warns there.
+
+IDs of regions and flow control are minted from a minter seeded by the
+root's ID and the full rows, fresh for each build: the same table builds
+the same region and element IDs whether `create_timeline()` runs first,
+after `create_measure_maps()` or twice (checked on the flow table above,
+`timeline_id="e"`, against a second table of the same rows built after
+`create_measure_maps()`). Two different tables built in separate processes
+therefore never share an ID: the two tables of one piece each (piece Z,
+p. 1, 2/4, `:|` at m. 9; piece Q, p. 40, 3/8, `:|` at m. 16) are built and
+written as manifests by two child interpreters, read back here and join one
+`AlignmentBundle` (slow: it starts interpreters).
 
 ### 3. Fewer columns (`test_skeleton_table.py`)
 
@@ -125,7 +155,24 @@ column.
   `page 1, acc 1` / `acc 2`: row 2);
 - `create_measure_maps()` on a table without `ts`;
 - a cell that is no column (`bar`), a part and a piece written twice, a
-  measure on a page without accolades.
+  measure on a page without accolades;
+- a change of numeral system inside a part (`page 1` / `page i`: row 2,
+  the message pointing to a part of its own); a keyed table is sorted by
+  part, page number and accolade only, so `page 1, acc 1` / `page i, acc 1`
+  / `page 1, acc 2` is refused at its row 2 as well, instead of being
+  reordered;
+- a To Coda on the barline of the D.C. or D.S. al Coda it follows (measure
+  3 of piece A writing `to-coda, DC-coda`), which flow control cannot tell
+  apart (`create_timeline()`);
+- `from_timeline` given measure maps that do not describe the skeleton:
+  the maps of the same rows built for the root `other` (the first skeleton
+  measure without a row, `ed_p82_a1_m1`, and the first row naming no
+  measure, `other_p82_a1_m1`, both named), and the map of piece 3 alone
+  (its first undescribed measure, `ed_p83_a1_m1`, the first of piece 4).
+
+The implied-page warning is issued at the caller's frame: its `filename`
+is the test file, for a table built with `from_rows` and for one read by
+`SkeletonTableLoader.load` alike (the latter in the loader's tests).
 
 ### 6. Round trips (`test_skeleton_table.py`, `test_skeleton_timeline.py`)
 

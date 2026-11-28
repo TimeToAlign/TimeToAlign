@@ -440,9 +440,23 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   separator is given by `sep`; a byte order mark is not part of the first
   column's name (a `;`-separated file starting with one reads `page`, `acc`,
   `piece`).
+- **Rows no longer than the header.** A row with more cells than the
+  header names columns is refused, naming the file, the row (counted as the
+  table counts them, blank lines left out) and its line: the lines
+  `page,acc,piece` / `1,1,A` / (blank) / `1,3,B,EXTRA` give `b.csv: row 2
+  (line 4) has 4 cells, but the header names 3 columns`. A shorter row reads
+  its missing cells as blank: `page,acc,piece` / `1,1,A` / `,3` is accolades
+  1–3 of page 1, all of piece A.
 - **One file per loader**, refused by the shared single-source rule.
 - **IDs from the source.** Two fresh loaders of one file give the table the
-  same root ID (`clt_…`), minted from the loader's minter.
+  same root ID (`clt_…`), minted from the loader's minter; the skeleton the
+  loader builds has that ID, and its measure maps' rows begin with it. A
+  `uid` given to `create_timeline` is refused (`SkeletonTableLoader.
+  create_timeline() takes no uid: the root's ID is the table's timeline_id,
+  '<that ID>'`), so the skeleton and its maps can never disagree.
+- **Warnings at the caller.** The implied-page warning of the Anhalt table
+  is issued at the frame calling `load` (its `filename` is the test file),
+  not inside the loader.
 - **Round trip.** The Anhalt table's compressed rows (pinned: the first four)
   rebuild the same table without a warning, and its skeleton reads back to
   it.

@@ -91,9 +91,13 @@ def test_the_anhalt_pages_and_their_gaps(
 
 def test_the_anhalt_skeleton(anhalt: tuple[SkeletonTableLoader, list[str]]) -> None:
     loader, _ = anhalt
-    root = loader.create_timeline("anhalt", name="Anhaltisches Choralbuch")
+    root = loader.create_timeline(name="Anhaltisches Choralbuch")
 
     assert isinstance(root, SegmentLine)
+    assert (root.id, root.name) == (
+        loader.create_table().timeline_id,
+        "Anhaltisches Choralbuch",
+    )
     assert root.n_segments == 143
     assert root.length is not None and root.length.value == 143
     first = next(root.iter_regions())
@@ -166,6 +170,41 @@ def test_a_tsv_file_reads_like_its_rows() -> None:
     assert table.level == "measure"
     assert list(maps) == ["3", "4", "5", "9", "16", "22"]
     assert maps["16"].total_actual_length == Fraction(88)
+    assert maps["16"].measures[0].id == f"{table.timeline_id}_p94_a1_m1"
+
+
+def test_a_row_longer_than_the_header_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "b.csv"
+    path.write_text("page,acc,piece\n1,1,A\n\n1,3,B,EXTRA\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as caught:
+        SkeletonTableLoader().load(path)
+
+    assert str(caught.value) == (
+        "b.csv: row 2 (line 4) has 4 cells, but the header names 3 columns"
+    )
+
+
+def test_a_shorter_row_reads_its_missing_cells_as_blank(tmp_path: Path) -> None:
+    path = tmp_path / "b.csv"
+    path.write_text("page,acc,piece\n1,1,A\n,3\n", encoding="utf-8")
+
+    table = SkeletonTableLoader().load(path).create_table()
+
+    assert [(row["acc"], row["piece"]) for row in table.expand()] == [
+        (1, "A"),
+        (2, "A"),
+        (3, "A"),
+    ]
+
+
+def test_the_loader_warns_at_its_caller() -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        SkeletonTableLoader().load(ANHALT, columns=ANHALT_COLUMNS)
+
+    assert len(caught) == 7
+    assert {warning.filename for warning in caught} == {__file__}
 
 
 def test_a_byte_order_mark_and_another_separator(tmp_path: Path) -> None:
@@ -200,3 +239,9 @@ def test_the_loader_mints_from_its_source() -> None:
 
     assert first.create_table().timeline_id == second.create_table().timeline_id
     assert first.create_table().timeline_id.startswith("clt_")
+    with pytest.raises(ValueError) as caught:
+        first.create_timeline("anhalt")
+    assert str(caught.value) == (
+        "SkeletonTableLoader.create_timeline() takes no uid: the root's ID is the "
+        f"table's timeline_id, {first.create_table().timeline_id!r}"
+    )

@@ -35,7 +35,9 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     backslash included). The separator is a tab for a ``.tsv`` or ``.tab``
     file and a comma otherwise, unless *sep* gives it. *columns* maps the
     file's column names to the table's, a value of None dropping the
-    column; every column left must be one of the table's nine. Then
+    column; every column left must be one of the table's nine. A row may
+    have fewer cells than the header (the cells missing are blank), never
+    more. Then
     :meth:`create_table`, :meth:`create_timeline` and
     :meth:`create_measure_maps` build from what was read.
 
@@ -91,7 +93,10 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         Raises:
             ValueError: If the loader is given no file or several, holds a
                 table already, the file has a column outside the table's after
-                *columns* is applied, or the table breaks a rule of
+                *columns* is applied, a row has more cells than the header
+                (rows numbered from 1 as the table numbers them, blank lines
+                not counted, and the file's line named), or the table breaks
+                a rule of
                 :meth:`SkeletonTable.expand_rows
                 <timetoalign.timelines.skeleton.SkeletonTable.expand_rows>`.
 
@@ -108,7 +113,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         """Read the file into its table.
 
         Raises:
-            ValueError: If a column is none of the table's.
+            ValueError: If a column is none of the table's, or a row has more
+                cells than the header names columns.
         """
         sep = self._sep
         if sep is None:
@@ -130,6 +136,11 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         for cells in reader:
             if not any(cell.strip() for cell in cells):
                 continue
+            if len(cells) > len(names):
+                raise ValueError(
+                    f"{source.name}: row {len(rows) + 1} (line {reader.line_num}) has "
+                    f"{len(cells)} cells, but the header names {len(names)} columns"
+                )
             rows.append(
                 {
                     name: cell
@@ -163,9 +174,13 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     def create_timeline(self, uid: str | None = None, **kwargs: Any) -> SegmentLine:
         """Build the skeleton of the table read.
 
+        Its root's ID is the table's ``timeline_id``, minted from the
+        loader's minter when the file was read: the ID every ID of the
+        skeleton and of its measure maps begins with, so no other is taken.
+
         Args:
-            uid: The root's ID; the table's ``timeline_id`` when None.
-            **kwargs: The other keywords of :meth:`SkeletonTable.create_timeline
+            uid: Refused: the root's ID is the table's.
+            **kwargs: The keywords of :meth:`SkeletonTable.create_timeline
                 <timetoalign.timelines.skeleton.SkeletonTable.create_timeline>`
                 (``name``).
 
@@ -173,19 +188,23 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
             The skeleton, as :meth:`SkeletonTable.create_timeline
             <timetoalign.timelines.skeleton.SkeletonTable.create_timeline>`
             builds it.
+
+        Raises:
+            ValueError: If *uid* is given.
         """
-        return self.create_table().create_timeline(id=uid, **kwargs)
+        table = self.create_table()
+        if uid is not None:
+            raise ValueError(
+                f"SkeletonTableLoader.create_timeline() takes no uid: the root's ID "
+                f"is the table's timeline_id, {table.timeline_id!r}"
+            )
+        return table.create_timeline(**kwargs)
 
-    def create_measure_maps(
-        self, uid: str | None = None
-    ) -> dict[str | None, MeasureMap]:
+    def create_measure_maps(self) -> dict[str | None, MeasureMap]:
         """Build the measure maps of the table read, one per piece.
-
-        Args:
-            uid: The root's ID given to :meth:`create_timeline`, if one was.
 
         Returns:
             :meth:`SkeletonTable.create_measure_maps
             <timetoalign.timelines.skeleton.SkeletonTable.create_measure_maps>`.
         """
-        return self.create_table().create_measure_maps(id=uid)
+        return self.create_table().create_measure_maps()

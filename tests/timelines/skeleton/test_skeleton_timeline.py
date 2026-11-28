@@ -6,6 +6,10 @@ The test strategy is in this folder's README.
 from __future__ import annotations
 
 import csv
+import json
+import os
+import subprocess
+import sys
 import warnings
 from fractions import Fraction
 from pathlib import Path
@@ -13,8 +17,10 @@ from typing import Any
 
 import pytest
 
+from timetoalign.alignment import AlignmentBundle
 from timetoalign.core.enums import FlowManifestation
 from timetoalign.timelines import (
+    Break,
     ContinuousLogicalTimeline,
     Jump,
     SectionBreak,
@@ -54,11 +60,11 @@ def runs(root: Timeline) -> list[str]:
 
 @pytest.fixture
 def table() -> SkeletonTable:
-    return SkeletonTable.from_rows(pages_82_to_84())
+    return SkeletonTable.from_rows(pages_82_to_84(), timeline_id="ed")
 
 
 def test_the_skeleton_counts_pages_accolades_and_measures(table: SkeletonTable) -> None:
-    root = table.create_timeline(id="ed", name="NBA V/4")
+    root = table.create_timeline(name="NBA V/4")
 
     pages = [page for _, page in segments(root)]
     accolades = [accolade for page in pages for _, accolade in segments(page)]
@@ -74,7 +80,7 @@ def test_the_skeleton_counts_pages_accolades_and_measures(table: SkeletonTable) 
 
 
 def test_a_measure_lies_at_its_address(table: SkeletonTable) -> None:
-    root = table.create_timeline(id="ed")
+    root = table.create_timeline()
 
     page_offset, page = segments(root)[1]
     accolade_offset, accolade = segments(page)[2]
@@ -82,12 +88,12 @@ def test_a_measure_lies_at_its_address(table: SkeletonTable) -> None:
     assert (page.name, accolade.name, measure.name) == ("p. 83", "acc. 3", "m. 13")
     assert (accolade.id, measure.id) == ("ed_p83_a3", "ed_p83_a3_m3")
     assert page_offset + accolade_offset + measure_offset == Fraction(25, 18)
-    assert Fraction(1) + Fraction(2, 6) + Fraction(2, 36) == Fraction(25, 18)
+    assert (len(segments(page)), len(segments(accolade))) == (6, 6)
     assert measure.length is not None and measure.length.value == Fraction(1, 36)
 
 
 def test_pieces_are_regions(table: SkeletonTable) -> None:
-    root = table.create_timeline(id="ed")
+    root = table.create_timeline()
 
     assert [
         (region.name, region.start.value, region.end.value)
@@ -96,7 +102,7 @@ def test_pieces_are_regions(table: SkeletonTable) -> None:
 
 
 def test_repeat_signs_go_where_the_pieces_say(table: SkeletonTable) -> None:
-    root = table.create_timeline(id="ed")
+    root = table.create_timeline()
     registry = root.flow_control
 
     places = {
@@ -146,6 +152,33 @@ def test_the_way_back(table: SkeletonTable) -> None:
     assert SkeletonTable.from_timeline(root) != table  # no time signatures
 
 
+def test_maps_of_another_skeleton_are_refused(table: SkeletonTable) -> None:
+    root = table.create_timeline()
+    other = SkeletonTable.from_rows(pages_82_to_84(), timeline_id="other")
+
+    with pytest.raises(ValueError) as caught:
+        SkeletonTable.from_timeline(root, other.create_measure_maps())
+
+    assert str(caught.value) == (
+        "The measure maps given do not describe skeleton 'ed': no row describes "
+        "its measure 'ed_p82_a1_m1'; the row 'other_p82_a1_m1' names none of its "
+        "measures"
+    )
+
+
+def test_maps_of_some_pieces_only_are_refused(table: SkeletonTable) -> None:
+    root = table.create_timeline()
+    maps = table.create_measure_maps()
+
+    with pytest.raises(ValueError) as caught:
+        SkeletonTable.from_timeline(root, [maps["3"]])
+
+    assert str(caught.value) == (
+        "The measure maps given do not describe skeleton 'ed': no row describes "
+        "its measure 'ed_p83_a1_m1'"
+    )
+
+
 # endregion
 
 # region Other tables
@@ -160,9 +193,10 @@ def test_parts_are_segments_of_the_root() -> None:
             {"page": "132"},
             {"part": "Anhang", "page": "133"},
             {"page": "138"},
-        ]
+        ],
+        timeline_id="nba",
     )
-    root = table.create_timeline(id="nba")
+    root = table.create_timeline()
 
     parts = segments(root)
     assert [(offset, part.id, part.name) for offset, part in parts] == [
@@ -184,9 +218,10 @@ def test_roman_front_matter_comes_first() -> None:
             {"page": "XII"},
             {"part": "Choräle", "page": "1"},
             {"page": "3"},
-        ]
+        ],
+        timeline_id="b",
     )
-    root = table.create_timeline(id="b")
+    root = table.create_timeline()
 
     (_, front), (chorales_offset, chorales) = segments(root)
     assert chorales_offset == 12
@@ -200,9 +235,9 @@ def test_roman_front_matter_comes_first() -> None:
 
 def test_an_inferred_page_says_so_in_its_meta() -> None:
     table = SkeletonTable.from_rows(
-        [{"page": "124"}, {"page": "[125]"}, {"page": "126"}]
+        [{"page": "124"}, {"page": "[125]"}, {"page": "126"}], timeline_id="c"
     )
-    root = table.create_timeline(id="c")
+    root = table.create_timeline()
 
     assert [(page.id, page.name, page.meta) for _, page in segments(root)] == [
         ("c_p124", "p. 124", {}),
@@ -221,9 +256,10 @@ def test_a_page_without_accolades_is_an_empty_segment_line() -> None:
             {"page": "2", "acc": "0"},
             {"page": "3", "acc": "1", "piece": "C"},
             {"page": "4", "acc": "2"},
-        ]
+        ],
+        timeline_id="d",
     )
-    root = table.create_timeline(id="d")
+    root = table.create_timeline()
 
     pages = segments(root)
     assert [
@@ -252,8 +288,8 @@ FLOW: list[dict[str, Any]] = [
 
 
 def test_leaps_codas_and_fines_play_as_written() -> None:
-    table = SkeletonTable.from_rows(FLOW)
-    root = table.create_timeline(id="e")
+    table = SkeletonTable.from_rows(FLOW, timeline_id="e")
+    root = table.create_timeline()
     regions = {region.name: region.id for region in root.iter_regions()}
     elements = root.flow_control.elements
 
@@ -289,7 +325,154 @@ def test_leaps_codas_and_fines_play_as_written() -> None:
         "[3/4, 2) ordinals",
         "[1, 3/2) ordinals",
     ]
-    assert SkeletonTable.from_timeline(root, table.create_measure_maps(id="e")) == table
+    assert SkeletonTable.from_timeline(root, table.create_measure_maps()) == table
+
+
+A_FOUR_BARS: list[dict[str, Any]] = [
+    {"page": "1", "acc": "1", "piece": "A", "mn": "1", "ts": "4/4"}
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "played", "last_next"),
+    [
+        (
+            [*A_FOUR_BARS, {"mn": "2", "flow": "fine"}, {"mn": "4", "flow": "DC"}],
+            ["[0, 1) ordinals", "[0, 1/2) ordinals"],
+            ("f_p1_a1_m1",),
+        ),
+        (
+            [*A_FOUR_BARS, {"mn": "2", "flow": "fine"}, {"mn": "4"}],
+            ["[0, 1) ordinals"],
+            (),
+        ),
+    ],
+)
+def test_a_fine_without_its_leap_ends_from_its_second_arrival(
+    rows: list[dict[str, Any]], played: list[str], last_next: tuple[str, ...]
+) -> None:
+    table = SkeletonTable.from_rows(rows, timeline_id="f")
+    root = table.create_timeline()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        maps = table.create_measure_maps()
+
+    (fine,) = [e for e in root.flow_control.elements if isinstance(e, Break)]
+    assert (fine.coordinate.value, fine.to_dict()["ends"]) == (
+        Fraction(1, 2),
+        {"passes": {"from": 2}},
+    )
+    assert runs(root) == played
+    assert maps["A"].measures[3].next == last_next
+    assert SkeletonTable.from_timeline(root, maps) == table
+
+
+def test_a_measure_the_flow_never_reaches_warns() -> None:
+    table = SkeletonTable.from_rows(
+        [
+            *A_FOUR_BARS,
+            {"mn": "2", "flow": "to-coda"},
+            {"mn": "3", "flow": "DC-coda"},
+            {"mn": "5", "flow": "coda"},
+            {"mn": "6"},
+        ]
+    )
+
+    with pytest.warns(UserWarning) as caught:
+        table.create_measure_maps()
+
+    assert runs(table.create_timeline()) == [
+        "[0, 1/2) ordinals",
+        "[0, 1/3) ordinals",
+        "[2/3, 1) ordinals",
+    ]
+    assert [str(warning.message) for warning in caught] == [
+        "The default flow never reaches measure 4 of piece 'A': the measure map "
+        "states no next for it"
+    ]
+    assert [warning.filename for warning in caught] == [__file__]
+
+
+def test_a_to_coda_on_the_barline_of_its_leap_is_refused() -> None:
+    table = SkeletonTable.from_rows(
+        [
+            *A_FOUR_BARS,
+            {"mn": "3", "flow": "to-coda, DC-coda"},
+            {"mn": "4", "flow": "coda"},
+        ]
+    )
+
+    with pytest.raises(ValueError) as caught:
+        table.create_timeline()
+
+    assert str(caught.value) == (
+        "Measure 3 of piece 'A': its 'to-coda' lies on the barline of the D.C. or "
+        "D.S. al Coda it follows; the two cannot be told apart"
+    )
+
+
+def element_ids(root: Timeline) -> list[str]:
+    return [region.id for region in root.iter_regions()] + [
+        element.id for element in root.flow_control.elements
+    ]
+
+
+def test_ids_do_not_depend_on_what_was_built_before() -> None:
+    first = SkeletonTable.from_rows(FLOW, timeline_id="e")
+    built = element_ids(first.create_timeline())
+    second = SkeletonTable.from_rows(FLOW, timeline_id="e")
+    second.create_measure_maps()
+
+    assert element_ids(second.create_timeline()) == built
+    assert element_ids(first.create_timeline()) == built
+    assert len(set(built)) == len(built) == 11
+
+
+CHILD = """
+import json, sys
+from timetoalign.timelines import SkeletonTable
+rows = json.loads(sys.argv[1])
+root = SkeletonTable.from_rows(rows).create_timeline()
+print(json.dumps(root.to_dict()))
+"""
+
+
+@pytest.mark.slow
+def test_skeletons_built_in_separate_processes_join_one_bundle() -> None:
+    tables = [
+        [
+            {"page": "1", "acc": "1", "piece": "Z", "mn": "1", "ts": "2/4"},
+            {"mn": "9", "flow": ":|"},
+        ],
+        [
+            {"page": "40", "acc": "1", "piece": "Q", "mn": "1", "ts": "3/8"},
+            {"mn": "16", "flow": ":|"},
+        ],
+    ]
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        **{key: os.environ[key] for key in ("PYTHONPATH",) if key in os.environ},
+    }
+    roots = [
+        Timeline.from_dict(
+            json.loads(
+                subprocess.run(
+                    [sys.executable, "-c", CHILD, json.dumps(rows)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    env=environment,
+                ).stdout
+            )
+        )
+        for rows in tables
+    ]
+    bundle = AlignmentBundle()
+    for root in roots:
+        bundle.add_timeline(root)
+
+    assert len({root.id for root in roots}) == 2
+    assert len(set(element_ids(roots[0])) | set(element_ids(roots[1]))) == 4
 
 
 def test_the_sample_comes_back() -> None:
@@ -303,14 +486,12 @@ def test_the_sample_comes_back() -> None:
 
 
 def test_the_skeleton_survives_its_manifest(table: SkeletonTable) -> None:
-    root = table.create_timeline(id="ed")
+    root = table.create_timeline()
 
     read = Timeline.from_dict(root.to_dict())
 
     assert read.to_dict() == root.to_dict()
-    assert (
-        SkeletonTable.from_timeline(read, table.create_measure_maps(id="ed")) == table
-    )
+    assert SkeletonTable.from_timeline(read, table.create_measure_maps()) == table
 
 
 def test_a_timeline_in_another_unit_is_no_skeleton() -> None:

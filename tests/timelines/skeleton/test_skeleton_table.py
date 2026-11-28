@@ -454,6 +454,7 @@ def test_an_implied_page_at_accolade_level_warns() -> None:
         ("125", 0),
         ("126", 1),
     ]
+    assert [warning.filename for warning in caught] == [__file__]
 
 
 def test_a_keyed_table_is_sorted() -> None:
@@ -606,6 +607,20 @@ def test_measure_maps_need_time_signatures() -> None:
             [{"page": "1", "act_dur": 1.5, "mn": "1"}],
             "Skeleton table row 1, column act_dur: 1.5 is not a positive exact "
             "number of quarters (1, 3/2, 1.5)",
+        ),
+        (
+            [{"page": "1"}, {"page": "i"}],
+            "Skeleton table row 2, column page: page i follows page 1 in another "
+            "numeral system; write the new numbering as a part of its own",
+        ),
+        (
+            [
+                {"page": "1", "acc": "1"},
+                {"page": "i", "acc": "1"},
+                {"page": "1", "acc": "2"},
+            ],
+            "Skeleton table row 2, column page: page i follows page 1 in another "
+            "numeral system; write the new numbering as a part of its own",
         ),
     ],
 )

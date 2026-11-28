@@ -515,6 +515,7 @@ class MeasureMap(_OpenObject):
         *,
         keep_unknown_keys: bool = False,
         id: str | None = None,  # noqa: A002 - the manifest's key
+        name: str | None = None,
         seed: int | None = None,
     ) -> MeasureMap:
         """Build a measure map from Measure Map authoring rows.
@@ -525,6 +526,7 @@ class MeasureMap(_OpenObject):
             keep_unknown_keys: Keep each row's keys outside the row form,
                 written back in that measure's row, instead of refusing them.
             id: The map's id, as the constructor takes it.
+            name: The map's display name, as the constructor takes it.
             seed: The seed of the minter of the id when *id* is None.
 
         Returns:
@@ -539,7 +541,7 @@ class MeasureMap(_OpenObject):
             raise ValueError(
                 "Rows with tempo must be read by MetricHierarchy.from_rows"
             )
-        return cls.from_expanded_rows(expanded, id=id, seed=seed)
+        return cls.from_expanded_rows(expanded, id=id, name=name, seed=seed)
 
     @classmethod
     def from_expanded_rows(
@@ -547,6 +549,7 @@ class MeasureMap(_OpenObject):
         rows: Iterable[Mapping[str, Any]],
         *,
         id: str | None = None,  # noqa: A002 - the manifest's key
+        name: str | None = None,
         seed: int | None = None,
     ) -> MeasureMap:
         """Build measures from full rows whose ``next`` holds row counts.
@@ -560,6 +563,7 @@ class MeasureMap(_OpenObject):
         Args:
             rows: Full rows with the keys :meth:`expand_rows` returns.
             id: The map's id, as the constructor takes it.
+            name: The map's display name, as the constructor takes it.
             seed: The seed of the minter of the id when *id* is None.
 
         Returns:
@@ -598,7 +602,7 @@ class MeasureMap(_OpenObject):
                     offset_within_measure=row["offset_within_measure"],
                 )
             )
-        measure_map = cls(measures, id=id, seed=seed)
+        measure_map = cls(measures, id=id, name=name, seed=seed)
         measure_map._unknown_row_keys = {
             row["ID"]: row["unknown_keys"] for row in source if row.get("unknown_keys")
         }

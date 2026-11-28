@@ -185,10 +185,6 @@ def _bracket_runs(rows: Sequence[_Row]) -> list[list[_Bracket]]:
 # region Writing elements
 
 
-def _quarters(value: Fraction) -> Coordinate:
-    return Coordinate(value, TimeUnit.quarters)
-
-
 class FlowControlDraft:
     """Flow control being written from a score, before it joins a registry.
 
@@ -197,9 +193,11 @@ class FlowControlDraft:
     order written by the draft's minter (a loader's; without one, the
     content minter of ``"flow_control"``), so that the elements can name
     one another before a registry admits them together. Coordinates are
-    quarters, exact.
-    :func:`flow_control_from_measures` and the score loaders write through
-    it.
+    exact, in the draft's unit: quarters unless another is given (the
+    ``ordinals`` of an edition's skeleton, whose measures' ``qstamp`` and
+    ``actual_length`` are then positions and lengths on that axis).
+    :func:`flow_control_from_measures`, the score loaders and
+    :class:`~timetoalign.timelines.skeleton.SkeletonTable` write through it.
 
     Examples:
         >>> from fractions import Fraction
@@ -215,19 +213,28 @@ class FlowControlDraft:
 Jump('jump_0g2wfq87pa7jx' @ 16 quarters, 2 destinations)]
     """
 
-    def __init__(self, minter: IdMinter | None = None) -> None:
+    def __init__(
+        self,
+        minter: IdMinter | None = None,
+        *,
+        unit: TimeUnit | str = TimeUnit.quarters,
+    ) -> None:
         self._placed: list[FlowControlElement] = []
         self._destinations: dict[Fraction, list[JumpDestination]] = {}
         self._jump_ids: dict[Fraction, str] = {}
         self._minter = content_minter("flow_control") if minter is None else minter
+        self._unit = TimeUnit(unit) if isinstance(unit, str) else unit
 
     def _mint(self, prefix: str) -> str:
         return self._minter.mint(prefix)
 
+    def _coordinate(self, value: Fraction) -> Coordinate:
+        return Coordinate(value, self._unit)
+
     def add(self, element_class: type[_Placed], at: Fraction, **keys: Any) -> _Placed:
         """Write a jump target, a break, a section break or a barline at *at*."""
         element = element_class(
-            _quarters(at), id=self._mint(element_class.role), **keys
+            self._coordinate(at), id=self._mint(element_class.role), **keys
         )
         self._placed.append(element)
         return element
@@ -311,7 +318,7 @@ Jump('jump_0g2wfq87pa7jx' @ 16 quarters, 2 destinations)]
     def elements(self) -> list[FlowControlElement]:
         """Return everything written, by coordinate and then by ID."""
         jumps = [
-            Jump(_quarters(at), tuple(destinations), id=self._jump_ids[at])
+            Jump(self._coordinate(at), tuple(destinations), id=self._jump_ids[at])
             for at, destinations in self._destinations.items()
         ]
         return sorted(

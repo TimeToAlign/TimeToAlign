@@ -40,39 +40,21 @@
 # Install the library with `pip install timetoalign`; the book comes with
 # the library's test data. The loaders log a warning for what a book holds
 # and they leave out; this guide reads the same facts from the loaded
-# store, so the warnings are silenced. Cells holding exact numbers are
-# structs of a numerator and a denominator; the helper `exact` reads one as
-# a `Fraction`, and `table` shows chosen columns of a table's rows, those
-# cells read exactly.
+# store, so the warnings are silenced. A store's tables come out as pandas
+# frames with `to_dataframe()`, positions and lengths as exact fractions;
+# the shapes on the page images are read as objects, through `get_field`.
 
 # %%
 import logging
-from fractions import Fraction
 
 import pandas as pd
 
 from timetoalign import AudiverisLayoutLoader, AudiverisLoader
+from timetoalign.core import BoundingBoxField, Box
 from timetoalign.testdata import ensure_data
 
 logging.getLogger("timetoalign.loader").setLevel(logging.ERROR)
 BOOK = ensure_data("audiveris") / "IMSLP226462.omr"
-
-
-def exact(cell):
-    """A number cell as a Fraction (None for an empty cell)."""
-    if cell is None:
-        return None
-    return Fraction(cell["numerator"], cell["denominator"])
-
-
-def table(rows, columns, numbers=()):
-    """Some columns of *rows*, the number columns read exactly."""
-    return pd.DataFrame(
-        [
-            {c: exact(row[c]) if c in numbers else row[c] for c in columns}
-            for row in rows
-        ]
-    )
 
 
 # %% [markdown]
@@ -88,7 +70,7 @@ def table(rows, columns, numbers=()):
 
 # %%
 score = AudiverisLoader.from_file(BOOK)
-measures = score.store.measures.table.to_pylist()
+measures = score.store.measures.to_dataframe()
 len(measures), score.store.metadata["unrecognised_sheets"]
 
 # %% [markdown]
@@ -99,20 +81,19 @@ len(measures), score.store.metadata["unrecognised_sheets"]
 
 # %%
 columns = ["mc", "mn", "sheet", "system", "timesig", "start", "duration"]
-table(
-    measures[:6],
-    [*columns, "recognized_length"],
-    ["start", "duration", "recognized_length"],
-)
+measures[[*columns, "recognized_length"]].head(6)
 
 # %% [markdown]
 # Measures 4 and 6 were recognised longer than a 3/4 bar; they still last
 # three quarters, so measure 7 starts at 18. Here are all measures whose
-# recognised length differs from the time signature's:
+# recognised length differs from the time signature's, with the excess
+# Audiveris states where it states one:
 
 # %%
-differing = [row for row in measures if exact(row["recognized_length"]) != 3]
-table(differing, ["mc", "sheet", "system", "recognized_length"], ["recognized_length"])
+measures.loc[
+    measures["recognized_length"] != 3,
+    ["mc", "sheet", "system", "recognized_length", "excess_length"],
+]
 
 # %% [markdown]
 # ## The notes
@@ -120,23 +101,21 @@ table(differing, ["mc", "sheet", "system", "recognized_length"], ["recognized_le
 # A note's onset in its measure, `mc_onset`, is the time Audiveris gives
 # the slot where the note's chord starts; its position, `quarterbeats`
 # (the `start` column), adds the nominal lengths of the measures before.
-# Audiveris persists no length of a chord, so the notes are instants.
-# `bounds` is the notehead's rectangle on its page image. The treble staff
-# of measure 5:
+# Audiveris persists no length of a chord, and the reader does not
+# reconstruct one from flags, beams and dots, so the notes are instants.
+# `bounds` is the notehead's rectangle on its page image, read here as
+# `BoundingBox` objects. The treble staff of measure 5:
 
 # %%
-notes = score.store.notes.table.to_pylist()
-treble_5 = [row for row in notes if row["mc"] == 5 and row["staff"] == 1]
-frame = table(
-    treble_5,
-    ["name", "midi", "mc_onset", "start", "voice", "shape", "bounds"],
-    ["mc_onset", "start"],
+notes = score.store.notes.to_dataframe()
+heads = score.store.notes.get_field(BoundingBoxField)
+treble_5 = notes[(notes["mc"] == 5) & (notes["staff"] == 1)]
+treble_5[["name", "midi", "mc_onset", "start", "voice", "shape"]].assign(
+    x=[heads[i].x.value for i in treble_5.index],
+    y=[heads[i].y.value for i in treble_5.index],
+    width=[heads[i].width.value for i in treble_5.index],
+    height=[heads[i].height.value for i in treble_5.index],
 )
-frame["bounds"] = [
-    tuple(row["bounds"][k]["numerator"] for k in ("x", "y", "width", "height"))
-    for row in treble_5
-]
-frame
 
 # %% [markdown]
 # Ten noteheads belong to chords Audiveris placed in no voice, so it states
@@ -145,6 +124,19 @@ frame
 
 # %%
 len(notes), score.store.metadata["unplaced_chords"][:2]
+
+# %% [markdown]
+# The reader spells what Audiveris recognised, not a corrected score. On
+# sheet 4, Audiveris recognised no clef and no key on the lower staff of
+# systems 1 to 3; it reads such a staff as treble without key, and so does
+# the loader. Those 50 notes are therefore spelled a treble staff's names:
+# an E♯5, an F4 where the key of D major would make it F♯.
+
+# %%
+lower = notes[
+    (notes["sheet"] == 4) & notes["system"].isin([1, 2, 3]) & (notes["staff"] == 2)
+]
+len(lower), lower["name"].value_counts().to_dict()
 
 # %% [markdown]
 # The score timeline holds notes and measures; its measures make its
@@ -180,22 +172,21 @@ volume = layout.create_timeline(uid="serenade", box_ids="m{n}")
 # %%
 sheet_3 = volume.get_child(volume.list_children()[0])
 system_1 = sheet_3.get_child(sheet_3.list_children()[0])
-boxes = system_1.get_events().table.to_pylist()
 pd.DataFrame(
     [
         {
-            "id": box["id"],
-            "start": exact(box["start"]),
-            "duration": exact(box["duration"]),
+            "id": box.id,
+            "start": box.start.value,
+            "duration": box.duration.value,
             **{
                 corner: (
-                    box["quadrilateral"][corner]["x"]["numerator"],
-                    box["quadrilateral"][corner]["y"]["numerator"],
+                    getattr(box.shape, corner).x.value,
+                    getattr(box.shape, corner).y.value,
                 )
                 for corner in ("top_left", "top_right", "bottom_right", "bottom_left")
             },
         }
-        for box in boxes
+        for box in system_1.get_events(event_type="Box").get_field(Box)
     ]
 )
 

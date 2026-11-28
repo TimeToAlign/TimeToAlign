@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from timetoalign.loader.tabular import SkeletonTableLoader
-from timetoalign.timelines import SegmentLine, SkeletonTable
+from timetoalign.timelines import SegmentLine, SkeletonLevel, SkeletonTable
 
 FILES = Path(__file__).parents[2] / "timelines" / "skeleton"
 ANHALT = FILES / "page_music.csv"
@@ -218,6 +218,51 @@ def test_a_byte_order_mark_and_another_separator(tmp_path: Path) -> None:
         ("1", 2, "A"),
         ("1", 3, "B"),
     ]
+
+
+PAGE_LINE = (
+    SkeletonLevel("page", "page", "numbered", "p. ", "p"),
+    SkeletonLevel("line", "line", "counted", "l. ", "l"),
+)
+
+
+def test_a_table_of_declared_levels(tmp_path: Path) -> None:
+    path = tmp_path / "x.tsv"
+    path.write_text("page\tline\n1\t1\n\t3\n2\t0\n3\t2\n", encoding="utf-8")
+
+    table = SkeletonTableLoader().load(path, levels=PAGE_LINE).create_table()
+
+    assert table == SkeletonTable.from_rows(
+        [
+            {"page": "1", "line": "1"},
+            {"line": "3"},
+            {"page": "2", "line": "0"},
+            {"page": "3", "line": "2"},
+        ],
+        levels=PAGE_LINE,
+    )
+    assert [(row["page"], row["line"]) for row in table.expand()] == [
+        ("1", 1),
+        ("1", 2),
+        ("1", 3),
+        ("2", 0),
+        ("3", 1),
+        ("3", 2),
+    ]
+
+
+def test_a_column_outside_the_declared_levels_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "x.tsv"
+    path.write_text("page\tacc\n1\t1\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as caught:
+        SkeletonTableLoader().load(path, levels=PAGE_LINE)
+
+    assert str(caught.value) == (
+        "x.tsv: the column 'acc' is no column of a skeleton table; map it to one or "
+        "drop it with columns={'acc': None}. Available columns: ['page', 'line', "
+        "'piece']"
+    )
 
 
 @pytest.mark.filterwarnings("ignore:Page .* is not written")

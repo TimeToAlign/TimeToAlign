@@ -447,6 +447,15 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   (line 4) has 4 cells, but the header names 3 columns`. A shorter row reads
   its missing cells as blank: `page,acc,piece` / `1,1,A` / `,3` is accolades
   1–3 of page 1, all of piece A.
+- **Declared levels.** `load(path, levels=…)` reads the columns of those
+  levels: the file `page<TAB>line` / `1<TAB>1` / `<TAB>3` / `2<TAB>0` /
+  `3<TAB>2` read with the levels page > line (the timeline README, §7 (i))
+  is that table (equal to `SkeletonTable.from_rows` of the same rows and
+  levels; pages 1, 1, 1, 2, 3, 3 with lines 1, 2, 3, 0, 1, 2). A column of
+  the default levels outside them is refused, listing the declared ones:
+  `x.tsv: the column 'acc' is no column of a skeleton table; map it to one
+  or drop it with columns={'acc': None}. Available columns: ['page',
+  'line', 'piece']`.
 - **One file per loader**, refused by the shared single-source rule.
 - **IDs from the source.** Two fresh loaders of one file give the table the
   same root ID (`clt_…`), minted from the loader's minter; the skeleton the

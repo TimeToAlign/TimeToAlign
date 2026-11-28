@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, Self
 
 from timetoalign.loader._sources import Source, SourceLike
 from timetoalign.loader.base import Loader
-from timetoalign.timelines.skeleton import COLUMNS, SkeletonTable
+from timetoalign.timelines.skeleton import DEFAULT_LEVELS, SkeletonLevel, SkeletonTable
 from timetoalign.timelines.structure import MeasureMap
 from timetoalign.timelines.types import SegmentLine
 
@@ -29,13 +29,17 @@ __all__ = ["SkeletonTableLoader"]
 class SkeletonTableLoader(Loader[SkeletonTable]):
     """Load a skeleton table from a CSV or TSV file.
 
-    ``load(path, *, columns=None, sep=None)`` reads the file: UTF-8, with or
+    ``load(path, *, columns=None, sep=None, levels=DEFAULT_LEVELS)`` reads
+    the file: UTF-8, with or
     without a byte order mark, its first line the column names, cells as
     the :mod:`csv` module reads them (quoted cells kept verbatim, a
     backslash included). The separator is a tab for a ``.tsv`` or ``.tab``
-    file and a comma otherwise, unless *sep* gives it. *columns* maps the
-    file's column names to the table's, a value of None dropping the
-    column; every column left must be one of the table's nine. A row may
+    file and a comma otherwise, unless *sep* gives it. *levels* are the
+    table's levels (part, page, accolade and measure by default), and its
+    columns those of the levels
+    (:meth:`~timetoalign.timelines.skeleton.SkeletonTable.columns_of`).
+    *columns* maps the file's column names to the table's, a value of None
+    dropping the column; every column left must be one of the table's. A row may
     have fewer cells than the header (the cells missing are blank), never
     more. Then
     :meth:`create_table`, :meth:`create_timeline` and
@@ -71,12 +75,14 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._table: SkeletonTable | None = None
         self._columns: Mapping[str, str | None] = {}
         self._sep: str | None = None
+        self._levels: tuple[SkeletonLevel, ...] = DEFAULT_LEVELS
 
     def load(
         self,
         *sources: SourceLike,
         columns: Mapping[str, str | None] | None = None,
         sep: str | None = None,
+        levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
     ) -> Self:
         """Read one table file.
 
@@ -86,13 +92,15 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
             columns: The file's column names mapped to the table's; None
                 drops a column.
             sep: The separator; from the file's extension when None.
+            levels: The table's levels, from the coarsest.
 
         Returns:
             Self, for chaining.
 
         Raises:
             ValueError: If the loader is given no file or several, holds a
-                table already, the file has a column outside the table's after
+                table already, the levels are not valid, the file has a
+                column outside the levels' after
                 *columns* is applied, a row has more cells than the header
                 (rows numbered from 1 as the table numbers them, blank lines
                 not counted, and the file's line named), or the table breaks
@@ -107,6 +115,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._refuse_further_source(*sources)
         self._columns = dict(columns or {})
         self._sep = sep
+        self._levels = tuple(levels)
+        SkeletonTable.columns_of(self._levels)  # refuses invalid levels first
         return super().load(*sources)
 
     def _load_source(self, source: Source) -> SkeletonTable:
@@ -122,14 +132,15 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         text = source.read_bytes().decode("utf-8-sig")
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
         header = next(reader, [])
+        allowed = SkeletonTable.columns_of(self._levels)
         names: list[str | None] = []
         for written in header:
             name = self._columns.get(written, written)
-            if name is not None and name not in COLUMNS:
+            if name is not None and name not in allowed:
                 raise ValueError(
                     f"{source.name}: the column {written!r} is no column of a skeleton "
                     f"table; map it to one or drop it with columns={{{written!r}: None}}. "
-                    f"Available columns: {list(COLUMNS)}"
+                    f"Available columns: {list(allowed)}"
                 )
             names.append(name)
         rows: list[dict[str, Any]] = []
@@ -148,7 +159,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
                     if name is not None
                 }
             )
-        return SkeletonTable.from_rows(rows)
+        return SkeletonTable.from_rows(rows, levels=self._levels)
 
     def _accept_source(
         self, path: Source, source_meta: dict[str, Any], payload: SkeletonTable

@@ -7,6 +7,15 @@ way back from timeline and maps to the table. The loader
 (`SkeletonTableLoader`) is tested in `tests/loader/tabular/` (its README,
 section "SkeletonTableLoader"), on the files of this folder.
 
+The levels part, page, accolade and measure are the table's defaults
+(`DEFAULT_LEVELS`); a table may declare its own (`levels=`). Every case of
+§1–§6 uses the defaults, and its values are the ones the table gave before
+levels could be declared: the full rows, `to_rows()`, the IDs, names,
+region and flow-control IDs and the minted root IDs are unchanged. The one
+change in structure is that an item without sub-items (a page without
+accolades, an accolade without measures) is a plain timeline with no
+children, never an empty segment line (§3 (ii)). §7 proves declared levels.
+
 Files: `skeleton_sample.tsv` (rows describing pages of the NBA V/4 edition of
 the *Klavierbüchlein für Anna Magdalena Bach*) and `page_music.csv` (the
 Anhalt chorale book's piece table); provenance in `SOURCE.md`.
@@ -181,6 +190,12 @@ is the test file, for a table built with `from_rows` and for one read by
 
 ### 6. Round trips (`test_skeleton_table.py`, `test_skeleton_timeline.py`)
 
+A part beginning on an accolade without measures (`part X, page 1, acc
+1, mn 1, ts 4/4` / `part Y, page 1, acc 2, mn 2`: part Y's page 1 restarts
+the numbering, its accolade 1 is implied without measures) is written on
+the first row the compressed form keeps of it: `to_rows()` is the same two
+rows, typed; a part is never left on a row the form leaves out.
+
 For every table above: `to_rows()` is a fixpoint
 (`from_rows(t.to_rows()).to_rows() == t.to_rows()`), it re-expands to the
 same full rows (`expand_rows(t.to_rows()) == t.expand()`) without any
@@ -190,6 +205,84 @@ warning (pages without accolades are written `acc 0`), and
 pinned row for row; it differs from the hand-written sample only where the
 canonical form says so (`mn` left out on a row directly after the written
 row before it, `acc 0` rows for the implied pages).
+
+### 7. Declared levels (`test_skeleton_levels.py`)
+
+A level is `SkeletonLevel(name, column, kind, prefix, key)`; its kind says
+how its column is read (`named`: a verbatim value, as `part`; `numbered`:
+the unit, as `page`; `counted`: from 1 in each item above, `0` for none, as
+`acc`; `measure`: the measure columns). The defaults are the columns
+`part page acc piece mn volta ts act_dur flow` (`SkeletonTable.columns_of()`
+of `DEFAULT_LEVELS` is `COLUMNS`).
+
+- (i) **page > line**: `SkeletonLevel("page", "page", "numbered", "p. ",
+  "p")`, `SkeletonLevel("line", "line", "counted", "l. ", "l")`, columns
+  `page line piece`. The rows `page 1, line 1` / `line 3` / `page 2, line
+  0` / `page 3, line 2` expand (line the finest level, so a line between
+  written ones and lines before the first written one of a page are
+  ordinary lines; `line 0` a page without lines) to the six full rows
+  `(page, page_inferred, line, piece)` = `("1", False, 1, None)`, `("1",
+  False, 2, None)`, `("1", False, 3, None)`, `("2", False, 0, None)`, `("3",
+  False, 1, None)`, `("3", False, 2, None)`; `level` is `"line"`, `levels`
+  the two. `to_rows()` writes the first and last line of every page and
+  the page without lines: `page 1, line 1` / `line 3` / `page 2, line 0` /
+  `page 3, line 1` / `line 2`. The timeline (root `r`, length 3): pages
+  `r_p1`, `r_p2`, `r_p3` named `p. 1` …; `r_p2` a plain timeline of length
+  1; lines `r_p1_l1`, `r_p1_l2`, `r_p1_l3`, `r_p3_l1`, `r_p3_l2` named `l.
+  1`, `l. 2`, `l. 3`, `l. 1`, `l. 2`, at 0, 1/3, 2/3, 2, 5/2 (each 1/n of
+  its page). The rows thus start at 0, 1/3, 2/3, 1, 2, 5/2.
+  `from_timeline(root, levels=…)` reads the table back. The page implied
+  between `page 1, line 1` and `page 3, line 1` warns `Page 2 is not
+  written: it lies between pages 1 and 3, and is expanded as a page without
+  lines`.
+- (ii) **volume > page > system > measure**: `volume` named (key `v`),
+  `page` numbered (prefix `S. `, key `p`), `system` counted (`sys. `, `s`),
+  the measure level (`mn`, `T. `, `t`); columns `volume page system piece
+  mn volta ts act_dur flow`. Rows: `volume I, page ii, system 1, piece
+  Prelude, mn 1, ts 2/4` / `mn 3` / `volume II, page 1, system 1, piece
+  Air, mn 1, ts 3/4` / `mn 4, volta 1` / `volta 2` / `page 2, system 0` /
+  `page [3], system 2, mn 5, act_dur 2` / `system 3, mn 5, act_dur 1` /
+  `mn 6, flow |]`. Expected, by the rules: volume II's page 1 restarts the
+  numbering (another numeral system on a row beginning a volume); the
+  measures 2 (Prelude) and 2, 3 (Air) are implied; ending 2 takes number 4
+  (`4a`, `4b`, `4a` with the implicit `:|`); page 2 has no systems; page 3
+  is inferred and its system 1, implied before the written system 2, has
+  no measures; measure 5 is split over systems 2 and 3 (`5.1` of 2
+  quarters, `5.2` of 1). Thirteen full rows `(volume, page, page_inferred,
+  system, piece, mn, label, volta, ts, nominal, act_dur, flow)`: Prelude
+  `1 2 3` on `I/ii/1` (2/4, 2 quarters); Air `1 2 3 4a 4b` on `II/1/1`
+  (3/4, 3 quarters, `4a` volta 1 with `(":|",)`, `4b` volta 2), `II/2`
+  system 0, `II/[3]` system 1 without measures, `5.1` (act 2) on system 2,
+  `5.2` (act 1) and `6` (`("|]",)`) on system 3. `to_rows()` gives the
+  written rows back, typed, except that `mn` is left out on the last (it
+  follows the written row before it with the predicted number). Timeline
+  (root `r`, length 4: volume I of 1 page, volume II of 3): volumes `r_v1`
+  (`I`) at 0 and `r_v2` (`II`) at 1; pages `r_v1_pii` (`S. ii`), `r_v2_p1`,
+  `r_v2_p2` (plain, no systems), `r_v2_p3` (`meta` `{"page_number":
+  "inferred"}`); `r_v2_p3_s1` a plain timeline of length 1/3; measure `4b`
+  is `r_v2_p1_s1_t5` (`T. 4b`), the fifth of five on the page's one system:
+  at 1 + 4/5 = 9/5, length 1/5; measure `5.2` is `r_v2_p3_s3_t1` (`T. 5.2`),
+  the first of two on system 3 of three: at 3 + 2/3 = 11/3, length 1/6.
+  Regions `Prelude` [0, 1), `Air` [1, 4). `from_timeline(root, maps,
+  levels=…)` reads the table back (the unit depth found from the pages'
+  prefix `S. `).
+- (iii) **Invalid sequences**, each refused with the first rule broken
+  (`ValueError`, exact messages pinned): two numbered levels; a named level
+  after the numbered one; a counted level before it; a measure level that
+  is not the last; a level whose column is `piece`. A single level is
+  refused when a named level has a prefix or a measure level's column is
+  not `mn`.
+- (iv) Levels other than the defaults take part in the minted IDs: the
+  table `page 1, acc 2` declared with the default levels but an accolade
+  prefix `Akk. ` names its accolades `Akk. 1`, `Akk. 2`, is not equal to
+  the default table of the same rows, and its content-minted root ID
+  differs from the default table's (each the same on a fresh content
+  minter), while a given seed gives both the same ID.
+- (v) The tables of (i) and (ii) round-trip as §6 states (`to_rows()` a
+  fixpoint, re-expanding without warning).
+
+The loader reads a table of declared levels (`tests/loader/tabular/`, its
+README).
 
 ## Canonical choices of `to_rows()`
 

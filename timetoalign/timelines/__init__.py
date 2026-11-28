@@ -31,8 +31,10 @@ Package resources (the files a manifest names beside it):
 Structural components:
 - Region: Named TimeInterval (not a timeline itself)
 - MeasureMap: Immutable printed-order measure structure
-- SkeletonTable: The table of an edition's parts, pages, accolades and
-  measures, and the skeleton timeline it describes
+- SkeletonTable: The table of an edition's skeleton (by default its parts,
+  pages, accolades and measures) and the skeleton timeline it describes
+- SkeletonLevel: One level of a skeleton table; DEFAULT_LEVELS are part,
+  page, accolade and measure
 - MetricNode: One timespan in a packed metrical forest
 - Expansion: An attributed partition of a metric node
 - Reading: Provenance and vocabulary for one forest reading
@@ -113,7 +115,7 @@ from .flow import (
 from .groups import TimelineGroup
 from .manifest import Integrity, Resource
 from .regions import Region
-from .skeleton import SkeletonTable
+from .skeleton import DEFAULT_LEVELS, SkeletonLevel, SkeletonTable
 from .statements import LIBRARY_AGENT, MutableStatementsMixin, StatementsMixin
 from .structure import (
     Expansion,
@@ -174,6 +176,8 @@ __all__ = [
     "Region",
     "MeasureMap",
     "SkeletonTable",
+    "SkeletonLevel",
+    "DEFAULT_LEVELS",
     "MetricNode",
     "Expansion",
     "Reading",

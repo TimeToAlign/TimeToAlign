@@ -1,43 +1,63 @@
 """The skeleton of an edition: its parts, pages, accolades and measures.
 
 The skeleton is the logical structure of one page layout, independent of
-any scan of it: one timeline in the unit ``ordinals``, a nested segment
-line whose root is the edition, whose segments are its parts (files or
-volumes) when it has any, else its pages directly; a page's segments are
-its accolades, an accolade's its measures. Every page has length 1, each of
-its n accolades 1/n, each of an accolade's m measures 1/(n·m), so adding an
-accolade or a measure never moves anything above it: page 83, accolade 3,
-measure 13 (the third of its accolade's six) of an edition beginning at
-page 1 lies at 82 + 2/6 + 2/36. Works and movements are regions of the
-root, named by the user's piece identifiers.
+any scan of it: one timeline in the unit ``ordinals``, a nested segment line
+whose root is the edition and whose levels are, by default, its parts
+(files or volumes), pages, accolades and measures. Every page has length 1,
+each of its n accolades 1/n, each of an accolade's m measures 1/(n·m), so
+adding an accolade or a measure never moves anything above it: page 83,
+accolade 3, measure 13 (the third of its accolade's six) of an edition
+beginning at page 1 lies at 82 + 2/6 + 2/36. Works and movements are
+regions of the root, named by the user's piece identifiers.
 
 A person describes a skeleton in a table, a compressed measure map extended
-by page, accolade and piece: :class:`SkeletonTable`.
+by the levels above the measure and by piece: :class:`SkeletonTable`.
 
-The table
----------
+Levels
+------
 
-Columns, every one optional and in any order: ``part``, ``page``, ``acc``,
-``piece``, ``mn``, ``volta``, ``ts``, ``act_dur``, ``flow``. A cell arrives
-as a string (from a file) or a typed value; an empty string, a string of
+A :class:`SkeletonLevel` gives a level's name, the table column stating it,
+its kind, and the name prefix and ID key of its items. A table's levels, from
+the coarsest, are :data:`DEFAULT_LEVELS` unless it declares its own:
+``part`` (column ``part``, named), ``page`` (``page``, numbered, ``p. ``,
+``p``), ``accolade`` (``acc``, counted, ``acc. ``, ``a``) and ``measure``
+(``mn``, ``m. ``, ``m``). The kinds:
+
+- ``named``: a verbatim value written on the item's first row, each value
+  once in the item above; items concatenate, the numbering below continuing
+  across them. A table using a named level names one on its first row, and
+  a row beginning an item of a named level names one of every named level
+  used below it.
+- ``numbered``, the unit, exactly one level: every item has length 1; its
+  number is Arabic (``83``), Roman in either case (``XII``, ``xii``), or
+  either in brackets (``[125]``), a number the item does not print
+  (inferred; its label is ``125``). Numbers continue across the named
+  levels: a row beginning a named item without the unit's column begins at
+  the next number, and one writing a later number of the same numeral
+  system implies the numbers between. Such a row writing an earlier or
+  equal number, or one of another numeral system (Arabic, upper or lower
+  case Roman), restarts the numbering, so that front matter ``i`` …
+  ``xii`` written as a part of its own may be followed by ``1``; elsewhere
+  the numeral system does not change. An implied number continues the
+  numeral system and case of the one before it and is printed: brackets
+  are never implied.
+- ``counted``: an integer from 1, restarting in each item of the level
+  above; ``0`` states that the item above has none of this level (the row
+  then writes no finer column). The items of one item above share its
+  length equally.
+- ``measure``, the finest: the measure columns below.
+
+Levels are valid when their names and columns are unique, no column is
+``piece`` or a measure column but the measure level's ``mn``, exactly one
+is numbered, the named ones precede it, the counted ones follow it and a
+measure level, if any, is the last. A table's columns, every one optional
+and in any order, are its levels' columns with ``piece`` after the last
+level above the measure and the measure level's ``mn``, ``volta``, ``ts``,
+``act_dur``, ``flow`` (:meth:`SkeletonTable.columns_of`). A cell arrives as
+a string (from a file) or a typed value; an empty string, a string of
 blanks and None are not written. A column counts as present when at least
 one row writes it.
 
-- ``part``: the part a row begins, written on its first row; each part once.
-  A table with parts names one on its first row.
-- ``page``: the printed page number: Arabic (``83``), Roman in either case
-  (``XII``, ``xii``), or either in brackets (``[125]``), a number the page
-  does not print (inferred; its label is ``125``). Page numbers continue
-  across parts: a part's row without ``page`` begins at the next page, and
-  one writing a later page of the same numeral system implies the pages
-  between. A part's row writing an earlier or equal page, or a page of
-  another numeral system (Arabic, upper or lower case Roman), restarts the
-  numbering, so that front matter ``i`` … ``xii`` written as a part of its
-  own may be followed by ``1``; inside a part the numeral system does not
-  change. An implied page continues the numeral system and case of the
-  page before it and is printed: brackets are never implied.
-- ``acc``: the accolade, an integer from 1; ``0`` states a page without
-  accolades (the row holds no measure then).
 - ``piece``: any identifier, kept verbatim; each piece once.
 - ``mn``: the measure number, an integer from 0, also spelled ``16a`` or
   ``16.1``; the suffix is accepted and ignored, the meaning of a repeated
@@ -56,40 +76,42 @@ one row writes it.
   number after the D.C. or D.S. al Coda of its number), each word at most
   once per number. No number is number 1.
 
-The finest column present decides what a row is: ``part`` and ``page``
-only, a page; ``acc`` present, an accolade; any of ``mn``, ``volta``,
-``ts``, ``act_dur``, ``flow`` present, a measure. ``piece`` never changes
-it.
+The levels a table uses are the named levels whose column is present, the
+unit, the counted levels down to the finest whose column is present (a
+counted level above it that no row writes has one item in each item above)
+and, when a measure column is present, every counted level and the measure
+level. The finest level used decides what a row is (:attr:`SkeletonTable.
+level`); ``piece`` never changes it.
 
 Expansion
 ---------
 
 Rows are in reading order, numbered from 1 as given. A table in which every
-row writes ``page`` (and ``acc``, at accolade level or finer) is keyed: it
-is sorted by part (in order of first appearance; a row's part is the last
-one named before it as given), page number and accolade, stably, before it
-is expanded. A table neither in reading order nor keyed is refused, naming the
-first row out of order.
+row writes the unit's column and every used counted column (down to a
+``0``) is keyed: it is sorted, stably, by its named items (in order of first
+appearance; a row's are the last named before it as given), the unit's
+number and the counted numbers before it is expanded. A table neither in
+reading order nor keyed is refused, naming the first row out of order.
 
 1. An unwritten item is the default successor of the one before it: same
-   part, page, accolade, piece and time signature; measure number + 1;
-   actual length = nominal length; no repeat sign, no ending. At page level
-   an unwritten page is the next page; at accolade level an unwritten
-   accolade lies between two written ones of its page (a page row means
-   accolade 1).
+   items above, piece and time signature; measure number + 1; actual length
+   = nominal length; no repeat sign, no ending. A row without a column of
+   the finest level is the next item of that level; without a column of a
+   level above, it stays in the item before, unless an item above it
+   begins (then: the next unit, counted item 1).
 2. A written row states only what differs. A row without ``mn`` is the
    measure right after the row before it: number + 1, 1 at the start of a
    piece (and of the table), and for the first measure of an ending after
    the one before it, the number of the first measure of the first ending.
    A row whose ``mn`` lies beyond that implies the measures between, in the
-   accolade of the measure before them.
-3. The last accolade written on a page is its last accolade. Accolades
-   before the first written one of a page, and between written ones, are
-   implied: at accolade level as ordinary accolades, at measure level as
-   accolades without measures.
-4. A page implied between two written pages is, at accolade level or finer,
-   a page without accolades, and a ``UserWarning`` names it; at page level
-   it is an ordinary page.
+   items of the measure before them.
+3. The last counted item written in an item above is its last. Counted
+   items before the first written one of their item above, and between
+   written ones, are implied: at the finest level as ordinary items, above
+   it as items without items below.
+4. A unit implied between two written ones is an ordinary item at the
+   finest level; above it, it is an item without items below, and a
+   ``UserWarning`` names it.
 5. A piece runs from the item naming it to the item before the next one
    naming a piece, or to the end. Items before the first piece belong to
    none.
@@ -111,49 +133,60 @@ holds, and sorted in the order of the vocabulary above (start words first).
 The full row
 ------------
 
-:meth:`SkeletonTable.expand_rows` returns one dict per item at the table's
-level, in reading order:
+:meth:`SkeletonTable.expand_rows` returns one dict per item of the finest
+level, in reading order, and one per item without items below:
 
-- every level: ``part`` (str or None), ``page`` (the label, str),
-  ``page_inferred`` (bool), ``acc`` (int; ``0`` for a page without
-  accolades; None at page level) and ``piece`` (str or None);
-- measure level, in addition: ``mn`` (int), ``label`` (str), ``volta``
-  (int or None), ``ts`` (str or None), ``nominal`` (Fraction or None),
-  ``act_dur`` (Fraction or None) and ``flow`` (tuple of canonical words, the
-  implicit ``:|`` included). A page without accolades and an accolade
-  without measures are one row each, with ``mn``, ``label``, ``volta``,
-  ``ts``, ``nominal`` and ``act_dur`` None and ``flow`` empty.
+- one key per level above the measure, in level order: a named level's
+  value, the unit's label and ``<column>_inferred`` (bool), a counted
+  level's number (``0`` for the level an item has none of); None for a level
+  the table does not use or the row does not reach; then ``piece`` (str or
+  None). For the default levels: ``part``, ``page``, ``page_inferred``,
+  ``acc``, ``piece``.
+- with a measure level, in addition: ``mn`` (int), ``label`` (str),
+  ``volta`` (int or None), ``ts`` (str or None), ``nominal`` (Fraction or
+  None), ``act_dur`` (Fraction or None) and ``flow`` (tuple of canonical
+  words, the implicit ``:|`` included); an item without measures has
+  ``mn``, ``label``, ``volta``, ``ts``, ``nominal`` and ``act_dur`` None and
+  ``flow`` empty.
 
 The compressed form
 -------------------
 
 :meth:`SkeletonTable.to_rows` writes only the rows that cannot be predicted
-and on each only the cells that are not predicted:
+and on each only the cells that are not predicted. A row writes the named
+columns of the items beginning on it and the unit's and counted columns of
+the items whose first written row it is; a row of an item without items
+below writes ``0`` in the column of the level below when that is counted.
 
-- page level: a row for the first page, each page beginning a part or a
-  piece, each page whose number does not continue the one before (a new
-  numeral system, a part restarting it) and the page before it, each
-  inferred page and the last page; every row writes ``page``.
-- accolade level: a row for each page without accolades (``acc 0``), the
-  first and the last accolade of every page and each accolade where a
-  piece begins; the first row of a page writes ``page``; every row writes
-  ``acc``.
-- measure level: a row for each page without accolades, the first measure
-  of every accolade, the first and last measure of every piece (and of the
-  measures before the first piece), and every measure that is no default
-  successor (a split part, an ending, a new time signature, an actual
-  length other than the nominal, a flow word other than the implicit
-  ``:|``, a number other than the predicted one). The first row of a page
-  writes ``page``, a row beginning an accolade ``acc``, the first measure of
-  a piece ``ts``, as does every change of time signature. ``mn`` is written
-  unless the row directly follows the measure written before it with the
-  predicted number and begins neither an accolade nor a piece.
-- every level: ``part`` and ``piece`` where they begin; ``page`` in its
-  written form (``[125]`` for an inferred page).
+- unit finest: a row for the first unit, each unit beginning a named item
+  or a piece, each unit whose number does not continue the one before (a
+  new numeral system, a restart) and the unit before it, each inferred unit
+  and the last.
+- counted finest: a row for the first and the last item of every item
+  above, each item where a piece begins, every unit without items and
+  every other item without items that is the last of its item above or
+  begins a piece; every row writes the finest column.
+- measure finest: a row for every unit without items and every item
+  without items of a counted level above the one just above the measure
+  that is the last of its item above or begins a piece (an item just above
+  the measure without measures is implied); the first measure of every item
+  just above the measure, the first and last measure of every piece (and
+  of the measures before the first piece), and every measure that is no
+  default successor (a split part, an ending, a new time signature, an
+  actual length other than the nominal, a flow word other than the
+  implicit ``:|``, a number other than the predicted one). The first
+  measure of a piece writes ``ts``, as does every change of time signature.
+  ``mn`` is written unless the row directly follows the measure written
+  before it with the predicted number and begins neither an item just
+  above the measure nor a piece.
+- every level: ``piece`` where it begins; the unit in its written form
+  (``[125]`` for an inferred page).
 
-Values are typed: ``page``, ``part``, ``piece``, ``ts`` and ``flow`` strings
-(``flow`` the canonical words joined by ``,``), ``acc``, ``mn`` and ``volta``
-integers, ``act_dur`` a Fraction.
+Values are typed: the named and unit columns, ``piece``, ``ts`` and
+``flow`` strings (``flow`` the canonical words joined by ``,``), the counted
+columns, ``mn`` and ``volta`` integers, ``act_dur`` a Fraction. Where no
+counted level lies between the unit and the measure, a unit without
+measures (only ever implied) has no row, and re-expanding warns again.
 
 The timeline
 ------------
@@ -163,16 +196,18 @@ The timeline
 below it are segment lines; an item without (a page without accolades, an
 accolade without measures, a measure) is a plain timeline of its length,
 with no children. IDs: the root's is the table's
-:attr:`~SkeletonTable.timeline_id`, fixed when the table is built; a
-part's ``<root>_<k>`` (the
-k-th part, from 1), a page's ``<parent>_p<label>``, an accolade's
-``<page>_a<n>``, a measure's ``<accolade>_m<k>`` (its position in the
-accolade, from 1). Names: a part's is its value, a page's ``p. <label>``,
-an accolade's ``acc. <n>``, a measure's ``m. <label>``. An inferred page
-carries ``meta`` ``{"page_number": "inferred"}``. Pieces are regions of the
-root named by their identifiers. The regions' and flow-control elements'
-IDs are minted, in that order, from a fresh ``IdMinter`` seeded by the
-root's ID and the full rows: every build of a table gives the same IDs,
+:attr:`~SkeletonTable.timeline_id`, fixed when the table is built; an
+item's ``<parent>_<key><k>`` for a named level and the measure (k its
+position in its parent, from 1), ``<parent>_<key><label>`` for the unit and
+``<parent>_<key><n>`` for a counted level (by default ``<root>_<k>``,
+``<parent>_p<label>``, ``<page>_a<n>``, ``<accolade>_m<k>``). Names: a named
+item's is its value, the others' ``<prefix><label>`` or ``<prefix><n>``
+(``p. 83``, ``acc. 3``, ``m. 13``). An inferred unit carries ``meta``
+``{"<name>_number": "inferred"}`` (``page_number``). Pieces are regions of
+the root named by their identifiers. The regions' and flow-control
+elements' IDs are minted, in that order, from a fresh ``IdMinter`` seeded
+by the root's ID, the finest level's name, the full rows and, when they are
+not the defaults, the levels: every build of a table gives the same IDs,
 whatever was built before it (:meth:`SkeletonTable.create_measure_maps`
 included), and tables of other content or root never share one.
 
@@ -210,7 +245,7 @@ import re
 import sys
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
@@ -244,27 +279,230 @@ from .types import ContinuousLogicalTimeline, SegmentLine, SegmentLineMixin
 if TYPE_CHECKING:
     from .base import Timeline
 
-__all__ = ["SkeletonLevel", "SkeletonTable"]
 
-SkeletonLevel = Literal["page", "accolade", "measure"]
-"""What one row of a skeleton table is."""
+__all__ = ["DEFAULT_LEVELS", "SkeletonLevel", "SkeletonTable"]
 
-COLUMNS: tuple[str, ...] = (
-    "part",
-    "page",
-    "acc",
-    "piece",
-    "mn",
-    "volta",
-    "ts",
-    "act_dur",
-    "flow",
-)
-"""The columns of a skeleton table, in their written order."""
+LevelKind = Literal["named", "numbered", "counted", "measure"]
+"""How a level's column is read (module docstring, "Levels")."""
 
+_KINDS: tuple[LevelKind, ...] = ("named", "numbered", "counted", "measure")
 _MEASURE_COLUMNS = ("mn", "volta", "ts", "act_dur", "flow")
+_MEASURE_KEYS = ("mn", "label", "volta", "ts", "nominal", "act_dur", "flow")
 _UNIT = TimeUnit.ordinals
-_INFERRED_META = {"page_number": "inferred"}
+
+
+@dataclass(frozen=True)
+class SkeletonLevel:
+    """One level of a skeleton: its items, and the column a table states them in.
+
+    Attributes:
+        name: The level's name (``"page"``), in messages and in the ``meta``
+            key of an inferred unit (``page_number``).
+        column: The table column stating the level (``"acc"``); a measure
+            level's is ``mn``.
+        kind: How the column is read: ``named``, ``numbered``, ``counted``
+            or ``measure`` (module docstring, "Levels").
+        prefix: The name prefix of the level's items (``"p. "``); None for a
+            named level, whose items are named by their values.
+        key: The infix of the items' IDs (``"p"``; ``""`` gives
+            ``<parent>_<k>``).
+        plural: The name's plural, in messages; the name + ``s`` when None.
+
+    Raises:
+        ValueError: If the kind is none of the four, the name or column is
+            empty, a named level has a prefix or another none, or a
+            measure level's column is not ``mn``.
+
+    Examples:
+        >>> SkeletonLevel("line", "line", "counted", "l. ", "l").plural
+        'lines'
+    """
+
+    name: str
+    column: str
+    kind: LevelKind
+    prefix: str | None
+    key: str
+    plural: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in _KINDS:
+            raise ValueError(
+                f"Skeleton level {self.name!r}: kind {self.kind!r} is none of "
+                f"{', '.join(_KINDS)}"
+            )
+        if not self.name or not self.column:
+            raise ValueError(
+                f"Skeleton level {self.name!r}: a level has a name and a column"
+            )
+        if self.kind == "named" and self.prefix is not None:
+            raise ValueError(
+                f"Skeleton level {self.name!r}: a named level's items are named by "
+                "their values, so it takes no prefix"
+            )
+        if self.kind != "named" and self.prefix is None:
+            raise ValueError(
+                f"Skeleton level {self.name!r}: a {self.kind} level takes the prefix "
+                "of its items' names"
+            )
+        if self.kind == "measure" and self.column != "mn":
+            raise ValueError(
+                f"Skeleton level {self.name!r}: a measure level's column is mn, not "
+                f"{self.column!r}"
+            )
+        if self.plural is None:
+            object.__setattr__(self, "plural", f"{self.name}s")
+
+
+DEFAULT_LEVELS: tuple[SkeletonLevel, ...] = (
+    SkeletonLevel("part", "part", "named", None, ""),
+    SkeletonLevel("page", "page", "numbered", "p. ", "p"),
+    SkeletonLevel("accolade", "acc", "counted", "acc. ", "a"),
+    SkeletonLevel("measure", "mn", "measure", "m. ", "m"),
+)
+"""The levels of a table that declares none: part, page, accolade, measure."""
+
+
+def _check_levels(levels: Iterable[SkeletonLevel]) -> tuple[SkeletonLevel, ...]:
+    """Return *levels* as a tuple if they are valid (module docstring, "Levels").
+
+    Raises:
+        ValueError: Naming the first rule broken.
+    """
+    levels = tuple(levels)
+    names: set[str] = set()
+    columns: set[str] = set()
+    for level in levels:
+        if level.name in names:
+            raise ValueError(f"Skeleton levels: the name {level.name!r} is given twice")
+        names.add(level.name)
+    for level in levels:
+        if level.column in columns:
+            raise ValueError(
+                f"Skeleton levels: the column {level.column!r} is given twice"
+            )
+        columns.add(level.column)
+    for level in levels:
+        if level.column in ("piece", *_MEASURE_COLUMNS) and level.kind != "measure":
+            raise ValueError(
+                f"Skeleton levels: level {level.name!r} takes the column "
+                f"{level.column!r}, which is reserved: piece is no level's, and mn, "
+                "volta, ts, act_dur and flow are the measure level's"
+            )
+    numbered = [index for index, level in enumerate(levels) if level.kind == "numbered"]
+    if len(numbered) != 1:
+        raise ValueError(
+            "Skeleton levels: exactly one level is numbered (the unit), but "
+            f"{len(numbered)} are"
+        )
+    unit = levels[numbered[0]]
+    for index, level in enumerate(levels):
+        if level.kind == "named" and index > numbered[0]:
+            raise ValueError(
+                f"Skeleton levels: the named level {level.name!r} follows the "
+                f"numbered level {unit.name!r}; named levels lie above it"
+            )
+    for index, level in enumerate(levels):
+        if level.kind == "counted" and index < numbered[0]:
+            raise ValueError(
+                f"Skeleton levels: the counted level {level.name!r} precedes the "
+                f"numbered level {unit.name!r}; counted levels lie below it"
+            )
+    for index, level in enumerate(levels):
+        if level.kind == "measure" and index != len(levels) - 1:
+            raise ValueError(
+                f"Skeleton levels: the measure level {level.name!r} is not the last; "
+                "a measure level is the finest"
+            )
+    return levels
+
+
+def _columns(levels: Sequence[SkeletonLevel]) -> tuple[str, ...]:
+    """The columns of a table of valid *levels*, in their written order."""
+    above = tuple(level.column for level in levels if level.kind != "measure")
+    measure = any(level.kind == "measure" for level in levels)
+    return (*above, "piece", *(_MEASURE_COLUMNS if measure else ()))
+
+
+COLUMNS: tuple[str, ...] = _columns(DEFAULT_LEVELS)
+"""The columns of a table of the default levels, in their written order."""
+
+
+class _Levels:
+    """The levels a table declares and those it uses."""
+
+    def __init__(
+        self, declared: tuple[SkeletonLevel, ...], used: tuple[SkeletonLevel, ...]
+    ) -> None:
+        self.declared = declared
+        self.used = used
+        self.named = tuple(level for level in used if level.kind == "named")
+        self.unit = next(level for level in used if level.kind == "numbered")
+        self.counted = tuple(level for level in used if level.kind == "counted")
+        self.measure = next((level for level in used if level.kind == "measure"), None)
+        self.finest = used[-1]
+        self.u = len(self.named)  # the unit's index in used
+
+    @classmethod
+    def written(cls, declared: tuple[SkeletonLevel, ...], columns: set[str]) -> _Levels:
+        """The levels a table whose rows write *columns* uses."""
+        measure = tuple(
+            level
+            for level in declared
+            if level.kind == "measure" and columns & set(_MEASURE_COLUMNS)
+        )
+        counted = [level for level in declared if level.kind == "counted"]
+        if not measure:
+            written = [i for i, level in enumerate(counted) if level.column in columns]
+            counted = counted[: written[-1] + 1] if written else []
+        return cls(
+            declared,
+            (
+                *(
+                    level
+                    for level in declared
+                    if level.kind == "named" and level.column in columns
+                ),
+                next(level for level in declared if level.kind == "numbered"),
+                *counted,
+                *measure,
+            ),
+        )
+
+    @classmethod
+    def of_rows(
+        cls, declared: tuple[SkeletonLevel, ...], rows: Sequence[Mapping[str, Any]]
+    ) -> _Levels:
+        """The levels full rows use."""
+        return cls(
+            declared,
+            tuple(
+                level
+                for level in declared
+                if level.kind == "numbered"
+                or (level.kind == "measure" and bool(rows) and "mn" in rows[0])
+                or (
+                    level.kind in ("named", "counted")
+                    and any(row[level.column] is not None for row in rows)
+                )
+            ),
+        )
+
+    def above(self, index: int) -> SkeletonLevel:
+        """The level above the used level at *index*."""
+        return self.used[index - 1]
+
+    def seed_parts(self) -> tuple[object, ...]:
+        """What the levels add to a seed: nothing for the defaults."""
+        if self.declared == DEFAULT_LEVELS:
+            return ()
+        return (
+            [
+                [level.name, level.column, level.kind, level.prefix, level.key]
+                for level in self.declared
+            ],
+        )
+
 
 _PACKAGE = os.path.dirname(os.path.dirname(__file__)) + os.sep
 
@@ -490,21 +728,16 @@ def _page_number(text: str) -> _PageNumber | None:
 
 @dataclass(frozen=True)
 class _Cells:
-    """What one row writes, read."""
+    """What one row writes, read: its cells by column."""
 
     row: int
-    part: str | None = None
-    page: _PageNumber | None = None
-    acc: int | None = None
-    piece: str | None = None
-    mn: int | None = None
-    volta: int | None = None
-    ts: str | None = None
-    act_dur: Fraction | None = None
-    flow: tuple[_Word, ...] | None = None
+    values: Mapping[str, Any]
 
     def writes(self, column: str) -> bool:
-        return getattr(self, column) is not None
+        return column in self.values
+
+    def get(self, column: str) -> Any:
+        return self.values.get(column)
 
 
 def _blank(value: object) -> bool:
@@ -539,39 +772,44 @@ def _integer(value: object, row: int, column: str, minimum: int) -> int:
     return number
 
 
-def _read_cells(row: Mapping[str, Any], index: int) -> _Cells:
+def _read_cells(
+    row: Mapping[str, Any], index: int, levels: tuple[SkeletonLevel, ...]
+) -> _Cells:
     """Read the cells of one row.
 
     Raises:
         ValueError: If a key is no column, or a cell is malformed.
     """
-    unknown = [key for key in row if key not in COLUMNS]
+    columns = _columns(levels)
+    unknown = [key for key in row if key not in columns]
     if unknown:
         raise ValueError(
             f"Skeleton table row {index}: {unknown[0]!r} is no column of a skeleton "
-            f"table. Available columns: {list(COLUMNS)}"
+            f"table. Available columns: {list(columns)}"
         )
+    kinds = {level.column: level for level in levels if level.kind != "measure"}
     read: dict[str, Any] = {}
-    for column in COLUMNS:
+    for column in columns:
         value = row.get(column)
         if _blank(value):
             continue
-        if column in ("part", "piece"):
+        level = kinds.get(column)
+        if column == "piece" or (level is not None and level.kind == "named"):
             read[column] = _text(value, index, column)
-        elif column == "page":
+        elif level is not None and level.kind == "numbered":
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 read[column] = _PageNumber(value, "arabic")
                 continue
-            page = _page_number(value.strip()) if isinstance(value, str) else None
-            if page is None:
+            number = _page_number(value.strip()) if isinstance(value, str) else None
+            if number is None:
                 raise _refuse(
                     index,
                     column,
                     value,
-                    "a page number (Arabic or Roman, optionally in brackets)",
+                    f"a {level.name} number (Arabic or Roman, optionally in brackets)",
                 )
-            read[column] = page
-        elif column == "acc":
+            read[column] = number
+        elif level is not None:
             read[column] = _integer(value, index, column, 0)
         elif column == "mn":
             if isinstance(value, str) and (match := _MN_PATTERN.match(value.strip())):
@@ -590,7 +828,7 @@ def _read_cells(row: Mapping[str, Any], index: int) -> _Cells:
             read[column] = _quarters(value, index)
         else:
             read[column] = _parse_flow(_text(value, index, column), index)
-    return _Cells(row=index, **read)
+    return _Cells(row=index, values=read)
 
 
 def _quarters(value: object, row: int) -> Fraction:
@@ -646,47 +884,64 @@ def _read_label(label: str) -> tuple[int, int | None]:
 # region Expansion
 
 
-def _level_of(columns: set[str]) -> SkeletonLevel:
-    if columns & set(_MEASURE_COLUMNS):
-        return "measure"
-    if "acc" in columns:
-        return "accolade"
-    return "page"
-
-
-def _out_of_order(row: int, what: str, level: SkeletonLevel) -> ValueError:
-    keys = "page" if level == "page" else "page and acc"
+def _out_of_order(row: int, what: str, levels: _Levels) -> ValueError:
+    keys = [levels.unit.column, *(level.column for level in levels.counted)]
+    written = keys[0] if len(keys) == 1 else f"{', '.join(keys[:-1])} and {keys[-1]}"
     return ValueError(
         f"Skeleton table row {row} is out of reading order: {what}. A table not in "
-        f"reading order writes {keys} on every row and is then sorted"
+        f"reading order writes {written} on every row and is then sorted"
     )
 
 
-def _sorted_keyed(cells: list[_Cells]) -> list[_Cells]:
-    """Sort a keyed table by part, page and accolade, stably."""
-    parts: dict[str | None, int] = {}
-    keys: list[tuple[int, int, int]] = []
-    part: str | None = None
+def _keyed(cell: _Cells, levels: _Levels) -> bool:
+    """Whether a row writes the unit and every counted column down to a ``0``."""
+    if not cell.writes(levels.unit.column):
+        return False
+    for level in levels.counted:
+        if not cell.writes(level.column):
+            return False
+        if cell.get(level.column) == 0:
+            return True
+    return True
+
+
+def _sorted_keyed(cells: list[_Cells], levels: _Levels) -> list[_Cells]:
+    """Sort a keyed table by its named items, unit and counted numbers, stably."""
+    ranks: dict[tuple[int, tuple[object, ...]], int] = {}
+    named: list[object] = [None] * len(levels.named)
+    keys: list[tuple[int, ...]] = []
     for cell in cells:
-        if cell.part is not None:
-            part = cell.part
-        parts.setdefault(part, len(parts))
-        assert cell.page is not None
-        keys.append((parts[part], cell.page.value, cell.acc or 0))
+        for depth, level in enumerate(levels.named):
+            if cell.writes(level.column):
+                named[depth] = cell.get(level.column)
+        key = [
+            ranks.setdefault((depth, tuple(named[: depth + 1])), len(ranks))
+            for depth in range(len(named))
+        ]
+        key.append(cell.get(levels.unit.column).value)
+        for level in levels.counted:
+            key.append(cell.get(level.column))
+            if key[-1] == 0:
+                break
+        keys.append(tuple(key))
     order = sorted(range(len(cells)), key=lambda index: keys[index])
     return [cells[index] for index in order]
+
+
+def _capitalized(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 class _Expander:
     """Expand a table's rows, one at a time, into its items."""
 
-    def __init__(self, level: SkeletonLevel) -> None:
-        self.level: SkeletonLevel = level
+    def __init__(self, levels: _Levels) -> None:
+        self.levels = levels
         self.items: list[dict[str, Any]] = []
-        self.part: str | None = None
-        self.parts: set[str] = set()
-        self.page: _PageNumber | None = None
-        self.acc: int | None = None
+        self.named: list[str | None] = [None] * len(levels.named)
+        self.seen: dict[tuple[int, tuple[str | None, ...]], set[str]] = {}
+        self.unit: _PageNumber | None = None
+        self.counts: list[int | None] = [None] * len(levels.counted)
         self.piece: str | None = None
         self.pieces: set[str] = set()
         self.ts: str | None = None
@@ -694,25 +949,34 @@ class _Expander:
 
     # -- items --------------------------------------------------------------
 
-    def _item(self, *, acc: int | None, row: int | None) -> dict[str, Any]:
-        assert self.page is not None
-        item: dict[str, Any] = {
-            "part": self.part,
-            "page": self.page.label,
-            "page_inferred": self.page.inferred,
-            "acc": acc,
-            "piece": self.piece,
-        }
-        if self.level == "measure":
-            item.update(
-                mn=None,
-                label=None,
-                volta=None,
-                ts=None,
-                nominal=None,
-                act_dur=None,
-                flow=[],
-            )
+    def _item(self, row: int | None, stop: int | None = None) -> dict[str, Any]:
+        """An item at the current position; *stop* the used level it has none of."""
+        levels = self.levels
+        assert self.unit is not None
+        item: dict[str, Any] = {}
+        for level in levels.declared:
+            if level.kind == "named":
+                item[level.column] = (
+                    self.named[levels.named.index(level)]
+                    if level in levels.named
+                    else None
+                )
+            elif level.kind == "numbered":
+                item[level.column] = self.unit.label
+                item[f"{level.column}_inferred"] = self.unit.inferred
+            elif level.kind == "counted":
+                if level not in levels.counted:
+                    item[level.column] = None
+                    continue
+                position = levels.used.index(level)
+                item[level.column] = (
+                    self.counts[levels.counted.index(level)]
+                    if stop is None or position < stop
+                    else 0 if position == stop else None
+                )
+        item["piece"] = self.piece
+        if levels.measure is not None:
+            item.update(dict.fromkeys(_MEASURE_KEYS[:-1]), flow=[])
         item["_row"] = row
         return item
 
@@ -722,9 +986,12 @@ class _Expander:
         measure["flow"] = list(values.get("flow", []))
         return measure
 
-    def _empty_page(self, page: _PageNumber, row: int | None) -> None:
-        self.page = page
-        self.items.append(self._item(acc=0, row=row))
+    def _label(self, index: int) -> str:
+        """The label of the item above the counted level at *index*."""
+        if index == 0:
+            assert self.unit is not None
+            return self.unit.label
+        return str(self.counts[index - 1])
 
     # -- reading ------------------------------------------------------------
 
@@ -751,65 +1018,80 @@ class _Expander:
             first = item
         return first["mn"]
 
-    def add(self, cells: _Cells) -> None:
-        level = self.level
-        k = cells.row
-        if cells.part is not None:
-            if cells.part in self.parts:
+    def _check_named(self, cells: _Cells) -> bool:
+        """Check the named items a row begins; return whether it begins one."""
+        named = self.levels.named
+        begun = [i for i, level in enumerate(named) if cells.writes(level.column)]
+        if not begun:
+            return False
+        values = list(self.named[: begun[0]])
+        for depth in range(begun[0], len(named)):
+            level = named[depth]
+            if not cells.writes(level.column):
+                upper = named[begun[0]]
                 raise ValueError(
-                    f"Skeleton table row {k}, column part: part {cells.part!r} is "
-                    "written twice; a part is written once, on its first row"
+                    f"Skeleton table row {cells.row} begins {upper.name} "
+                    f"{cells.get(upper.column)!r} but names no {level.name}: a row "
+                    f"beginning a {upper.name} names its {level.name} too"
                 )
-            self.parts.add(cells.part)
-        if cells.piece is not None and cells.piece in self.pieces:
+            value = cells.get(level.column)
+            seen = self.seen.setdefault((depth, tuple(values)), set())
+            if value in seen:
+                raise ValueError(
+                    f"Skeleton table row {cells.row}, column {level.column}: "
+                    f"{level.name} {value!r} is written twice; a {level.name} is "
+                    "written once, on its first row"
+                )
+            seen.add(value)
+            values.append(value)
+        return True
+
+    def add(self, cells: _Cells) -> None:
+        levels = self.levels
+        k = cells.row
+        begins = self._check_named(cells)
+        piece = cells.get("piece")
+        if piece is not None and piece in self.pieces:
             raise ValueError(
-                f"Skeleton table row {k}, column piece: piece {cells.piece!r} is "
+                f"Skeleton table row {k}, column piece: piece {piece!r} is "
                 "written twice; a piece is written once, on its first item"
             )
-        measure_row = level == "measure" and cells.acc != 0
+        zero = any(cells.get(level.column) == 0 for level in levels.counted)
+        measure_row = levels.measure is not None and not zero
         previous = self.items[self.previous] if self.previous is not None else None
-        same_group = measure_row and previous is not None and cells.piece is None
-        ending_start = same_group and self._ending_start(cells.volta, previous or {})
-        if same_group and cells.mn is not None:
+        same_group = measure_row and previous is not None and piece is None
+        ending_start = same_group and self._ending_start(
+            cells.get("volta"), previous or {}
+        )
+        if same_group and cells.writes("mn"):
             assert previous is not None
             self._fill_measures(cells, previous, ending_start)
 
-        new_page = self._next_page(cells)
-        if cells.part is not None:
-            self.part = cells.part
-        if level == "page":
-            assert new_page is not None
-            self.page = new_page
+        new_unit = self._next_unit(cells, begins)
+        for depth, level in enumerate(levels.named):
+            if cells.writes(level.column):
+                self.named[depth:] = [
+                    cells.get(lower.column) for lower in levels.named[depth:]
+                ]
+                break
+        if levels.finest is levels.unit:
+            assert new_unit is not None
+            self.unit = new_unit
             self._begin_piece(cells)
-            self.items.append(self._item(acc=None, row=k))
+            self.items.append(self._item(k))
             return
-        if cells.acc == 0:
-            if new_page is None:
-                if self.acc == 0:
-                    raise _out_of_order(
-                        k,
-                        f"page {self.page.label if self.page else ''} is written twice",
-                        level,
-                    )
-                raise ValueError(
-                    f"Skeleton table row {k}, column acc: acc 0 states a page without "
-                    f"accolades, but page {self.page.label if self.page else ''} has "
-                    "accolades"
-                )
-            written = [c for c in _MEASURE_COLUMNS if cells.writes(c)]
-            if written:
-                raise ValueError(
-                    f"Skeleton table row {k}: a page without accolades (acc 0) holds "
-                    f"no measure, but the row writes {written[0]}"
-                )
-            self._begin_piece(cells)
-            self._empty_page(new_page, k)
-            self.acc = 0
-            return
-        accolade = self._next_accolade(cells, new_page)
+        begun = new_unit is not None
+        if new_unit is not None:
+            self.unit = new_unit
+        for index, level in enumerate(levels.counted):
+            value = cells.get(level.column)
+            if value == 0:
+                self._without(cells, index, begun)
+                return
+            begun = self._next_count(cells, index, value, begun)
         self._begin_piece(cells)
-        if level == "accolade":
-            self.items.append(self._item(acc=accolade, row=k))
+        if levels.measure is None:
+            self.items.append(self._item(k))
             return
         self._add_measure(cells, previous if same_group else None, ending_start)
 
@@ -817,27 +1099,24 @@ class _Expander:
         self, cells: _Cells, previous: Mapping[str, Any], ending_start: bool
     ) -> None:
         """Insert the measures a written number implies after the measure before it."""
-        assert cells.mn is not None and self.previous is not None
+        mn, volta = cells.get("mn"), cells.get("volta")
+        assert mn is not None and self.previous is not None
         k = cells.row
-        if cells.mn < previous["mn"] and not ending_start:
+        if mn < previous["mn"] and not ending_start:
             raise _out_of_order(
                 k,
-                f"measure {cells.mn} follows measure {previous['label']} of piece "
+                f"measure {mn} follows measure {previous['label']} of piece "
                 f"{previous['piece']!r}",
-                self.level,
+                self.levels,
             )
-        if (
-            cells.mn == previous["mn"]
-            and cells.volta != previous["volta"]
-            and not ending_start
-        ):
+        if mn == previous["mn"] and volta != previous["volta"] and not ending_start:
             raise _out_of_order(
                 k,
-                f"measure {cells.mn} in ending {cells.volta} follows measure "
+                f"measure {mn} in ending {volta} follows measure "
                 f"{previous['mn']} in ending {previous['volta']}",
-                self.level,
+                self.levels,
             )
-        missing = range(previous["mn"] + 1, cells.mn)
+        missing = range(previous["mn"] + 1, mn)
         implied = [
             self._measure(
                 previous,
@@ -853,103 +1132,168 @@ class _Expander:
         self.items[position:position] = implied
         self.previous += len(implied)
 
-    def _next_page(self, cells: _Cells) -> _PageNumber | None:
-        """Return the page the row begins, None if it stays on the page; add implied pages."""
-        level = self.level
-        current = self.page
-        page = cells.page
+    def _next_unit(self, cells: _Cells, begins: bool) -> _PageNumber | None:
+        """Return the unit the row begins, None if it stays in it; add implied units.
+
+        *begins* says whether the row begins a named item.
+        """
+        levels = self.levels
+        unit = levels.unit
+        finest = levels.finest is unit
+        current = self.unit
+        page: _PageNumber | None = cells.get(unit.column)
         if page is not None:
             if current is None:
                 return page
-            if cells.part is not None and (
+            if begins and (
                 page.system != current.system or page.value <= current.value
             ):
                 return page
             if page.system != current.system:
+                named = [level for level in levels.declared if level.kind == "named"]
+                hint = (
+                    f"write the new numbering as a {named[-1].name} of its own"
+                    if named
+                    else "only a named level restarts the numbering"
+                )
                 raise ValueError(
-                    f"Skeleton table row {cells.row}, column page: page "
-                    f"{page.written} follows page {current.written} in another "
-                    "numeral system; write the new numbering as a part of its own"
+                    f"Skeleton table row {cells.row}, column {unit.column}: "
+                    f"{unit.name} {page.written} follows {unit.name} {current.written} "
+                    f"in another numeral system; {hint}"
                 )
             if page.value < current.value:
                 raise _out_of_order(
-                    cells.row, f"page {page.label} follows page {current.label}", level
+                    cells.row,
+                    f"{unit.name} {page.label} follows {unit.name} {current.label}",
+                    levels,
                 )
             if page.value == current.value:
-                if level == "page":
+                if finest:
                     raise _out_of_order(
-                        cells.row, f"page {page.label} is written twice", level
+                        cells.row, f"{unit.name} {page.label} is written twice", levels
                     )
                 return None
+            below = None if finest else levels.used[levels.u + 1]
             for value in range(current.value + 1, page.value):
-                implied = _PageNumber(value, current.system)
-                if level == "page":
-                    self.page = implied
-                    self.items.append(self._item(acc=None, row=None))
+                self.unit = _PageNumber(value, current.system)
+                if below is None:
+                    self.items.append(self._item(None))
                     continue
                 _warn(
-                    f"Page {implied.label} is not written: it lies between pages "
-                    f"{current.label} and {page.label}, and is expanded as a page "
-                    "without accolades"
+                    f"{_capitalized(unit.name)} {self.unit.label} is not written: it "
+                    f"lies between {unit.plural} {current.label} and {page.label}, and "
+                    f"is expanded as a {unit.name} without {below.plural}"
                 )
-                self._empty_page(implied, None)
-                self.acc = 0
+                self._without_items(levels.u + 1, None)
             return page
         if current is None:
             return _PageNumber(1, "arabic")
-        if cells.part is not None or level == "page":
+        if begins or finest:
             return current.following()
         return None
 
-    def _next_accolade(self, cells: _Cells, new_page: _PageNumber | None) -> int:
-        """Return the accolade the row lies in; add the accolades it implies."""
-        level = self.level
+    def _without_items(self, stop: int, row: int | None) -> None:
+        """Add an item without items of the used level at *stop*."""
+        first = stop - self.levels.u - 1  # the counted index of that level
+        if 0 <= first < len(self.counts):
+            self.counts[first:] = [0] + [None] * (len(self.counts) - first - 1)
+        self.items.append(self._item(row, stop))
+
+    def _without(self, cells: _Cells, index: int, begun: bool) -> None:
+        """Read a row writing ``0`` for the counted level at *index*."""
+        levels = self.levels
+        level = levels.counted[index]
+        position = levels.u + 1 + index
+        parent = levels.above(position)
         k = cells.row
-        if new_page is not None:
-            self.page = new_page
-            accolade = cells.acc or 1
-            start = 1
-        else:
-            assert self.page is not None and self.acc is not None
-            if self.acc == 0:
-                raise ValueError(
-                    f"Skeleton table row {k}: page {self.page.label} is a page without "
-                    "accolades (acc 0), and the row lies on it"
+        if not begun:
+            if self.counts[index] == 0:
+                raise _out_of_order(
+                    k, f"{parent.name} {self._label(index)} is written twice", levels
                 )
-            if cells.acc is None:
-                accolade = self.acc + 1 if level == "accolade" else self.acc
+            raise ValueError(
+                f"Skeleton table row {k}, column {level.column}: {level.column} 0 "
+                f"states a {parent.name} without {level.plural}, but {parent.name} "
+                f"{self._label(index)} has {level.plural}"
+            )
+        after = index + 1
+        lower_levels = levels.counted[after:]
+        owners = {lower.column: lower.name for lower in lower_levels}
+        if levels.measure is not None:
+            owners.update(dict.fromkeys(_MEASURE_COLUMNS, levels.measure.name))
+        written = [column for column in owners if cells.writes(column)]
+        if written:
+            raise ValueError(
+                f"Skeleton table row {k}: a {parent.name} without {level.plural} "
+                f"({level.column} 0) holds no {owners[written[0]]}, but the row writes "
+                f"{written[0]}"
+            )
+        self._begin_piece(cells)
+        self._without_items(position, k)
+
+    def _next_count(
+        self, cells: _Cells, index: int, value: int | None, begun: bool
+    ) -> bool:
+        """Place the row in the counted level at *index*; add the items it implies.
+
+        Returns:
+            Whether the row begins an item of the level.
+        """
+        levels = self.levels
+        level = levels.counted[index]
+        position = levels.u + 1 + index
+        parent = levels.above(position)
+        finest = level is levels.finest
+        k = cells.row
+        current = self.counts[index]
+        if begun:
+            number, start = value or 1, 1
+        else:
+            assert current is not None
+            if current == 0:
+                raise ValueError(
+                    f"Skeleton table row {k}: {parent.name} {self._label(index)} is a "
+                    f"{parent.name} without {level.plural} ({level.column} 0), and the "
+                    "row lies on it"
+                )
+            if value is None:
+                number = current + 1 if finest else current
             else:
-                accolade = cells.acc
-                if accolade < self.acc or (
-                    accolade == self.acc and level == "accolade"
-                ):
+                number = value
+                if number < current or (number == current and finest):
                     raise _out_of_order(
                         k,
-                        f"accolade {accolade} of page {self.page.label} follows "
-                        f"accolade {self.acc}",
-                        level,
+                        f"{level.name} {number} of {parent.name} {self._label(index)} "
+                        f"follows {level.name} {current}",
+                        levels,
                     )
-            start = self.acc + 1
-        for implied in range(start, accolade):
-            self.items.append(self._item(acc=implied, row=None))
-        self.acc = accolade
-        return accolade
+            start = current + 1
+        for implied in range(start, number):
+            self.counts[index] = implied
+            if finest:
+                self.items.append(self._item(None))
+            else:
+                self._without_items(position + 1, None)
+        self.counts[index] = number
+        return begun or number != current
 
     def _begin_piece(self, cells: _Cells) -> None:
-        if cells.piece is not None:
-            self.piece = cells.piece
-            self.pieces.add(cells.piece)
+        piece = cells.get("piece")
+        if piece is not None:
+            self.piece = piece
+            self.pieces.add(piece)
 
     def _add_measure(
         self, cells: _Cells, previous: Mapping[str, Any] | None, ending_start: bool
     ) -> None:
-        if cells.mn is not None:
-            number = cells.mn
+        volta = cells.get("volta")
+        if cells.writes("mn"):
+            number = cells.get("mn")
         elif previous is None:
             number = 1
         elif ending_start:
-            assert cells.volta is not None
-            number = self._first_of_endings(cells.volta)
+            assert volta is not None
+            number = self._first_of_endings(volta)
         else:
             number = previous["mn"] + 1
         if ending_start:
@@ -957,17 +1301,18 @@ class _Expander:
             closing = self.items[self.previous]["flow"]
             if (":|", 1) not in closing:
                 closing.append((":|", 1))
-        if cells.ts is not None:
-            self.ts = cells.ts
+        if cells.writes("ts"):
+            self.ts = cells.get("ts")
         nominal = _nominal(self.ts)
-        item = self._item(acc=self.acc, row=cells.row)
+        act_dur = cells.get("act_dur")
+        item = self._item(cells.row)
         item.update(
             mn=number,
-            volta=cells.volta,
+            volta=volta,
             ts=self.ts,
             nominal=nominal,
-            act_dur=cells.act_dur if cells.act_dur is not None else nominal,
-            flow=list(cells.flow or ()),
+            act_dur=act_dur if act_dur is not None else nominal,
+            flow=list(cells.get("flow") or ()),
         )
         self.items.append(item)
         self.previous = len(self.items) - 1
@@ -1157,47 +1502,47 @@ def _canonical_flow(items: Sequence[dict[str, Any]]) -> None:
             measure["flow"] = sorted(set(words), key=_word_order)
 
 
-def _public(
-    items: Iterable[dict[str, Any]], level: SkeletonLevel
-) -> list[dict[str, Any]]:
+def _public(items: Iterable[dict[str, Any]], levels: _Levels) -> list[dict[str, Any]]:
     """The full rows of *items*: internal keys dropped, flow as canonical words."""
     rows = []
     for item in items:
         row = {key: value for key, value in item.items() if not key.startswith("_")}
-        if level == "measure":
+        if levels.measure is not None:
             row["flow"] = tuple(_word_text(word) for word in row["flow"])
         rows.append(row)
     return rows
 
 
 def _expand(
-    rows: Iterable[Mapping[str, Any]],
-) -> tuple[SkeletonLevel, list[dict[str, Any]]]:
-    cells = [_read_cells(row, index) for index, row in enumerate(rows, start=1)]
-    written = {column for cell in cells for column in COLUMNS if cell.writes(column)}
-    level = _level_of(written)
-    if not cells:
-        return level, []
-    if "part" in written and cells[0].part is None:
-        first = next(cell for cell in cells if cell.part is not None)
-        raise ValueError(
-            f"Skeleton table row 1 names no part, but row {first.row} names part "
-            f"{first.part!r}: a table with parts names one on its first row"
-        )
-    keyed = all(
-        cell.page is not None and (level == "page" or cell.acc is not None)
-        for cell in cells
+    rows: Iterable[Mapping[str, Any]], declared: Iterable[SkeletonLevel]
+) -> tuple[_Levels, list[dict[str, Any]]]:
+    checked = _check_levels(declared)
+    cells = [
+        _read_cells(row, index, checked) for index, row in enumerate(rows, start=1)
+    ]
+    levels = _Levels.written(
+        checked, {column for cell in cells for column in cell.values}
     )
-    if keyed:
-        cells = _sorted_keyed(cells)
-    expander = _Expander(level)
+    if not cells:
+        return levels, []
+    for level in levels.named:
+        if not cells[0].writes(level.column):
+            first = next(cell for cell in cells if cell.writes(level.column))
+            raise ValueError(
+                f"Skeleton table row 1 names no {level.name}, but row {first.row} "
+                f"names {level.name} {first.get(level.column)!r}: a table with "
+                f"{level.plural} names one on its first row"
+            )
+    if all(_keyed(cell, levels) for cell in cells):
+        cells = _sorted_keyed(cells, levels)
+    expander = _Expander(levels)
     for cell in cells:
         expander.add(cell)
     items = expander.items
-    if level == "measure":
+    if levels.measure is not None:
         _label_measures(items)
         _canonical_flow(items)
-    return level, items
+    return levels, items
 
 
 # endregion
@@ -1205,75 +1550,141 @@ def _expand(
 # region Compression
 
 
-def _written_page(row: Mapping[str, Any]) -> str:
-    return f"[{row['page']}]" if row["page_inferred"] else row["page"]
+def _written_unit(row: Mapping[str, Any], unit: SkeletonLevel) -> str:
+    label = row[unit.column]
+    return f"[{label}]" if row[f"{unit.column}_inferred"] else label
 
 
-def _page_key(row: Mapping[str, Any]) -> tuple[object, ...]:
-    return (row["part"], row["page"])
+def _paths(
+    rows: Sequence[Mapping[str, Any]], levels: _Levels
+) -> list[tuple[object, ...]]:
+    """Each row's item address: one key per used level the row reaches.
+
+    A row of an item without items below it stops at that item.
+    """
+    paths: list[tuple[object, ...]] = []
+    for index, row in enumerate(rows):
+        path: list[object] = []
+        for level in levels.used:
+            if level.kind == "measure":
+                if row["mn"] is None:
+                    break
+                path.append(index)
+                continue
+            value = row[level.column]
+            if level.kind == "counted" and not value:
+                break
+            path.append(value)
+        paths.append(tuple(path))
+    return paths
 
 
-def _continues(previous: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
-    """Whether *row*'s page number is the one after *previous*'s."""
-    before = _page_number(previous["page"])
-    after = _page_number(row["page"])
+class _Writer:
+    """The cells of the levels above the finest a compressed row writes."""
+
+    def __init__(self, rows: Sequence[Mapping[str, Any]], levels: _Levels) -> None:
+        self.rows = rows
+        self.levels = levels
+        self.paths = _paths(rows, levels)
+        self.written: set[tuple[object, ...]] = set()
+
+    def begins(self, index: int, depth: int) -> bool:
+        """Whether the row begins an item of the used level at *depth*."""
+        paths = self.paths
+        return index == 0 or paths[index - 1][: depth + 1] != paths[index][: depth + 1]
+
+    def last(self, index: int, depth: int) -> bool:
+        """Whether the row's item at *depth* is the last of its item above."""
+        paths = self.paths
+        return (
+            index + 1 == len(paths) or paths[index + 1][:depth] != paths[index][:depth]
+        )
+
+    def head(self, index: int, upto: int) -> dict[str, Any]:
+        """The cells of the items above *upto* whose first written row this is."""
+        row, path = self.rows[index], self.paths[index]
+        out: dict[str, Any] = {}
+        for depth in range(min(upto, len(path))):
+            node = path[: depth + 1]
+            if node in self.written:
+                continue
+            self.written.add(node)
+            level = self.levels.used[depth]
+            out[level.column] = (
+                _written_unit(row, level)
+                if level.kind == "numbered"
+                else row[level.column]
+            )
+        return out
+
+
+def _piece_begins(rows: Sequence[Mapping[str, Any]], index: int) -> bool:
+    row = rows[index]
+    return row["piece"] is not None and (
+        index == 0 or row["piece"] != rows[index - 1]["piece"]
+    )
+
+
+def _continues(
+    previous: Mapping[str, Any], row: Mapping[str, Any], unit: SkeletonLevel
+) -> bool:
+    """Whether *row*'s unit number is the one after *previous*'s."""
+    before = _page_number(previous[unit.column])
+    after = _page_number(row[unit.column])
     assert before is not None and after is not None
     return after.system == before.system and after.value == before.value + 1
 
 
-def _compress_pages(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _compress_units(
+    rows: Sequence[Mapping[str, Any]], levels: _Levels
+) -> list[dict[str, Any]]:
+    unit = levels.unit
+    writer = _Writer(rows, levels)
     written: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         previous = rows[index - 1] if index else None
-        part = previous is None or row["part"] != previous["part"]
-        piece = row["piece"] is not None and (
-            previous is None or row["piece"] != previous["piece"]
-        )
+        piece = _piece_begins(rows, index)
         if not (
             previous is None
-            or part
+            or any(writer.begins(index, depth) for depth in range(levels.u))
             or piece
-            or row["page_inferred"]
+            or row[f"{unit.column}_inferred"]
             or index == len(rows) - 1
-            or not _continues(previous, row)
-            or not _continues(row, rows[index + 1])
+            or not _continues(previous, row, unit)
+            or not _continues(row, rows[index + 1], unit)
         ):
             continue
-        out: dict[str, Any] = {}
-        if part and row["part"] is not None:
-            out["part"] = row["part"]
-        out["page"] = _written_page(row)
+        out = writer.head(index, levels.u + 1)
         if piece:
             out["piece"] = row["piece"]
         written.append(out)
     return written
 
 
-def _compress_accolades(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _compress_counted(
+    rows: Sequence[Mapping[str, Any]], levels: _Levels
+) -> list[dict[str, Any]]:
+    finest = len(levels.used) - 1
+    writer = _Writer(rows, levels)
     written: list[dict[str, Any]] = []
-    last_of_page = {_page_key(row): index for index, row in enumerate(rows)}
-    page_written: set[tuple[object, ...]] = set()
     for index, row in enumerate(rows):
-        previous = rows[index - 1] if index else None
-        piece = row["piece"] is not None and (
-            previous is None or row["piece"] != previous["piece"]
-        )
-        part = row["part"] is not None and (
-            previous is None or row["part"] != previous["part"]
-        )
-        key = _page_key(row)
-        first = previous is None or _page_key(previous) != key
-        if not (
-            row["acc"] == 0 or first or piece or part or last_of_page[key] == index
-        ):
-            continue
-        out: dict[str, Any] = {}
-        if part:
-            out["part"] = row["part"]
-        if key not in page_written:
-            out["page"] = _written_page(row)
-            page_written.add(key)
-        out["acc"] = row["acc"]
+        piece = _piece_begins(rows, index)
+        depth = len(writer.paths[index])
+        if depth <= finest:  # an item without items below
+            if not (depth - 1 == levels.u or writer.last(index, depth - 1) or piece):
+                continue
+            out = writer.head(index, depth)
+            out[levels.used[depth].column] = 0
+        else:
+            if not (
+                writer.begins(index, finest - 1)
+                or writer.last(index, finest)
+                or piece
+                or any(writer.begins(index, d) for d in range(levels.u))
+            ):
+                continue
+            out = writer.head(index, finest)
+            out[levels.finest.column] = row[levels.finest.column]
         if piece:
             out["piece"] = row["piece"]
         written.append(out)
@@ -1297,8 +1708,13 @@ def _predicted_number(
     return previous["mn"] + 1
 
 
-def _compress_measures(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    measures = [index for index, row in enumerate(rows) if row["mn"] is not None]
+def _compress_measures(
+    rows: Sequence[Mapping[str, Any]], levels: _Levels
+) -> list[dict[str, Any]]:
+    finest = len(levels.used) - 1
+    writer = _Writer(rows, levels)
+    paths = writer.paths
+    measures = [index for index, path in enumerate(paths) if len(path) > finest]
     last_in_group: set[int] = set()
     first_in_group: set[int] = set()
     for position, index in enumerate(measures):
@@ -1310,35 +1726,26 @@ def _compress_measures(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
             last_in_group.add(index)
 
     written: list[dict[str, Any]] = []
-    page_written: set[tuple[object, ...]] = set()
     previous_measure: Mapping[str, Any] | None = None
     previous_written: int | None = None  # index of the row last written
     previous_accolade: tuple[object, ...] | None = None
     ending_first: int = 0
     for index, row in enumerate(rows):
-        previous = rows[index - 1] if index else None
-        part = row["part"] is not None and (
-            previous is None or row["part"] != previous["part"]
-        )
-        piece = row["piece"] is not None and (
-            previous is None or row["piece"] != previous["piece"]
-        )
-        key = _page_key(row)
-        if row["acc"] == 0:
-            out: dict[str, Any] = {}
-            if part:
-                out["part"] = row["part"]
-            out["page"] = _written_page(row)
-            page_written.add(key)
-            out["acc"] = 0
+        piece = _piece_begins(rows, index)
+        depth = len(paths[index])
+        if depth <= finest:  # an item without items below
+            if depth == finest:  # without measures: implied before a later item
+                continue
+            if not (depth - 1 == levels.u or writer.last(index, depth - 1) or piece):
+                continue
+            out = writer.head(index, depth)
+            out[levels.used[depth].column] = 0
             if piece:
                 out["piece"] = row["piece"]
             written.append(out)
             previous_written = index
             continue
-        if row["mn"] is None:
-            continue
-        accolade = (row["part"], row["page"], row["acc"])
+        accolade = paths[index][:finest]
         begins_accolade = accolade != previous_accolade
         previous_accolade = accolade
         in_group = (
@@ -1367,7 +1774,7 @@ def _compress_measures(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
             begins_accolade
             or index in first_in_group
             or index in last_in_group
-            or part
+            or any(writer.begins(index, d) for d in range(levels.u))
             or piece
             or ts_change
             or row["volta"] is not None
@@ -1379,19 +1786,12 @@ def _compress_measures(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
         previous_measure = row
         if not must:
             continue
-        out = {}
-        if part:
-            out["part"] = row["part"]
-        if key not in page_written:
-            out["page"] = _written_page(row)
-            page_written.add(key)
-        if begins_accolade:
-            out["acc"] = row["acc"]
+        out = writer.head(index, finest)
         if piece:
             out["piece"] = row["piece"]
         follows = (
             previous_written is not None
-            and previous_written == _previous_measure(rows, index)
+            and previous_written == _previous_measure(paths, index, finest)
         )
         if not (
             follows and row["mn"] == predicted and not begins_accolade and not piece
@@ -1410,11 +1810,12 @@ def _compress_measures(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     return written
 
 
-def _previous_measure(rows: Sequence[Mapping[str, Any]], index: int) -> int | None:
+def _previous_measure(
+    paths: Sequence[tuple[object, ...]], index: int, finest: int
+) -> int | None:
+    """The measure before *index*, or the item without items written between."""
     for before in range(index - 1, -1, -1):
-        if rows[before]["mn"] is not None:
-            return before
-        if rows[before]["acc"] == 0:
+        if len(paths[before]) > finest or len(paths[before]) < finest:
             return before
     return None
 
@@ -1442,43 +1843,96 @@ def _implicit_repeat(
 
 
 @dataclass
+class _Node:
+    """One item of a skeleton: its level, place, ID, name and items."""
+
+    level: SkeletonLevel | None  # None for the root
+    first: int  # the index of its first row
+    children: list[_Node] = field(default_factory=lambda: [])
+    start: Fraction = Fraction(0)
+    length: Fraction = Fraction(0)
+    id: str = ""
+    name: str | None = None
+
+
+@dataclass
 class _Layout:
     """Where every item of a table lies on the skeleton, and its ID."""
 
+    root: _Node
     starts: list[Fraction]
     lengths: list[Fraction]
     ids: list[str]
     length: Fraction
 
 
-def _parts_and_pages(
-    rows: Sequence[Mapping[str, Any]],
-) -> list[tuple[str | None, list[list[int]]]]:
-    """Group item indices by part, then by page."""
-    parts: list[tuple[str | None, list[list[int]]]] = []
-    page: tuple[object, ...] | None = None
-    for index, row in enumerate(rows):
-        if not parts or row["part"] != parts[-1][0]:
-            parts.append((row["part"], []))
-            page = None
-        key = _page_key(row)
-        if key != page:
-            parts[-1][1].append([])
-            page = key
-        parts[-1][1][-1].append(index)
-    return parts
+def _units(node: _Node) -> int:
+    """The number of units in a named item (or the root)."""
+    return sum(
+        (
+            1
+            if child.level is not None and child.level.kind == "numbered"
+            else _units(child)
+        )
+        for child in node.children
+    )
 
 
-def _accolades(rows: Sequence[Mapping[str, Any]], page: list[int]) -> list[list[int]]:
-    """Group the item indices of one page by accolade; [] for a page without any."""
-    accolades: list[list[int]] = []
-    for index in page:
-        if rows[index]["acc"] == 0:
-            return []
-        if not accolades or rows[accolades[-1][0]]["acc"] != rows[index]["acc"]:
-            accolades.append([])
-        accolades[-1].append(index)
-    return accolades
+def _layout(
+    rows: Sequence[Mapping[str, Any]], levels: _Levels, root_id: str
+) -> _Layout:
+    """Lay a table's items out: the units one after another, each 1 long, and
+    every counted item and measure an equal share of its item above."""
+    paths = _paths(rows, levels)
+    root = _Node(None, 0, id=root_id)
+    deepest: list[_Node] = []
+    for index, path in enumerate(paths):
+        node = root
+        for depth in range(len(path)):
+            if index and paths[index - 1][: depth + 1] == path[: depth + 1]:
+                node = node.children[-1]
+            else:
+                child = _Node(levels.used[depth], index)
+                node.children.append(child)
+                node = child
+        deepest.append(node)
+
+    def place(node: _Node) -> None:
+        position = node.start
+        n = len(node.children)
+        for k, child in enumerate(node.children, start=1):
+            level = child.level
+            assert level is not None
+            row = rows[child.first]
+            if level.kind in ("named", "numbered"):
+                child.start = position
+                child.length = Fraction(_units(child) if level.kind == "named" else 1)
+                position += child.length
+            else:
+                child.length = node.length / n
+                child.start = node.start + (k - 1) * child.length
+            if level.kind == "named":
+                suffix, child.name = str(k), row[level.column]
+            elif level.kind == "numbered":
+                suffix = row[level.column]
+                child.name = f"{level.prefix}{suffix}"
+            elif level.kind == "counted":
+                suffix = str(row[level.column])
+                child.name = f"{level.prefix}{suffix}"
+            else:
+                suffix, child.name = str(k), f"{level.prefix}{row['label']}"
+            child.id = f"{node.id}_{level.key}{suffix}"
+            place(child)
+
+    root.length = Fraction(_units(root))
+    place(root)
+    return _Layout(
+        root,
+        [node.start for node in deepest],
+        [node.length for node in deepest],
+        [node.id for node in deepest],
+        root.length,
+    )
 
 
 def _coordinate(value: Fraction) -> Coordinate:
@@ -1492,11 +1946,11 @@ class SkeletonTable:
     """The table of an edition's skeleton: parts, pages, accolades, measures.
 
     An immutable expansion of a compressed table; the module docstring
-    defines the columns, the rules, the full rows and the compressed form.
-    Build one with :meth:`from_rows`, :meth:`from_timeline` or
-    :class:`~timetoalign.loader.tabular.SkeletonTableLoader`. Two tables are
-    equal when their levels and full rows are; the
-    :attr:`timeline_id` takes no part.
+    defines the levels, the columns, the rules, the full rows and the
+    compressed form. Build one with :meth:`from_rows`, :meth:`from_timeline`
+    or :class:`~timetoalign.loader.tabular.SkeletonTableLoader`. Two tables
+    are equal when their levels and full rows are; the :attr:`timeline_id`
+    takes no part.
 
     Examples:
         >>> table = SkeletonTable.from_rows(
@@ -1514,36 +1968,77 @@ class SkeletonTable:
         >>> skeleton = table.create_timeline()
         >>> skeleton.length
         Coordinate(Fraction(1, 1), ordinals)
+
+        A table of its own levels, pages and their lines:
+
+        >>> lines = (
+        ...     SkeletonLevel("page", "page", "numbered", "p. ", "p"),
+        ...     SkeletonLevel("line", "line", "counted", "l. ", "l"),
+        ... )
+        >>> SkeletonTable.columns_of(lines)
+        ('page', 'line', 'piece')
+        >>> table = SkeletonTable.from_rows(
+        ...     [{"page": "1", "line": "4"}], levels=lines, timeline_id="poem"
+        ... )
+        >>> table.level, [row["line"] for row in table.expand()]
+        ('line', [1, 2, 3, 4])
     """
 
     @classmethod
-    def expand_rows(cls, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    def columns_of(
+        cls, levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS
+    ) -> tuple[str, ...]:
+        """Return the columns of a table of *levels*, in their written order.
+
+        Args:
+            levels: The levels, from the coarsest.
+
+        Returns:
+            The levels' columns, ``piece`` after the last level above the
+            measure, then the measure columns if there is a measure level.
+
+        Raises:
+            ValueError: If the levels are not valid (module docstring).
+        """
+        return _columns(_check_levels(levels))
+
+    @classmethod
+    def expand_rows(
+        cls,
+        rows: Iterable[Mapping[str, Any]],
+        *,
+        levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+    ) -> list[dict[str, Any]]:
         """Expand table rows into their full rows (module docstring).
 
         Args:
             rows: The rows, each a mapping of column names to cells.
+            levels: The table's levels, from the coarsest.
 
         Returns:
-            One full row per item at the table's level.
+            One full row per item of the finest level and per item without
+            items below.
 
         Raises:
-            ValueError: If a key is no column, a cell is malformed, a part or
-                piece is written twice, the rows are out of reading order and
-                the table is not keyed, a page without accolades holds a
-                measure, or flow words cannot be paired.
+            ValueError: If the levels are not valid, a key is no column, a
+                cell is malformed, a named item or piece is written twice,
+                the rows are out of reading order and the table is not keyed,
+                an item stated to have no items holds one, or flow words
+                cannot be paired.
 
         Warns:
-            UserWarning: For every page implied between two written pages at
-                accolade level or finer.
+            UserWarning: For every unit implied between two written ones
+                when the unit is not the finest level.
         """
-        level, items = _expand(rows)
-        return _public(items, level)
+        used, items = _expand(rows, levels)
+        return _public(items, used)
 
     @classmethod
     def from_rows(
         cls,
         rows: Iterable[Mapping[str, Any]],
         *,
+        levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
         timeline_id: str | None = None,
         seed: int | None = None,
     ) -> SkeletonTable:
@@ -1551,6 +2046,7 @@ class SkeletonTable:
 
         Args:
             rows: The rows, as :meth:`expand_rows` takes them.
+            levels: The table's levels, from the coarsest.
             timeline_id: The ID of the skeleton's root timeline, which every
                 ID of the skeleton and of the measure maps' rows begins with;
                 minted with the prefix ``clt`` when None, from
@@ -1567,9 +2063,12 @@ class SkeletonTable:
         Warns:
             UserWarning: As :meth:`expand_rows`.
         """
-        level, items = _expand(rows)
+        used, items = _expand(rows, levels)
         return cls(
-            _public(items, level), level=level, timeline_id=timeline_id, seed=seed
+            _public(items, used),
+            levels=used.declared,
+            timeline_id=timeline_id,
+            seed=seed,
         )
 
     @classmethod
@@ -1577,18 +2076,23 @@ class SkeletonTable:
         cls,
         timeline: Timeline,
         measure_maps: Mapping[Any, MeasureMap] | Iterable[MeasureMap] | None = None,
+        *,
+        levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
     ) -> SkeletonTable:
         """Read a skeleton back into its table.
 
-        The root's segments are its parts when one of them is not of length 1
-        (a page is), or, where every one is, when their names are not all
-        page names (``p. <label>``); the level is the depth of the pages'
-        segments. Page labels come from the pages' names, inferred pages from
-        their ``meta``, accolade numbers from their positions, measure labels
-        (and with them numbers and endings) from the measures' names, pieces
-        from the root's regions, flow words from its flow control, and time
-        signatures and actual lengths from *measure_maps*, the row of each
-        measure being the one whose ``ID`` is the measure's.
+        The units are the first depth of segments, at most the number of
+        named levels deep, whose items are all 1 long and named with the
+        unit's prefix; the segments above them are the named levels nearest
+        the unit, the deepest segments below them give the levels used
+        below it. Unit labels come from the units' names, inferred units
+        from their ``meta``, counted numbers from the items' positions,
+        measure labels (and with them numbers and endings) from the
+        measures' names, pieces from the root's regions, flow words from its
+        flow control, and time signatures and actual lengths from
+        *measure_maps*, the row of each measure being the one whose ``ID``
+        is the measure's. A table whose finest counted level has no item at
+        all reads back without that level.
 
         Args:
             timeline: A skeleton, as :meth:`create_timeline` builds it.
@@ -1597,17 +2101,22 @@ class SkeletonTable:
                 the maps alone); without them a measure has no time
                 signature and no length. Given, they describe every
                 measure of the skeleton and nothing else.
+            levels: The levels the skeleton was built with, from the
+                coarsest.
 
         Returns:
             The table, its :attr:`timeline_id` the timeline's ID.
 
         Raises:
-            ValueError: If the timeline is no skeleton: not in ``ordinals``,
-                a name that is no page or measure name, or a flow-control
-                element no flow word states; or if *measure_maps* are given
-                and no row of them describes a measure of the skeleton, or a
-                row names no measure of it (the first of each named).
+            ValueError: If the levels are not valid, or the timeline is no
+                skeleton of them: not in ``ordinals``, deeper than they
+                reach, a name that is no unit or measure name, or a
+                flow-control element no flow word states; or if
+                *measure_maps* are given and no row of them describes a
+                measure of the skeleton, or a row names no measure of it
+                (the first of each named).
         """
+        declared = _check_levels(levels)
         if timeline.unit is not _UNIT:
             raise ValueError(
                 f"Timeline {timeline.id!r} is in {timeline.unit}, a skeleton in "
@@ -1619,29 +2128,75 @@ class SkeletonTable:
             else measure_maps or ()
         )
         described = {measure.id: measure for each in maps for measure in each}
-        top = [child for _, _, child in _segments(timeline)]
-        with_parts = any(child.length != _coordinate(Fraction(1)) for child in top) or (
-            bool(top) and not all((child.name or "").startswith("p. ") for child in top)
-        )
-        pages: list[tuple[str | None, Timeline, Fraction]] = []
-        for _, offset, child in _segments(timeline):
-            if with_parts:
-                for _, page_offset, page in _segments(child):
-                    pages.append(
-                        (
-                            child.name,
-                            page,
-                            Fraction(offset.value) + Fraction(page_offset.value),
-                        )
-                    )
+        named = [level for level in declared if level.kind == "named"]
+        unit = next(level for level in declared if level.kind == "numbered")
+        below = [level for level in declared if level.kind in ("counted", "measure")]
+        layer: list[Timeline] = [timeline]
+        depth = 0
+        while depth < len(named):
+            children = [child for node in layer for _, _, child in _segments(node)]
+            if all(
+                child.length is not None
+                and Fraction(child.length.value) == 1
+                and (child.name or "").startswith(unit.prefix or "")
+                for child in children
+            ):
+                break
+            layer = children
+            depth += 1
+        units = [child for node in layer for _, _, child in _segments(node)]
+        deepest = max((_height(child) for child in units), default=0)
+        if deepest > len(below):
+            raise ValueError(
+                f"Timeline {timeline.id!r} reaches {deepest} levels below its "
+                f"{unit.plural}, but the levels declare {len(below)}"
+            )
+        nearest = len(named) - depth
+        present = named[nearest:]
+        used = _Levels(declared, (*present, unit, *below[:deepest]))
+        rows: list[dict[str, Any]] = []
+        starts: list[Fraction] = []
+        ends: list[Fraction] = []
+
+        def visit(
+            node: Timeline,
+            index: int,
+            number: int,
+            start: Fraction,
+            values: dict[str, Any],
+        ) -> None:
+            level = used.used[index]
+            values = dict(values)
+            if level.kind == "named":
+                values[level.column] = node.name
+            elif level.kind == "numbered":
+                values[level.column] = _name_label(node, level.prefix or "")
+                values[f"{level.column}_inferred"] = (
+                    node.meta.get(f"{level.name}_number") == "inferred"
+                )
+            elif level.kind == "counted":
+                values[level.column] = number
             else:
-                pages.append((None, child, Fraction(offset.value)))
-        level: SkeletonLevel = "page"
-        for _, page, _ in pages:
-            for _, _, accolade in _segments(page):
-                level = "accolade" if level == "page" else level
-                if _segments(accolade):
-                    level = "measure"
+                values["_measure"] = node
+            segments = _segments(node)
+            if not segments:
+                if index + 1 < len(used.used):
+                    lower = used.used[index + 1]
+                    if lower.kind == "counted":
+                        values[lower.column] = 0
+                length = node.length
+                assert length is not None
+                rows.append(values)
+                starts.append(start)
+                ends.append(start + Fraction(length.value))
+                return
+            for position, (_, offset, child) in enumerate(segments, start=1):
+                visit(
+                    child, index + 1, position, start + Fraction(offset.value), values
+                )
+
+        for position, (_, offset, child) in enumerate(_segments(timeline), start=1):
+            visit(child, 0, position, Fraction(offset.value), {})
         regions = sorted(
             timeline.iter_regions(), key=lambda region: Fraction(region.start.value)
         )
@@ -1652,42 +2207,6 @@ class SkeletonTable:
                     return region.name
             return None
 
-        rows: list[dict[str, Any]] = []
-        starts: list[Fraction] = []
-        ends: list[Fraction] = []
-        for part, page, page_start in pages:
-            label = _name_label(page, "p. ")
-            base = {
-                "part": part,
-                "page": label,
-                "page_inferred": page.meta.get("page_number") == "inferred",
-            }
-            accolades = list(_segments(page)) if level != "page" else []
-            if not accolades:
-                row = {**base, "acc": None if level == "page" else 0}
-                rows.append(row)
-                starts.append(page_start)
-                ends.append(page_start + 1)
-                continue
-            for number, (_, accolade_offset, accolade) in enumerate(accolades, start=1):
-                accolade_start = page_start + Fraction(accolade_offset.value)
-                measures = list(_segments(accolade)) if level == "measure" else []
-                if not measures:
-                    rows.append({**base, "acc": number})
-                    starts.append(accolade_start)
-                    length = accolade.length
-                    assert length is not None
-                    ends.append(accolade_start + Fraction(length.value))
-                    continue
-                for _, measure_offset, measure in measures:
-                    rows.append({**base, "acc": number, "_measure": measure})
-                    start = accolade_start + Fraction(measure_offset.value)
-                    starts.append(start)
-                    length = measure.length
-                    assert length is not None
-                    ends.append(start + Fraction(length.value))
-        for row, start in zip(rows, starts, strict=True):
-            row["piece"] = piece_at(start)
         if measure_maps is not None:
             held = [row["_measure"].id for row in rows if "_measure" in row]
             undescribed = [uid for uid in held if uid not in described][:1]
@@ -1704,38 +2223,40 @@ class SkeletonTable:
                     f"The measure maps given do not describe skeleton {timeline.id!r}: "
                     + "; ".join(clauses)
                 )
-        if level == "measure":
-            for row in rows:
-                measure = row.pop("_measure", None)
-                row.update(
-                    mn=None,
-                    label=None,
-                    volta=None,
-                    ts=None,
-                    nominal=None,
-                    act_dur=None,
-                    flow=[],
-                )
-                if measure is None:
-                    continue
-                label = _name_label(measure, "m. ")
-                number, volta = _read_label(label)
-                row.update(mn=number, label=label, volta=volta)
-                if measure.id in described:
-                    row.update(
-                        ts=described[measure.id].time_signature,
-                        nominal=described[measure.id].nominal_length,
-                        act_dur=described[measure.id].actual_length,
-                    )
-            _read_flow(timeline, rows, starts, ends)
-            _canonical_flow(rows)
-        return cls(_public(rows, level), level=level, timeline_id=timeline.id)
+        full: list[dict[str, Any]] = []
+        for values, start in zip(rows, starts, strict=True):
+            row: dict[str, Any] = {}
+            for level in declared:
+                if level.kind == "numbered":
+                    row[level.column] = values[level.column]
+                    row[f"{level.column}_inferred"] = values[f"{level.column}_inferred"]
+                elif level.kind != "measure":
+                    row[level.column] = values.get(level.column)
+            row["piece"] = piece_at(start)
+            if used.measure is not None:
+                row.update(dict.fromkeys(_MEASURE_KEYS[:-1]), flow=[])
+                measure = values.get("_measure")
+                if measure is not None:
+                    label = _name_label(measure, used.measure.prefix or "")
+                    number, volta = _read_label(label)
+                    row.update(mn=number, label=label, volta=volta)
+                    if measure.id in described:
+                        row.update(
+                            ts=described[measure.id].time_signature,
+                            nominal=described[measure.id].nominal_length,
+                            act_dur=described[measure.id].actual_length,
+                        )
+            full.append(row)
+        if used.measure is not None:
+            _read_flow(timeline, full, starts, ends)
+            _canonical_flow(full)
+        return cls(_public(full, used), levels=declared, timeline_id=timeline.id)
 
     def __init__(
         self,
         rows: Iterable[Mapping[str, Any]],
         *,
-        level: SkeletonLevel,
+        levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
         timeline_id: str | None = None,
         seed: int | None = None,
     ) -> None:
@@ -1743,14 +2264,18 @@ class SkeletonTable:
 
         Args:
             rows: Full rows, as :meth:`expand_rows` returns them.
-            level: What a row is.
+            levels: The table's levels, from the coarsest; those it uses
+                are read off the rows.
             timeline_id: As :meth:`from_rows` takes it.
             seed: As :meth:`from_rows` takes it.
+
+        Raises:
+            ValueError: If the levels are not valid.
         """
-        self._level: SkeletonLevel = level
         self._rows: tuple[Mapping[str, Any], ...] = tuple(
             MappingProxyType(dict(row)) for row in rows
         )
+        self._levels = _Levels.of_rows(_check_levels(levels), self._rows)
         prefix = timeline_id_prefix(_UNIT)
         if timeline_id is not None:
             self._timeline_id = timeline_id
@@ -1761,8 +2286,9 @@ class SkeletonTable:
                 else content_minter(
                     prefix,
                     "SkeletonTable",
-                    level,
+                    self.level,
                     [repr(dict(row)) for row in self._rows],
+                    *self._levels.seed_parts(),
                 )
             )
             self._timeline_id = minter.mint(prefix)
@@ -1770,24 +2296,32 @@ class SkeletonTable:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, SkeletonTable):
             return NotImplemented
-        return self._level == other._level and self._rows == other._rows
+        return (
+            self._levels.declared == other._levels.declared
+            and self._rows == other._rows
+        )
 
     def __hash__(self) -> int:
-        return hash((self._level, len(self._rows)))
+        return hash((self.level, len(self._rows)))
 
     def __len__(self) -> int:
         return len(self._rows)
 
     def __repr__(self) -> str:
         return (
-            f"SkeletonTable(level={self._level!r}, items={len(self)}, "
+            f"SkeletonTable(level={self.level!r}, items={len(self)}, "
             f"pieces={len(self.pieces)})"
         )
 
     @property
-    def level(self) -> SkeletonLevel:
-        """What one row is: ``page``, ``accolade`` or ``measure``."""
-        return self._level
+    def level(self) -> str:
+        """The name of the finest level used (``page``, ``accolade``, ``measure``)."""
+        return self._levels.finest.name
+
+    @property
+    def levels(self) -> tuple[SkeletonLevel, ...]:
+        """The levels the table uses, from the coarsest."""
+        return self._levels.used
 
     @property
     def pieces(self) -> tuple[str, ...]:
@@ -1810,59 +2344,22 @@ class SkeletonTable:
     def to_rows(self) -> list[dict[str, Any]]:
         """Return the compressed canonical rows (module docstring).
 
-        ``SkeletonTable.from_rows(table.to_rows()) == table``, with no
-        warning, and the rows are those of their own table again.
+        ``SkeletonTable.from_rows(table.to_rows(), levels=…) == table``, with
+        no warning (but for a unit without measures where no counted level
+        lies between unit and measure), and the rows are those of their own
+        table again.
         """
-        if self._level == "page":
-            return _compress_pages(self._rows)
-        if self._level == "accolade":
-            return _compress_accolades(self._rows)
-        return _compress_measures(self._rows)
+        levels = self._levels
+        if levels.finest is levels.unit:
+            return _compress_units(self._rows, levels)
+        if levels.measure is None:
+            return _compress_counted(self._rows, levels)
+        return _compress_measures(self._rows, levels)
 
     # region Building
 
     def _layout(self) -> _Layout:
-        rows = self._rows
-        root_id = self._timeline_id
-        starts = [Fraction(0)] * len(rows)
-        lengths = [Fraction(0)] * len(rows)
-        ids = [""] * len(rows)
-        page_number = 0
-        with_parts = rows[0]["part"] is not None if rows else False
-        for part_number, (_, pages) in enumerate(_parts_and_pages(rows), start=1):
-            parent = f"{root_id}_{part_number}" if with_parts else root_id
-            for page in pages:
-                page_id = f"{parent}_p{rows[page[0]]['page']}"
-                page_start = Fraction(page_number)
-                page_number += 1
-                accolades = _accolades(rows, page) if self._level != "page" else []
-                if not accolades:
-                    for index in page:
-                        starts[index], lengths[index], ids[index] = (
-                            page_start,
-                            Fraction(1),
-                            page_id,
-                        )
-                    continue
-                n = len(accolades)
-                for a, accolade in enumerate(accolades):
-                    accolade_id = f"{page_id}_a{rows[accolade[0]]['acc']}"
-                    accolade_start = page_start + Fraction(a, n)
-                    measures = [i for i in accolade if rows[i].get("mn") is not None]
-                    if self._level == "accolade" or not measures:
-                        for index in accolade:
-                            starts[index], lengths[index], ids[index] = (
-                                accolade_start,
-                                Fraction(1, n),
-                                accolade_id,
-                            )
-                        continue
-                    m = len(measures)
-                    for k, index in enumerate(measures):
-                        starts[index] = accolade_start + Fraction(k, n * m)
-                        lengths[index] = Fraction(1, n * m)
-                        ids[index] = f"{accolade_id}_m{k + 1}"
-        return _Layout(starts, lengths, ids, Fraction(page_number))
+        return _layout(self._rows, self._levels, self._timeline_id)
 
     def create_timeline(self, *, name: str | None = None) -> SegmentLine:
         """Build the skeleton (module docstring, "The timeline").
@@ -1882,98 +2379,60 @@ class SkeletonTable:
         rows = self._rows
         if not rows:
             raise ValueError("An empty skeleton table describes no skeleton")
-        root_id = self._timeline_id
-        level = self._level
-        leaf = ContinuousLogicalTimeline
-        line = SegmentLine[ContinuousLogicalTimeline]
-        with_parts = rows[0]["part"] is not None
-        root = line(
-            length=0,
-            unit=_UNIT,
-            number_type=NumberType.fraction,
-            uid=root_id,
-            name=name,
-        )
+        layout = self._layout()
+        unit = self._levels.unit
 
-        def made(cls: type[Timeline], uid: str, length: Fraction, **keys: Any) -> Any:
-            return cls(
-                length=length,
+        def built(node: _Node) -> Timeline:
+            keys: dict[str, Any] = {}
+            level = node.level
+            if level is unit and rows[node.first][f"{unit.column}_inferred"]:
+                keys["meta"] = {f"{unit.name}_number": "inferred"}
+            elif level is unit:
+                keys["meta"] = None
+            if not node.children:
+                return ContinuousLogicalTimeline(
+                    length=node.length,
+                    unit=_UNIT,
+                    number_type=NumberType.fraction,
+                    uid=node.id,
+                    name=node.name,
+                    **keys,
+                )
+            line = SegmentLine[ContinuousLogicalTimeline](
+                length=0,
                 unit=_UNIT,
                 number_type=NumberType.fraction,
-                uid=uid,
+                uid=node.id,
+                name=node.name,
                 **keys,
             )
+            for child in node.children:
+                line.append_segment(built(child))
+            return line
 
-        for part_number, (part, pages) in enumerate(_parts_and_pages(rows), start=1):
-            parent: Any = root
-            if with_parts:
-                parent = made(line, f"{root_id}_{part_number}", Fraction(0), name=part)
-            for page in pages:
-                first = rows[page[0]]
-                page_id = f"{parent.id}_p{first['page']}"
-                meta = dict(_INFERRED_META) if first["page_inferred"] else None
-                accolades = _accolades(rows, page) if level != "page" else []
-                if not accolades:
-                    parent.append_segment(
-                        made(
-                            leaf,
-                            page_id,
-                            Fraction(1),
-                            name=f"p. {first['page']}",
-                            meta=meta,
-                        )
-                    )
-                    continue
-                built = made(
-                    line, page_id, Fraction(0), name=f"p. {first['page']}", meta=meta
-                )
-                n = len(accolades)
-                for accolade in accolades:
-                    number = rows[accolade[0]]["acc"]
-                    accolade_id = f"{page_id}_a{number}"
-                    measures = [i for i in accolade if rows[i].get("mn") is not None]
-                    if not measures:
-                        built.append_segment(
-                            made(
-                                leaf, accolade_id, Fraction(1, n), name=f"acc. {number}"
-                            )
-                        )
-                        continue
-                    system = made(line, accolade_id, Fraction(0), name=f"acc. {number}")
-                    m = len(measures)
-                    for k, index in enumerate(measures, start=1):
-                        system.append_segment(
-                            made(
-                                leaf,
-                                f"{accolade_id}_m{k}",
-                                Fraction(1, n * m),
-                                name=f"m. {rows[index]['label']}",
-                            )
-                        )
-                    built.append_segment(system)
-                parent.append_segment(built)
-            if with_parts:
-                root.append_segment(parent)
-
-        layout = self._layout()
+        layout.root.name = name
+        root = built(layout.root)
         minter = self._element_minter()
         regions = self._add_regions(root, layout, minter)
-        if level == "measure":
+        if self._levels.measure is not None:
             root.flow_control.add_all(self._flow_elements(layout, regions, minter))
+        assert isinstance(root, SegmentLine)
         return root
 
     def _element_minter(self) -> IdMinter:
         """A fresh minter of the regions' and flow control's IDs.
 
-        Seeded by the root's ID and the full rows, so that every build of
-        the table mints the same IDs, whatever was built before it.
+        Seeded by the root's ID, the finest level, the full rows and the
+        levels when they are not the defaults, so that every build of the
+        table mints the same IDs, whatever was built before it.
         """
         return IdMinter(
             seed_from(
                 "SkeletonTable",
                 self._timeline_id,
-                self._level,
+                self.level,
                 [repr(dict(row)) for row in self._rows],
+                *self._levels.seed_parts(),
             )
         )
 
@@ -2125,10 +2584,10 @@ class SkeletonTable:
             UserWarning: For each piece with measures the default flow never
                 reaches (naming them): their rows state no ``next``.
         """
-        if self._level != "measure":
+        if self._levels.measure is None:
             raise ValueError(
                 f"create_measure_maps() needs a table of measures; this one describes "
-                f"{self._level}s"
+                f"{self._levels.finest.plural}"
             )
         rows = self._rows
         if all(row["ts"] is None for row in rows):
@@ -2240,6 +2699,11 @@ def _segments(timeline: Timeline) -> list[tuple[int, Coordinate, Timeline]]:
     if not isinstance(timeline, SegmentLineMixin):
         return []
     return list(timeline.iter_segments())
+
+
+def _height(timeline: Timeline) -> int:
+    """The number of segment levels below *timeline*."""
+    return max((1 + _height(child) for _, _, child in _segments(timeline)), default=0)
 
 
 def _name_label(timeline: Timeline, prefix: str) -> str:

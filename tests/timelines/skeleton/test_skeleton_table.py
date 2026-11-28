@@ -632,6 +632,26 @@ def test_malformed_tables_are_refused(rows: list[dict[str, Any]], message: str) 
 
 # region Round trips
 
+PART_AFTER_AN_EMPTY_ACCOLADE = [
+    {"part": "X", "page": "1", "acc": "1", "mn": "1", "ts": "4/4"},
+    {"part": "Y", "page": "1", "acc": "2", "mn": "2"},
+]
+
+
+def test_a_part_beginning_on_an_accolade_without_measures_is_written() -> None:
+    table = SkeletonTable.from_rows(PART_AFTER_AN_EMPTY_ACCOLADE)
+
+    assert [(row["part"], row["acc"], row["mn"]) for row in table.expand()] == [
+        ("X", 1, 1),
+        ("Y", 1, None),
+        ("Y", 2, 2),
+    ]
+    assert table.to_rows() == [
+        {"part": "X", "page": "1", "acc": 1, "mn": 1, "ts": "4/4"},
+        {"part": "Y", "page": "1", "acc": 2, "mn": 2},
+    ]
+
+
 TABLES = {
     "sample": sample_rows,
     "pages_only": lambda: PAGES_ONLY,
@@ -639,6 +659,7 @@ TABLES = {
     "with_pieces": lambda: WITH_PIECES,
     "roman": lambda: ROMAN,
     "flow": lambda: FLOW,
+    "part_after_an_empty_accolade": lambda: PART_AFTER_AN_EMPTY_ACCOLADE,
 }
 
 

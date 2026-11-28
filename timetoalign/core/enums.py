@@ -160,7 +160,7 @@ class NumberType(Enum):
 
 # Domain mappings for TimeUnit (module-level for efficiency)
 _LOGICAL_UNITS: frozenset[str] = frozenset(
-    {"floating_measures", "whole_notes", "quarters", "ticks", "number"}
+    {"floating_measures", "whole_notes", "quarters", "ticks", "ordinals", "number"}
 )
 _PHYSICAL_UNITS: frozenset[str] = frozenset(
     {"milliseconds", "seconds", "minutes", "samples", "frames"}
@@ -187,8 +187,11 @@ _DISCRETE_UNITS: frozenset[str] = frozenset({"ticks", "samples", "frames", "pixe
 
 # Continuous units whose values are most faithfully written as exact
 # ratios: notated rhythm is rational by construction (a triplet eighth is
-# 1/3 of a quarter, not 0.333...).
-_RATIONAL_DEFAULT_UNITS: frozenset[str] = frozenset({"whole_notes", "quarters"})
+# 1/3 of a quarter, not 0.333...), and an ordinal position divides its item
+# into equal parts (the third of six accolades begins 2/6 into its page).
+_RATIONAL_DEFAULT_UNITS: frozenset[str] = frozenset(
+    {"whole_notes", "quarters", "ordinals"}
+)
 
 
 class TimeUnit(FancyStrEnum):
@@ -223,6 +226,10 @@ class TimeUnit(FancyStrEnum):
     """ticks (MIDI's time unit)"""
     divs = ticks
     """ticks (MIDI's time unit)"""
+
+    ordinals = auto()
+    """ordinal positions in a printed layout: an item (a page) has length 1,
+    each of its n parts (accolades) 1/n of it, and so on down"""
 
     # physical domain
     milliseconds = auto()
@@ -310,8 +317,9 @@ class TimeUnit(FancyStrEnum):
         timeline, loader, or field -- needs to carry its own default:
 
         * discrete units are ``int``;
-        * ``quarters`` is ``fraction``, because notated rhythm is
-          rational by construction;
+        * ``quarters``, ``whole_notes`` and ``ordinals`` are ``fraction``,
+          because notated rhythm is rational by construction and an ordinal
+          position divides its item into equal parts;
         * every other continuous unit is ``float``.
         """
         if self.is_discrete:

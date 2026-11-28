@@ -159,7 +159,10 @@ The timeline
 ------------
 
 :meth:`SkeletonTable.create_timeline` builds the skeleton (unit
-``ordinals``, number type fraction). IDs: the root's is the table's
+``ordinals``, number type fraction). The root and every item with items
+below it are segment lines; an item without (a page without accolades, an
+accolade without measures, a measure) is a plain timeline of its length,
+with no children. IDs: the root's is the table's
 :attr:`~SkeletonTable.timeline_id`, fixed when the table is built; a
 part's ``<root>_<k>`` (the
 k-th part, from 1), a page's ``<parent>_p<label>``, an accolade's
@@ -1633,16 +1636,12 @@ class SkeletonTable:
                     )
             else:
                 pages.append((None, child, Fraction(offset.value)))
-        first_page = pages[0][1] if pages else None
         level: SkeletonLevel = "page"
-        if first_page is not None and isinstance(first_page, SegmentLineMixin):
-            segment_type = first_page.segment_type
-            level = (
-                "measure"
-                if segment_type is not None
-                and issubclass(segment_type, SegmentLineMixin)
-                else "accolade"
-            )
+        for _, page, _ in pages:
+            for _, _, accolade in _segments(page):
+                level = "accolade" if level == "page" else level
+                if _segments(accolade):
+                    level = "measure"
         regions = sorted(
             timeline.iter_regions(), key=lambda region: Fraction(region.start.value)
         )
@@ -1886,15 +1885,9 @@ class SkeletonTable:
         root_id = self._timeline_id
         level = self._level
         leaf = ContinuousLogicalTimeline
-        accolade_class: type[Timeline] = (
-            SegmentLine[leaf] if level == "measure" else leaf
-        )
-        page_class: type[Timeline] = (
-            leaf if level == "page" else SegmentLine[accolade_class]
-        )
+        line = SegmentLine[ContinuousLogicalTimeline]
         with_parts = rows[0]["part"] is not None
-        part_class = SegmentLine[page_class]
-        root = SegmentLine[part_class if with_parts else page_class](
+        root = line(
             length=0,
             unit=_UNIT,
             number_type=NumberType.fraction,
@@ -1914,72 +1907,50 @@ class SkeletonTable:
         for part_number, (part, pages) in enumerate(_parts_and_pages(rows), start=1):
             parent: Any = root
             if with_parts:
-                parent = made(
-                    part_class, f"{root_id}_{part_number}", Fraction(0), name=part
-                )
+                parent = made(line, f"{root_id}_{part_number}", Fraction(0), name=part)
             for page in pages:
                 first = rows[page[0]]
                 page_id = f"{parent.id}_p{first['page']}"
                 meta = dict(_INFERRED_META) if first["page_inferred"] else None
                 accolades = _accolades(rows, page) if level != "page" else []
-                if level == "page":
-                    built = made(
-                        leaf,
-                        page_id,
-                        Fraction(1),
-                        name=f"p. {first['page']}",
-                        meta=meta,
-                    )
-                elif not accolades:
-                    built = made(
-                        page_class,
-                        page_id,
-                        Fraction(1),
-                        name=f"p. {first['page']}",
-                        meta=meta,
-                    )
-                else:
-                    built = made(
-                        page_class,
-                        page_id,
-                        Fraction(0),
-                        name=f"p. {first['page']}",
-                        meta=meta,
-                    )
-                    n = len(accolades)
-                    for accolade in accolades:
-                        number = rows[accolade[0]]["acc"]
-                        accolade_id = f"{page_id}_a{number}"
-                        measures = [
-                            i for i in accolade if rows[i].get("mn") is not None
-                        ]
-                        if level == "accolade" or not measures:
-                            built.append_segment(
-                                made(
-                                    accolade_class,
-                                    accolade_id,
-                                    Fraction(1, n),
-                                    name=f"acc. {number}",
-                                )
-                            )
-                            continue
-                        line = made(
-                            accolade_class,
-                            accolade_id,
-                            Fraction(0),
-                            name=f"acc. {number}",
+                if not accolades:
+                    parent.append_segment(
+                        made(
+                            leaf,
+                            page_id,
+                            Fraction(1),
+                            name=f"p. {first['page']}",
+                            meta=meta,
                         )
-                        m = len(measures)
-                        for k, index in enumerate(measures, start=1):
-                            line.append_segment(
-                                made(
-                                    leaf,
-                                    f"{accolade_id}_m{k}",
-                                    Fraction(1, n * m),
-                                    name=f"m. {rows[index]['label']}",
-                                )
+                    )
+                    continue
+                built = made(
+                    line, page_id, Fraction(0), name=f"p. {first['page']}", meta=meta
+                )
+                n = len(accolades)
+                for accolade in accolades:
+                    number = rows[accolade[0]]["acc"]
+                    accolade_id = f"{page_id}_a{number}"
+                    measures = [i for i in accolade if rows[i].get("mn") is not None]
+                    if not measures:
+                        built.append_segment(
+                            made(
+                                leaf, accolade_id, Fraction(1, n), name=f"acc. {number}"
                             )
-                        built.append_segment(line)
+                        )
+                        continue
+                    system = made(line, accolade_id, Fraction(0), name=f"acc. {number}")
+                    m = len(measures)
+                    for k, index in enumerate(measures, start=1):
+                        system.append_segment(
+                            made(
+                                leaf,
+                                f"{accolade_id}_m{k}",
+                                Fraction(1, n * m),
+                                name=f"m. {rows[index]['label']}",
+                            )
+                        )
+                    built.append_segment(system)
                 parent.append_segment(built)
             if with_parts:
                 root.append_segment(parent)

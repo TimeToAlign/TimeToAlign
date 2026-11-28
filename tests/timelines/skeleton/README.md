@@ -117,8 +117,13 @@ written as manifests by two child interpreters, read back here and join one
 - (ii) Page + acc: `page 1, acc 1` / `acc 4` / `page 2, acc 0` /
   `page 3, acc 1` / `page 4, acc 2`: pages of 4, 0, 1 and 2 accolades
   (compressed: the same rows with page 4 written as `acc 1` and `acc 2`); page 4
-  accolade 2 at 3 + 1/2; the page without accolades is an empty segment
-  line of length 1.
+  accolade 2 at 3 + 1/2; the page without accolades is a plain
+  `ContinuousLogicalTimeline` of length 1 with no children, not a segment
+  line (an item without sub-items is a plain child of its share, at every
+  level). Likewise, at measure level, `page 1, acc 3, mn 1` / `mn 2` gives
+  accolades 1 and 2 as plain timelines of length 1/3 (`g_p1_a1`, `g_p1_a2`,
+  at 0 and 1/3) and accolade 3 as a segment line of the measures `g_p1_a3_m1`,
+  `g_p1_a3_m2`; both tables read back from their timelines.
 - (iii) + piece: `page 1, acc 1, piece A` / `acc 3, piece B` / `acc 4` /
   `page 2, acc 0` / `page 3, acc 1, piece C` / `page 4, acc 2`: regions A
   [0, 1/2), B [1/2, 2), C [2, 4).
@@ -206,9 +211,7 @@ The skeleton of pages 82–84 is also written as a manifest and read back
 (`to_dict` / `from_dict`): the manifest read writes the same dict, and reads
 back to the same table, so nothing the table needs is lost in the format.
 
-## Not tested here
-
-A manifest round trip of a skeleton holding a page without accolades or an
-accolade without measures (an empty segment line of length 1 or 1/n): the
-format's segment-line rule, that a segment line's segments end at its
-length, refuses one.
+A skeleton whose lines mix segment lines and plain timelines (the whole
+sample: pages without accolades beside pages with accolades) is written as a
+manifest and read back the same way. It needs the format to accept a segment
+line whose segments are of both kinds.

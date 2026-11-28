@@ -247,7 +247,7 @@ def test_an_inferred_page_says_so_in_its_meta() -> None:
     assert SkeletonTable.from_timeline(root) == table
 
 
-def test_a_page_without_accolades_is_an_empty_segment_line() -> None:
+def test_a_page_without_accolades_is_a_plain_timeline() -> None:
     table = SkeletonTable.from_rows(
         [
             {"page": "1", "acc": "1", "piece": "A"},
@@ -263,15 +263,51 @@ def test_a_page_without_accolades_is_an_empty_segment_line() -> None:
 
     pages = segments(root)
     assert [
-        (offset, page.length.value if page.length else None, len(segments(page)))
+        (
+            offset,
+            isinstance(page, SegmentLine),
+            page.length.value if page.length else None,
+        )
         for offset, page in pages
-    ] == [(0, 1, 4), (1, 1, 0), (2, 1, 1), (3, 1, 2)]
+    ] == [(0, True, 1), (1, False, 1), (2, True, 1), (3, True, 1)]
+    assert type(pages[1][1]) is ContinuousLogicalTimeline
+    assert pages[1][1].n_children == 0
+    assert [len(segments(page)) for i, (_, page) in enumerate(pages) if i != 1] == [
+        4,
+        1,
+        2,
+    ]
     assert [offset for offset, _ in segments(pages[3][1])] == [0, Fraction(1, 2)]
     assert [
         (region.name, region.start.value, region.end.value)
         for region in root.iter_regions()
     ] == [("A", 0, Fraction(1, 2)), ("B", Fraction(1, 2), 2), ("C", 2, 4)]
     assert SkeletonTable.from_timeline(root) == table
+
+
+def test_an_accolade_without_measures_is_a_plain_timeline() -> None:
+    table = SkeletonTable.from_rows(
+        [{"page": "1", "acc": "3", "mn": "1", "ts": "4/4"}, {"mn": "2"}],
+        timeline_id="g",
+    )
+    root = table.create_timeline()
+
+    ((_, page),) = segments(root)
+    accolades = segments(page)
+    assert [
+        (offset, accolade.id, isinstance(accolade, SegmentLine))
+        for offset, accolade in accolades
+    ] == [
+        (0, "g_p1_a1", False),
+        (Fraction(1, 3), "g_p1_a2", False),
+        (Fraction(2, 3), "g_p1_a3", True),
+    ]
+    assert type(accolades[0][1]) is ContinuousLogicalTimeline
+    assert [measure.id for _, measure in segments(accolades[2][1])] == [
+        "g_p1_a3_m1",
+        "g_p1_a3_m2",
+    ]
+    assert SkeletonTable.from_timeline(root, table.create_measure_maps()) == table
 
 
 FLOW: list[dict[str, Any]] = [
@@ -486,6 +522,18 @@ def test_the_sample_comes_back() -> None:
 
 
 def test_the_skeleton_survives_its_manifest(table: SkeletonTable) -> None:
+    root = table.create_timeline()
+
+    read = Timeline.from_dict(root.to_dict())
+
+    assert read.to_dict() == root.to_dict()
+    assert SkeletonTable.from_timeline(read, table.create_measure_maps()) == table
+
+
+def test_a_skeleton_with_plain_pages_survives_its_manifest() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        table = SkeletonTable.from_rows(sample_rows(), timeline_id="ed")
     root = table.create_timeline()
 
     read = Timeline.from_dict(root.to_dict())

@@ -690,13 +690,14 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         return list(roots.values())
 
     def _root_of(self, timeline_id: str) -> "Timeline":
-        """Return the root of the tree holding the timeline *timeline_id*:
-        the timeline whose registry holds the tree's events (its family's).
+        """Return the timeline whose registry holds the events of the
+        timeline *timeline_id* (its family's): the root of its tree, or the
+        virtual timeline itself, which holds its own.
 
         Raises:
             KeyError: If no timeline of the bundle's trees has this id.
         """
-        return _root(self._require_known_timeline(timeline_id))
+        return self._require_known_timeline(timeline_id)._family_root()
 
     def _known_timelines(self) -> dict[str, "Timeline"]:
         """Return every timeline the bundle answers for, by id.
@@ -704,19 +705,32 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         A bundle knows every timeline of its trees, whatever its depth and
         whether or not it was added, registered or grouped: the registered
         timelines first, in registration order, then every other descendant
-        of each root, depth-first. Registering is how a tree enters the
-        bundle, never a condition for finding one of its timelines; the
-        registry itself (:attr:`timelines`) is unchanged by a lookup.
+        of each root, depth-first, then each virtual timeline of each root,
+        in the order the root holds them, as its one object
+        (:meth:`VirtualTimeline.as_member
+        <timetoalign.timelines.flow.VirtualTimeline.as_member>`): an axis of
+        its own holding its events, which MatchClaims may name. Registering
+        is how a tree enters the bundle, never a condition for finding one
+        of its timelines; the registry itself (:attr:`timelines`) is
+        unchanged by a lookup.
 
         Every getter addresses timelines through this mapping (or
         :meth:`_known_timeline` for one exact id), and a stamp reaches each
         of them from any other timeline of its tree by exact offsets
-        (:meth:`_manifest_relatives`).
+        (:meth:`_manifest_relatives`); a virtual timeline is no timeline of
+        the tree by offsets and is reached through MatchClaims and groups.
         """
         known: dict[str, Timeline] = dict(self.timelines)
-        for root in self._roots():
+        roots = self._roots()
+        for root in roots:
             for _, descendant in root._iter_descendants():
                 known.setdefault(descendant.id, descendant)
+        for root in roots:
+            for virtual_id in root.list_virtual_timelines():
+                if virtual_id not in known:
+                    known[virtual_id] = root.get_virtual_timeline(virtual_id).as_member(
+                        root
+                    )
         return known
 
     def _known_timeline(self, timeline_id: str) -> "Timeline | None":
@@ -801,7 +815,12 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Every timeline of the trees the bundle holds is found, registered or
         not and at any depth; registered timelines come first when a pattern
-        matches several.
+        matches several. A virtual timeline's ID gives its one object
+        (:meth:`VirtualTimeline.as_member
+        <timetoalign.timelines.flow.VirtualTimeline.as_member>`), an axis of
+        its own that holds events (``add_events``) and answers positions on
+        it, as a timeline does; it holds no children, flow control or
+        conversion maps.
 
         Takes an exact ID, else a regular expression matching whole IDs
         (:func:`~timetoalign.core.ids.resolve_id`): when several match, the
@@ -813,7 +832,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 whole IDs.
 
         Returns:
-            The Timeline object.
+            The Timeline object, or the virtual timeline's.
 
         Raises:
             KeyError: If no timeline matches the pattern.
@@ -1953,11 +1972,14 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         )
 
     def _event_owners(self, key: str) -> list[str]:
-        """Return the IDs of the registered timelines owning an event key."""
+        """Return the IDs of the timelines owning an event key: the
+        registered timelines, then the virtual timelines of their trees,
+        each the root of a family of its own (:meth:`_known_timelines`)."""
         return [
             timeline_id
-            for timeline_id, timeline in self.timelines.items()
-            if timeline.get_event(key) is not None
+            for timeline_id, timeline in self._known_timelines().items()
+            if (timeline_id in self.timelines or timeline._family_root() is timeline)
+            and timeline.get_event(key) is not None
         ]
 
     def get_coordinate_for(

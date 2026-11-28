@@ -253,13 +253,19 @@ class _IdScope:
 
         A group's are its members' and their descendants' (each member's
         :attr:`Timeline.registry <timetoalign.timelines.Timeline.registry>`);
-        a bundle's every event of the families its timelines belong to.
-        Each event once, families in member order, its position on its own
-        root's axis (the row's ``unit`` and ``number_type`` name it).
+        a bundle's every event of the families its timelines belong to,
+        each tree's own and its virtual timelines'. Each event once,
+        families in member order, its position on its own root's axis (the
+        row's ``unit`` and ``number_type`` name it); a virtual timeline is
+        the root of its own family.
         """
         if self._registers_families:
             return EventRegistry.concat(
-                *(root._registry for root in self._member_roots())
+                *(
+                    registry
+                    for root in self._member_roots()
+                    for registry in root._family_registries()
+                )
             )
         return EventRegistry.concat(
             *(member.registry for member in self._scope_members())

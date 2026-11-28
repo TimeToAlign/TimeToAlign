@@ -887,10 +887,13 @@ class VirtualTimeline(_IdentifiedElement):
 
     A virtual timeline exists only by applying the map: it has an ID, a
     unit, a number type and a length of its own, and nothing else of it is
-    written. It holds no events, no children and no flow control. Its
-    positions and those of the timeline it comes from convert through the
-    map, in both directions (:meth:`unfold`, :meth:`fold`). It may be a
-    member of a group (:meth:`as_member`).
+    written in ``virtual_timelines``. Its positions and those of the
+    timeline it comes from convert through the map, in both directions
+    (:meth:`unfold`, :meth:`fold`). Its one object (:meth:`as_member`) is
+    an axis of its own: it may be a member of a group, a side of
+    MatchClaims and hold events of any type, which a package's registry
+    holds under its ID; it holds no children, no flow control and no
+    conversion maps.
 
     Attributes:
         map: The ID of the map applied: a FlowMap, or a conversion map.
@@ -1032,23 +1035,27 @@ class VirtualTimeline(_IdentifiedElement):
         return self.length.number_type
 
     def as_member(self, timeline: Timeline) -> VirtualMember:
-        """Return this virtual timeline as a member of a group.
+        """Return this virtual timeline's one object: an axis holding its events.
 
         The member answers for the virtual timeline's axis, from 0 to its
-        length in its unit and number type, and for nothing else: a group
-        holding it reaches it with its timestamps, tabulates it and keeps it
-        in its display order, a bundle holding the group admits MatchClaims
-        naming it. Its ID stays the virtual timeline's, held in the manifest
-        of the tree it comes from; written, the group names it among its
-        ``members``, and the virtual timeline stays one entry of
-        ``virtual_timelines``. One virtual timeline gives one member object.
+        length in its unit and number type, and for the events it holds
+        there: a group holding it reaches it with its timestamps, tabulates
+        it and keeps it in its display order; a bundle holding its tree
+        gives it for its ID (:meth:`AlignmentBundle.get_timeline
+        <timetoalign.alignment.AlignmentBundle.get_timeline>`) and admits
+        MatchClaims naming it. Its ID stays the virtual timeline's, held in
+        the manifest of the tree it comes from; written, a group names it
+        among its ``members``, a registry's event rows by their
+        ``timeline_id``, and the virtual timeline stays one entry of
+        ``virtual_timelines``. One virtual timeline of a root gives one
+        member object, which the root holds.
 
         Args:
             timeline: The root holding this virtual timeline, or any
                 timeline of its tree.
 
         Returns:
-            The member, to add to a group.
+            The member: to add to a group, to hold events.
 
         Raises:
             ValueError: If the tree of *timeline* does not hold this virtual

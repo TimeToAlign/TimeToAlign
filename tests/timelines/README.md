@@ -5098,9 +5098,13 @@ as on any member.
 each time, so adding it twice to a group is refused as for a timeline; a
 tree that does not hold the virtual timeline gives none. The member's ID
 is held in the manifest of the tree it comes from: a newcomer with the
-given ID `virtual_1` is refused by the group. The member holds nothing:
-asking it for anything an empty axis does not answer (adding events) and
-setting its length or name raise `AttributeError`.
+given ID `virtual_1` is refused by the group. The member is an axis
+holding events and nothing else: it takes events on its own axis (an
+Onset at 28 on `virtual_1` comes back at 28, never folded), while asking
+it for children, flow control or conversion maps and setting its length or
+name raise `AttributeError` (MatchClaims and events on a virtual timeline:
+`../alignment/README.md`, *Virtual Timelines Holding MatchClaims and
+Events*).
 
 **The manifest.** The manifest literal is the format's fixture with a
 recording timeline (`{id, unit: seconds, length: 90.0}`), the group

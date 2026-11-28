@@ -118,14 +118,19 @@ class TestVirtualMember:
             group.add_timeline(ContinuousLogicalTimeline(length=4, uid="virtual_1"))
         assert group.timeline_ids == ["virtual_1", "recording"]
 
-    def test_the_member_holds_nothing(self) -> None:
+    def test_the_member_holds_events_and_nothing_else(self) -> None:
         _score, _virtual, group = _exposition()
         member = group["virtual_1"]
         assert member.length == q(36)
         assert member.name == "Score, as played"
         assert member.get_events().table.num_rows == 0
-        with pytest.raises(AttributeError, match="as an axis only"):
-            member.add_events([{"id": "e", "event_type": "Note", "instant": 1}])
+        assert member.add_events([{"id": "e", "event_type": "Onset", "start": 28}]) == [
+            "e"
+        ]
+        assert member.get_coordinate_for("e", format="coordinate") == q(28)
+        for name in ("add_child", "create_flow_map", "add_conversion_map"):
+            with pytest.raises(AttributeError, match="holds no children, flow control"):
+                getattr(member, name)
         with pytest.raises(AttributeError, match="its map gives"):
             member.length = q(40)  # type: ignore[misc]
         with pytest.raises(AttributeError, match="not on its member"):

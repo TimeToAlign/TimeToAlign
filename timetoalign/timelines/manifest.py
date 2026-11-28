@@ -1965,10 +1965,12 @@ class Manifest(_OpenObject):
         )
         prefixes = self._prefix_table(fields, trees, table_prefixes)
         written = _timeline_ids(fields["timelines"])
+        # A table's rows may lie on a virtual timeline, as on a timeline.
+        axes = written | {entry["id"] for entry in fields.get("virtual_timelines", [])}
         fields["resources"] = [
             {
                 **resource.to_dict(),
-                "timelines": [tid for tid in resource.timelines if tid in written],
+                "timelines": [tid for tid in resource.timelines if tid in axes],
             }
             for resource in sorted(self.resources, key=lambda resource: resource.id)
         ]

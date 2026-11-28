@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         StatedFlow,
         VirtualTimeline,
     )
+    from ..flow.virtual import VirtualMember
     from ..types import SegmentLine
     from .host import TimelineHost as _Host
 else:
@@ -40,6 +41,7 @@ class SegmentsMixin(_Host):
 
     _flow_maps: dict[str, "FlowMap"]
     _virtual_timelines: dict[str, "VirtualTimeline"]
+    _virtual_members: dict[str, "VirtualMember"]
 
     def create_segment_line(
         self,
@@ -1123,7 +1125,9 @@ class SegmentsMixin(_Host):
 
         Nothing but the statement is created: the virtual timeline has an
         ID, this timeline's unit and number type and the FlowMap's virtual
-        length, and holds no events.
+        length. Its events are added to its one object
+        (:meth:`VirtualTimeline.as_member
+        <timetoalign.timelines.flow.VirtualTimeline.as_member>`).
 
         Args:
             flow_map: A FlowMap this timeline holds, or its ID.

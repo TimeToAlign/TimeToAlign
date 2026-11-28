@@ -871,6 +871,137 @@ registered. What proves it:
 
 ---
 
+## Virtual Timelines Holding MatchClaims and Events (`test_virtual_timeline_events.py`)
+
+### What We're Validating
+
+A virtual timeline is a timeline of its manifest: the format lets a
+MatchClaim name it on either side and an event row of any type lie on it,
+on its own axis (its `unit`, its `number_type`, from 0 to its length; it has
+no parent, so nothing shifts a position on it). The bundle must therefore
+know it like any timeline, through ONE object per virtual timeline and root
+(`VirtualTimeline.as_member`, the group member and the event holder at
+once), and the package must write and read its events and MatchClaims as it
+does a timeline's. What would prove it wrong:
+
+- a MatchClaim naming it refused as naming no timeline, or its coordinates
+  checked against another axis than its own (a refusal for the right axis,
+  an acceptance for the wrong one);
+- a MatchStamp between it and a recording that differs from what the
+  anchors give by linear interpolation, or comes back in another number
+  type than each axis declares (a float on the fraction axis, a float on
+  the samples axis);
+- `get_timeline(<virtual id>)` giving another object than the group member,
+  or one that loses its events when the caller drops it;
+- an event on it shifted, converted through the FlowMap, written under
+  another `timeline_id` or axis than its own, or missing after the package
+  is read back; a written package the TimeToShare package check refuses;
+- a refusal by event type, or children, flow control or conversion maps
+  admitted on it, or an event growing its length (its map gives it).
+
+Each expected value below is worked out by hand from the stated lengths
+and anchors, then checked against the library once.
+
+### Fixture: the repeat played (quarters, fraction)
+
+`score`: a `ContinuousLogicalTimeline` of 24 quarters (fraction) with the
+Regions `a` [0, 16) and `b` [16, 24), the FlowMap `twice` = `[a, a, b]`
+and its virtual timeline `played` of 16 + 16 + 8 = 40 quarters (fraction).
+`recording`: a `DiscretePhysicalTimeline` of 1764000 samples (int), 40
+seconds at 44100 Hz. Both roots are added to the bundle `performance`;
+`played` is not added: it is known because its root is.
+
+MatchClaims `played` ↔ `recording`, synchronous, `CHUNK_SENTINEL` on both
+sides, start anchors only: (0 ↔ 0), (16 ↔ 705600), (32 ↔ 1411200), so
+44100 samples per quarter between the anchors.
+
+| on `played` | on `recording` |
+|---|---|
+| 0 | 0 |
+| 8 | 352800 |
+| 16 | 705600 |
+| 24 | 1058400 |
+| 32 | 1411200 |
+
+Read both ways (from `played` and from `recording`), each value a
+`Fraction` on `played` and an `int` on `recording`. The claims come in
+through `add_match_claim_field(MatchClaimField.from_package_table(...))`
+(IDs `claim_0` … `claim_2` as given) and through `create_match_claims`
+with position dicts (both sides `CHUNK_SENTINEL`); both give the same
+table of stamps. A coordinate in seconds or in `float` quarters on the
+`played` side is refused with the very message a timeline of quarters
+(fraction) gives, its ID aside: the check is the one of every timeline.
+
+Interval events of type `Chord`, field `chord` a raw string, made by the
+parse `parse_chords` (`ChordReader` 1), added through
+`bundle.get_timeline("played").add_events(rows, parses=[parse])`:
+
+| id | start | duration | chord | locator |
+|---|---|---|---|---|
+| `chord_1` | 0 | 16 | `I` | `row:1` |
+| `chord_2` | 16 | 16 | `I` | `row:2` |
+| `chord_3` | 32 | 8 | `V7` | `row:3` |
+
+`get_event` gives starts, ends and durations exactly on the virtual axis
+(not folded onto the score: `chord_3` starts at 32, which the score does
+not have), `get_timestamp_for("chord_3")` the interval [32, 40), and the
+bundle's `get_matchstamp_for("chord_3")` reaches `recording` 1411200. The
+bundle's registry holds them under `timeline_id` `played`, `unit`
+`quarters`, `number_type` `fraction`. A Chord ending at 42 is refused (past
+the length 40), and `allow_expansion=True` is refused outright: the length
+is the one the FlowMap gives. `create_match_claims` from the position 16
+on `played` to the Onset `onset_16` of `recording` (at 705600) adds a
+Projection on `played` at 16, `projection_of` = (`recording`, `onset_16`):
+a Projection on a virtual timeline is an event like any other.
+
+### Fixture: RUBATO's measure axis (floating measures, float)
+
+`score`: 16 quarters (fraction), a measure map of four 4/4 bars and the
+`FloatingMeasureMap` `to_measures` (1.0 at 0, 2.5 at 6, 5.0 at 16).
+The virtual timeline `measures` applies that conversion map: `unit`
+`floating_measures`, `number_type` `float`, length 5.0, read from the
+manifest (a virtual timeline of a conversion map is kept as read; it is
+never added in code). `recording`: a `ContinuousPhysicalTimeline` of 32.0
+seconds. On `measures` the LocalKey `key_1` (start 1.0, duration 2.5,
+`key` `C`) and the MatchClaims (1.0 ↔ 0.0), (3.5 ↔ 20.0): 2.25 on
+`measures` is (2.25 − 1.0) / 2.5 · 20.0 = 10.0 seconds, and back. Every
+value is a float, on both axes.
+
+### Round trip
+
+The first fixture, with its chords, claims and Projection, written by
+`Package.write_bundle` + `Package.to_file` into `tmp_path` and read back by
+`Package.bundle`; and by `AlignmentBundle.to_file(events=True)` +
+`AlignmentBundle.from_file`. Exact:
+
+- the registry's event rows on `played`: (`chord_1`, `Chord`, the Chord
+  table's location, `played`, `quarters`, `fraction`, 0/1, 16/1,
+  `parse_chords`), (`chord_2`, … 16/1, 16/1), (`chord_3`, … 32/1, 8/1),
+  (`projection_…`, `Projection`, no location, 16/1, no duration, the
+  library's parse); the package's registry in the format's order (start,
+  then ID: the Projection between `chord_2` and `chord_3`), the file beside
+  a manifest by parse, timeline, start and ID (the library's parse, which
+  sorts first, then the chords); the Chord content holds the chords'
+  `chord`;
+- the MatchClaim table's rows (timelines, anchors, sentinels);
+- the manifest's Registry and MatchClaim resources list `played`;
+- `timetoshare.tables.package_problems(<package.yaml>) == []`;
+- the read bundle gives `get_timeline("played")` holding the same events
+  (IDs, starts, durations, `chord`), the same MatchStamps.
+
+The float fixture goes through the package too: its rows are
+`floating_measures` / `float`, start 1.0, duration 2.5, the check passes.
+
+A copy of the score (`_copy_tree`) and a deep copy of the bundle hold
+copies of the virtual timeline's events, on new objects.
+
+### What still holds
+
+The virtual timeline holds no children, no flow control and no conversion
+maps: `add_child`, `create_region`, `create_flow_map`, `add_conversion_map`
+and `flow_control` raise `AttributeError` naming them; its length and name
+are set on the virtual timeline, never on its object.
+
 ## TimelineGroup Integration
 
 Group behaviour — the definition, exact linear conversion, child members,

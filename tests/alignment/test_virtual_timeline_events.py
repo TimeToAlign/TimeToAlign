@@ -1,0 +1,675 @@
+"""MatchClaims and events on virtual timelines (see README, *Virtual Timelines
+Holding MatchClaims and Events*).
+"""
+
+from __future__ import annotations
+
+import copy
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from timetoshare.tables import (
+    CHUNK_SENTINEL,
+    MATCH_CLAIM_SCHEMA,
+    number_cell,
+    package_problems,
+)
+
+from timetoalign.alignment import AlignmentBundle, MatchClaimField, Package
+from timetoalign.core import Coordinate, Duration, Interval, TimeUnit
+from timetoalign.maps import FloatingMeasureMap
+from timetoalign.storage import Parse
+from timetoalign.timelines import (
+    ContinuousLogicalTimeline,
+    ContinuousPhysicalTimeline,
+    DiscretePhysicalTimeline,
+    MeasureMap,
+)
+from timetoalign.timelines.flow import VirtualMember
+
+Q = TimeUnit.quarters
+SAMPLES = TimeUnit.samples
+SECONDS = TimeUnit.seconds
+MEASURES = TimeUnit.floating_measures
+
+
+def q(value: Any) -> Coordinate:
+    return Coordinate(Fraction(value), Q)
+
+
+def smp(value: int) -> Coordinate:
+    return Coordinate(value, SAMPLES)
+
+
+# region Fixtures
+
+
+def _performance() -> tuple[ContinuousLogicalTimeline, AlignmentBundle]:
+    """The score with its virtual timeline ``played`` (a [0, 16) twice, then
+    b [16, 24): 40 quarters) and a recording of 1764000 samples, both roots
+    in the bundle ``performance``."""
+    score = ContinuousLogicalTimeline(length=24, uid="score")
+    a = score.create_region(0, 16, id="a")
+    b = score.create_region(16, 24, id="b")
+    score.create_virtual_timeline(
+        score.create_flow_map([a, a, b], id="twice"), id="played"
+    )
+    recording = DiscretePhysicalTimeline(length=1764000, uid="recording")
+    bundle = AlignmentBundle(id="performance")
+    bundle.add_timeline(score)
+    bundle.add_timeline(recording)
+    return score, bundle
+
+
+#: The start anchors (``played`` ↔ ``recording``).
+ANCHORS = [(Fraction(0), 0), (Fraction(16), 705600), (Fraction(32), 1411200)]
+
+#: Positions on ``played`` and on ``recording`` the anchors relate.
+STAMPS = [
+    (Fraction(0), 0),
+    (Fraction(8), 352800),
+    (Fraction(16), 705600),
+    (Fraction(24), 1058400),
+    (Fraction(32), 1411200),
+]
+
+
+def _cell(value: Any, unit: str, number_type: str) -> dict[str, Any]:
+    return {**number_cell(value, number_type), "unit": unit, "number_type": number_type}
+
+
+def _claim_table(
+    anchors: list[tuple[Any, Any]],
+    *,
+    timeline: str = "played",
+    unit: str = "quarters",
+    number_type: str = "fraction",
+    other: tuple[str, str, str] = ("recording", "samples", "int"),
+) -> pa.Table:
+    """MatchClaims between *timeline* and *other* in the package form,
+    ``CHUNK_SENTINEL`` on both sides, IDs ``claim_0`` … in order."""
+    other_id, other_unit, other_type = other
+    rows = [
+        {
+            "timeline_a_id": timeline,
+            "timeline_b_id": other_id,
+            "start_anchor": {
+                "coordinate_a": _cell(a, unit, number_type),
+                "coordinate_b": _cell(b, other_unit, other_type),
+            },
+            "end_anchor": None,
+            "is_synchronous": True,
+            "provenance": None,
+            "certainty": None,
+            "event_a_id": CHUNK_SENTINEL,
+            "event_a_name": None,
+            "event_b_id": CHUNK_SENTINEL,
+            "event_b_name": None,
+            "id": f"claim_{index}",
+        }
+        for index, (a, b) in enumerate(anchors)
+    ]
+    return pa.Table.from_pylist(rows, schema=MATCH_CLAIM_SCHEMA)
+
+
+PARSE = Parse(
+    id="parse_chords",
+    parser="ChordReader",
+    parser_version="1",
+    date="2026-11-28T00:00:00Z",
+)
+
+#: The chords: ID, start, duration, the raw ``chord`` field, locator.
+CHORDS = [
+    ("chord_1", Fraction(0), Fraction(16), "I", "row:1"),
+    ("chord_2", Fraction(16), Fraction(16), "I", "row:2"),
+    ("chord_3", Fraction(32), Fraction(8), "V7", "row:3"),
+]
+
+
+def _add_chords(bundle: AlignmentBundle) -> list[str]:
+    return bundle.get_timeline("played").add_events(
+        [
+            {
+                "id": event_id,
+                "event_type": "Chord",
+                "start": start,
+                "duration": duration,
+                "chord": chord,
+                "parse_id": PARSE.id,
+                "locator": locator,
+            }
+            for event_id, start, duration, chord, locator in CHORDS
+        ],
+        parses=[PARSE],
+    )
+
+
+def _held(bundle: AlignmentBundle) -> AlignmentBundle:
+    """*bundle* with the chords, the anchors and the Projection standing
+    for the Onset ``onset_16`` of the recording on ``played`` at 16."""
+    _add_chords(bundle)
+    bundle.add_match_claim_field(
+        MatchClaimField.from_package_table(_claim_table(ANCHORS))
+    )
+    bundle.get_timeline("recording").add_events(
+        [{"id": "onset_16", "event_type": "Onset", "start": 705600}]
+    )
+    bundle.create_match_claims(
+        [({"start": Fraction(16)}, "played", "onset_16", "recording")]
+    )
+    return bundle
+
+
+def _events(timeline: Any) -> list[tuple[str, str, Coordinate, Duration | None]]:
+    """Each event of *timeline*: ID, type, start, duration, on its own axis."""
+    events = timeline.get_events()
+    starts, durations = events.get_start_field(), events.get_duration_field()
+    table = events.table
+    return [
+        (
+            table.column("id")[index].as_py(),
+            table.column("event_type")[index].as_py(),
+            starts[index],
+            durations[index] if table.column("duration")[index].is_valid else None,
+        )
+        for index in range(table.num_rows)
+    ]
+
+
+def _stamps(bundle: AlignmentBundle) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    return [
+        (
+            bundle.get_matchstamp_at(played, "played").coordinates,
+            bundle.get_matchstamp_at(samples, "recording").coordinates,
+        )
+        for played, samples in STAMPS
+    ]
+
+
+def _expected_stamps() -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    return [
+        (
+            {"played": q(played), "recording": smp(samples)},
+            {"recording": smp(samples), "played": q(played)},
+        )
+        for played, samples in STAMPS
+    ]
+
+
+def _registry_rows(path: Path, timeline_id: str) -> list[tuple[Any, ...]]:
+    rows = pq.read_table(path).to_pylist()
+    return [
+        (
+            row["id"],
+            row["kind"],
+            row["location"],
+            row["timeline_id"],
+            row["unit"],
+            row["number_type"],
+            row["start"],
+            row["duration"],
+            row["parse_id"],
+        )
+        for row in rows
+        if row["timeline_id"] == timeline_id and row["start"] is not None
+    ]
+
+
+# endregion
+
+
+# region MatchClaims
+
+
+class TestMatchClaims:
+    """A virtual timeline is a known timeline of the bundle."""
+
+    def test_the_bundle_knows_it_as_its_one_object(self) -> None:
+        score, bundle = _performance()
+        assert list(bundle._known_timelines()) == ["score", "recording", "played"]
+        member = bundle.get_timeline("played")
+        assert isinstance(member, VirtualMember)
+        assert member is score.get_virtual_timeline("played").as_member(score)
+        assert list(bundle.timelines) == ["score", "recording"]
+
+    def test_claims_from_the_package_table(self) -> None:
+        _score, bundle = _performance()
+        bundle.add_match_claim_field(
+            MatchClaimField.from_package_table(_claim_table(ANCHORS))
+        )
+        held = bundle.get_match_claims(timeline_id="played")
+        assert [claim.id for claim in held] == ["claim_0", "claim_1", "claim_2"]
+        assert {(claim.timeline_a_id, claim.timeline_b_id) for claim in held} == {
+            ("played", "recording")
+        }
+        assert _stamps(bundle) == _expected_stamps()
+        for from_played, from_recording in _stamps(bundle):
+            for coordinates in (from_played, from_recording):
+                assert type(coordinates["played"].value) is Fraction
+                assert type(coordinates["recording"].value) is int
+
+    def test_claims_from_positions(self) -> None:
+        _score, bundle = _performance()
+        claims = bundle.create_match_claims(
+            [
+                ({"start": played}, "played", {"start": samples}, "recording")
+                for played, samples in ANCHORS
+            ]
+        )
+        assert [(c.event_a_id, c.event_b_id) for c in claims] == [
+            (CHUNK_SENTINEL, CHUNK_SENTINEL)
+        ] * 3
+        assert _stamps(bundle) == _expected_stamps()
+
+    @pytest.mark.parametrize(
+        ("unit", "number_type", "value"),
+        [("seconds", "float", 1.0), ("quarters", "float", 16.0)],
+    )
+    def test_a_coordinate_off_its_axis_is_refused_as_on_a_timeline(
+        self, unit: str, number_type: str, value: float
+    ) -> None:
+        refusals = []
+        for timeline in ("played", "score"):
+            _score, bundle = _performance()
+            table = _claim_table(
+                [(value, 705600)], timeline=timeline, unit=unit, number_type=number_type
+            )
+            with pytest.raises(ValueError) as raised:
+                bundle.add_match_claim_field(MatchClaimField.from_package_table(table))
+            refusals.append(str(raised.value).replace(f"'{timeline}'", "'X'"))
+            assert len(bundle.match_claim_table) == 0
+        assert refusals[0] == refusals[1]
+        assert refusals[0] == (
+            f"Row 0 start_anchor.coordinate_a is in {unit} ({number_type}), but "
+            "timeline 'X' counts in quarters (fraction): a MatchClaim's coordinates "
+            "are on its timelines' own axes. Convert a position through the "
+            "timeline's C-Map before the MatchClaim is made."
+        )
+
+    def test_a_position_in_another_unit_is_refused_as_on_a_timeline(self) -> None:
+        _score, bundle = _performance()
+        with pytest.raises(ValueError) as raised:
+            bundle.create_match_claims(
+                [
+                    (
+                        {"start": Coordinate(1.0, SECONDS)},
+                        "played",
+                        {"start": 0},
+                        "recording",
+                    )
+                ]
+            )
+        assert str(raised.value) == (
+            "No C-Map available to convert coordinate from unit 'seconds' to "
+            "'quarters' on timeline 'played'"
+        )
+
+
+# endregion
+
+
+# region Events
+
+
+class TestEvents:
+    """A virtual timeline holds events of any type, on its own axis."""
+
+    def test_chords_on_the_virtual_axis(self) -> None:
+        _score, bundle = _performance()
+        assert _add_chords(bundle) == ["chord_1", "chord_2", "chord_3"]
+        played = bundle.get_timeline("played")
+        assert _events(played) == [
+            (event_id, "Chord", q(start), Duration(duration, Q))
+            for event_id, start, duration, _chord, _locator in CHORDS
+        ]
+        assert played.get_events().table.column("chord").to_pylist() == ["I", "I", "V7"]
+        assert played.get_timestamp_for("chord_3").axis == Interval(
+            start=q(32), end=q(40)
+        )
+        assert bundle.get_matchstamp_for("chord_3").coordinates == {"played": q(32)}
+
+    def test_the_bundle_registry_holds_them_on_the_virtual_axis(self) -> None:
+        _score, bundle = _performance()
+        _add_chords(bundle)
+        rows = [
+            (
+                r["id"],
+                r["kind"],
+                r["timeline_id"],
+                r["unit"],
+                r["number_type"],
+                r["parse_id"],
+            )
+            for r in bundle.registry.table.to_pylist()
+        ]
+        assert rows == [
+            (event_id, "Chord", "played", "quarters", "fraction", "parse_chords")
+            for event_id, *_ in CHORDS
+        ]
+
+    def test_an_event_s_matchstamp_reaches_the_recording(self) -> None:
+        _score, bundle = _performance()
+        _add_chords(bundle)
+        bundle.add_match_claim_field(
+            MatchClaimField.from_package_table(_claim_table(ANCHORS))
+        )
+        assert bundle.get_matchstamp_for("chord_3").coordinates == {
+            "played": q(32),
+            "recording": smp(1411200),
+        }
+        assert bundle.get_matchstamp_for("chord_2").coordinates == {
+            "played": q(16),
+            "recording": smp(705600),
+        }
+
+    def test_a_projection_on_the_virtual_timeline(self) -> None:
+        _score, bundle = _performance()
+        held = _held(bundle)
+        played = held.get_timeline("played")
+        (projection,) = [
+            row
+            for row in played.registry.table.to_pylist()
+            if row["kind"] == "Projection"
+        ]
+        assert projection["timeline_id"] == "played"
+        assert projection["projection_of"] == {
+            "timeline_id": "recording",
+            "event_id": "onset_16",
+        }
+        assert played.get_coordinate_for(projection["id"], format="coordinate") == q(16)
+
+    def test_the_length_is_the_one_its_map_gives(self) -> None:
+        _score, bundle = _performance()
+        played = bundle.get_timeline("played")
+        late = [{"id": "late", "event_type": "Chord", "start": 38, "duration": 4}]
+        with pytest.raises(ValueError, match="exceeds timeline length 40"):
+            played.add_events(late)
+        with pytest.raises(ValueError) as raised:
+            played.add_events(late, allow_expansion=True)
+        assert str(raised.value) == (
+            "the length of virtual timeline 'played' is the length its map gives; "
+            "adding events never extends it"
+        )
+        assert played.n_events == 0
+        assert played.length == q(40)
+
+    def test_copies_hold_copies_of_the_events(self) -> None:
+        score, bundle = _performance()
+        _add_chords(bundle)
+        copied = score._copy_tree()
+        member = copied.get_virtual_timeline("played").as_member(copied)
+        assert member is not bundle.get_timeline("played")
+        assert [row[0] for row in _events(member)] == ["chord_1", "chord_2", "chord_3"]
+        deep = copy.deepcopy(bundle)
+        assert deep.get_timeline("played") is not bundle.get_timeline("played")
+        assert _events(deep.get_timeline("played")) == _events(
+            bundle.get_timeline("played")
+        )
+
+    def test_the_events_live_as_long_as_the_root(self) -> None:
+        score, bundle = _performance()
+        _add_chords(bundle)
+        del bundle
+        member = score.get_virtual_timeline("played").as_member(score)
+        assert member.n_events == 3
+
+
+# endregion
+
+
+# region Floating measures
+
+
+def _measured() -> AlignmentBundle:
+    """The score of four 4/4 bars with its virtual timeline ``measures``
+    (``floating_measures``, float, through the FloatingMeasureMap
+    ``to_measures``) and a recording of 32.0 seconds, read from the
+    manifest."""
+    four = {
+        "actual_length": [4, 1],
+        "nominal_length": [4, 1],
+        "time_signature": "4/4",
+        "start_repeat": False,
+        "end_repeat": False,
+    }
+    rows = [
+        {"count": 1, "qstamp": [0, 1], "number": 1, "name": "1", **four, "next": ["2"]},
+        {"count": 4, "qstamp": [12, 1], "number": 4, "name": "4", **four},
+    ]
+    score = ContinuousLogicalTimeline(length=16, uid="score")
+    score.add_measure_map(MeasureMap.from_rows(rows))
+    score.add_conversion_map(FloatingMeasureMap(score.measure_map, uid="to_measures"))
+    bundle = AlignmentBundle(id="measured")
+    bundle.add_timeline(score)
+    bundle.add_timeline(ContinuousPhysicalTimeline(length=32.0, uid="recording"))
+    manifest = bundle.to_dict()
+    manifest["virtual_timelines"] = [
+        {
+            "id": "#measures",
+            "map": "#to_measures",
+            "timeline": "#score",
+            "unit": "floating_measures",
+            "number_type": "float",
+            "length": 5.0,
+        }
+    ]
+    return AlignmentBundle.from_dict(manifest)
+
+
+def _with_key_and_claims(bundle: AlignmentBundle) -> AlignmentBundle:
+    bundle.get_timeline("measures").add_events(
+        [
+            {
+                "id": "key_1",
+                "event_type": "LocalKey",
+                "start": 1.0,
+                "duration": 2.5,
+                "key": "C",
+            }
+        ]
+    )
+    bundle.add_match_claim_field(
+        MatchClaimField.from_package_table(
+            _claim_table(
+                [(1.0, 0.0), (3.5, 20.0)],
+                timeline="measures",
+                unit="floating_measures",
+                number_type="float",
+                other=("recording", "seconds", "float"),
+            )
+        )
+    )
+    return bundle
+
+
+class TestFloatingMeasures:
+    """RUBATO's measure axis: a virtual timeline of a conversion map, in float."""
+
+    def test_events_and_claims_in_floating_measures(self) -> None:
+        bundle = _with_key_and_claims(_measured())
+        measures = bundle.get_timeline("measures")
+        assert (measures.unit, measures.number_type.name) == (MEASURES, "float")
+        ((event_id, kind, start, duration),) = _events(measures)
+        assert (event_id, kind) == ("key_1", "LocalKey")
+        assert start == Coordinate(1.0, MEASURES)
+        assert duration == Duration(2.5, MEASURES)
+        assert type(start.value) is float and type(duration.value) is float
+        forward = bundle.get_matchstamp_at(2.25, "measures").coordinates
+        back = bundle.get_matchstamp_at(10.0, "recording").coordinates
+        assert forward == {
+            "measures": Coordinate(2.25, MEASURES),
+            "recording": Coordinate(10.0, SECONDS),
+        }
+        assert back == {
+            "recording": Coordinate(10.0, SECONDS),
+            "measures": Coordinate(2.25, MEASURES),
+        }
+        assert all(type(c.value) is float for c in (*forward.values(), *back.values()))
+
+    def test_written_into_a_package_and_read_back(self, tmp_path: Path) -> None:
+        bundle = _with_key_and_claims(_measured())
+        package = Package()
+        package.write_bundle(bundle, "measured.tts.yaml")
+        path = package.to_file(tmp_path / "package.yaml")
+        assert package_problems(path) == []
+        ((*head, start, duration, _parse),) = _registry_rows(
+            tmp_path / "registry.parquet", "measures"
+        )
+        assert head == [
+            "key_1",
+            "LocalKey",
+            "tables/LocalKey/",
+            "measures",
+            "floating_measures",
+            "float",
+        ]
+        assert (start["value"], duration["value"]) == (1.0, 2.5)
+        read = Package.from_file(path).bundle("measured.tts.yaml")
+        assert _events(read.get_timeline("measures")) == _events(
+            bundle.get_timeline("measures")
+        )
+        assert read.get_matchstamp_at(2.25, "measures").coordinates == {
+            "measures": Coordinate(2.25, MEASURES),
+            "recording": Coordinate(10.0, SECONDS),
+        }
+
+
+# endregion
+
+
+# region Round trip
+
+
+def _written_by_package(
+    bundle: AlignmentBundle, folder: Path
+) -> tuple[AlignmentBundle, Path]:
+    package = Package()
+    package.write_bundle(bundle, "performance.tts.yaml")
+    path = package.to_file(folder / "package.yaml")
+    assert package_problems(path) == []
+    return (
+        Package.from_file(path).bundle("performance.tts.yaml"),
+        folder / "registry.parquet",
+    )
+
+
+def _written_by_to_file(
+    bundle: AlignmentBundle, folder: Path
+) -> tuple[AlignmentBundle, Path]:
+    bundle.to_file(folder / "performance.tts.yaml", events=True)
+    return (
+        AlignmentBundle.from_file(folder / "performance.tts.yaml"),
+        folder / "registry.parquet",
+    )
+
+
+def _pair(value: Fraction) -> dict[str, Any]:
+    return {
+        "numerator": value.numerator,
+        "denominator": value.denominator,
+        "value": None,
+    }
+
+
+class TestRoundTrip:
+    """Written and read back, the virtual timeline holds the same."""
+
+    @pytest.mark.parametrize("write", [_written_by_package, _written_by_to_file])
+    def test_events_and_claims_come_back(self, tmp_path: Path, write: Any) -> None:
+        _score, bundle = _performance()
+        held = _held(bundle)
+        expected_events = _events(held.get_timeline("played"))
+        claims = held.match_claim_table.package_table
+        read, registry = write(held, tmp_path)
+
+        (projection_id,) = [
+            event_id for event_id, kind, *_ in expected_events if kind == "Projection"
+        ]
+        rows = _registry_rows(registry, "played")
+        by_package = write is _written_by_package
+        location = "tables/Chord/" if by_package else "Chord.parquet"
+        (library_parse,) = {row[8] for row in rows if row[1] == "Projection"}
+        assert library_parse != "parse_chords"
+        chords = [
+            ("chord_1", "Chord", location, "played", "quarters", "fraction",
+             _pair(Fraction(0)), _pair(Fraction(16)), "parse_chords"),
+            ("chord_2", "Chord", location, "played", "quarters", "fraction",
+             _pair(Fraction(16)), _pair(Fraction(16)), "parse_chords"),
+            ("chord_3", "Chord", location, "played", "quarters", "fraction",
+             _pair(Fraction(32)), _pair(Fraction(8)), "parse_chords"),
+        ]  # fmt: skip
+        projection = (
+            projection_id, "Projection", None, "played", "quarters", "fraction",
+            _pair(Fraction(16)), None, library_parse,
+        )  # fmt: skip
+        # The package's registry in the format's order (start, then ID); the
+        # file beside a manifest by parse, timeline, start and ID.
+        expected = (
+            [*chords[:2], projection, chords[2]]
+            if by_package
+            else [projection, *chords]
+        )
+        assert rows == expected
+
+        played = read.get_timeline("played")
+        assert isinstance(played, VirtualMember)
+        assert sorted(_events(played)) == sorted(expected_events)
+        table = played.get_events().table
+        chords_read = dict(
+            zip(table.column("id").to_pylist(), table.column("chord").to_pylist())
+        )
+        assert chords_read == {
+            "chord_1": "I", "chord_2": "I", projection_id: None, "chord_3": "V7"
+        }  # fmt: skip
+        assert read.match_claim_table.package_table.sort_by("id").equals(
+            claims.sort_by("id")
+        )
+        assert _stamps(read) == _expected_stamps()
+        resources = {r.type: r.timelines for r in read.resources if r.is_table}
+        assert "played" in resources["Registry"]
+        assert set(resources["MatchClaim"]) == {"played", "recording"}
+
+
+# endregion
+
+
+# region What still holds
+
+
+class TestRefusals:
+    """A virtual timeline holds no children, flow control or conversion maps."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "add_child",
+            "create_region",
+            "create_flow_map",
+            "add_conversion_map",
+            "flow_control",
+        ],
+    )
+    def test_no_children_flow_control_or_conversion_maps(self, name: str) -> None:
+        _score, bundle = _performance()
+        with pytest.raises(AttributeError) as raised:
+            getattr(bundle.get_timeline("played"), name)
+        assert str(raised.value) == (
+            f"virtual timeline 'played' is an axis holding events only and has no "
+            f"{name!r}: it holds no children, flow control or conversion maps of its own"
+        )
+
+    def test_length_and_name_stay_the_virtual_timeline_s(self) -> None:
+        _score, bundle = _performance()
+        played = bundle.get_timeline("played")
+        with pytest.raises(AttributeError, match="its map gives"):
+            played.length = q(48)  # type: ignore[misc]
+        with pytest.raises(AttributeError, match="not on its member"):
+            played.name = "renamed"
+
+
+# endregion

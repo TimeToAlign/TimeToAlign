@@ -1,12 +1,14 @@
-"""Virtual timelines among a group's members, and the route through a group.
+"""Virtual timelines as group members, MatchClaim sides and event holders,
+and the route through a group.
 
 A virtual timeline is a statement on the tree it comes from (its
 ``virtual_timelines`` entry): it has an ID, a unit, a number type and a
-length, and holds nothing else. A group admits it as a member through a
-:class:`VirtualMember`, which answers for exactly that: an axis from 0 to its
-length, without events, children or conversion maps. Its ID belongs to the
-manifest of the tree it comes from, so the member's tree is that tree: a group
-holding the member holds that tree, and writes it with the group.
+length. Its one object is a :class:`VirtualMember`: an axis from 0 to its
+length, holding events of any type and no children, flow control or
+conversion maps. A group admits it as a member, a bundle MatchClaims naming
+it. Its ID belongs to the manifest of the tree it comes from, so the
+member's tree is that tree: a group holding the member holds that tree, and
+writes it with the group.
 
 A virtual timeline stating ``through`` a group applies the FlowMap of one
 member to another member: a position is carried from one to the other by the
@@ -38,7 +40,6 @@ Examples:
 
 from __future__ import annotations
 
-import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from timetoalign.core import Coordinate, IdCoordinate
@@ -46,13 +47,19 @@ from timetoalign.core.enums import NumberType, TimeUnit
 from timetoalign.core.ids import quote_id
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from timetoalign.core import Event, Projection
+    from timetoalign.storage import Parse
+
     from ..base import Timeline
     from ..groups import TimelineGroup, _IdScope
     from .flowmap import CoordinateInput, VirtualTimeline
 
-    # Statically a member answers as a timeline does wherever a group reads
-    # its members; at run time only the answers of an axis without content
-    # are given (VirtualMember._AXIS_ANSWERS), anything else is no attribute.
+    # Statically a member answers as a timeline does wherever a group or a
+    # bundle reads it; at run time only the answers of an axis holding
+    # events are given (VirtualMember._AXIS_ANSWERS), anything else is no
+    # attribute.
     _MemberBase = Timeline
 else:
     _MemberBase = object
@@ -62,23 +69,28 @@ else:
 
 
 class VirtualMember(_MemberBase):
-    """A virtual timeline as a member of a group.
+    """A virtual timeline's one object: an axis holding its events.
 
     What :meth:`VirtualTimeline.as_member
-    <timetoalign.timelines.flow.VirtualTimeline.as_member>` gives. Inside a
-    group a member needs its ID, its unit, its number type, its start 0 and
-    its length; a virtual timeline has exactly these and nothing else. The
-    member reads them from the virtual timeline its root holds, whenever it
-    is asked, so a virtual timeline given a new length answers with it. Its
-    positions are those of an axis holding no events, no children and no
-    conversion maps: a group's timestamps reach it, a group's table has its
-    column, a MatchClaim may name it; nothing can be added to it.
+    <timetoalign.timelines.flow.VirtualTimeline.as_member>` gives, and what
+    :meth:`AlignmentBundle.get_timeline
+    <timetoalign.alignment.AlignmentBundle.get_timeline>` gives for the
+    virtual timeline's ID. A virtual timeline has an ID, a unit, a number
+    type, its start 0 and its length; the member reads them from the
+    virtual timeline its root holds, whenever it is asked, so a virtual
+    timeline given a new length answers with it. It holds events of any
+    type on its own axis (:meth:`add_events`, :meth:`add_projections`),
+    which has no parent: positions on it are its own, never shifted. A
+    group's timestamps reach it, a group's table has its column, a
+    MatchClaim may name it, a package's registry holds its events under
+    its ID. It holds no children, no flow control and no conversion maps of
+    its own, and its length is the one its map gives: nothing extends it.
 
     The member's manifest tree is the tree its virtual timeline comes from,
     which holds its ID: a group or bundle admitting the member admits that
     tree, writes it, and holds the member under the virtual timeline's ID.
-    A virtual timeline gives one member object per tree, so it is a member
-    of a group once.
+    Its root holds the one member of each virtual timeline, and with it its
+    events, as long as the root lives; a copy of the root holds copies.
 
     Attributes:
         id: The virtual timeline's ID.
@@ -94,8 +106,12 @@ class VirtualMember(_MemberBase):
         >>> member = played.as_member(score)
         >>> member.id, member.length, member is played.as_member(score)
         ('played', Coordinate(Fraction(40, 1), quarters), True)
-        >>> member.get_events().table.num_rows
-        0
+        >>> member.add_events(
+        ...     [{"id": "c1", "event_type": "Chord", "start": 30, "duration": 4}]
+        ... )
+        ['c1']
+        >>> member.get_timestamp_for("c1").axis
+        Interval(start=Coordinate(Fraction(30, 1), quarters), end=Coordinate(Fraction(34, 1), quarters))
     """
 
     _AXIS_ANSWERS: ClassVar[frozenset[str]] = frozenset(
@@ -105,6 +121,8 @@ class VirtualMember(_MemberBase):
             "_children",
             "_conversion_maps",
             "_convert_coordinate_to_self",
+            "_ensure_capacity",
+            "_events",
             "_find_descendant",
             "_get_available_units",
             "_get_child_coordinate",
@@ -114,8 +132,10 @@ class VirtualMember(_MemberBase):
             "_get_unit_maps",
             "_holds_position",
             "_iter_descendants",
+            "_registry",
             "_require_length",
             "domain",
+            "events",
             "get_coordinate",
             "get_coordinate_at",
             "get_coordinate_for",
@@ -123,13 +143,16 @@ class VirtualMember(_MemberBase):
             "get_coordinates_for",
             "get_event",
             "get_events",
+            "get_events_at",
             "get_timestamp",
             "get_timestamp_at",
             "get_timestamp_for",
+            "get_timestamp_table",
             "get_timestamps_at",
             "get_timestamps_for",
             "is_continuous",
             "is_discrete",
+            "is_locked",
             "iter_children",
             "iter_regions",
             "n_children",
@@ -137,18 +160,12 @@ class VirtualMember(_MemberBase):
             "n_events",
             "n_regions",
             "origin",
+            "registry",
         }
     )
-    """What the member answers as an axis of its unit, number type and length
-    answers: a timeline holding nothing (the conversion maps, the children,
-    the events, the positions)."""
-
-    _members: ClassVar[weakref.WeakValueDictionary[tuple[int, str], VirtualMember]] = (
-        weakref.WeakValueDictionary()
-    )
-    """The member of each virtual timeline of each live root: a member keeps
-    its root alive, so a root's identity is not reused while its member
-    lives."""
+    """What the member answers as its axis answers: a timeline holding its
+    events and nothing else (no conversion maps, no children), its own
+    family's root (the events, the registry, the positions)."""
 
     _parent: Timeline | None = None
     """A virtual timeline is no child: it has no parent."""
@@ -169,11 +186,10 @@ class VirtualMember(_MemberBase):
             KeyError: If *root* holds no such virtual timeline.
         """
         root.get_virtual_timeline(virtual_id)
-        key = (id(root), virtual_id)
-        member = cls._members.get(key)
+        member = root._virtual_members.get(virtual_id)
         if member is None:
             member = cls(virtual_id, root)
-            cls._members[key] = member
+            root._virtual_members[virtual_id] = member
         return member
 
     def __init__(self, virtual_id: str, root: Timeline) -> None:
@@ -188,20 +204,21 @@ class VirtualMember(_MemberBase):
         self._axis_timeline = None
 
     def __getattr__(self, name: str) -> Any:
-        """Answer as an axis of the member's unit, number type and length would.
+        """Answer as the axis of the member's unit, number type and length does.
 
         Raises:
-            AttributeError: For anything an axis without content does not
-                answer: a virtual timeline holds nothing but its axis.
+            AttributeError: For anything an axis holding events only does
+                not answer: a virtual timeline holds no children, flow
+                control or conversion maps of its own.
         """
         if name in VirtualMember._AXIS_ANSWERS:
             return getattr(self._axis(), name)
         if name.startswith("__") or "_virtual_id" not in self.__dict__:
             raise AttributeError(name)
         raise AttributeError(
-            f"virtual timeline {quote_id(self._virtual_id)} is a member of a group "
-            f"as an axis only and has no {name!r}: it holds no events, children "
-            "or conversion maps"
+            f"virtual timeline {quote_id(self._virtual_id)} is an axis holding "
+            f"events only and has no {name!r}: it holds no children, flow "
+            "control or conversion maps of its own"
         )
 
     def __repr__(self) -> str:
@@ -270,6 +287,57 @@ class VirtualMember(_MemberBase):
         """The kind of member, as a display names it."""
         return "VirtualTimeline"
 
+    def add_events(
+        self,
+        rows: Event | Sequence[dict[str, Any] | Event],
+        allow_expansion: bool = False,
+        *,
+        seed: int | None = None,
+        parses: Iterable[Parse] = (),
+    ) -> list[str]:
+        """Add events of any type to the virtual timeline, on its own axis.
+
+        As :meth:`Timeline.add_events
+        <timetoalign.timelines.Timeline.add_events>` adds them, within the
+        length the virtual timeline's map gives.
+
+        Raises:
+            ValueError: If *allow_expansion* is given, or a row ends past
+                the length, or as :meth:`Timeline.add_events
+                <timetoalign.timelines.Timeline.add_events>` refuses a row;
+                nothing is added then.
+        """
+        self._refuse_expansion(allow_expansion)
+        return self._axis().add_events(rows, seed=seed, parses=parses)
+
+    def add_projections(
+        self,
+        projections: Projection | Sequence[dict[str, Any] | Projection],
+        allow_expansion: bool = False,
+        *,
+        seed: int | None = None,
+        parses: Iterable[Parse] = (),
+    ) -> list[str]:
+        """Add Projections to the virtual timeline, reusing those it holds.
+
+        As :meth:`Timeline.add_projections
+        <timetoalign.timelines.Timeline.add_projections>` adds them, within
+        the length the virtual timeline's map gives.
+
+        Raises:
+            ValueError: As :meth:`add_events`.
+        """
+        self._refuse_expansion(allow_expansion)
+        return self._axis().add_projections(projections, seed=seed, parses=parses)
+
+    def _refuse_expansion(self, allow_expansion: bool) -> None:
+        """Refuse growing the axis: its length is the one its map gives."""
+        if allow_expansion:
+            raise ValueError(
+                f"the length of virtual timeline {quote_id(self._virtual_id)} is the "
+                "length its map gives; adding events never extends it"
+            )
+
     def _is_segment_line_instance(self) -> bool:
         """False: a virtual timeline writes no ``is_segment_line`` and holds no
         timelines as segments.
@@ -284,6 +352,11 @@ class VirtualMember(_MemberBase):
     def _tree_root(self) -> Timeline:
         """Return the root of the tree the virtual timeline comes from."""
         return self._root
+
+    def _family_root(self) -> VirtualMember:
+        """Return the member itself: its events are a family of their own,
+        on its own axis."""
+        return self
 
     def _join_scope(self, container: _IdScope) -> None:
         """Record on the tree the member comes from that it joined *container*."""
@@ -309,17 +382,31 @@ class VirtualMember(_MemberBase):
         statements of the tree the member comes from."""
         self._root._drop_references(ids)
 
+    def _copy_events_to(self, root: Timeline) -> None:
+        """Give the member of this virtual timeline of *root*, a copy of this
+        member's root, copies of this member's events."""
+        events = [dict(event) for event in self._axis()._events]
+        if events:
+            VirtualMember.of(self._virtual_id, root)._axis()._add_events_unchecked(
+                events
+            )
+
     def _axis(self) -> Timeline:
-        """The axis the member answers positions on: a timeline holding nothing.
+        """The axis the member answers on: a locked timeline holding its events.
 
         Built in the member's unit and number type, with its ID and length,
-        and built again when the virtual timeline's length changes.
+        when first asked for; it is the root of its events' family. Its
+        length follows the virtual timeline's.
+
+        Raises:
+            ValueError: If the virtual timeline's length changed to end before
+                an event the member holds.
         """
         from ..types import get_timeline_class
 
         virtual = self.virtual
         axis = self._axis_timeline
-        if axis is None or axis.length != virtual.length:
+        if axis is None:
             unit = virtual.unit
             timeline_class = get_timeline_class(
                 unit.domain.value, discrete=unit.is_discrete
@@ -329,8 +416,17 @@ class VirtualMember(_MemberBase):
                 unit=unit,
                 number_type=virtual.number_type,
                 uid=self._virtual_id,
+                locked=True,
             )
             self._axis_timeline = axis
+        elif axis.length != virtual.length:
+            extent = axis._events.coordinate_range()
+            if extent is not None and extent[1] > virtual.length.value:
+                raise ValueError(
+                    f"virtual timeline {quote_id(self._virtual_id)} has the length "
+                    f"{virtual.length}, and an event it holds ends at {extent[1]}"
+                )
+            axis._set_length(virtual.length)
         return axis
 
 

@@ -430,9 +430,11 @@ class Timeline(
 
         # The FlowMaps naming this timeline as their root, and the virtual
         # timelines that come from its tree, by ID; a manifest lists both
-        # at its top level.
+        # at its top level. The one object of each virtual timeline, made
+        # when first asked for, holds its events.
         self._flow_maps = {}
         self._virtual_timelines = {}
+        self._virtual_members = {}
 
         # What the timeline stands for: its statements and provenance as the
         # file writes them, and the prefixes they need beyond the catalogue's.
@@ -1340,6 +1342,24 @@ class Timeline(
         while root._parent is not None:
             root = root._parent
         return root
+
+    def _family_root(self) -> Timeline:
+        """Return the timeline whose registry holds this timeline's events
+        among its family's: the root of its tree."""
+        return self._tree_root()
+
+    def _family_registries(self) -> list[EventRegistry]:
+        """Return the registries of the families of this root's manifest
+        tree: the tree's own, then the family of each of its virtual
+        timelines holding one, in the order the root holds them."""
+        return [
+            self._registry,
+            *(
+                self._virtual_members[virtual_id]._registry
+                for virtual_id in self._virtual_timelines
+                if virtual_id in self._virtual_members
+            ),
+        ]
 
     def _statement_holders(self) -> list[Any]:
         """Return everything holding statements in this timeline's manifest.
@@ -2350,7 +2370,8 @@ class Timeline(
         """Copy this timeline as a *target_class*, embedding *children* instead of its own.
 
         Everything the timeline holds is carried over: events, external
-        references, conversion maps, regions, FlowMaps, virtual timelines, measure map, metric
+        references, conversion maps, regions, FlowMaps, virtual timelines
+        with their events, measure map, metric
         hierarchy, a copy of its flow control, its length and lock, its root
         offset, the keys it was read with, a copy of its statements and
         prefixes and a copy of the manifest it was read from.
@@ -2402,6 +2423,9 @@ class Timeline(
         copied._regions.update(self._regions)
         copied._flow_maps.update(self._flow_maps)
         copied._virtual_timelines.update(self._virtual_timelines)
+        for virtual_id, member in self._virtual_members.items():
+            if virtual_id in self._virtual_timelines:
+                member._copy_events_to(copied)
         copied._measure_record_map = self._measure_record_map
         copied._metric_hierarchy = self._metric_hierarchy
         copied._adopt_flow_control(self._flow_control.copy())

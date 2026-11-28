@@ -84,13 +84,18 @@ def test_resources_are_kept_with_their_ids_and_fields(tmp_path: Path) -> None:
         path = _source(prefix).to_file(tmp_path / prefix / "package.yaml")
         sources.append(AlignmentBundle.from_file(path))
     source_a, source_b = sources
+    (a_entry,) = [r for r in source_a.resources if r.type == "MatchClaim"]
     (b_entry,) = [r for r in source_b.resources if r.type == "MatchClaim"]
     assert [r.type for r in source_a.resources] == ["Audio", "MatchClaim"]
+    # Both are the type MatchClaim at match_claims.parquet, each in its own
+    # manifest: one ID, the entries told apart by their timelines.
+    assert b_entry.id == a_entry.id
+    assert b_entry.timelines != a_entry.timelines
 
     merged = AlignmentBundle.from_bundles(sources, id="merged")
 
     assert merged.resources == [*source_a.resources, _take("b")]
-    assert b_entry.id not in [r.id for r in merged.resources]
+    assert b_entry not in merged.resources
     assert _claim_ids(merged) == ["claim_a", "claim_b"]
 
 

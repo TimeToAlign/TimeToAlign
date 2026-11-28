@@ -97,6 +97,7 @@ from timetoalign.core.ids import (
     _refuse_held_ids,
     content_minter,
     quote_id,
+    seed_from,
     validate_id,
 )
 from timetoalign.core.time import (
@@ -535,13 +536,37 @@ class Resource(_OpenObject):
     ) -> str:
         """The id a resource described without one mints: from
         ``IdMinter(seed)``, else from the content minter of *type*,
-        *timelines* and *url*."""
+        *timelines* and *url*.
+
+        A manifest may list several resources of one type, even at one URL:
+        two entries naming one file for different timelines, or two
+        sources' entries each naming their own ``take.wav``, merged into one
+        bundle. The timelines are therefore part of the seed, and the shared
+        content minter keeps equal descriptions apart in the order they are
+        made.
+        """
         minter = (
             IdMinter(seed)
             if seed is not None
             else content_minter(RESOURCE_PREFIX, type, list(timelines), url)
         )
         return minter.mint(RESOURCE_PREFIX)
+
+    @staticmethod
+    def _table_id(type: str, url: str) -> str:  # noqa: A002 - the key's name
+        """The id the table writers give a ``Registry`` or ``MatchClaim``
+        entry they write without one held: from the minter seeded by *type*
+        and *url* alone.
+
+        A writer writes one entry of each of the two types per manifest, at
+        a URL fixed by where it writes the table, so the same type at the
+        same URL is the same entry, whichever timelines it lists: a manifest
+        rebuilt with events or MatchClaims on more timelines keeps the ID.
+        The minter is the seed's own, not the shared content minter, whose
+        count would make the ID follow how many manifests the process wrote
+        before.
+        """
+        return IdMinter(seed_from(RESOURCE_PREFIX, type, url)).mint(RESOURCE_PREFIX)
 
     @classmethod
     def of_file(

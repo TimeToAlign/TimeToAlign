@@ -765,7 +765,7 @@ def _write_tables(self: AlignmentBundle, path: Path, *, events: bool = False) ->
         if held is not None and set(held.timelines) == set(timelines):
             timelines = list(held.timelines)
         if held is None:
-            resource_id = Resource._minted_id(kind, timelines, url)
+            resource_id = Resource._table_id(kind, url)
             taken = _refuse_held_ids(
                 [(resource_id, f"resource {quote_id(resource_id)}")], taken
             )
@@ -1865,7 +1865,7 @@ class Package:
             )
             resource_id = held.get(kind)
             if resource_id is None:
-                resource_id = Resource._minted_id(kind, timelines, location)
+                resource_id = Resource._table_id(kind, location)
             taken = _refuse_held_ids(
                 [(resource_id, f"resource {quote_id(resource_id)}")], taken
             )

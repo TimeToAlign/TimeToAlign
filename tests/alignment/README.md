@@ -2586,6 +2586,94 @@ by hand in TimeToShare's emission script.
 
 ---
 
+## A Table Resource's ID Follows Its Type and URL (`test_resource_ids.py`)
+
+### What We're Validating
+
+The table writers (`AlignmentBundle.to_file`, `Package.write_bundle`) write
+one `Registry` entry and one `MatchClaim` entry per manifest, each at a URL
+fixed by where they write the table. The same type at the same URL is
+therefore the same entry, whichever timelines it lists, and an entry they
+write without one held gets an ID from its type and URL alone. A dataset
+that builds its bundles afresh on every run (from a manifest dict holding no
+`resources`, its events and MatchClaims added in code) writes each manifest
+with no resource held, so every run mints the ID again; if the timelines
+were part of the seed, a run adding events on one more timeline would give
+every manifest new `Registry` and `MatchClaim` resource IDs, and a
+versioning check reads an ID that disappears as a removed resource. Nor may
+the ID depend on what the process minted before: the same manifest written
+twice in one run, or as the hundredth manifest of a run instead of the
+first, is the same entry.
+
+The rule is the writers' own, not the format's. A manifest may list several
+resources of one type, even at one URL (two entries naming one file for
+different timelines, or two sources each naming its own `take.wav`, merged
+into one bundle), so a resource described with `Resource.of_file` and no ID
+keeps its timelines in the seed and draws from the shared content minter,
+which keeps equal descriptions apart in the order they are made.
+
+What would show the fix broken: the two writes below giving two IDs for one
+type (the timelines still seeding the ID, or a counter shared across calls
+advancing between them); the timelines lists not differing (the test would
+then prove nothing); a writer's manifest holding a second entry of one type
+(the helper reading the resources refuses one); two `of_file` descriptions
+of one type at one URL with different timelines sharing an ID, or a merge of
+two sources so described refusing them as one ID held twice.
+
+### Fixture
+
+A bundle `piece` of three roots, `score` (quarters, fraction, 8), `beats`
+(quarters, fraction, 8) and `recording` (seconds, float, 8.0), turned into
+its manifest dict with `to_dict()` (which holds no `resources`). Each write
+reads that dict afresh with `AlignmentBundle.from_dict` and adds, in code:
+the Note `n1` at 0 on `score` and a MatchClaim `n1` ↔ the position 0.5 on
+`recording` (a Projection there). The *larger* build adds as well the Beat
+`b1` at 1 on `beats` and a MatchClaim `b1` ↔ the position 1.0 on
+`recording`. The smaller build is written first, then the larger, both in
+one test (one process, no minter reset between them).
+
+For (d), two bundles `source_a` and `source_b`, each of one samples
+timeline `<prefix>_pcm` (length 44100) and one resource described by
+`Resource.of_file` from its own file `<prefix>/take.wav`: type `Audio`,
+timelines `[<prefix>_pcm]`, URL `take.wav`, media type `audio/wav`, no ID.
+
+### Exact Expected Values
+
+The IDs below were computed once by the library and are pinned as literals.
+Each test starts with no content minter held (the suite's autouse fixture).
+
+| Writer | type | URL | ID | timelines (smaller → larger) |
+|---|---|---|---|---|
+| `Package.write_bundle` + `to_file` | `Registry` | `registry.parquet` | `resource_1auef5glhs223` | `recording`, `score` → `beats`, `recording`, `score` |
+| `Package.write_bundle` + `to_file` | `MatchClaim` | `tables/MatchClaim/` | `resource_2xt5fayr5nrbh` | the same |
+| `AlignmentBundle.to_file(events=True)` | `Registry` | `registry.parquet` | `resource_1auef5glhs223` | the same |
+| `AlignmentBundle.to_file(events=True)` | `MatchClaim` | `match_claims.parquet` | `resource_0098a12gcnbwe` | the same |
+
+- **(a) In a package.** Each build is written by `Package.write_bundle`
+  into its own new package directory; the manifest file written holds
+  exactly two resources, one of each type, whose `(type, id, url)` are the
+  rows above in both packages, while their `timelines` are the smaller
+  build's in the first and the larger build's in the second (IDs read bare,
+  without the file's `#`). Both packages pass
+  `timetoshare.tables.package_problems`.
+- **(b) Beside a lone manifest.** The same with
+  `AlignmentBundle.to_file(events=True)` into two directories. The
+  `Registry` entry gets the package's ID, since its type and URL are the
+  same.
+- **(c) `Resource.of_file`.** For one file: `type="Registry"`,
+  `url="registry.parquet"` with `timelines=["recording", "score"]` gives
+  `resource_10id91rpyraqm`, then with `["beats", "recording", "score"]`
+  gives `resource_1v8mz2lt9w2lc` (one after the other in one process); a
+  given `seed` still decides the ID, `IdMinter(6).mint("resource")`,
+  whatever the timelines.
+- **(d) A merge of two sources' takes.** `AlignmentBundle.from_bundles` of
+  `source_a` and `source_b` into `merged` raises nothing; its `resources`
+  are `source_a`'s entry followed by `source_b`'s, as constructed:
+  `(resource_1dr9llr6b54a3, Audio, take.wav, (a_pcm,))` and
+  `(resource_1jvf019e14vc3, Audio, take.wav, (b_pcm,))`.
+
+---
+
 ## The Registry Beside a Manifest, and Packages (`test_package_files.py`)
 
 ### What We're Validating
@@ -3176,9 +3264,13 @@ table reader opens and the writer never writes.
   written as a package (`to_file`, which names its MatchClaim table under
   a minted ID) and read back (`from_file`); the merge's `resources` equal
   `source_a`'s resources as read, in their order, followed by `b_take`
-  exactly as constructed: `source_b`'s MatchClaim entry is not among them
-  (its ID absent), while the merged MatchClaim table holds `claim_a` and
-  `claim_b`. The IDs are read from the objects, never typed.
+  exactly as constructed: `source_b`'s MatchClaim entry is not among them,
+  while the merged MatchClaim table holds `claim_a` and `claim_b`. Both
+  sources' MatchClaim entries hold one ID (each is the type `MatchClaim` at
+  `match_claims.parquet` in its own manifest, and the writer mints a table
+  entry's ID from its type and URL alone), so `source_b`'s is told absent
+  by its timelines (`b_pcm`, `b_score`), not by its ID. The IDs are read
+  from the objects, never typed.
 - **The one-table rule, for each table type** (`MatchClaim`,
   `Projection`, `Box`), on bundles built in code: `source_a` names
   `a_table` of the type and `source_b` `b_table`; the merge names exactly

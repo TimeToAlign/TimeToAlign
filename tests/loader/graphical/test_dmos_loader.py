@@ -17,6 +17,11 @@ from typing import Any
 
 import pytest
 
+from tests.loader.graphical.page_trees import (
+    assert_image_space_invariant,
+    child_offsets,
+    own_boxes,
+)
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import (
@@ -25,7 +30,6 @@ from timetoalign.core import (
     Duration,
     NumberType,
     Quadrilateral,
-    Shape,
     TimeUnit,
 )
 from timetoalign.loader.graphical import DmosLoader, HorizontalLinePath, PiecewisePath
@@ -184,44 +188,13 @@ def _segments(line: Timeline) -> list[Timeline]:
     return [line.get_child(uid) for uid in line.list_children()]
 
 
-def _offsets(line: Timeline) -> list[int]:
-    return [line.get_child_offset(uid).value for uid in line.list_children()]
-
-
 def _box_ids(timeline: Timeline) -> list[str]:
     return timeline.get_events(include_children=False).table.column("id").to_pylist()
 
 
-def _boxes(timeline: Timeline) -> list[Box]:
-    """The Box events a timeline holds itself, in table order."""
-    table = timeline.get_events(include_children=False).table
-    return [
-        Box.from_row(row, unit=timeline.unit, number_type=timeline.number_type)
-        for row in table.to_pylist()
-        if row["event_type"] == "Box"
-    ]
-
-
 def _minted_boxes(timeline: Timeline) -> list[Box]:
     """The Boxes of *timeline*, each id minted and read as its shape (``box``)."""
-    return [box.model_copy(update={"id": shape(box.id)}) for box in _boxes(timeline)]
-
-
-def _assert_image_space_invariant(timeline: Timeline) -> None:
-    """start = x_min - o(T) and duration = x_max - x_min, on T and its subtree."""
-    stated = timeline.meta.get("box")
-    origin = (
-        0
-        if stated is None
-        else Shape.from_dict(
-            stated, unit=timeline.unit, number_type=timeline.number_type
-        ).x_min.value
-    )
-    for box in _boxes(timeline):
-        assert box.start.value == box.shape.x_min.value - origin
-        assert box.duration.value == box.shape.x_max.value - box.shape.x_min.value
-    for child_id in timeline.list_children():
-        _assert_image_space_invariant(timeline.get_child(child_id))
+    return [box.model_copy(update={"id": shape(box.id)}) for box in own_boxes(timeline)]
 
 
 class TestPaths:
@@ -280,7 +253,7 @@ class TestVolume:
         pages = _segments(volume)
         assert shapes([page.id for page in pages]) == ["dgt"] * 4
         assert [page.name for page in pages] == ["1", "2", "3", "4"]
-        assert _offsets(volume) == [0, 12311, 28001, 40563]
+        assert child_offsets(volume) == [0, 12311, 28001, 40563]
         assert [page.length.value for page in pages] == [12311, 15690, 12562, 12560]
         for n, page in enumerate(pages, start=2):
             assert type(page) is SegmentLine[DiscreteGraphicalTimeline]
@@ -289,10 +262,10 @@ class TestVolume:
 
         first, second = pages[0], pages[1]
         assert shapes(first.list_children()) == ["dgt"] * 4
-        assert _offsets(first) == [0, 2880, 6021, 9163]
+        assert child_offsets(first) == [0, 2880, 6021, 9163]
         assert [a.length.value for a in _segments(first)] == [2880, 3141, 3142, 3148]
         assert shapes(second.list_children()) == ["dgt"] * 5
-        assert _offsets(second) == [0, 3142, 6279, 9416, 12551]
+        assert child_offsets(second) == [0, 3142, 6279, 9416, 12551]
         assert [a.length.value for a in _segments(second)] == [
             3142,
             3137,
@@ -306,7 +279,7 @@ class TestVolume:
             for accolade in _segments(page):
                 assert type(accolade) is DiscreteGraphicalTimeline
                 assert not accolade.is_locked
-        _assert_image_space_invariant(volume)
+        assert_image_space_invariant(volume)
 
     def test_volume_identity(self, scan: Path) -> None:
         volume = DmosLoader.from_file(scan).create_timeline(
@@ -335,7 +308,7 @@ class TestVolume:
         loader = DmosLoader.from_file(source)
         volume = loader.create_timeline()
         assert [page.name for page in _segments(volume)] == ["1", "3"]
-        assert _offsets(volume) == [0, 2880]
+        assert child_offsets(volume) == [0, 2880]
         assert volume.length.value == 6021
         assert [page.name for page in loader.create_timelines()] == ["1", "3"]
 
@@ -362,7 +335,7 @@ class TestPages:
             assert page.meta == {"image": f"{SCORE_URL}/f{n}"}
             assert len(page.get_events(include_children=False)) == 0
         assert shapes(pages[0].list_children()) == ["dgt"] * 4
-        assert _offsets(pages[0]) == [0, 2880, 6021, 9163]
+        assert child_offsets(pages[0]) == [0, 2880, 6021, 9163]
 
     def test_no_argument_takes_an_image_size(self, source: Path) -> None:
         loader = DmosLoader.from_file(source)
@@ -377,7 +350,7 @@ class TestSystems:
         assert shapes(page.list_children()) == ["dgt"] * 2
         first, second = _segments(page)
         assert [first.name, second.name] == ["1", "2"]
-        assert _offsets(page) == [0, 2880]
+        assert child_offsets(page) == [0, 2880]
         assert [first.length.value, second.length.value] == [2880, 3141]
         assert first.meta == {
             "box": _canonical(
@@ -409,7 +382,7 @@ class TestSystems:
             ("dgt", "1"),
             ("dgt", "1"),
         ]
-        assert [len(_boxes(accolade)) for accolade in accolades] == [1, 0]
+        assert [len(own_boxes(accolade)) for accolade in accolades] == [1, 0]
 
 
 class TestSystemWithoutWidth:
@@ -492,7 +465,7 @@ class TestSystemWithoutWidth:
             ("dgt", "1", 2880),
             ("dgt", "2", 3141),
         ]
-        assert _offsets(pages[0]) == [0, 2880]
+        assert child_offsets(pages[0]) == [0, 2880]
         assert [shapes(_box_ids(accolade)) for accolade in accolades] == [
             ["box"],
             ["box"],
@@ -505,14 +478,14 @@ class TestSystemWithoutWidth:
         )
         assert volume.length.value == 9162
         assert [page.name for page in _segments(volume)] == ["1", "3"]
-        assert _offsets(volume) == [0, 6021]
+        assert child_offsets(volume) == [0, 6021]
         accolades = [a for page in _segments(volume) for a in _segments(page)]
         assert [(a.id, _box_ids(a)) for a in accolades] == [
             ("p1_s1", ["m1"]),
             ("p1_s2", ["m2"]),
             ("p2_s1", []),
         ]
-        _assert_image_space_invariant(volume)
+        assert_image_space_invariant(volume)
 
     def test_a_file_of_such_systems_alone(self, tmp_path: Path) -> None:
         loader = DmosLoader.from_file(
@@ -596,7 +569,7 @@ class TestMeasures:
             )
         ]
         for page in pages:
-            _assert_image_space_invariant(page)
+            assert_image_space_invariant(page)
 
     def test_headers_and_voices_leave_no_trace(self, source: Path) -> None:
         (page,) = DmosLoader.from_file(source).create_timelines()
@@ -619,8 +592,8 @@ class TestMeasures:
     def test_every_box_keeps_the_image_space_invariant(self, source: Path) -> None:
         loader = DmosLoader.from_file(source)
         (page,) = loader.create_timelines()
-        _assert_image_space_invariant(page)
-        _assert_image_space_invariant(loader.create_timeline())
+        assert_image_space_invariant(page)
+        assert_image_space_invariant(loader.create_timeline())
 
     def test_a_crossed_measure_is_refused_where_it_stands(self, tmp_path: Path) -> None:
         # Measure 1 written in DMOS's system order: read in the measure order,
@@ -667,7 +640,7 @@ class TestIdentity:
         assert _box_ids(_segments(first)[0]) == ["m1", "m2"]
         assert _box_ids(_segments(first)[1]) == ["m3"]
         assert _box_ids(_segments(second)[0]) == ["m4"]
-        m2 = _boxes(_segments(first)[0])[1]
+        m2 = own_boxes(_segments(first)[0])[1]
         assert (m2.id, m2.start.value, m2.duration.value) == ("m2", 930, 624)
 
     def test_a_box_names_its_measure_and_the_file(self, scan: Path) -> None:
@@ -807,7 +780,7 @@ class TestMeasuresLeavingTheirSystem:
                 ),
             )
         ]
-        _assert_image_space_invariant(page)
+        assert_image_space_invariant(page)
 
 
 class TestPackageRoundTrip:
@@ -838,7 +811,7 @@ class TestPackageRoundTrip:
             ("dgt", "3", 12562),
             ("dgt", "4", 12560),
         ]
-        assert _offsets(read) == [0, 12311, 28001, 40563]
+        assert child_offsets(read) == [0, 12311, 28001, 40563]
         assert [type(page).__name__ for page in pages] == [
             "SegmentLine[DiscreteGraphicalTimeline]"
         ] * 4
@@ -852,7 +825,7 @@ class TestPackageRoundTrip:
             ("dgt", "3", 3142),
             ("dgt", "4", 3148),
         ]
-        assert _offsets(pages[0]) == [0, 2880, 6021, 9163]
+        assert child_offsets(pages[0]) == [0, 2880, 6021, 9163]
         assert accolades[0].meta == {
             "box": {
                 "top_left": {"x": 1221, "y": 1589},
@@ -871,7 +844,7 @@ class TestPackageRoundTrip:
             },
             "image": PAGE_URL,
         }
-        assert _boxes(accolades[0]) == [
+        assert own_boxes(accolades[0]) == [
             Box(
                 id="m1",
                 start=_px(0),
@@ -889,7 +862,7 @@ class TestPackageRoundTrip:
                 ),
             ),
         ]
-        assert _boxes(accolades[1]) == [
+        assert own_boxes(accolades[1]) == [
             Box(
                 id="m3",
                 start=_px(0),
@@ -901,7 +874,7 @@ class TestPackageRoundTrip:
         ]
         page_2 = _segments(pages[1])
         assert shape(page_2[0].id) == "dgt"
-        assert _boxes(page_2[0]) == [
+        assert own_boxes(page_2[0]) == [
             Box(
                 id="m4",
                 start=_px(0),
@@ -913,9 +886,9 @@ class TestPackageRoundTrip:
         ]
         every = [a for page in pages for a in _segments(page)]
         assert len(every) == 17
-        assert sum(len(_boxes(accolade)) for accolade in every) == 4
-        assert [len(_boxes(holder)) for holder in (read, *pages)] == [0] * 5
-        _assert_image_space_invariant(read)
+        assert sum(len(own_boxes(accolade)) for accolade in every) == 4
+        assert [len(own_boxes(holder)) for holder in (read, *pages)] == [0] * 5
+        assert_image_space_invariant(read)
 
 
 class TestLifecycle:

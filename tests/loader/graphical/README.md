@@ -626,20 +626,24 @@ and 8 not. The numbers below are read from `sheet#N/sheet#N.xml` by hand.
   8929, its accolades at 0, 2067, 4356, 6640. The other sheets (system
   extents summed): 11405, 11401, 11391, 11404; the volume 54530, its pages at
   0, 8929, 20334, 31735, 43126.
-- **A corner's y** is the pixel row of the staff line at the corner's x. The
+- **A corner's y** is the staff line's y at the corner's x, rounded outwards
+  so that the quadrilateral encloses the area between the lines: an upper
+  corner takes the floor (the row the line lies in), a lower corner the
+  ceiling (the row the line reaches into). The
   top line of sheet 3's staff 1 has points (2480, 792.9), (2609, 792.5) …
   (2867, 791.4); the bottom line of staff 2 (2479.6, 1148.6), (2608.4,
   1147.1) … (2866, 1146.3), and both start at (803, 799.4) and (805, 1154.3).
-  Stack 5 (x 2502 to 2868): top left 792.9 − 0.4 · 22/129 = 792.83 → 792; top
-  right, past the last point, 791.4 → 791; bottom right 1146.3 → 1146; bottom
-  left 1148.6 − 1.5 · 22.4/128.8 = 1148.34 → 1148. The quadrilateral is
-  (2502, 792) (2868, 791) (2868, 1146) (2502, 1148), on system 1's accolade
-  start 1701 (2502 − 801), duration 366. System 1's own area, from x 801
-  (left of both lines' first points): (801, 799) (2868, 791) (2868, 1146)
-  (801, 1154).
+  Stack 5 (x 2502 to 2868): top left 792.9 − 0.4 · 22/129 = 792.83, floor
+  792; top right, past the last point, 791.4, floor 791; bottom right 1146.3,
+  ceiling 1147; bottom left 1148.6 − 1.5 · 22.4/128.8 = 1148.34, ceiling 1149.
+  The quadrilateral is (2502, 792) (2868, 791) (2868, 1147) (2502, 1149), on
+  system 1's accolade start 1701 (2502 − 801), duration 366. System 1's own
+  area, from x 801 (left of both lines' first points, 799.4 and 1154.3):
+  (801, 799) (2868, 791) (2868, 1147) (801, 1155). A reading that floored
+  every corner would cut the lower staff line off (1146, 1148, 1154).
 - **The time path** of sheet 3 is its four systems, one horizontal piece
-  each, at the middle of the area's y extent: system 1 spans y 791 to 1154,
-  so (x0 801, x1 2868, y 1945/2, tolerance 363/2).
+  each, at the middle of the area's y extent: system 1 spans y 791 to 1155,
+  so (x0 801, x1 2868, y 973, tolerance 182).
 
 **What proves the loader right.**
 
@@ -655,7 +659,8 @@ and 8 not. The numbers below are read from `sheet#N/sheet#N.xml` by hand.
    `meta["image"]`.
 3. **Every shape is the source's, and the Boxes keep the image-space
    invariant**: stack 5 of sheet 3 is the quadrilateral above, and the
-   helper of `test_dmos_loader.py` checks `start = x_min − o(T)` over every Box of the
+   helper `assert_image_space_invariant` (`page_trees.py`, shared with
+   `test_dmos_loader.py`) checks `start = x_min − o(T)` over every Box of the
    volume. Stacks are counted per sheet (20, 20, 22, 22, 27, 111 in all),
    named `m1` … `m111` by `box_ids="m{n}"`.
 4. **One measure, two loaders**: the Boxes' locators, in book order, are the

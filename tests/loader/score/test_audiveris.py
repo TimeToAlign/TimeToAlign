@@ -137,6 +137,31 @@ class TestSpecimenMeasures:
             (False, False)
         }
 
+    def test_expected_excess_special(self, measures: list[dict[str, Any]]) -> None:
+        assert {_number(r["expected_length"]) for r in measures} == {Fraction(3)}
+        assert {
+            r["mc"]: _number(r["excess_length"])
+            for r in measures
+            if r["excess_length"] is not None
+        } == {
+            4: 1,
+            6: Fraction(1, 2),
+            17: Fraction(1, 3),
+            56: Fraction(3, 2),
+            70: 1,
+            71: Fraction(1, 2),
+            73: Fraction(1, 2),
+            77: Fraction(1, 2),
+            86: Fraction(3, 2),
+            88: Fraction(1, 2),
+            90: 1,
+            92: 1,
+            94: Fraction(1, 2),
+            101: Fraction(3, 2),
+            107: 1,
+        }
+        assert {r["special"] for r in measures} == {None}
+
     def test_timeline(self, specimen: AudiverisLoader) -> None:
         timeline = specimen.create_timeline()
         assert timeline.length.value == 333
@@ -205,6 +230,23 @@ class TestSpecimenNotes:
             0.614,
         )
         assert (a4["mn"], _number(a4["mn_onset"])) == ("5", 1)
+
+    def test_ties(self, notes: list[dict[str, Any]]) -> None:
+        assert Counter(row["tied"] for row in notes) == {
+            1: 25,
+            -1: 25,
+            0: 2,
+            None: 1141,
+        }
+        sheet_3 = [
+            (row["mc"], row["name"], row["tied"], row["locator"])
+            for row in notes
+            if row["sheet"] == 3 and row["tied"] is not None
+        ]
+        assert sheet_3 == [
+            (17, "D2", 1, "sheet:3 system:4 key:3263"),
+            (18, "D2", -1, "sheet:3 system:4 key:3221"),
+        ]
 
     def test_bounds_field(
         self, specimen: AudiverisLoader, notes: list[dict[str, Any]]
@@ -409,12 +451,20 @@ def _sheet(systems: str) -> str:
     )
 
 
-def _write(tmp_path: Path, sheet: str | None = None, book: str = BOOK_XML) -> Path:
+def _write(
+    tmp_path: Path,
+    sheet: str | None = None,
+    book: str = BOOK_XML,
+    more: dict[int, str] | None = None,
+) -> Path:
+    """Write a book: *sheet* as sheet 2, *more* as further sheets by number."""
     path = tmp_path / "small.omr"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("book.xml", book)
         if sheet is not None:
             archive.writestr("sheet#2/sheet#2.xml", sheet)
+        for number, other in (more or {}).items():
+            archive.writestr(f"sheet#{number}/sheet#{number}.xml", other)
     return path
 
 
@@ -450,6 +500,146 @@ class TestRules:
             (2, 1, 2, 5, "F♯5", 78),  # key of the preceding measure
             (3, 1, 0, 6, "B4", 71),  # new system: default treble, no key
             (3, 2, 0, 6, "B4", 71),  # the bass clef is not carried
+        ]
+
+    def test_tied(self, small: AudiverisLoader) -> None:
+        tied = {
+            row["locator"]: row["tied"]
+            for row in small.store.notes.table.to_pylist()
+            if row["tied"] is not None
+        }
+        assert tied == {"sheet:2 system:1 key:22": 1, "sheet:2 system:1 key:26": -1}
+
+    def test_tie_continued_from_the_previous_system(self, tmp_path: Path) -> None:
+        sheet = SHEET.replace(
+            "</inters><relations>" + _contains(31, 21),
+            '<slur tie="true" shape="SLUR_ABOVE" grade="0.7" right-extension="53" '
+            'id="52"><bounds x="610" y="100" w="290" h="10"/></slur>'
+            "</inters><relations>"
+            '<relation source="52" target="26"><slur-head side="LEFT"/></relation>'
+            + _contains(31, 21),
+        ).replace(
+            "</inters><relations>" + _contains(71, 61),
+            '<slur tie="true" shape="SLUR_ABOVE" grade="0.7" left-extension="52" '
+            'id="53"><bounds x="100" y="400" w="100" h="10"/></slur>'
+            "</inters><relations>"
+            '<relation source="53" target="61"><slur-head side="RIGHT"/></relation>'
+            + _contains(71, 61),
+        )
+        rows = AudiverisLoader.from_file(_write(tmp_path, sheet)).store.notes.table
+        heads = {
+            row["locator"]: (row["name"], row["midi"], row["tied"])
+            for row in rows.to_pylist()
+            if row["tied"] is not None
+        }
+        assert heads == {
+            "sheet:2 system:1 key:22": ("B♭4", 70, 1),
+            "sheet:2 system:1 key:26": ("B♭4", 70, 0),
+            "sheet:2 system:2 key:61": ("B♭4", 70, -1),
+        }
+
+    def test_clef_in_mid_measure(self, tmp_path: Path) -> None:
+        sheet = (
+            SHEET.replace("<clefs>11 12</clefs>", "<clefs>11 12 15</clefs>")
+            .replace(
+                "<head-chords>31 32 33 34</head-chords>",
+                "<head-chords>31 32 33 34 39</head-chords>",
+            )
+            .replace(
+                _voice(5, (1, 34, "BEGIN"), (2, 34, "CONTINUE")),
+                _voice(5, (1, 34, "BEGIN"), (2, 34, "CONTINUE"), (3, 39, "BEGIN")),
+            )
+            .replace(
+                _voice(1, (1, 35, "BEGIN"), (2, 36, "BEGIN"), (3, 38, "BEGIN")),
+                _voice(1, (1, 35, "BEGIN"), (2, 36, "BEGIN"), (3, 38, "BEGIN"))
+                + _voice(5, (1, 37, "BEGIN")),
+            )
+            .replace(
+                "</inters><relations>" + _contains(31, 21),
+                '<clef kind="TREBLE" pitch="2" shape="G_CLEF" grade="0.8" staff="2" '
+                'id="15"><bounds x="300" y="190" w="20" h="60"/></clef>'
+                + _head(30, 0, 2, 300, 215)
+                + _chord(39, 2)
+                + "</inters><relations>"
+                + _contains(39, 30)
+                + _contains(31, 21),
+            )
+        )
+        rows = AudiverisLoader.from_file(_write(tmp_path, sheet)).store.notes.table
+        assert [
+            (
+                row["mc"],
+                _number(row["mc_onset"]),
+                row["locator"],
+                row["name"],
+                row["midi"],
+            )
+            for row in rows.to_pylist()
+            if row["staff"] == 2 and row["system"] == 1
+        ] == [
+            (1, 0, "sheet:2 system:1 key:25", "D3", 50),  # left of the clef
+            (1, 3, "sheet:2 system:1 key:30", "B4", 71),  # at the clef's centre
+            (2, 0, "sheet:2 system:1 key:28", "B4", 71),  # the staff's last clef
+        ]
+
+    def test_octave_f_clefs(self, tmp_path: Path) -> None:
+        sheet = SHEET.replace(
+            '<measure id="3"><head-chords>',
+            '<measure id="3"><clefs>81 82</clefs><head-chords>',
+        ).replace(
+            "</inters><relations>" + _contains(71, 61),
+            '<clef pitch="0" shape="F_CLEF_8VA" grade="0.8" staff="3" id="81">'
+            '<bounds x="110" y="400" w="20" h="30"/></clef>'
+            '<clef pitch="0" shape="F_CLEF_8VB" grade="0.8" staff="4" id="82">'
+            '<bounds x="110" y="500" w="20" h="30"/></clef>'
+            "</inters><relations>" + _contains(71, 61),
+        )
+        rows = AudiverisLoader.from_file(_write(tmp_path, sheet)).store.notes.table
+        assert [
+            (row["staff"], row["name"], row["midi"], row["tpc"])
+            for row in rows.to_pylist()
+            if row["mc"] == 3
+        ] == [(1, "D4", 62, 2), (2, "D2", 38, 2)]
+
+    def test_raw_stack_columns(self, tmp_path: Path) -> None:
+        sheet = SHEET.replace(
+            '<stack id="1" left="100" right="500" expected="3/4" duration="1">',
+            '<stack id="1" left="100" right="500" expected="3/4" duration="1" '
+            'excess="1/4" special="PICKUP">',
+        )
+        rows = AudiverisLoader.from_file(
+            _write(tmp_path, sheet)
+        ).store.measures.table.to_pylist()
+        assert [
+            (
+                r["mc"],
+                _number(r["expected_length"]),
+                _number(r["excess_length"]),
+                r["special"],
+            )
+            for r in rows
+        ] == [(1, 3, 1, "PICKUP"), (2, 3, None, None), (3, 3, None, None)]
+
+    @pytest.mark.parametrize(
+        ("delta", "second"),
+        [(' delta-measure-id="3"', ["4", "5", "6"]), ("", ["1", "2", "3"])],
+    )
+    def test_measure_ids_across_pages(
+        self, tmp_path: Path, delta: str, second: list[str]
+    ) -> None:
+        book = (
+            '<?xml version="1.0"?><book software-version="5.11.0">'
+            f'<sheet number="2"><page id="1"{delta}/></sheet>'
+            '<sheet number="3"><page id="1" delta-measure-id="3"/></sheet></book>'
+        )
+        rows = AudiverisLoader.from_file(
+            _write(tmp_path, SHEET, book, more={3: SHEET})
+        ).store.measures.table.to_pylist()
+        assert [(r["sheet"], r["mc"], r["mn"]) for r in rows] == [
+            (2, 1, "1"),
+            (2, 2, "2"),
+            (2, 3, "3"),
+            *((3, mc, mn) for mc, mn in zip((4, 5, 6), second, strict=True)),
         ]
 
     def test_measures(self, small: AudiverisLoader) -> None:

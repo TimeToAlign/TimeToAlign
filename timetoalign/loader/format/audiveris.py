@@ -138,6 +138,10 @@ class OmrHead:
             id, else None: its left head is in
             :attr:`OmrSystem.slur_left_heads` of an earlier system of the
             sheet.
+        starts_tie: Whether a tie starts at this head: it is the left head
+            of a slur marked ``tie="true"``, whether the slur ends in the
+            same system or continues into the next (Audiveris marks both
+            parts of a tie across systems, ``SlurInter.checkCrossTie``).
     """
 
     id: str
@@ -149,6 +153,12 @@ class OmrHead:
     accidental: str | None
     tied_from: str | None
     tie_extension: str | None
+    starts_tie: bool
+
+    @property
+    def ends_tie(self) -> bool:
+        """Whether a tie ends at this head, from this system or the previous one."""
+        return self.tied_from is not None or self.tie_extension is not None
 
 
 @dataclass(frozen=True)
@@ -599,9 +609,13 @@ def _read_system(element: ET.Element, where: str) -> OmrSystem:
         id_: inter for id_, inter in by_id.items() if inter.tag == "slur"
     }
     ties_to: dict[str, tuple[str | None, str | None]] = {}
+    tie_starts: set[str] = set()
     for slur_id, slur in slurs.items():
         if slur.get("tie") != "true":
             continue
+        left = relations.slur_heads.get((slur_id, "LEFT"))
+        if left is not None:
+            tie_starts.add(left)
         right = relations.slur_heads.get((slur_id, "RIGHT"))
         if right is not None:
             ties_to[right] = (
@@ -632,6 +646,7 @@ def _read_system(element: ET.Element, where: str) -> OmrSystem:
                 accidental=None if alter is None else _attribute(alter, "shape", at),
                 tied_from=tied_from,
                 tie_extension=extension,
+                starts_tie=id_ in tie_starts,
             )
         elif inter.tag in {"head-chord", "rest-chord"}:
             chords[id_] = OmrChord(

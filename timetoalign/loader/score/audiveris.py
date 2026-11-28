@@ -54,8 +54,10 @@ Measure numbers: Audiveris states no printed measure number but a measure
 id, the stack's id within its page plus the ids the pages before it in its
 score count (their ``delta-measure-id``), ``X`` before it for the second
 half of a measure split by a repeat; its MusicXML export numbers the
-measures so. ``mn`` is that id; ``mc`` counts the measures 1…N over the
-book.
+measures so. A page stating no ``delta-measure-id`` (Audiveris writes none
+for a page whose transcription failed) adds nothing to the ids of the pages
+after it, as in Audiveris (``Score.getMeasureIdOffset``). ``mn`` is that
+id; ``mc`` counts the measures 1…N over the book.
 """
 
 from __future__ import annotations
@@ -63,12 +65,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
 from timetoalign.core import BoundingBox, NumberType, TimeUnit
-from timetoalign.core.events import BoundingBoxField
+from timetoalign.core.events import BoundingBoxField, SpecificPitch
 from timetoalign.core.time import build_number_struct_array
 from timetoalign.loader._sources import Source, describe_source, source_record
 from timetoalign.loader.base import LOCATOR, PARSE_ID, locate
@@ -95,7 +97,12 @@ module_logger = logging.getLogger(__name__)
 
 #: Per clef shape: the diatonic step (C0 = 0, counting steps upwards) of its
 #: reference line, and whether the clef's own ``pitch`` places that line
-#: (else the line Audiveris assumes for the shape).
+#: (else the line Audiveris assumes for the shape). As ``ClefInter.octaveOf``
+#: and ``noteStepOf`` spell a head at staff position ``p``: ``34 - p`` (G
+#: clefs, ±7 for ``_8VA``/``_8VB``), ``28 + clef pitch - p`` (C clef),
+#: ``24 + clef pitch - p`` (F clef) and, for ``F_CLEF_8VA``/``F_CLEF_8VB``,
+#: ``22 - p`` ±7 whatever the clef's own ``pitch``: Audiveris fixes their F
+#: line at position -2.
 _CLEF_LINES: dict[str, tuple[int, int | None]] = {
     "G_CLEF": (32, None),
     "G_CLEF_SMALL": (32, None),
@@ -112,10 +119,10 @@ _CLEF_LINES: dict[str, tuple[int, int | None]] = {
 #: Audiveris's default clef: a treble clef, its G line at position 2.
 _DEFAULT_CLEF = ("G_CLEF", 2)
 
-_STEPS = "CDEFGAB"
-_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-#: The line of fifths of the natural steps (C = 0).
-_FIFTHS = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
+#: The diatonic steps from C, indexed by a step number modulo 7.
+_STEPS: tuple[Literal["C", "D", "E", "F", "G", "A", "B"], ...] = (
+    "C", "D", "E", "F", "G", "A", "B",
+)  # fmt: skip
 _ACCIDENTALS = {
     "DOUBLE_FLAT": -2,
     "FLAT": -1,
@@ -138,10 +145,14 @@ _NOTE_EXTRA_FIELDS: dict[str, pa.Field] = {
 }
 #: The measure columns the measure table does not declare.
 _MEASURE_EXTRA_FIELDS: dict[str, pa.Field] = {
-    "recognized_length": make_rational_field("recognized_length", nullable=True),
+    **{
+        name: make_rational_field(name, nullable=True)
+        for name in ("recognized_length", "expected_length", "excess_length")
+    },
     **{
         name: pa.field(name, data_type)
         for name, data_type in (
+            ("special", pa.string()),
             ("sheet", pa.int64()),
             ("system", pa.int64()),
             ("left", pa.int64()),
@@ -153,9 +164,12 @@ _MEASURE_EXTRA_FIELDS: dict[str, pa.Field] = {
 }
 
 
-def _key_alteration(step: str, fifths: int) -> int:
-    """The alteration a key of *fifths* gives *step* (``KeyInter.getAlterFor``)."""
-    position = _FIFTHS[step]
+def _key_alteration(position: int, fifths: int) -> int:
+    """The alteration a key of *fifths* gives the natural step at *position*.
+
+    *position* is the step's place on the line of fifths (C 0, G 1, F -1);
+    the rule is ``KeyInter.getAlterFor``.
+    """
     if fifths > 0 and position <= fifths - 2:
         return 1
     if fifths < 0 and position >= 6 + fifths:
@@ -271,7 +285,8 @@ class _Speller:
         if start is not None and start.id in self._places:
             return self.alteration(start, fifths)
         if fifths is not None:
-            return _key_alteration(_STEPS[step % 7], fifths)
+            natural = SpecificPitch(step=_STEPS[step % 7], octave=step // 7)
+            return _key_alteration(natural.fifths, fifths)
         return 0
 
     def _accidental(self, head: OmrHead) -> int:
@@ -283,22 +298,42 @@ class _Speller:
             )
         return _ACCIDENTALS[head.accidental]
 
-    def spell(self, head: OmrHead) -> tuple[str, int, int]:
-        """The head's step letter, alteration and octave."""
+    def spell(self, head: OmrHead) -> SpecificPitch:
+        """The head's pitch, spelled (no deviation from equal temperament)."""
         step = self.step(head)
         fifths = self._fifths(head, self.place(head))
-        return _STEPS[step % 7], self.alteration(head, fifths), step // 7
+        return SpecificPitch(
+            step=_STEPS[step % 7],
+            alter=self.alteration(head, fifths),
+            octave=step // 7,
+            cents=0.0,
+        )
 
 
-def _label(step: str, alter: int, octave: int) -> str:
-    """A pitch name as the library spells it: ``F♯4``, ``B♭3``."""
-    return f"{step}{'♯' * alter if alter > 0 else '♭' * -alter}{octave}"
+def _tied(head: OmrHead) -> int | None:
+    """The head's ``tied``: 1 a tie starts, -1 one ends, 0 both, None neither."""
+    if head.starts_tie:
+        return 0 if head.ends_tie else 1
+    return -1 if head.ends_tie else None
 
 
 #: The columns holding numbers on the quarters axis, built exactly.
 _NUMBER_COLUMNS = frozenset(
-    {"start", "duration", "mc_onset", "mn_onset", "recognized_length"}
+    {
+        "start",
+        "duration",
+        "mc_onset",
+        "mn_onset",
+        "recognized_length",
+        "expected_length",
+        "excess_length",
+    }
 )
+
+
+def _quarters(whole_notes: Fraction | None) -> Fraction | None:
+    """A length Audiveris states in whole notes, in quarters."""
+    return None if whole_notes is None else whole_notes * 4
 
 
 def _struct(values: list[Fraction | None]) -> pa.StructArray:
@@ -356,7 +391,9 @@ class AudiverisLoader(ScoreLoader):
       quarters; ``quarterbeats`` (``start``) the nominal lengths of the
       measures before it plus ``mc_onset``; no duration (Audiveris states
       none). ``specific_pitch``, ``midi``, ``tpc``, ``octave`` and ``name``
-      are spelled from clef, key and accidentals. Kept from the book:
+      are spelled from clef, key and accidentals. ``tied`` is 1 where a
+      tie starts at the head, -1 where one ends, 0 where one ends and the
+      next starts, null where none touches it. Kept from the book:
       ``chord_id`` (the head chord), ``voice`` (its voice in the measure),
       ``staff`` (the staff's position in its system, from 1), ``part_id``,
       ``sheet``, ``system`` (its id on the page), ``shape`` and ``grade``
@@ -368,8 +405,12 @@ class AudiverisLoader(ScoreLoader):
       are not trusted), the measure's position and length (``start``,
       ``duration``, both nominal), ``recognized_length``, the stack's
       ``duration`` in quarters (null where Audiveris states none), the
-      repeat signs of the stack (``start_repeat``, ``end_repeat``),
-      ``sheet``, ``system``, and the stack's ``left`` and ``right`` x.
+      repeat signs of the stack (``start_repeat``, ``end_repeat``), and,
+      as the stack states them: ``expected_length`` and ``excess_length``
+      (its ``expected`` and ``excess``, in quarters, null where absent),
+      ``special`` (``PICKUP``, ``FIRST_HALF``, ``SECOND_HALF``,
+      ``CAUTIONARY`` or null), ``sheet``, ``system``, and its ``left`` and
+      ``right`` x.
 
     The time signature in force is the last one the book states up to the
     measure, on any staff; a measure before any states none and takes its
@@ -379,6 +420,22 @@ class AudiverisLoader(ScoreLoader):
     The store's metadata names the sheets Audiveris did not recognise
     (``unrecognised_sheets``); loading logs one warning per book naming
     them. Rests are not read.
+
+    Known limitations:
+
+    - **Notes are instants.** The ``.omr`` file states no numeric length
+      of a chord, and this reader does not reconstruct one from flags,
+      beams, augmentation dots and tuplets; notes have no ``duration``
+      (``temporal_type`` ``"instant"``).
+    - **Unplaced chords are not read.** A head chord that starts in no
+      voice of its measure has no onset in the book; its heads give no
+      row, the chord is named in the metadata (``unplaced_chords``), and
+      loading logs one warning naming every such chord. The specimen
+      below holds ten (sheet 6, system 1, stack 2: four; sheet 7, system
+      5, stack 23: six), which Audiveris's MusicXML export leaves out too.
+    - **What Audiveris recognised, not the score.** A staff on which no
+      clef or key was recognised is spelled as treble without key, as
+      Audiveris spells it.
 
     Examples:
         >>> from timetoalign.testdata import ensure_data
@@ -438,7 +495,7 @@ class AudiverisLoader(ScoreLoader):
             for name in (
                 "name", "temporal_type", "event_type", "start", "mc", "mn",
                 "mc_onset", "mn_onset", "specific_pitch", "midi", "tpc", "octave",
-                "chord_id", "voice", "staff", "part_id", *_NOTE_EXTRA_FIELDS,
+                "tied", "chord_id", "voice", "staff", "part_id", *_NOTE_EXTRA_FIELDS,
             )
         }  # fmt: skip
         bounds: list[BoundingBox] = []
@@ -447,9 +504,8 @@ class AudiverisLoader(ScoreLoader):
             for name in (
                 "name", "temporal_type", "event_type", "start", "duration", "mc",
                 "mn", "timesig", "timesig_num", "timesig_den", "nominal_length",
-                "actual_length",
-                "recognized_length", "start_repeat", "end_repeat",
-                *list(_MEASURE_EXTRA_FIELDS)[1:],
+                "actual_length", "start_repeat", "end_repeat",
+                *_MEASURE_EXTRA_FIELDS,
             )
         }  # fmt: skip
         parse_id = self._parse_of(source).id
@@ -492,11 +548,12 @@ class AudiverisLoader(ScoreLoader):
                             "timesig_den": None if numbers is None else numbers[1],
                             "nominal_length": float(nominal),
                             "actual_length": float(nominal),
-                            "recognized_length": (
-                                None if stack.duration is None else stack.duration * 4
-                            ),
                             "start_repeat": "LEFT" in stack.repeats,
                             "end_repeat": "RIGHT" in stack.repeats,
+                            "recognized_length": _quarters(stack.duration),
+                            "expected_length": _quarters(stack.expected),
+                            "excess_length": _quarters(stack.excess),
+                            "special": stack.special,
                             "sheet": sheet_number,
                             "system": system.id,
                             "left": stack.left,
@@ -522,7 +579,11 @@ class AudiverisLoader(ScoreLoader):
                             for key, value in note.items():
                                 note_columns[key].append(value)
                         position += nominal
-                offset += page.delta_measure_id or 0
+                # A page whose transcription failed states no delta-measure-id;
+                # Audiveris then adds nothing to the ids of the pages after it
+                # (``Score.getMeasureIdOffset``), and so does this reader.
+                if page.delta_measure_id is not None:
+                    offset += page.delta_measure_id
         notes = (
             NoteEventData(
                 _event_data(
@@ -623,22 +684,23 @@ class AudiverisLoader(ScoreLoader):
                     )
                 for head_id in system.chords[chord_id].members:
                     head = system.heads[head_id]
-                    step, alter, octave = speller.spell(head)
+                    pitch = speller.spell(head)
                     rows.append(
                         {
-                            "name": _label(step, alter, octave),
+                            "name": str(pitch),
                             "temporal_type": "instant",
                             "event_type": "Note",
                             "onset": offset * 4,
                             "specific_pitch": {
-                                "step": step,
-                                "alter": alter,
-                                "octave": octave,
-                                "cents": 0.0,
+                                "step": pitch.step,
+                                "alter": pitch.alter,
+                                "octave": pitch.octave,
+                                "cents": pitch.cents,
                             },
-                            "midi": 12 * (octave + 1) + _SEMITONES[step] + alter,
-                            "tpc": _FIFTHS[step] + 7 * alter,
-                            "octave": octave,
+                            "midi": pitch.midi_number,
+                            "tpc": pitch.fifths,
+                            "octave": pitch.octave,
+                            "tied": _tied(head),
                             "chord_id": chord_id,
                             "voice": voice_id,
                             "staff": staff_positions[head.staff],

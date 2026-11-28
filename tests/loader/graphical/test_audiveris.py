@@ -9,14 +9,13 @@ expected values are exact and read from the sheet files by hand.
 from __future__ import annotations
 
 import logging
-from fractions import Fraction
 
 import pytest
 
-from tests.loader.graphical.test_dmos_loader import (
-    _assert_image_space_invariant,
-    _boxes,
-    _offsets,
+from tests.loader.graphical.page_trees import (
+    assert_image_space_invariant,
+    child_offsets,
+    own_boxes,
 )
 from timetoalign.core import Quadrilateral
 from timetoalign.loader.graphical import AudiverisLayoutLoader, HorizontalLinePath
@@ -55,7 +54,7 @@ class TestTree:
             11391,
             11404,
         ]
-        assert _offsets(volume) == [0, 8929, 20334, 31735, 43126]
+        assert child_offsets(volume) == [0, 8929, 20334, 31735, 43126]
 
     def test_sheet_3(self, volume: SegmentLine) -> None:
         page = volume.get_child(volume.list_children()[0])
@@ -65,10 +64,10 @@ class TestTree:
         assert all(isinstance(a, DiscreteGraphicalTimeline) for a in accolades)
         assert [a.name for a in accolades] == ["1", "2", "3", "4"]
         assert [a.length.value for a in accolades] == [2067, 2289, 2284, 2289]
-        assert _offsets(page) == [0, 2067, 4356, 6640]
+        assert child_offsets(page) == [0, 2067, 4356, 6640]
         assert accolades[0].meta == {
             "box": _quadrilateral(
-                (801, 799), (2868, 791), (2868, 1146), (801, 1154)
+                (801, 799), (2868, 791), (2868, 1147), (801, 1155)
             ).to_dict(),
             "image": "sheet#3/BINARY.png",
         }
@@ -87,7 +86,7 @@ class TestTree:
         paths = loader.create_paths()
         assert list(paths) == [3, 4, 5, 6, 7]
         assert paths[3].pieces[0] == HorizontalLinePath(
-            x0=801, x1=2868, y=Fraction(1945, 2), tolerance=Fraction(363, 2)
+            x0=801, x1=2868, y=973, tolerance=182
         )
         assert paths[3].offsets == (0, 2067, 4356, 6640)
 
@@ -106,9 +105,9 @@ class TestBoxes:
     def test_stack_5_of_sheet_3(self, volume: SegmentLine) -> None:
         page = volume.get_child(volume.list_children()[0])
         accolade = page.get_child(page.list_children()[0])
-        box = next(box for box in _boxes(accolade) if box.id == "m5")
+        box = next(box for box in own_boxes(accolade) if box.id == "m5")
         assert box.shape == _quadrilateral(
-            (2502, 792), (2868, 791), (2868, 1146), (2502, 1148)
+            (2502, 792), (2868, 791), (2868, 1147), (2502, 1149)
         )
         assert (box.start.value, box.duration.value) == (1701, 366)
 
@@ -118,11 +117,12 @@ class TestBoxes:
             page = volume.get_child(page_id)
             per_sheet.append(
                 sum(
-                    len(_boxes(page.get_child(child))) for child in page.list_children()
+                    len(own_boxes(page.get_child(child)))
+                    for child in page.list_children()
                 )
             )
         assert per_sheet == [20, 20, 22, 22, 27]
-        _assert_image_space_invariant(volume)
+        assert_image_space_invariant(volume)
 
     def test_locators_are_the_measures(self, volume: SegmentLine) -> None:
         rows = volume.registry.filter(kinds="Box").table

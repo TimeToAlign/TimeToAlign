@@ -1198,8 +1198,16 @@ older than 4.4 (no exact timemap positions) raises `ImportError` naming the vers
    `locator` `sheet:3 system:1 key:2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
    `BoundingBox` x 2642, y 831, width 27, height 24 in pixels, `voice` 1, `staff` 1, `chord_id`
    `6938` (copied from the sheet file). A measure row keeps `sheet`, `system`, `left`, `right`:
-   mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504. The metadata names the unrecognised
+   mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504. The stack's own `expected`, `excess`
+   and `special` stay as `expected_length` (3 quarters on all 111 stacks), `excess_length` (15
+   stacks state an `excess`: mc 4 `1/4` whole note → 1 quarter, mc 17 `1/12` → 1/3, …; the others
+   null) and `special` (null throughout: no stack of the specimen states one), counted with
+   `grep` over the `<stack>` elements of the sheet files. The metadata names the unrecognised
    sheets `[1, 2, 8]` (`invalid="true"` in `book.xml`), and loading logs one warning naming them.
+6. **Ties are read into `tied`.** The sheet files hold 27 slurs marked `tie="true"`. A head at
+   the left end of one is a start (1), at the right end an end (-1), at both a middle (0): 25,
+   25 and 2 heads, the rest null. Sheet 3 holds one tie, slur 7011 from head 3263 (D2, mc 17)
+   to head 3221 (D2, mc 18).
 
 ### The rules, each in a small book
 
@@ -1226,6 +1234,29 @@ then a second system without clefs or keys:
   time signature takes the nominal length from the stack's `expected`; a stack with neither is
   refused naming sheet, system and stack.
 - **An unplaced chord** (a head chord in no voice) gives no row and one warning naming it.
+- **`tied`.** In the base book the flat B4 the tie starts at is 1, the B4 it ends at -1, every
+  other head null. A variant continues that tie into the second system: a slur from the tied
+  B4 (now 0, an end and a start) with no right head, and in the second system a slur whose
+  `left-extension` names it, ending at the treble head at position 0. That head is -1 and
+  reads B♭4 (MIDI 70), not the B4 the second system gives it untied: the alteration crosses
+  the system along the tie, by the slur's extension.
+- **A clef in mid-measure.** A variant adds a G clef on the bass staff of the first measure at
+  centre x 310 and two bass heads at position 0: one with centre x 310 (at the clef: B4), and
+  chord 37 placed in voice 5 of the second measure (B4: the last clef of the staff in the
+  preceding measure, not its first). The bass head at centre x 210, left of the clef, stays
+  D3.
+- **The octave F clefs ignore their own `pitch`.** A variant gives the second system an
+  `F_CLEF_8VA` on its upper staff and an `F_CLEF_8VB` on its lower one, both with `pitch` 0.
+  Audiveris spells their heads by a fixed F line at position -2 (`ClefInter.octaveOf`:
+  `(22 − p) / 7 ± 1`; `noteStepOf`: `(73 − p) % 7` on steps from A), so position 0 is D4 (MIDI
+  62) and D2 (38); a plain `F_CLEF` at `pitch` 0 would give F3.
+- **Raw stack columns.** A variant states `excess="1/4"` and `special="PICKUP"` on the first
+  stack: `excess_length` 1, `special` `PICKUP`; the second stack, stating neither, has nulls.
+  `expected_length` is 3 on every stack (`expected="3/4"`).
+- **Measure ids across pages.** A book of two sheets of the same content: with
+  `delta-measure-id="3"` on the first, the second sheet's measures are `mn` 4, 5, 6; without
+  it, 1, 2, 3, as Audiveris counts a page with no delta (`Score.getMeasureIdOffset` adds
+  nothing for it).
 
 **Refusals**, each message asserted whole: a file that is no ZIP archive; a book whose recognised
 sheet has no `sheet#N.xml`; a head chord containing an inter that is no head; a voice naming a

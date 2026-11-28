@@ -30,9 +30,10 @@ Areas are read off the staff lines, so that the skew of a page is kept:
 The y of a line at an x is read from the line's points: between two points
 on the straight segment joining them, exactly; left of the first point or
 right of the last, the y of that point (a line is not stated beyond its
-ends). The corner then takes the pixel row holding that y (its floor: a
-line at y 799.4 lies in row 799), since a page image is measured in whole
-pixels.
+ends). A page image is measured in whole pixels, so each corner is rounded
+outwards, to enclose the area: an upper corner takes the floor of its y (a
+line at y 799.4 lies in row 799), a lower corner the ceiling (a line at y
+1154.3 reaches into row 1155).
 """
 
 from __future__ import annotations
@@ -67,32 +68,34 @@ from timetoalign.timelines import DiscreteGraphicalTimeline, SegmentLine
 module_logger = logging.getLogger(__name__)
 
 
-def line_y(points: tuple[tuple[Fraction, Fraction], ...], x: int) -> int:
-    """The pixel row holding the staff line of *points* at *x*.
+def line_y(points: tuple[tuple[Fraction, Fraction], ...], x: int) -> Fraction:
+    """The exact y of the staff line of *points* at *x*.
 
     Between two points the line is the straight segment joining them; left
-    of the first point or right of the last it is that point's y. The row
-    is the floor of the exact y.
+    of the first point or right of the last it is that point's y.
 
     Args:
         points: The line's points, ``(x, y)`` from left to right.
         x: Where the line is read.
 
     Returns:
-        The row, an ``int``.
+        The y, a ``Fraction``.
     """
     if x <= points[0][0]:
-        return math.floor(points[0][1])
+        return points[0][1]
     for (x0, y0), (x1, y1) in zip(points, points[1:]):
         if x <= x1:
-            return math.floor(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
-    return math.floor(points[-1][1])
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return points[-1][1]
 
 
 def _area(
     top: OmrStaff, bottom: OmrStaff, left: int, right: int, where: str
 ) -> Quadrilateral:
     """The area between *left* and *right* from *top*'s top line to *bottom*'s bottom line.
+
+    Its corners are rounded outwards to whole pixels: the upper ones down,
+    the lower ones up (y grows downwards).
 
     Raises:
         ValueError: The quadrilateral's refusal, prefixed by *where*.
@@ -101,10 +104,10 @@ def _area(
     try:
         return Quadrilateral.from_points(
             [
-                (left, line_y(upper, left)),
-                (right, line_y(upper, right)),
-                (right, line_y(lower, right)),
-                (left, line_y(lower, left)),
+                (left, math.floor(line_y(upper, left))),
+                (right, math.floor(line_y(upper, right))),
+                (right, math.ceil(line_y(lower, right))),
+                (left, math.ceil(line_y(lower, left))),
             ],
             unit=TimeUnit.pixels,
         )
@@ -112,11 +115,20 @@ def _area(
         raise located(where, error) from error
 
 
-def _system_extent(system: OmrSystem) -> tuple[int, int]:
-    """The least and greatest x of *system*'s staves and stacks."""
+def _system_area(sheet: OmrSheet, system: OmrSystem) -> Quadrilateral:
+    """The area of *system*, between the least and greatest x of its staves and stacks."""
+    where = f"Audiveris sheet {sheet.number}, system {system.id}"
     lefts = [staff.left for staff in system.staves] + [s.left for s in system.stacks]
     rights = [staff.right for staff in system.staves] + [s.right for s in system.stacks]
-    return min(lefts), max(rights)
+    return _area(system.staves[0], system.staves[-1], min(lefts), max(rights), where)
+
+
+def _sheet_path(sheet: OmrSheet, areas: list[Quadrilateral]) -> PiecewisePath:
+    """The time path of *sheet*: its systems' *areas*, one piece each, in order."""
+    try:
+        return TimeAxisPath.from_boxes(areas, accolades=range(len(areas)))
+    except ValueError as error:
+        raise located(f"Audiveris sheet {sheet.number}", error) from error
 
 
 class AudiverisLayoutLoader(Loader[OmrBook]):
@@ -232,14 +244,15 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
         """One sheet as the page builder takes it: a path, its accolades, their Boxes."""
         where = f"Audiveris sheet {sheet.number}"
         accolades = []
+        areas = []
         for system in sheet.systems:
             at = f"{where}, system {system.id}"
             top, bottom = system.staves[0], system.staves[-1]
-            left, right = _system_extent(system)
+            areas.append(_system_area(sheet, system))
             accolades.append(
                 PageAccolade(
                     name=str(system.id),
-                    area=_area(top, bottom, left, right, at),
+                    area=areas[-1],
                     boxes=[
                         PageBox(
                             _area(
@@ -257,17 +270,10 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
                     ],
                 )
             )
-        try:
-            path = TimeAxisPath.from_boxes(
-                [area for accolade in accolades if (area := accolade.area) is not None],
-                accolades=range(len(accolades)),
-            )
-        except ValueError as error:
-            raise located(where, error) from error
         return Page(
             name=str(sheet.number),
             image=sheet.image,
-            path=path,
+            path=_sheet_path(sheet, areas),
             accolades=accolades,
             source=self._sources[0],
         )
@@ -289,12 +295,13 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
         Raises:
             RuntimeError: If no book has been loaded.
         """
-        pages = self._described_pages()
-        numbers = [sheet.number for sheet in self.book.sheets if sheet.systems]
         return {
-            number: page.path
-            for number, page in zip(numbers, pages, strict=True)
-            if isinstance(page.path, PiecewisePath)
+            sheet.number: _sheet_path(
+                sheet,
+                [_system_area(sheet, system) for system in sheet.systems],
+            )
+            for sheet in self.book.sheets
+            if sheet.systems
         }
 
     def create_timeline(

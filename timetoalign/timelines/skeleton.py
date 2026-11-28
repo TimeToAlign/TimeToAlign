@@ -81,7 +81,10 @@ The levels a table uses are the named levels whose column is present, the
 unit, the counted levels down to the finest whose column is present (a
 counted level above it that no row writes has one item in each item above)
 and, when a measure column is present, every counted level and the measure
-level. The finest level used decides what a row is (:attr:`SkeletonTable.
+level. Without a measure column, a finest present counted column whose
+every value is ``0`` states items of the level above without any of its
+level, so the table does not use that level and is the table without the
+column. The finest level used decides what a row is (:attr:`SkeletonTable.
 level`); ``piece`` never changes it.
 
 Expansion
@@ -471,8 +474,11 @@ class _Levels:
         self.u = len(self.named)  # the unit's index in used
 
     @classmethod
-    def written(cls, declared: tuple[SkeletonLevel, ...], columns: set[str]) -> _Levels:
-        """The levels a table whose rows write *columns* uses."""
+    def written(
+        cls, declared: tuple[SkeletonLevel, ...], cells: Sequence[_Cells]
+    ) -> _Levels:
+        """The levels a table of the rows read as *cells* uses."""
+        columns = {column for cell in cells for column in cell.values}
         measure = tuple(
             level
             for level in declared
@@ -481,7 +487,12 @@ class _Levels:
         counted = [level for level in declared if level.kind == "counted"]
         if not measure:
             written = [i for i, level in enumerate(counted) if level.column in columns]
-            counted = counted[: written[-1] + 1] if written else []
+            finest = written[-1] + 1 if written else 0
+            if written and all(
+                cell.get(counted[written[-1]].column) in (None, 0) for cell in cells
+            ):  # it states only items of the level above without any of it
+                finest -= 1
+            counted = counted[:finest]
         return cls(
             declared,
             (
@@ -1243,8 +1254,9 @@ class _Expander:
                 f"states a {parent.name} without {level.plural}, but {parent.name} "
                 f"{self._label(index)} has {level.plural}"
             )
-        after = index + 1
-        lower_levels = levels.counted[after:]
+        counted = [lower for lower in levels.declared if lower.kind == "counted"]
+        after = counted.index(level) + 1
+        lower_levels = counted[after:]
         owners = {lower.column: lower.name for lower in lower_levels}
         if levels.measure is not None:
             owners.update(dict.fromkeys(_MEASURE_COLUMNS, levels.measure.name))
@@ -1547,9 +1559,7 @@ def _expand(
     cells = [
         _read_cells(row, index, checked) for index, row in enumerate(rows, start=1)
     ]
-    levels = _Levels.written(
-        checked, {column for cell in cells for column in cell.values}
-    )
+    levels = _Levels.written(checked, cells)
     if not cells:
         return levels, []
     for level in levels.named:
@@ -2120,8 +2130,7 @@ class SkeletonTable:
         measures' names, pieces from the root's regions, flow words from its
         flow control, and time signatures and actual lengths from
         *measure_maps*, the row of each measure being the one whose ``ID``
-        is the measure's. A table whose finest counted level has no item at
-        all reads back without that level.
+        is the measure's.
 
         Args:
             timeline: A skeleton, as :meth:`create_timeline` builds it.

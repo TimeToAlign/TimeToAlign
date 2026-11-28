@@ -1,4 +1,4 @@
-"""Skeleton tables of declared levels: page > line, volume > page > system > measure.
+"""Skeleton tables of declared levels: lines, columns, volumes, systems, measures.
 
 The test strategy is in this folder's README, section 7.
 """
@@ -130,7 +130,6 @@ def test_lines_build_their_skeleton() -> None:
         ("r_p3_l2", "l. 2", Fraction(5, 2), Fraction(1, 2), False),
     ]
     assert type(segments(root)[1][1]) is ContinuousLogicalTimeline
-    assert table._layout().starts == [0, third, 2 * third, 1, 2, Fraction(5, 2)]
     assert SkeletonTable.from_timeline(root, levels=PAGE_LINE) == table
     assert SkeletonTable.from_timeline(root) != table  # read with the defaults
 
@@ -373,6 +372,317 @@ def test_custom_levels_take_part_in_the_ids() -> None:
 
 # endregion
 
+# region page > column > line
+
+COLUMN = SkeletonLevel("column", "col", "counted", "col. ", "c")
+PAGE_COLUMN_LINE = (PAGE, COLUMN, LINE)
+
+COLUMNS_LINES = [
+    {"page": "1", "col": "2", "line": "2"},
+    {"col": "3", "line": "0"},
+    {"page": "2", "col": "0"},
+    {"page": "3", "line": "1"},
+    {"line": "2"},
+]
+
+
+def page_column_line(page: str, col: int, line: int | None) -> dict[str, Any]:
+    return {
+        "page": page,
+        "page_inferred": False,
+        "col": col,
+        "line": line,
+        "piece": None,
+    }
+
+
+COLUMNS_LINES_FULL = [
+    page_column_line("1", 1, 0),
+    page_column_line("1", 2, 1),
+    page_column_line("1", 2, 2),
+    page_column_line("1", 3, 0),
+    page_column_line("2", 0, None),
+    page_column_line("3", 1, 1),
+    page_column_line("3", 1, 2),
+]
+
+
+def test_two_counted_levels_expand_and_compress() -> None:
+    table = SkeletonTable.from_rows(COLUMNS_LINES, levels=PAGE_COLUMN_LINE)
+
+    assert (table.level, table.levels) == ("line", PAGE_COLUMN_LINE)
+    assert table.expand() == COLUMNS_LINES_FULL
+    assert table.to_rows() == [
+        {"page": "1", "col": 2, "line": 1},
+        {"line": 2},
+        {"col": 3, "line": 0},
+        {"page": "2", "col": 0},
+        {"page": "3", "col": 1, "line": 1},
+        {"line": 2},
+    ]
+
+
+def test_two_counted_levels_build_their_skeleton() -> None:
+    table = SkeletonTable.from_rows(
+        COLUMNS_LINES, levels=PAGE_COLUMN_LINE, timeline_id="r"
+    )
+    root = table.create_timeline()
+
+    assert root.length is not None and root.length.value == 3
+    third, sixth, half = Fraction(1, 3), Fraction(1, 6), Fraction(1, 2)
+    assert tree(root) == [
+        ("r_p1", "p. 1", 0, 1, True),
+        ("r_p1_c1", "col. 1", 0, third, False),
+        ("r_p1_c2", "col. 2", third, third, True),
+        ("r_p1_c2_l1", "l. 1", third, sixth, False),
+        ("r_p1_c2_l2", "l. 2", half, sixth, False),
+        ("r_p1_c3", "col. 3", 2 * third, third, False),
+        ("r_p2", "p. 2", 1, 1, False),
+        ("r_p3", "p. 3", 2, 1, True),
+        ("r_p3_c1", "col. 1", 2, 1, True),
+        ("r_p3_c1_l1", "l. 1", 2, half, False),
+        ("r_p3_c1_l2", "l. 2", Fraction(5, 2), half, False),
+    ]
+    assert SkeletonTable.from_timeline(root, levels=PAGE_COLUMN_LINE) == table
+
+
+def test_a_keyed_table_of_declared_levels_is_sorted() -> None:
+    keyed = SkeletonTable.from_rows(
+        [
+            {"page": "3", "col": "1", "line": "2"},
+            {"page": "1", "col": "3", "line": "0"},
+            {"page": "2", "col": "0"},
+            {"page": "1", "col": "2", "line": "2"},
+        ],
+        levels=PAGE_COLUMN_LINE,
+    )
+
+    assert keyed.expand() == COLUMNS_LINES_FULL
+    assert keyed == SkeletonTable.from_rows(COLUMNS_LINES, levels=PAGE_COLUMN_LINE)
+
+
+# endregion
+
+# region volume > part > page
+
+PART = SkeletonLevel("part", "part", "named", None, "")
+VOLUME_PART_PAGE = (VOLUME, PART, PAGE)
+
+PARTS = [
+    {"volume": "A", "part": "Front", "page": "i"},
+    {"page": "iii"},
+    {"part": "Main", "page": "1"},
+    {"page": "[3]"},
+    {"volume": "B", "part": "Main", "page": "4"},
+    {"page": "5"},
+]
+
+
+def volume_part_page(
+    volume: str | None, part: str, page: str, inferred: bool = False
+) -> dict[str, Any]:
+    return {
+        "volume": volume,
+        "part": part,
+        "page": page,
+        "page_inferred": inferred,
+        "piece": None,
+    }
+
+
+def test_two_named_levels_expand_and_compress() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        table = SkeletonTable.from_rows(PARTS, levels=VOLUME_PART_PAGE)
+
+    assert (table.level, table.levels) == ("page", VOLUME_PART_PAGE)
+    assert table.expand() == [
+        volume_part_page("A", "Front", "i"),
+        volume_part_page("A", "Front", "ii"),
+        volume_part_page("A", "Front", "iii"),
+        volume_part_page("A", "Main", "1"),
+        volume_part_page("A", "Main", "2"),
+        volume_part_page("A", "Main", "3", True),
+        volume_part_page("B", "Main", "4"),
+        volume_part_page("B", "Main", "5"),
+    ]
+    assert table.to_rows() == PARTS
+
+
+def test_two_named_levels_build_their_skeleton() -> None:
+    table = SkeletonTable.from_rows(PARTS, levels=VOLUME_PART_PAGE, timeline_id="r")
+    root = table.create_timeline()
+
+    assert root.length is not None and root.length.value == 8
+    assert tree(root) == [
+        ("r_v1", "A", 0, 6, True),
+        ("r_v1_1", "Front", 0, 3, True),
+        ("r_v1_1_pi", "p. i", 0, 1, False),
+        ("r_v1_1_pii", "p. ii", 1, 1, False),
+        ("r_v1_1_piii", "p. iii", 2, 1, False),
+        ("r_v1_2", "Main", 3, 3, True),
+        ("r_v1_2_p1", "p. 1", 3, 1, False),
+        ("r_v1_2_p2", "p. 2", 4, 1, False),
+        ("r_v1_2_p3", "p. 3", 5, 1, False),
+        ("r_v2", "B", 6, 2, True),
+        ("r_v2_1", "Main", 6, 2, True),
+        ("r_v2_1_p4", "p. 4", 6, 1, False),
+        ("r_v2_1_p5", "p. 5", 7, 1, False),
+    ]
+    pages = {
+        page.id: page
+        for _, volume in segments(root)
+        for _, part in segments(volume)
+        for _, page in segments(part)
+    }
+    assert [uid for uid, page in pages.items() if page.meta] == ["r_v1_2_p3"]
+    assert pages["r_v1_2_p3"].meta == {"page_number": "inferred"}
+    assert SkeletonTable.from_timeline(root, levels=VOLUME_PART_PAGE) == table
+
+
+def test_a_named_level_without_its_column_is_not_used() -> None:
+    rows = [{k: v for k, v in row.items() if k != "volume"} for row in PARTS[:4]]
+    table = SkeletonTable.from_rows(rows, levels=VOLUME_PART_PAGE, timeline_id="r")
+    root = table.create_timeline()
+
+    assert table.levels == (PART, PAGE)
+    assert table.expand() == [
+        volume_part_page(None, "Front", "i"),
+        volume_part_page(None, "Front", "ii"),
+        volume_part_page(None, "Front", "iii"),
+        volume_part_page(None, "Main", "1"),
+        volume_part_page(None, "Main", "2"),
+        volume_part_page(None, "Main", "3", True),
+    ]
+    assert table.to_rows() == rows
+    assert [(offset, child.id, child.name) for offset, child in segments(root)] == [
+        (0, "r_1", "Front"),
+        (3, "r_2", "Main"),
+    ]
+    assert SkeletonTable.from_timeline(root, levels=VOLUME_PART_PAGE) == table
+
+
+# endregion
+
+# region page > measure
+
+MEASURE = SkeletonLevel("measure", "mn", "measure", "m. ", "m")
+PAGE_MEASURE = (PAGE, MEASURE)
+
+PAGE_MEASURES = [
+    {"page": "1", "piece": "A", "mn": "1", "ts": "3/4"},
+    {"mn": "3"},
+    {"page": "2"},
+    {"flow": ":|"},
+]
+
+
+def test_measures_directly_on_pages() -> None:
+    table = SkeletonTable.from_rows(PAGE_MEASURES, levels=PAGE_MEASURE, timeline_id="r")
+    three = Fraction(3)
+
+    assert (table.level, table.levels) == ("measure", PAGE_MEASURE)
+    assert table.expand() == [
+        {
+            "page": page,
+            "page_inferred": False,
+            "piece": "A",
+            "mn": mn,
+            "label": str(mn),
+            "volta": None,
+            "ts": "3/4",
+            "nominal": three,
+            "act_dur": three,
+            "flow": flow,
+        }
+        for page, mn, flow in [
+            ("1", 1, ()),
+            ("1", 2, ()),
+            ("1", 3, ()),
+            ("2", 4, ()),
+            ("2", 5, (":|",)),
+        ]
+    ]
+    assert table.to_rows() == [
+        {"page": "1", "piece": "A", "mn": 1, "ts": "3/4"},
+        {"page": "2", "mn": 4},
+        {"flow": ":|"},
+    ]
+    root = table.create_timeline()
+    third, half = Fraction(1, 3), Fraction(1, 2)
+    assert tree(root) == [
+        ("r_p1", "p. 1", 0, 1, True),
+        ("r_p1_m1", "m. 1", 0, third, False),
+        ("r_p1_m2", "m. 2", third, third, False),
+        ("r_p1_m3", "m. 3", 2 * third, third, False),
+        ("r_p2", "p. 2", 1, 1, True),
+        ("r_p2_m1", "m. 4", 1, half, False),
+        ("r_p2_m2", "m. 5", Fraction(3, 2), half, False),
+    ]
+    assert [
+        (region.name, region.start.value, region.end.value)
+        for region in root.iter_regions()
+    ] == [("A", 0, 2)]
+    back = SkeletonTable.from_timeline(
+        root, table.create_measure_maps(), levels=PAGE_MEASURE
+    )
+    assert back == table
+
+
+# endregion
+
+# region A finest counted column of zeros only
+
+
+@pytest.mark.parametrize(
+    ("levels", "level", "below"),
+    [
+        (PAGE_LINE, "page", {"line": None}),
+        (PAGE_COLUMN_LINE, "column", {"col": 1, "line": None}),
+    ],
+    ids=["page_line", "page_column_line"],
+)
+def test_a_finest_column_of_zeros_is_not_used(
+    levels: tuple[SkeletonLevel, ...], level: str, below: dict[str, Any]
+) -> None:
+    rows = [{"page": "1", "line": "0"}, {"page": "2", "line": "0"}]
+    table = SkeletonTable.from_rows(rows, levels=levels)
+
+    assert table.level == level
+    assert table.expand() == [
+        {"page": page, "page_inferred": False, **below, "piece": None}
+        for page in ("1", "2")
+    ]
+    assert SkeletonTable.from_timeline(table.create_timeline(), levels=levels) == table
+
+
+def test_a_column_of_zeros_is_the_table_without_it() -> None:
+    zeros = SkeletonTable.from_rows(
+        [{"page": "1", "line": "0"}, {"page": "2", "line": "0"}], levels=PAGE_LINE
+    )
+    accolades = SkeletonTable.from_rows(
+        [{"page": "1", "acc": "0"}, {"page": "2", "acc": "0"}]
+    )
+
+    assert zeros == SkeletonTable.from_rows(
+        [{"page": "1"}, {"page": "2"}], levels=PAGE_LINE
+    )
+    assert accolades == SkeletonTable.from_rows([{"page": "1"}, {"page": "2"}])
+    assert accolades.level == "page"
+    assert accolades.to_rows() == [{"page": "1"}, {"page": "2"}]
+    assert SkeletonTable.from_timeline(accolades.create_timeline()) == accolades
+    beside = SkeletonTable.from_rows(
+        [{"page": "1", "acc": "0"}, {"page": "2", "mn": "1"}]
+    )
+    assert beside.level == "measure"
+    assert [(row["page"], row["acc"], row["mn"]) for row in beside.expand()] == [
+        ("1", 0, None),
+        ("2", 1, 1),
+    ]
+
+
+# endregion
+
 # region Refusals
 
 
@@ -481,7 +791,15 @@ def test_an_invalid_level_is_refused(keys: tuple[Any, ...], message: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("rows", "levels"), [(LINES, PAGE_LINE), (VOLUMES, FOUR)], ids=["lines", "four"]
+    ("rows", "levels"),
+    [
+        (LINES, PAGE_LINE),
+        (VOLUMES, FOUR),
+        (COLUMNS_LINES, PAGE_COLUMN_LINE),
+        (PARTS, VOLUME_PART_PAGE),
+        (PAGE_MEASURES, PAGE_MEASURE),
+    ],
+    ids=["lines", "four", "columns", "parts", "page_measure"],
 )
 def test_to_rows_is_a_fixpoint_and_expands_back(
     rows: list[dict[str, Any]], levels: tuple[SkeletonLevel, ...]

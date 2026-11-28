@@ -11,7 +11,10 @@ The levels part, page, accolade and measure are the table's defaults
 (`DEFAULT_LEVELS`); a table may declare its own (`levels=`). Every case of
 §1–§6 uses the defaults, and its values are the ones the table gave before
 levels could be declared: the full rows, `to_rows()`, the IDs, names,
-region and flow-control IDs and the minted root IDs are unchanged. The one
+region and flow-control IDs and the minted root IDs are unchanged. Two
+corrections change a default table where it was wrong: a row the
+compressed form would leave empty writes `mn` (§6), and a finest counted
+column writing only `0` is not used (§7 (x)). The one
 change in structure is that an item without sub-items (a page without
 accolades, an accolade without measures) is a plain timeline with no
 children, never an empty segment line (§3 (ii)). §7 proves declared levels.
@@ -243,7 +246,7 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   `r_p1`, `r_p2`, `r_p3` named `p. 1` …; `r_p2` a plain timeline of length
   1; lines `r_p1_l1`, `r_p1_l2`, `r_p1_l3`, `r_p3_l1`, `r_p3_l2` named `l.
   1`, `l. 2`, `l. 3`, `l. 1`, `l. 2`, at 0, 1/3, 2/3, 2, 5/2 (each 1/n of
-  its page). The rows thus start at 0, 1/3, 2/3, 1, 2, 5/2.
+  its page).
   `from_timeline(root, levels=…)` reads the table back. The page implied
   between `page 1, line 1` and `page 3, line 1` warns `Page 2 is not
   written: it lies between pages 1 and 3, and is expanded as a page without
@@ -298,8 +301,99 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   the default table of the same rows, and its content-minted root ID
   differs from the default table's (each the same on a fresh content
   minter), while a given seed gives both the same ID.
-- (v) The tables of (i) and (ii) round-trip as §6 states (`to_rows()` a
-  fixpoint, re-expanding without warning).
+- (v) The tables of (i), (ii), (vi), (viii) and (ix) round-trip as §6
+  states (`to_rows()` a fixpoint, re-expanding without warning).
+- (vi) **page > column > line**, two counted levels: `column` counted
+  (column `col`, prefix `col. `, key `c`) between page and line. Rows:
+  `page 1, col 2, line 2` / `col 3, line 0` / `page 2, col 0` / `page 3,
+  line 1` / `line 2`. By the rules: column 1 of page 1, implied before the
+  first written column and above the finest level, is a column without
+  lines; line 1 of column 2, implied below the finest written line, is an
+  ordinary line; `col 3, line 0` a column without lines, the last of page 1
+  (rule 3); `col 0` a page without columns; page 3's row writes no column,
+  so it begins column 1, and `line 2` stays in it. Seven full rows `(page,
+  page_inferred, col, line, piece)`: `("1", False, 1, 0, None)`, `("1",
+  False, 2, 1, None)`, `("1", False, 2, 2, None)`, `("1", False, 3, 0,
+  None)`, `("2", False, 0, None, None)`, `("3", False, 1, 1, None)`, `("3",
+  False, 1, 2, None)`; `level` `"line"`. `to_rows()` leaves out column 1
+  of page 1 (an item without items that is not the last of its page is
+  implied again) and writes every column's first and last line:
+  `page 1, col 2, line 1` / `line 2` / `col 3, line 0` / `page 2, col 0` /
+  `page 3, col 1, line 1` / `line 2`. The timeline (root `r`, length 3):
+  page 1's three columns are 1/3 each, column 2's two lines 1/6 each;
+  page 3's one column is the whole page, its two lines 1/2 each. Items
+  (ID, name, start, length, segment line): `r_p1` `p. 1` 0 1 yes;
+  `r_p1_c1` `col. 1` 0 1/3 no; `r_p1_c2` `col. 2` 1/3 1/3 yes; `r_p1_c2_l1`
+  `l. 1` 1/3 1/6 no; `r_p1_c2_l2` `l. 2` 1/2 1/6 no; `r_p1_c3` `col. 3` 2/3
+  1/3 no; `r_p2` `p. 2` 1 1 no; `r_p3` `p. 3` 2 1 yes; `r_p3_c1` `col. 1` 2
+  1 yes; `r_p3_c1_l1` `l. 1` 2 1/2 no; `r_p3_c1_l2` `l. 2` 5/2 1/2 no.
+  `from_timeline(root, levels=…)` reads the table back.
+- (vii) **A keyed table of declared levels**: the rows `page 3, col 1,
+  line 2` / `page 1, col 3, line 0` / `page 2, col 0` / `page 1, col 2,
+  line 2`, every one writing page and the counted columns down to a `0`,
+  are keyed, so they are sorted by page and the counted numbers (`1 2 2`,
+  `1 3 0`, `2 0`, `3 1 2`) before they are expanded. Read in that order they
+  are table (vi) (line 1 of column 2 and line 1 of page 3's column 1
+  implied as ordinary lines, column 1 of page 1 as a column without
+  lines): the two tables compare equal.
+- (viii) **volume > part > page**, two named levels: `volume` (key `v`)
+  and `part` (key `""`, the default part's) above the page. Rows: `volume
+  A, part Front, page i` / `page iii` / `part Main, page 1` / `page [3]` /
+  `volume B, part Main, page 4` / `page 5`. By the rules: page ii is
+  implied (the page is the finest level: an ordinary page, no warning);
+  `part Main, page 1` begins a part in another numeral system, so the
+  numbering restarts; page 2 is implied and page 3 inferred; volume B
+  begins with a part of its own named `Main` (a part is written once in
+  its volume), and its page 4 continues the numbering (a later number of
+  the same numeral system). Eight full rows `(volume, part, page,
+  page_inferred, piece)`: `A Front i`, `A Front ii`, `A Front iii`, `A Main
+  1`, `A Main 2`, `A Main 3` (inferred), `B Main 4`, `B Main 5`, none
+  inferred but page 3, piece None; `level` `"page"`, `levels` the three.
+  `to_rows()` writes the first page, the page before the restart (`iii`),
+  every page beginning a part or volume, the inferred page and the last:
+  the six written rows, typed (`page iii`, `page [3]`). The timeline (root
+  `r`, length 8): volumes `r_v1` (`A`) at 0 of length 6 and `r_v2` (`B`)
+  at 6 of length 2; parts `r_v1_1` (`Front`) at 0 of length 3, `r_v1_2`
+  (`Main`) at 3 of length 3, `r_v2_1` (`Main`) at 6 of length 2; pages
+  `r_v1_1_pi` (`p. i`) at 0, `r_v1_1_pii`, `r_v1_1_piii`, `r_v1_2_p1` at 3,
+  `r_v1_2_p2`, `r_v1_2_p3` (`meta` `{"page_number": "inferred"}`) at 5,
+  `r_v2_1_p4` at 6, `r_v2_1_p5` at 7, every page a plain timeline of
+  length 1. Without the volume column (the first four rows, no `volume`)
+  the volume level is not used: `levels` are part and page, the six full
+  rows have volume None, the root's segments are the parts `r_1` (`Front`)
+  and `r_2` (`Main`). Both read back with `from_timeline(root, levels=…)`
+  of the three levels (the volumes found by their pages' prefix `p. `).
+- (ix) **page > measure**, no counted level: rows `page 1, piece A, mn 1,
+  ts 3/4` / `mn 3` / `page 2` / `flow :|`. Measure 2 is implied on page 1
+  (in the item of the measure before it), page 2's row without `mn` is
+  measure 4, the next row measure 5 with `:|`. Five full rows `(page,
+  page_inferred, piece, mn, label, volta, ts, nominal, act_dur, flow)`:
+  `("1", False, "A", n, "n", None, "3/4", 3, 3, ())` for n = 1, 2, 3, `("2",
+  False, "A", 4, "4", None, "3/4", 3, 3, ())`, `("2", False, "A", 5, "5",
+  None, "3/4", 3, 3, (":|",))`. `to_rows()`: `page 1, piece A, mn 1, ts
+  3/4` / `page 2, mn 4` / `flow :|` (measure 3 is the default successor;
+  page 2's first measure writes its number, since the measure before it is
+  not written; measure 5 follows the row before it with the predicted
+  number). Timeline (root `r`, length 2): page `r_p1` of three measures
+  `r_p1_m1`, `r_p1_m2`, `r_p1_m3` (`m. 1` … `m. 3`) at 0, 1/3, 2/3, page
+  `r_p2` of `r_p2_m1` (`m. 4`) at 1 and `r_p2_m2` (`m. 5`) at 3/2, each
+  1/2; region `A` [0, 2). `from_timeline(root, maps, levels=…)` reads the
+  table back.
+- (x) **A finest counted column of zeros only.** Without a measure column,
+  the rows `page 1, line 0` / `page 2, line 0` (page > line) state two
+  pages without lines, the very skeleton of `page 1` / `page 2`: the line
+  column is the finest written one and writes only `0`, so the table does
+  not use the line level. It is equal to the table of `page 1` / `page 2`
+  (`level` `"page"`, full rows `("1", False, None, None)`, `("2", False,
+  None, None)`) and reads back from its timeline equal. Declared page >
+  column > line, the same rows give columns without lines: the column
+  level, above the line, is the finest used (`level` `"column"`, full rows
+  `("1", False, 1, None, None)`, `("2", False, 1, None, None)`, each page
+  of one column), and they read back equal. With the default levels,
+  `page 1, acc 0` / `page 2, acc 0` is the page-level table of `page 1` /
+  `page 2` (`to_rows()` `page 1` / `page 2`). A column of zeros that is not
+  the finest written (a counted column above a written one, or any beside
+  a measure column) is used as before.
 
 The loader reads a table of declared levels (`tests/loader/tabular/`, its
 README).

@@ -4285,11 +4285,28 @@ builders cannot disagree about which maps are columnar.
    - **Contiguity is unchanged.** A plain segment at 70 or at 90 after a
      segment line ending at 80 is refused with the contiguity message
      naming the expected offset 80; nothing is added.
-   - **Class rule.** Every segment is an instance of the parameter: on a
-     line over a subclass of `DiscreteGraphicalTimeline`, a
+   - **Class rule.** A segment counts as one class: a plain timeline as
+     its own, a segment line as its segment type, or, while a bare one has
+     none, the class of its unit. It is accepted when that class is the
+     line's segment type or a subclass of it, the same rule that infers a
+     bare line's segment type from its first segment. On a line over a
+     subclass of `DiscreteGraphicalTimeline`, a
      `SegmentLine[DiscreteGraphicalTimeline]` page is refused with
      `TypeError`; a segment line over the subclass is accepted on a line
-     over `DiscreteGraphicalTimeline`, since it is one.
+     over `DiscreteGraphicalTimeline`, since it counts as the subclass; a
+     bare `SegmentLine` without segments on pixels is accepted on a
+     `SegmentLine[DiscreteGraphicalTimeline]`, since it counts as that
+     class.
+   - **A bare line takes bare segment lines after its first.** A bare
+     pixel `SegmentLine` `bare` receiving, in this order, a bare
+     `SegmentLine` page `r1` of one accolade of 60 px, a bare `SegmentLine`
+     page `r2` of the accolades 30 and 20 px and a plain page `r3` of 40 px
+     accepts all three: its `segment_type` is `DiscreteGraphicalTimeline`,
+     its `class_name` `SegmentLine[DiscreteGraphicalTimeline]`, it is
+     150 px long, and its segments sit at the offsets 0, 60 and 110 with
+     the lengths 60, 50 and 40, the two pages reading `class_name`
+     `SegmentLine[DiscreteGraphicalTimeline]` and the plain page
+     `DiscreteGraphicalTimeline`.
    - **Slicing.** The slice of `pages` from 90 to 200 holds the last 10 px
      of `p1`, all of `p2` (its accolades whole) and the first 20 px of
      `p3`, the kinds kept: plain, segment line, plain, at 0, 10 and 90.

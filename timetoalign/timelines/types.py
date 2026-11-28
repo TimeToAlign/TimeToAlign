@@ -360,11 +360,16 @@ class SegmentLineMixin(_SegmentLineBase):
         child: Timeline,
         offset: CoordinateSpec,
     ) -> None:
-        """Validate the segment class and its exact contiguous offset."""
+        """Validate the segment class and its exact contiguous offset.
+
+        A segment counts as the class :meth:`_segment_class` gives, the one
+        that infers a bare line's segment type from its first segment, and is
+        accepted when that class is the segment type or a subclass of it.
+        """
         super().validate_child(child, offset)
 
         if self._segment_type is not None:
-            if not isinstance(child, self._segment_type):
+            if not issubclass(child._segment_class(), self._segment_type):
                 raise TypeError(
                     f"SegmentLine expects segments of type "
                     f"{self._segment_type.__name__}, got "

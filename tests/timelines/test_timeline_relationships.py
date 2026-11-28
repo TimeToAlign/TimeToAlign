@@ -847,21 +847,6 @@ class TestSegmentLineParameterized:
             "page_1",
         ]
 
-    def test_unparameterized_child_segmentline_is_no_instance_of_the_parameter(self):
-        """A bare SegmentLine is not an instance of the parameter class."""
-        parent = SegmentLine[DiscreteGraphicalTimeline](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        unparameterized = SegmentLine(
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        with pytest.raises(TypeError, match="expects segments of type"):
-            parent.append_segment(unparameterized, name="page_0")
-
     def test_class_name_of_a_line_of_segment_lines(self):
         """A line of segment lines reads SegmentLine[X], as its pages do."""
         parent = SegmentLine(
@@ -942,6 +927,14 @@ def _pixel_line(uid: str, *segments: Timeline) -> SegmentLine:
     return line
 
 
+def _bare_pixel_line(uid: str, *segments: Timeline) -> SegmentLine:
+    """A bare pixel segment line of *segments*, its segment type inferred."""
+    line = SegmentLine(length=0, unit=TimeUnit.pixels, uid=uid)
+    for segment in segments:
+        line.append_segment(segment)
+    return line
+
+
 def _pixels(uid: str, length: int) -> DiscreteGraphicalTimeline:
     return DiscreteGraphicalTimeline(length=length, uid=uid)
 
@@ -1006,6 +999,34 @@ class TestMixedSegments:
         assert bare.segment_type is DiscreteGraphicalTimeline
         assert bare.class_name == LINE
         assert _kinds(bare) == [(0, "q1", 60, LINE), (60, "q2", 20, PLAIN)]
+
+    def test_a_bare_line_takes_bare_segment_lines_after_its_first(self):
+        bare = SegmentLine(length=0, unit=TimeUnit.pixels, uid="bare")
+        for page in (
+            _bare_pixel_line("r1", _pixels("c1", 60)),
+            _bare_pixel_line("r2", _pixels("c2", 30), _pixels("c3", 20)),
+            _pixels("r3", 40),
+        ):
+            bare.append_segment(page)
+
+        assert bare.segment_type is DiscreteGraphicalTimeline
+        assert bare.class_name == LINE
+        assert bare.length == Coordinate(150, TimeUnit.pixels)
+        assert _kinds(bare) == [
+            (0, "r1", 60, LINE),
+            (60, "r2", 50, LINE),
+            (110, "r3", 40, PLAIN),
+        ]
+
+    def test_a_bare_line_without_segments_counts_as_the_class_of_its_unit(self):
+        line = SegmentLine[DiscreteGraphicalTimeline](length=0, uid="line")
+        line.append_segment(SegmentLine(length=0, unit=TimeUnit.pixels, uid="empty"))
+
+        assert line.segment_type is DiscreteGraphicalTimeline
+        assert [
+            (offset.value, segment.id, segment.length.value, segment.class_name)
+            for _, offset, segment in line.iter_segments()
+        ] == [(0, "empty", 0, "SegmentLine")]
 
     @pytest.mark.parametrize("offset", [70, 90])
     def test_contiguity_is_still_refused(self, offset):

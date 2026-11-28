@@ -35,7 +35,7 @@ def _flat() -> SegmentLine:
 def _nested() -> SegmentLine:
     """An IEEE-shaped edition: a page line of two accolade lines."""
     page_line = SegmentLine[DiscreteGraphicalTimeline]
-    edition = SegmentLine[page_line](length=0, uid="edition")
+    edition = page_line(length=0, uid="edition")
     page_1 = page_line(length=0, uid="page_1")
     page_1.append_segment(_segment("accolade_1", 100))
     page_1.append_segment(_segment("accolade_2", 150))
@@ -154,20 +154,49 @@ def test_nested_segment_line_dict_is_exact() -> None:
 
 
 @pytest.mark.parametrize(
-    ("build", "expected_type"),
+    ("build", "segment_types"),
     [
-        (_flat, SegmentLine[DiscreteGraphicalTimeline]),
-        (_nested, SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]),
+        (_flat, [DiscreteGraphicalTimeline, DiscreteGraphicalTimeline]),
+        (
+            _nested,
+            [
+                SegmentLine[DiscreteGraphicalTimeline],
+                SegmentLine[DiscreteGraphicalTimeline],
+            ],
+        ),
     ],
     ids=["flat", "nested"],
 )
-def test_round_trip_rebuilds_the_line_type(build: Any, expected_type: type) -> None:
-    """The flag and the children's class rebuild the parameterized type."""
+def test_round_trip_rebuilds_the_line_type(build: Any, segment_types: list) -> None:
+    """The flag and the unit rebuild the line over the unit's class."""
     data = bare(build().to_dict())
 
     restored = Timeline.from_dict(filed(data))
 
-    assert type(restored) is expected_type
+    assert type(restored) is SegmentLine[DiscreteGraphicalTimeline]
+    assert [type(segment) for _, _, segment in restored.iter_segments()] == (
+        segment_types
+    )
+    assert bare(restored.to_dict()) == data
+
+
+def test_segments_of_either_kind_read_side_by_side() -> None:
+    """A flagged segment after a plain one reads as a segment line beside it."""
+    data = copy.deepcopy(bare(_flat().to_dict()))
+    accolade = copy.deepcopy(_root(data)["children"][0])
+    accolade.update(id="accolade", offset=0, length=200)
+    _second(_root(data)).update(is_segment_line=True, children=[accolade])
+
+    restored = Timeline.from_dict(filed(data))
+
+    assert [
+        (offset.value, type(segment)) for _, offset, segment in restored.iter_segments()
+    ] == [
+        (0, DiscreteGraphicalTimeline),
+        (300, SegmentLine[DiscreteGraphicalTimeline]),
+    ]
+    _, second = restored.get_segment_by_index(1)
+    assert second.list_segments() == ["accolade"]
     assert bare(restored.to_dict()) == data
 
 
@@ -248,13 +277,6 @@ def _mixed_classes(data: dict[str, Any]) -> None:
             "child 'second' has unit 'points', its parent 'line' has 'pixels'",
         ),
         (
-            lambda d: _second(d).update(is_segment_line=True, length=0),
-            "segment_line",
-            "#/timelines/0/children/1/is_segment_line",
-            "segment 'second' of segment line 'line' differs from segment 'first' in "
-            "is_segment_line",
-        ),
-        (
             lambda d: _second(d).update(offset=250),
             "segment_line",
             "#/timelines/0/children/1/offset",
@@ -282,7 +304,6 @@ def _mixed_classes(data: dict[str, Any]) -> None:
     ],
     ids=[
         "mixed_classes",
-        "mixed_flags",
         "gap",
         "overlap",
         "short_of_length",
@@ -327,18 +348,6 @@ def test_bare_untyped_segment_line_reads_as_a_line_of_its_unit() -> None:
     assert (
         type(Timeline.from_dict(filed(data))) is SegmentLine[DiscreteGraphicalTimeline]
     )
-
-
-def test_empty_nested_segment_line_reads_one_level_shallower() -> None:
-    """No key carries the depth of an empty nested line, so it is not restored."""
-    line = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]](
-        length=0, uid="empty_edition"
-    )
-
-    restored = Timeline.from_dict(line.to_dict())
-
-    assert type(restored) is SegmentLine[DiscreteGraphicalTimeline]
-    assert bare(restored.to_dict()) == bare(line.to_dict())
 
 
 # endregion

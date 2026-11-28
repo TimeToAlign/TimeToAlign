@@ -9,7 +9,8 @@ Each class restricts valid units to its domain and modality,
 and provides sensible defaults.
 
 Additionally provides:
-- SegmentLine: A timeline where all children are contiguous (Segments)
+- SegmentLine: A timeline where all children are contiguous (Segments), each
+  a plain timeline or a segment line itself
 """
 
 from __future__ import annotations
@@ -221,7 +222,12 @@ else:
 
 
 class SegmentLineMixin(_SegmentLineBase):
-    """Enforce and expose contiguous, homogeneously typed child segments."""
+    """Enforce and expose contiguous child segments of one timeline class.
+
+    Every segment is an instance of the line's :attr:`segment_type`: a plain
+    timeline of that class or a segment line over it, independently of its
+    siblings.
+    """
 
     _segment_type: type[Timeline] | None = None
 
@@ -274,8 +280,22 @@ class SegmentLineMixin(_SegmentLineBase):
 
     @property
     def segment_type(self) -> type[Timeline] | None:
-        """Return the enforced class, inferred on first append for a bare line."""
+        """Return the segments' timeline class, inferred on first append for a bare line.
+
+        It is never a segment line class: a segment is an instance of it,
+        either a plain timeline or a segment line over it.
+        """
         return self._segment_type
+
+    def _segment_class(self) -> type[Timeline]:
+        """Count as a segment of the class it holds segments of.
+
+        That is its segment type, or the class of its unit while a bare line
+        has none.
+        """
+        if self._segment_type is not None:
+            return self._segment_type
+        return super()._typed_class()
 
     @property
     def class_name(self) -> str:
@@ -348,8 +368,9 @@ class SegmentLineMixin(_SegmentLineBase):
                 raise TypeError(
                     f"SegmentLine expects segments of type "
                     f"{self._segment_type.__name__}, got "
-                    f"{type(child).__name__}. All segments in a "
-                    f"SegmentLine must be the same Timeline subclass."
+                    f"{type(child).__name__}. Every segment of a "
+                    f"SegmentLine is a {self._segment_type.__name__}, plain "
+                    f"or a segment line of it."
                 )
 
         offset_val = self._resolve_axis_value(offset)
@@ -412,7 +433,7 @@ class SegmentLineMixin(_SegmentLineBase):
         super()._embed_child(child, offset, allow_expansion, locked=locked)
 
         if self._segment_type is None:
-            self._segment_type = type(child)
+            self._segment_type = child._segment_class()
         self._segment_order.append(child.id)
         if child.length is None and (allow_expansion or not self._locked):
             self._set_length(None)
@@ -523,14 +544,8 @@ class SegmentLineMixin(_SegmentLineBase):
             sliced._length = sliced._make_coordinate(length)
 
     def _typed_class(self) -> type[Timeline]:
-        """Return a line parameterized by the recursively typed child class."""
-        if self._children:
-            first_child = next(iter(self._children.values()))
-            child_class = first_child._typed_class()
-            return SegmentLine[child_class]
-        if type(self) is not SegmentLine:
-            return type(self)
-        return Timeline.resolve_subclass(self.unit, self.number_type)
+        """Return the line over the class of its unit, whatever its segments are."""
+        return SegmentLine[super()._typed_class()]
 
     def to_timeline(self) -> Timeline:
         """Return the parameter timeline type without segment enforcement.
@@ -558,18 +573,28 @@ class SegmentLine(SegmentLineMixin, Timeline):
 
     @classmethod
     def __class_getitem__(cls, segment_type: type[Timeline]) -> type["SegmentLine"]:
-        """Return the cached dynamic class for a strict Timeline subclass."""
+        """Return the cached dynamic class for the segments' timeline class.
+
+        Raises:
+            TypeError: If the receiver is parameterized already, or the
+                parameter is no strict Timeline subclass or is a segment line
+                class: the parameter is the segments' timeline class, and a
+                segment may be a segment line of it or not.
+        """
         if cls is not SegmentLine:
             raise TypeError("Only bare SegmentLine can be parameterized")
         if (
             not isinstance(segment_type, type)
             or not issubclass(segment_type, Timeline)
             or segment_type is Timeline
-            or segment_type is SegmentLine
         ):
+            raise TypeError("SegmentLine parameter must be a strict Timeline subclass")
+        if issubclass(segment_type, SegmentLineMixin):
             raise TypeError(
-                "SegmentLine parameter must be a strict Timeline subclass "
-                "other than bare SegmentLine"
+                f"SegmentLine parameter is the segments' timeline class, never a "
+                f"segment line class such as {segment_type.__name__}: each segment "
+                f"may be a segment line of that class or not, so write "
+                f"SegmentLine[X] for segments of class X."
             )
 
         cached = cls._parameter_cache.get(segment_type)
@@ -578,12 +603,7 @@ class SegmentLine(SegmentLineMixin, Timeline):
 
         name = f"SegmentLine[{segment_type.__name__}]"
         attributes = {"_segment_type": segment_type, "__module__": __name__}
-        try:
-            parameterized = type(name, (SegmentLine, segment_type), attributes)
-        except TypeError:
-            if not issubclass(segment_type, SegmentLine):
-                raise
-            parameterized = type(name, (segment_type,), attributes)
+        parameterized = type(name, (SegmentLine, segment_type), attributes)
         cls._parameter_cache[segment_type] = parameterized
         return parameterized
 
@@ -630,16 +650,17 @@ class SegmentLine(SegmentLineMixin, Timeline):
         # In the source's number type: exact boundaries on an exact axis.
         coords = sorted(source._resolve_axis_value(coord) for coord in split_coords)
         source_class = type(source)
+        segment_class = source._segment_class()
 
         if cls is SegmentLine:
-            line_class = SegmentLine[source_class]
+            line_class = SegmentLine[segment_class]
         elif cls._segment_type is None:
             raise TypeError(
                 f"{cls.__name__}.from_segmentation() requires a class naming its "
-                f"segment type, such as SegmentLine[{source_class.__name__}]; "
+                f"segment type, such as SegmentLine[{segment_class.__name__}]; "
                 f"{cls.__name__} names none"
             )
-        elif cls._segment_type is not source_class:
+        elif cls._segment_type is not segment_class:
             raise TypeError(
                 f"{cls.__name__}.from_segmentation() requires source type "
                 f"{cls._segment_type.__name__}, got {source_class.__name__}"
@@ -723,7 +744,7 @@ def __getattr__(name: str) -> Any:
 
     Pickle addresses a parameterized class by its name
     (``SegmentLine[DiscreteGraphicalTimeline]``); the parameter is resolved
-    among the timeline classes by name, recursively for a nested line.
+    among the timeline classes by name.
     """
     if name.startswith("SegmentLine[") and name.endswith("]"):
         try:
@@ -736,15 +757,11 @@ def __getattr__(name: str) -> Any:
 
 
 def _timeline_class_named(name: str) -> type[Timeline]:
-    """Return the timeline class named *name*, a parameterized line included.
+    """Return the timeline class named *name*.
 
     Raises:
         LookupError: If no timeline class, or several, have the name.
     """
-    if name.startswith("SegmentLine[") and name.endswith("]"):
-        return SegmentLine[
-            _timeline_class_named(name.removeprefix("SegmentLine[")[:-1])
-        ]
 
     def descendants(base: type[Timeline]) -> list[type[Timeline]]:
         """Return *base* and all its subclasses, depth first."""

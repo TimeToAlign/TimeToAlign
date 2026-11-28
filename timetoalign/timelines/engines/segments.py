@@ -105,7 +105,9 @@ class SegmentsMixin(_Host):
                 )
 
         line_class = (
-            SegmentLine if self.__class__ is Timeline else SegmentLine[self.__class__]
+            SegmentLine
+            if self.__class__ is Timeline
+            else SegmentLine[self._segment_class()]
         )
         with minting_from(seed):
             sl = line_class(

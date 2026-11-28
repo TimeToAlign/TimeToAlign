@@ -461,9 +461,9 @@ class TestSerializedTypeParameters:
         ] == ["map_0", "map_1"]
 
     def test_nested_parameterized_segment_line_round_trip(self):
-        """Nested SegmentLine tags restore both levels of segment type."""
+        """A line of segment lines restores both levels over the unit's class."""
         system_class = SegmentLine[DiscreteGraphicalTimeline]
-        original = SegmentLine[system_class](length=0, uid="systems")
+        original = system_class(length=0, uid="systems")
         system = system_class(length=0, uid="system_0")
         segment = DiscreteGraphicalTimeline(length=10, uid="measure_0")
         segment.add_events(
@@ -489,13 +489,11 @@ class TestSerializedTypeParameters:
 
         restored = Timeline.from_dict(original.to_dict(events=True))
 
-        assert restored.class_name == (
-            "SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]"
-        )
-        assert restored.segment_type is system_class
+        assert restored.class_name == "SegmentLine[DiscreteGraphicalTimeline]"
+        assert restored.segment_type is DiscreteGraphicalTimeline
         assert restored.n_segments == 1
         _, restored_system = restored.get_segment_by_index(0)
-        assert isinstance(restored_system, SegmentLine)
+        assert type(restored_system) is system_class
         assert restored_system.segment_type is DiscreteGraphicalTimeline
         assert restored_system.n_segments == 1
         _, restored_segment = restored_system.get_segment_by_index(0)
@@ -545,7 +543,7 @@ class TestSerializedTypeParameters:
         assert restored.n_segments == 1
 
     def test_nested_payload_materializes_dynamic_classes(self):
-        """A hand-written nested manifest materializes both dynamic classes."""
+        """A hand-written nested manifest reads both levels as one line class."""
 
         def timeline(timeline_id, flag, children):
             return {
@@ -565,10 +563,10 @@ class TestSerializedTypeParameters:
         restored = Timeline.from_dict(
             filed({"timetoshare": "0.2.0", "timelines": [systems]})
         )
-        inner_class = SegmentLine[DiscreteGraphicalTimeline]
+        line_class = SegmentLine[DiscreteGraphicalTimeline]
 
-        assert type(restored) is SegmentLine[inner_class]
-        assert type(restored.get_segment_by_index(0)[1]) is inner_class
+        assert type(restored) is line_class
+        assert type(restored.get_segment_by_index(0)[1]) is line_class
 
 
 # endregion

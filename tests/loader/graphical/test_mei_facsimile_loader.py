@@ -286,7 +286,7 @@ class TestPage:
 class TestVolume:
     def test_the_volume_is_a_segment_line_of_pages(self, source: Path) -> None:
         volume = MeiFacsimileLoader.from_file(source).create_timeline()
-        assert type(volume) is SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert type(volume) is SegmentLine[DiscreteGraphicalTimeline]
         assert shape(volume.id) == "dgt"
         assert volume.length.value == 5610
         assert volume.is_locked

@@ -278,7 +278,9 @@ class TestTimelineIdentity:
         assert isinstance(spine, DiscreteLogicalTimeline)
         assert isinstance(los, DiscreteLogicalTimeline)
         assert isinstance(edition, SegmentLine)
-        assert edition.segment_type is SegmentLine[DiscreteGraphicalTimeline]
+        assert type(edition) is SegmentLine[DiscreteGraphicalTimeline]
+        assert edition.segment_type is DiscreteGraphicalTimeline
+        assert type(page) is SegmentLine[DiscreteGraphicalTimeline]
         assert page.segment_type is DiscreteGraphicalTimeline
         assert isinstance(track, ContinuousPhysicalTimeline)
         assert (spine.unit, spine.number_type) == (TimeUnit.ticks, NumberType.int)

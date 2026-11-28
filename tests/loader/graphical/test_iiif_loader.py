@@ -793,7 +793,7 @@ class TestVolumeAlongPaths:
             SCAN_PATHS, canvases=[1, 2, 3, 4]
         )
 
-        assert type(volume) is SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert type(volume) is SegmentLine[DiscreteGraphicalTimeline]
         assert volume.is_locked is True
         for _, _, page in volume.iter_segments():
             assert type(page) is SegmentLine[DiscreteGraphicalTimeline]
@@ -857,7 +857,10 @@ class TestVolumeAlongPaths:
         path = volume.to_file(tmp_path / "volume.yaml")
         read = Timeline.from_file(path)
 
-        assert type(read) is SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert type(read) is SegmentLine[DiscreteGraphicalTimeline]
+        assert {type(page) for _, _, page in read.iter_segments()} == {
+            SegmentLine[DiscreteGraphicalTimeline]
+        }
         assert shape(read.id) == "dgt"
         assert read.name == GALLICA_LABEL
         assert read.length.value == 53123

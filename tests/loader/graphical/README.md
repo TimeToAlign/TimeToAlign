@@ -121,7 +121,7 @@ the tests, every corner copied from the file:
 returns and compare it with the numbers above:
 
 1. **The tree mirrors the path.** `create_timeline()` is a locked
-   `SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]` of length 53123
+   `SegmentLine[DiscreteGraphicalTimeline]` of length 53123
    whose segments are the pages at the offsets above, each a locked segment
    line of its systems' accolades (unlocked plain timelines) at theirs; the
    length of every page is the sum of its accolades. `create_timelines()`
@@ -345,7 +345,7 @@ other numbers.
   nearer the second line; b must still be a Box of accolade 1 at 300, where
   a loader placing grouped zones by the nearest line puts it on accolade 2.
 - **The volume** (`create_timeline()`) is a locked
-  `SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]` of the pages: id
+  `SegmentLine[DiscreteGraphicalTimeline]` of the pages: id
   `dgt_…` (or the given `uid`, with `name`), page as above, accolades then
   `dgt_…`, `dgt_…`. With a second surface holding one zone (100, 50, 400,
   90) its length is 5610 + 300 = 5910 and the second page lies at offset
@@ -478,8 +478,8 @@ system k of its page is placed at y = 1000 k with half-breadth 300 (strip
    "Time paths and pages"). No canvas width (4512, 4564) or height (6174)
    appears, which a loader measuring the image instead of the path would
    give.
-2. *The shape.* The volume is a `SegmentLine[SegmentLine[
-   DiscreteGraphicalTimeline]]`, each page a segment line, each accolade a
+2. *The shape.* The volume is a `SegmentLine[DiscreteGraphicalTimeline]`,
+   each page a segment line of it, each accolade a
    plain timeline; the volume and the pages are locked, the accolades are
    not.
 3. *Every timeline names what it measures.* The volume is named with the

@@ -241,7 +241,10 @@ class TestPaths:
 class TestVolume:
     def test_the_volume_is_the_pages_in_a_row(self, scan: Path) -> None:
         volume = DmosLoader.from_file(scan).create_timeline()
-        assert type(volume) is SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert type(volume) is SegmentLine[DiscreteGraphicalTimeline]
+        assert {type(page) for _, _, page in volume.iter_segments()} == {
+            SegmentLine[DiscreteGraphicalTimeline]
+        }
         assert shape(volume.id) == "dgt"
         assert volume.unit is TimeUnit.pixels
         assert volume.number_type is NumberType.int

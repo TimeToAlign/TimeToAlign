@@ -93,7 +93,7 @@ def _page(uid: str = "page", *, prefix: str = "", image: str = IMAGE) -> Segment
 
 def _volume() -> SegmentLine:
     """A volume: the pages ``p1`` and ``p2`` end to end, stating no area."""
-    volume = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]](
+    volume = SegmentLine[DiscreteGraphicalTimeline](
         unit="pixels", uid="vol", meta={"image": "volume"}
     )
     volume.append_segment(_page("p1", prefix="p1_", image="page_1.jpg"))

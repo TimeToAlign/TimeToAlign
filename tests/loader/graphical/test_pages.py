@@ -214,7 +214,10 @@ class TestScanVolume:
         return build_volume(_Loader(), _scan_pages(), uid="scan", box_ids="m{n}")
 
     def test_the_volume(self, volume: SegmentLine) -> None:
-        assert type(volume) is SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert type(volume) is SegmentLine[DiscreteGraphicalTimeline]
+        assert {type(page) for _, page in _segments(volume)} == {
+            SegmentLine[DiscreteGraphicalTimeline]
+        }
         assert volume.id == "scan"
         assert volume.unit is TimeUnit.pixels
         assert volume.length == Coordinate(53123, TimeUnit.pixels)

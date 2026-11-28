@@ -1578,7 +1578,7 @@ class Ieee1599Loader(XmlLoader):
 
     def _build_graphical(
         self, spec: _EditionSpec
-    ) -> SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]:
+    ) -> SegmentLine[DiscreteGraphicalTimeline]:
         """Build an edition as pages of contiguous, integer-pixel accolades.
 
         The edition is two levels deep: one page child per
@@ -1592,9 +1592,7 @@ class Ieee1599Loader(XmlLoader):
         that contains it; it ends where the edition ends, so a coordinate at
         or beyond the edition's length names no page.
         """
-        timeline: SegmentLine[SegmentLine[DiscreteGraphicalTimeline]] = SegmentLine[
-            SegmentLine[DiscreteGraphicalTimeline]
-        ](
+        timeline = SegmentLine[DiscreteGraphicalTimeline](
             length=0,
             unit=_GRAPHIC_UNIT,
             number_type=NumberType.int,

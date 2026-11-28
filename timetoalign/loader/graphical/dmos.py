@@ -483,7 +483,8 @@ class DmosLoader(Loader[_DmosDocument]):
             box_ids: The Boxes' ids.
 
         Returns:
-            The volume, a ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]``.
+            The volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` of the
+            pages, each a segment line of its accolades.
 
         Raises:
             RuntimeError: If no file has been loaded.

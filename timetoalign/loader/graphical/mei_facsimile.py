@@ -540,9 +540,9 @@ class MeiFacsimileLoader(Loader[_MeiFacsimile]):
             box_ids: As :meth:`create_timelines`.
 
         Returns:
-            The volume, a ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]``
-            (a ``SegmentLine[DiscreteGraphicalTimeline]`` where every page is
-            one line given in ``paths``).
+            The volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` of the
+            pages, each a segment line of its accolades (one line where
+            ``paths`` gives it one).
 
         Raises:
             RuntimeError: If no file has been loaded.

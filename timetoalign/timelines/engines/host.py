@@ -250,6 +250,10 @@ class TimelineHost(Protocol):
         """Set this timeline's length, which its parent must contain."""
         ...
 
+    def _segment_class(self) -> type[Timeline]:
+        """Return the class this timeline counts as when it is a segment."""
+        ...
+
     def _copy_events_to_cut(
         self,
         target: Timeline,

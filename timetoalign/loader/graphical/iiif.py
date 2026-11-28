@@ -512,9 +512,8 @@ class IIIFManifestLoader(Loader[IIIFManifestInfo]):
                 ``n`` (``"p{page}_s{accolade}"``). Minted if None.
 
         Returns:
-            The locked volume: ``SegmentLine[SegmentLine[DiscreteGraphical
-            Timeline]]`` where the pages are built of accolades, else
-            ``SegmentLine[DiscreteGraphicalTimeline]``.
+            The locked volume, a ``SegmentLine[DiscreteGraphicalTimeline]``
+            of the pages, each a segment line of its accolades or one line.
 
         Raises:
             RuntimeError: If no manifest has been loaded.

@@ -764,9 +764,8 @@ def build_volume(
         box_ids: The Boxes' ids, likewise.
 
     Returns:
-        ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]`` where the
-        pages are built of accolades, else
-        ``SegmentLine[DiscreteGraphicalTimeline]``; its length is the sum of
+        A ``SegmentLine[DiscreteGraphicalTimeline]`` of the pages, each a
+        segment line of its accolades or one line; its length is the sum of
         its pages' lengths.
 
     Raises:
@@ -794,14 +793,9 @@ def build_volume(
             "The pages of a volume are all built of accolades or none is: page "
             f"{of_accolades[0]!r} has a PiecewisePath, page {plain[0]!r} has none."
         )
-    page_class = (
-        SegmentLine[DiscreteGraphicalTimeline]
-        if of_accolades
-        else DiscreteGraphicalTimeline
-    )
     volume = _timeline(
         owner,
-        SegmentLine[page_class],
+        SegmentLine[DiscreteGraphicalTimeline],
         uid,
         length=0,
         name=name,

@@ -4218,7 +4218,10 @@ builders cannot disagree about which maps are columnar.
    - Repeated parameterization returns the identical cached class
    - Dynamic classes inherit the APIs and restrictions of both `SegmentLine`
      and their timeline parameter
-   - Invalid and repeated parameterization raises `TypeError`
+   - Invalid and repeated parameterization raises `TypeError`; so does a
+     segment line class as the parameter (`SegmentLine[SegmentLine[X]]`),
+     since the parameter is the segments' timeline class and a segment may
+     be a segment line of it or not
    - Pickle reconstructs dynamic classes by module reference (the dynamic
      class names are a pickle concern only; the dictionary never writes them)
    - `to_typed()` recursively re-types children and retains exact classes
@@ -4240,24 +4243,63 @@ builders cannot disagree about which maps are columnar.
      segment is never locked; a segment that is itself a segment line (both
      pages) writes `true`; the root lines write `false`.
    - **Round trips that rebuild the type.** `from_dict` returns
-     `SegmentLine[DiscreteGraphicalTimeline]` for the flat line and
-     `SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]` for the nested
-     one (the segment type is the children's class, a SegmentLine itself
-     when the children carry the flag, and the class of the unit for a line
-     without segments), and writing the result again gives the same
-     dictionary. Children given out of offset order are rebuilt in offset
-     order, so a reordered file reads as the same line.
+     `SegmentLine[DiscreteGraphicalTimeline]` for the flat line and for the
+     nested one, and its pages are `SegmentLine[DiscreteGraphicalTimeline]`
+     too (the segment type is always the class of the unit; a segment that
+     carries the flag is a segment line of it), and writing the result again
+     gives the same dictionary. Children given out of offset order are
+     rebuilt in offset order, so a reordered file reads as the same line.
+   - **Segments of either kind side by side.** A line whose second segment
+     carries the flag where the first does not (a segment line holding one
+     accolade of 200 px after a plain one) reads back with its first segment
+     a `DiscreteGraphicalTimeline` and its second a
+     `SegmentLine[DiscreteGraphicalTimeline]`, and writes the same
+     dictionary again.
    - **Refusals.** `from_dict` raises `ValueError` for a flagged timeline
-     whose children disagree on the flag (mixed classes), whose segments
-     leave a gap or overlap, whose segments end short of its length, whose
-     last segment ends beyond it (refused as any child ending beyond its
-     parent, before the segments are placed), and for a non-boolean flag.
+     whose child has another unit, whose segments leave a gap or overlap,
+     whose segments end short of its length, whose last segment ends beyond
+     it (refused as any child ending beyond its parent, before the segments
+     are placed), and for a non-boolean flag.
    - **Every line can be written.** A SegmentLine with no segments writes
      its unit and the flag, and rebuilds as `SegmentLine[X]` for X the
      class of its unit; a bare, never-typed `SegmentLine()` on pixels
      therefore reads back as `SegmentLine[DiscreteGraphicalTimeline]`. The
      test pins that type, since an identity carried by no key cannot be
      restored.
+
+   **Segments of either kind** (`TestMixedSegments` in
+   `test_timeline_relationships.py`). A page without accolades is a plain
+   timeline, its neighbours segment lines of accolades; nothing about a
+   segment's siblings decides whether it is a segment line. What proves it,
+   on pixel lines built through `append_segment`:
+   - **Building.** `pages` of [`p1` plain 100, `p2` a segment line of the
+     accolades `a1` 30 and `a2` 50, `p3` plain 40] and `book` of [`q1` a
+     segment line of `b1` 60, `q2` plain 20] build: the segments sit at the
+     exact offsets 0, 100, 180 and 0, 60, the lines are 220 and 80 px long,
+     `segment_type` is `DiscreteGraphicalTimeline` on every line,
+     `class_name` reads `SegmentLine[DiscreteGraphicalTimeline]` for the
+     lines and `DiscreteGraphicalTimeline` for the plain pages, and the
+     same holds for a bare `SegmentLine` whose first segment is a segment
+     line (its inferred `segment_type` is the segment line's segment type,
+     never a segment line class).
+   - **Contiguity is unchanged.** A plain segment at 70 or at 90 after a
+     segment line ending at 80 is refused with the contiguity message
+     naming the expected offset 80; nothing is added.
+   - **Class rule.** Every segment is an instance of the parameter: on a
+     line over a subclass of `DiscreteGraphicalTimeline`, a
+     `SegmentLine[DiscreteGraphicalTimeline]` page is refused with
+     `TypeError`; a segment line over the subclass is accepted on a line
+     over `DiscreteGraphicalTimeline`, since it is one.
+   - **Slicing.** The slice of `pages` from 90 to 200 holds the last 10 px
+     of `p1`, all of `p2` (its accolades whole) and the first 20 px of
+     `p3`, the kinds kept: plain, segment line, plain, at 0, 10 and 90.
+   - **Round trips.** `to_dict` then `from_dict` rebuilds both lines with
+     the classes per segment and the same dictionary; the manifest of each
+     passes `timetoshare.validate` with no problem (the format accepts
+     segments of either kind); `pickle` round-trips each with the classes
+     per segment; `to_typed()` of each is the line itself, and
+     `as_segment_line()` of a plain timeline tiling a plain child and a
+     segment line child gives `SegmentLine[DiscreteGraphicalTimeline]`.
 
 **Validity Rationale:**
 

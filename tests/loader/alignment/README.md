@@ -83,7 +83,7 @@ what `event_ref` resolves against.
 |---|---|---|
 | `<spine>` | `spine:dlt_…` (`DiscreteLogicalTimeline`) | ticks, int |
 | `<los>` notes/rests/lyrics | `los:dlt_…` (`DiscreteLogicalTimeline`) | ticks, int |
-| each `<graphic_instance_group>` | `<role>:dgt_…` (`SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]`) | pixels, int |
+| each `<graphic_instance_group>` | `<role>:dgt_…` (`SegmentLine[DiscreteGraphicalTimeline]` of pages, each a `SegmentLine[DiscreteGraphicalTimeline]` of accolades) | pixels, int |
 | each `<track>` | `<role>:cpt_…` (`ContinuousPhysicalTimeline`) | seconds, float |
 
 Every id is minted from the loader's minter (seeded from the document's

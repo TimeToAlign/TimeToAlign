@@ -26,10 +26,12 @@ Validity Rationale:
 
 from __future__ import annotations
 
+import pickle
 from dataclasses import FrozenInstanceError
 from fractions import Fraction
 
 import pytest
+import timetoshare
 
 from timetoalign.core import Coordinate, NumberType, TimeUnit
 from timetoalign.core.time import Duration, Interval
@@ -757,21 +759,31 @@ class TestSegmentLineParameterized:
         sl = SegmentLine(length=0, unit=TimeUnit.quarters)
         assert sl.segment_type is None
 
-    # -- Recursive SegmentLine parameterization --
+    # -- Segment line segments: the parameter stays the segments' class --
 
-    def test_explicit_nested_parameter(self):
-        """Nested parameterization records the complete inner dynamic class."""
-        inner_class = SegmentLine[DiscreteGraphicalTimeline]
-        sl = SegmentLine[inner_class](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
+    def test_a_segment_line_class_is_refused_as_parameter(self):
+        """The parameter is the segments' class; a segment line class is not one."""
+        with pytest.raises(TypeError) as refused:
+            SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]
+        assert str(refused.value) == (
+            "SegmentLine parameter is the segments' timeline class, never a "
+            "segment line class such as SegmentLine[DiscreteGraphicalTimeline]: "
+            "each segment may be a segment line of that class or not, so write "
+            "SegmentLine[X] for segments of class X."
         )
-        assert sl.segment_type is inner_class
-        assert isinstance(sl, inner_class)
 
-    def test_bare_line_infers_dynamic_child_class(self):
-        """A bare line infers the exact dynamic class of its first child."""
+    def test_a_segment_line_of_the_parameter_is_a_segment(self):
+        """SegmentLine[X] subclasses X, so a line over X is a segment of one."""
+        parent = SegmentLine[DiscreteGraphicalTimeline](length=0)
+        page = SegmentLine[DiscreteGraphicalTimeline](length=0)
+        page.append_segment(DiscreteGraphicalTimeline(length=100))
+        parent.append_segment(page, name="page_0")
+
+        assert parent.segment_type is DiscreteGraphicalTimeline
+        assert parent.n_segments == 1
+
+    def test_bare_line_infers_the_segment_lines_segment_type(self):
+        """A bare line's first segment line gives its segment type, not its class."""
         parent = SegmentLine(
             length=0,
             unit=TimeUnit.pixels,
@@ -785,38 +797,33 @@ class TestSegmentLineParameterized:
         page.append_segment(DiscreteGraphicalTimeline(length=100))
         parent.append_segment(page, name="page_0")
 
-        assert parent.segment_type is SegmentLine[DiscreteGraphicalTimeline]
+        assert parent.segment_type is DiscreteGraphicalTimeline
+        assert parent.class_name == "SegmentLine[DiscreteGraphicalTimeline]"
 
-    def test_nested_parameter_rejects_mismatched_child(self):
-        """Differently-parameterized SegmentLine children are rejected."""
+    def test_a_line_over_a_subclass_refuses_a_line_over_its_base(self):
+        """A SegmentLine[X] page is no instance of a subclass of X."""
 
-        class InferredAlternateGraphicalTimeline(DiscreteGraphicalTimeline):
+        class AlternateGraphicalTimeline(DiscreteGraphicalTimeline):
             pass
 
-        inner_class = SegmentLine[DiscreteGraphicalTimeline]
-        parent = SegmentLine[inner_class](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        good_page = inner_class(
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        good_page.append_segment(DiscreteGraphicalTimeline(length=100))
+        parent = SegmentLine[AlternateGraphicalTimeline](length=0)
+        good_page = SegmentLine[AlternateGraphicalTimeline](length=0)
+        good_page.append_segment(AlternateGraphicalTimeline(length=100))
         parent.append_segment(good_page, name="page_0")
 
-        bad_page = SegmentLine[InferredAlternateGraphicalTimeline](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        with pytest.raises(TypeError, match="expects segments of type"):
+        bad_page = SegmentLine[DiscreteGraphicalTimeline](length=0)
+        bad_page.append_segment(DiscreteGraphicalTimeline(length=100))
+        with pytest.raises(TypeError) as refused:
             parent.append_segment(bad_page, name="page_1")
+        assert str(refused.value) == (
+            "SegmentLine expects segments of type AlternateGraphicalTimeline, got "
+            "SegmentLine[DiscreteGraphicalTimeline]. Every segment of a SegmentLine "
+            "is a AlternateGraphicalTimeline, plain or a segment line of it."
+        )
+        assert parent.n_segments == 1
 
-    def test_bare_inference_rejects_mismatched_dynamic_child(self):
-        """After bare inference, a different dynamic child class is rejected."""
+    def test_a_line_over_a_subclass_is_a_segment_of_a_line_over_its_base(self):
+        """After bare inference, a segment line over a subclass is accepted."""
 
         class AlternateGraphicalTimeline(DiscreteGraphicalTimeline):
             pass
@@ -826,25 +833,23 @@ class TestSegmentLineParameterized:
             unit=TimeUnit.pixels,
             number_type=NumberType.int,
         )
-        good_page = SegmentLine[DiscreteGraphicalTimeline](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
+        good_page = SegmentLine[DiscreteGraphicalTimeline](length=0)
         good_page.append_segment(DiscreteGraphicalTimeline(length=100))
         parent.append_segment(good_page, name="page_0")
 
-        bad_page = SegmentLine[AlternateGraphicalTimeline](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        with pytest.raises(TypeError, match="expects segments of type"):
-            parent.append_segment(bad_page, name="page_1")
+        other_page = SegmentLine[AlternateGraphicalTimeline](length=0)
+        other_page.append_segment(AlternateGraphicalTimeline(length=50))
+        parent.append_segment(other_page, name="page_1")
 
-    def test_unparameterized_child_segmentline_rejected_when_inner_type_set(self):
-        """A bare SegmentLine is not an instance of a nested parameter class."""
-        parent = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]](
+        assert parent.segment_type is DiscreteGraphicalTimeline
+        assert [segment.name for _, _, segment in parent.iter_segments()] == [
+            "page_0",
+            "page_1",
+        ]
+
+    def test_unparameterized_child_segmentline_is_no_instance_of_the_parameter(self):
+        """A bare SegmentLine is not an instance of the parameter class."""
+        parent = SegmentLine[DiscreteGraphicalTimeline](
             length=0,
             unit=TimeUnit.pixels,
             number_type=NumberType.int,
@@ -857,17 +862,8 @@ class TestSegmentLineParameterized:
         with pytest.raises(TypeError, match="expects segments of type"):
             parent.append_segment(unparameterized, name="page_0")
 
-    def test_class_name_recursive_display(self):
-        """class_name shows SegmentLine[SegmentLine[DGT]] for nested types."""
-        sl = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
-        )
-        assert sl.class_name == "SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]"
-
-    def test_class_name_recursive_after_inference(self):
-        """class_name updates to recursive form after inferring inner type."""
+    def test_class_name_of_a_line_of_segment_lines(self):
+        """A line of segment lines reads SegmentLine[X], as its pages do."""
         parent = SegmentLine(
             length=0,
             unit=TimeUnit.pixels,
@@ -883,9 +879,8 @@ class TestSegmentLineParameterized:
         page.append_segment(DiscreteGraphicalTimeline(length=100))
         parent.append_segment(page, name="page_0")
 
-        assert (
-            parent.class_name == "SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]"
-        )
+        assert parent.class_name == "SegmentLine[DiscreteGraphicalTimeline]"
+        assert page.class_name == "SegmentLine[DiscreteGraphicalTimeline]"
 
     # -- Defaults inherited from the segment type --
 
@@ -901,13 +896,6 @@ class TestSegmentLineParameterized:
         sl = SegmentLine[DiscreteLogicalTimeline]()
 
         assert sl.unit == TimeUnit.ticks
-        assert sl.number_type == NumberType.int
-
-    def test_defaults_from_nested_parameter(self):
-        """A nested SegmentLine inherits defaults through its parameter class."""
-        sl = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]()
-
-        assert sl.unit == TimeUnit.pixels
         assert sl.number_type == NumberType.int
 
     def test_explicit_unit_overrides_segment_type_default(self):
@@ -934,15 +922,152 @@ class TestSegmentLineParameterized:
         )
         assert sl.class_name == "SegmentLine[ContinuousLogicalTimeline]"
 
-    def test_repr_includes_recursive_type(self):
-        """__repr__ includes the full recursive parameterization."""
-        sl = SegmentLine[SegmentLine[DiscreteGraphicalTimeline]](
-            length=0,
-            unit=TimeUnit.pixels,
-            number_type=NumberType.int,
+    def test_repr_of_a_line_of_segment_lines_names_its_parameter(self):
+        """__repr__ of a line of segment lines starts with SegmentLine[X]."""
+        sl = SegmentLine[DiscreteGraphicalTimeline](length=0, uid="volume")
+        page = SegmentLine[DiscreteGraphicalTimeline](length=0, uid="page")
+        page.append_segment(DiscreteGraphicalTimeline(length=100, uid="accolade"))
+        sl.append_segment(page)
+        assert repr(sl) == (
+            "SegmentLine[DiscreteGraphicalTimeline](id='volume', length=100, "
+            "unit=pixels, events=0, children=1)"
         )
-        r = repr(sl)
-        assert r.startswith("SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]")
+
+
+def _pixel_line(uid: str, *segments: Timeline) -> SegmentLine:
+    """A pixel segment line of *segments*, appended in order."""
+    line = SegmentLine[DiscreteGraphicalTimeline](length=0, uid=uid)
+    for segment in segments:
+        line.append_segment(segment)
+    return line
+
+
+def _pixels(uid: str, length: int) -> DiscreteGraphicalTimeline:
+    return DiscreteGraphicalTimeline(length=length, uid=uid)
+
+
+def _pages() -> SegmentLine:
+    """[plain 100, a line of accolades 30 and 50, plain 40]: 220 px."""
+    return _pixel_line(
+        "pages",
+        _pixels("p1", 100),
+        _pixel_line("p2", _pixels("a1", 30), _pixels("a2", 50)),
+        _pixels("p3", 40),
+    )
+
+
+def _book() -> SegmentLine:
+    """[a line of one accolade 60, plain 20]: 80 px."""
+    return _pixel_line("book", _pixel_line("q1", _pixels("b1", 60)), _pixels("q2", 20))
+
+
+def _kinds(line: SegmentLine) -> list[tuple[int, str, int, str]]:
+    """Each segment's offset, id, length and class name, in order."""
+    return [
+        (offset.value, segment.id, segment.length.value, segment.class_name)
+        for _, offset, segment in line.iter_segments()
+    ]
+
+
+LINE = "SegmentLine[DiscreteGraphicalTimeline]"
+PLAIN = "DiscreteGraphicalTimeline"
+
+
+class TestMixedSegments:
+    """A segment is a segment line or a plain timeline, whatever its siblings are."""
+
+    def test_plain_line_plain_builds(self):
+        pages = _pages()
+
+        assert pages.length == Coordinate(220, TimeUnit.pixels)
+        assert pages.segment_type is DiscreteGraphicalTimeline
+        assert pages.class_name == LINE
+        assert _kinds(pages) == [
+            (0, "p1", 100, PLAIN),
+            (100, "p2", 80, LINE),
+            (180, "p3", 40, PLAIN),
+        ]
+        _, page = pages.get_segment_by_index(1)
+        assert page.segment_type is DiscreteGraphicalTimeline
+        assert _kinds(page) == [(0, "a1", 30, PLAIN), (30, "a2", 50, PLAIN)]
+
+    def test_line_plain_builds(self):
+        book = _book()
+
+        assert book.length == Coordinate(80, TimeUnit.pixels)
+        assert book.segment_type is DiscreteGraphicalTimeline
+        assert _kinds(book) == [(0, "q1", 60, LINE), (60, "q2", 20, PLAIN)]
+
+    def test_a_bare_line_takes_a_line_then_a_plain_segment(self):
+        bare = SegmentLine(length=0, unit=TimeUnit.pixels, uid="bare")
+        bare.append_segment(_pixel_line("q1", _pixels("b1", 60)))
+        bare.append_segment(_pixels("q2", 20))
+
+        assert bare.segment_type is DiscreteGraphicalTimeline
+        assert bare.class_name == LINE
+        assert _kinds(bare) == [(0, "q1", 60, LINE), (60, "q2", 20, PLAIN)]
+
+    @pytest.mark.parametrize("offset", [70, 90])
+    def test_contiguity_is_still_refused(self, offset):
+        book = _book()
+        with pytest.raises(ValueError) as refused:
+            book.add_child(_pixels("q3", 5), offset)
+        assert str(refused.value) == (
+            f"SegmentLine requires contiguous segments. Expected offset 80, got "
+            f"{offset}. Use append_segment() for automatic offset calculation."
+        )
+        assert book.list_segments() == ["q1", "q2"]
+
+    def test_a_slice_keeps_each_segments_kind(self):
+        sliced = _pages().get_slice(90, 200)
+
+        assert type(sliced) is SegmentLine[DiscreteGraphicalTimeline]
+        assert sliced.length == Coordinate(110, TimeUnit.pixels)
+        assert [
+            (offset.value, segment.length.value, segment.class_name)
+            for _, offset, segment in sliced.iter_segments()
+        ] == [(0, 10, PLAIN), (10, 80, LINE), (90, 20, PLAIN)]
+        _, page = sliced.get_segment_by_index(1)
+        assert [
+            (offset.value, segment.length.value)
+            for _, offset, segment in page.iter_segments()
+        ] == [(0, 30), (30, 50)]
+
+    @pytest.mark.parametrize("build", [_pages, _book], ids=["pages", "book"])
+    def test_dictionary_round_trip(self, build):
+        line = build()
+        data = line.to_dict()
+
+        timetoshare.validate(data)
+        restored = Timeline.from_dict(data)
+
+        assert type(restored) is SegmentLine[DiscreteGraphicalTimeline]
+        assert _kinds(restored) == _kinds(line)
+        assert restored.to_dict() == data
+
+    @pytest.mark.parametrize("build", [_pages, _book], ids=["pages", "book"])
+    def test_pickle_round_trip(self, build):
+        line = build()
+
+        restored = pickle.loads(pickle.dumps(line))
+
+        assert type(restored) is SegmentLine[DiscreteGraphicalTimeline]
+        assert _kinds(restored) == _kinds(line)
+
+    @pytest.mark.parametrize("build", [_pages, _book], ids=["pages", "book"])
+    def test_a_mixed_line_is_typed(self, build):
+        line = build()
+        assert line.to_typed() is line
+
+    def test_a_tiling_of_a_line_and_a_plain_child_casts_to_a_line(self):
+        tiled = DiscreteGraphicalTimeline(length=80, uid="tiled")
+        tiled.add_child(_pixel_line("c1", _pixels("d1", 60)), 0)
+        tiled.add_child(_pixels("c2", 20), 60)
+
+        line = tiled.as_segment_line()
+
+        assert type(line) is SegmentLine[DiscreteGraphicalTimeline]
+        assert _kinds(line) == [(0, "c1", 60, LINE), (60, "c2", 20, PLAIN)]
 
 
 class TestSegmentLineCasting:

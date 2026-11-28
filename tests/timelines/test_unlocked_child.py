@@ -384,7 +384,7 @@ def test_a_segment_built_locked_is_unlocked_once_appended() -> None:
 
 def _edition() -> SegmentLine:
     """An edition line of two page lines, each a line of plain segments."""
-    edition = SegmentLine[LINE](length=0, uid="edition")
+    edition = LINE(length=0, uid="edition")
     for page_id, lengths in (("page_1", (1.0, 2.0)), ("page_2", (3.0,))):
         page = LINE(length=0, uid=page_id)
         for index, length in enumerate(lengths):
@@ -443,7 +443,7 @@ def _parents() -> dict[str, Timeline]:
     """A plain parent and an empty edition line, each to receive ``line``."""
     return {
         "child": _s(20.0, "P"),
-        "segment": SegmentLine[LINE](length=0, uid="edition"),
+        "segment": LINE(length=0, uid="edition"),
     }
 
 

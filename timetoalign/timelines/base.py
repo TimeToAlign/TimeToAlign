@@ -1816,12 +1816,13 @@ class Timeline(
             self._children.items(),
             key=lambda item: self._child_offsets[item[0]].value,
         )
-        child_class = type(ordered[0][1])
+        child_class = ordered[0][1]._segment_class()
         for _, child in ordered[1:]:
-            if type(child) is not child_class:
+            if child._segment_class() is not child_class:
                 raise TypeError(
                     "Cannot cast timeline with heterogeneous child classes: "
-                    f"expected {child_class.__name__}, got {type(child).__name__}"
+                    f"expected {child_class.__name__}, plain or a segment line "
+                    f"of it, got {type(child).__name__}"
                 )
 
         return self._recast(
@@ -2270,10 +2271,9 @@ class Timeline(
             unit.domain.value, discrete=unit.is_discrete
         )
         if is_segment_line:
-            # The format gives every segment its line's unit and the line's
-            # segments one ``is_segment_line``: they are of one class.
-            segment_type = type(placed[0][1]) if placed else timeline_class
-            timeline_class = SegmentLine[segment_type]
+            # The format gives every segment its line's unit, so every
+            # segment, a segment line or not, is of the class of that unit.
+            timeline_class = SegmentLine[timeline_class]
 
         timeline = timeline_class(
             length=timeline_class._from_dict_initial_length(length),
@@ -2355,6 +2355,14 @@ class Timeline(
         from .types import get_timeline_class
 
         return get_timeline_class(self.domain.value, discrete=self._unit.is_discrete)
+
+    def _segment_class(self) -> type["Timeline"]:
+        """Return the class this timeline counts as when it is a segment.
+
+        A plain timeline counts as its own class; a segment line as the class
+        of its segments, so that segments of either kind share one class.
+        """
+        return type(self)
 
     def to_typed(self) -> "Timeline":
         """Return this timeline re-instantiated as the appropriate typed subclass.

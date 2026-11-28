@@ -335,7 +335,8 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
             box_ids: The Boxes' ids.
 
         Returns:
-            The volume, a ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]``.
+            The volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` of the
+            sheets, each a segment line of its accolades.
 
         Raises:
             RuntimeError: If no book has been loaded.

@@ -11,6 +11,8 @@ Classes:
     TsvLoader: TSV (tab-separated) file loader.
     LabLoader: Audacity / Praat ``.lab`` file loader.
     SoloLoader: ``.solo`` performance-analysis file loader.
+    SkeletonTableLoader: The table of an edition's skeleton (pages,
+        accolades, measures), from a CSV or TSV file.
 
 Modules:
     field_parsers: :class:`FieldParser` hierarchy
@@ -30,6 +32,7 @@ from .field_parsers import (
     FieldParser,
     resolve_field_parser,
 )
+from .skeleton import SkeletonTableLoader
 from .solo import SoloLoader
 
 __all__ = [
@@ -38,6 +41,7 @@ __all__ = [
     "TsvLoader",
     "LabLoader",
     "SoloLoader",
+    "SkeletonTableLoader",
     # FieldParser hierarchy + dispatcher
     "FieldParser",
     "CompositeFieldParser",

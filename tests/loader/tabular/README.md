@@ -13,6 +13,7 @@ This directory contains comprehensive tests for the `timetoalign.loader.tabular`
 | `test_error_handling.py` | 15 | Graceful degradation and error message clarity |
 | `test_struct_columns.py` | 21 | `Field`, `ComputedField`, `ConvertedField` unit tests and JSON-to-struct parsing helper |
 | `test_solo_loader.py` | `SoloLoader` round-trip against the Chopin Nocturne ``.solo`` specimen — see §SoloLoader below |
+| `test_skeleton_loader.py` | `SkeletonTableLoader` on the Anhalt chorale book's piece table and the NBA V/4 sample — see §SkeletonTableLoader below |
 | `profile_vectorized.py` | - | Performance profiling script (not a test file) |
 
 ---
@@ -411,3 +412,37 @@ DataField blueprint or a `FieldParser` instance with an explicit
 `f"part_{i}"`.  This is exercised end-to-end in
 `test_solo_loader.py` (the `position` column splits into
 `measure_number` + `mn_onset`).
+
+## SkeletonTableLoader
+
+`SkeletonTableLoader` reads a skeleton table (an edition's parts, pages,
+accolades and measures; rules in `timetoalign.timelines.skeleton`) from one
+CSV or TSV file and hands it to `SkeletonTable.from_rows`. What the table
+means is tested in `tests/timelines/skeleton/` (its README); the files read
+here lie there too (`page_music.csv`, `skeleton_sample.tsv`, provenance in
+its `SOURCE.md`). The loader's own tests prove what a file adds:
+
+- **Column mapping.** The Anhalt chorale book's `page_music.csv` (columns
+  `Title`, `page`, `accolades`, `anacrusis`) is read with
+  `columns={"Title": "piece", "accolades": "acc", "anacrusis": None}`; the
+  resulting table must be the keyed, sorted one the timeline README
+  specifies (242 pieces; `110.` (66/4) directly before `109b.` (67/1),
+  `154.` before `153b.`, `192b.` before `192a.`; pages 1–143; the seven
+  implied pages 125, 129, 130, 135, 139, 141, 142 warning in that order;
+  page 1 of three accolades, piece 1 the region [0, 2/3)). Without
+  `"anacrusis": None` the loader refuses, naming the column and the way to
+  drop it (exact message pinned).
+- **Cells as the `csv` module reads them.** The quoted title of No. 74 holds
+  a literal backslash-n and a run of blanks; it must come back verbatim
+  (`74. Herr Jesu Christ, mein's Lebens Licht.\n\      O Jesu Christ,`).
+- **Separator and encoding.** A `.tsv` file is tab-separated (the NBA
+  sample, whose measure map of No. 16 totals 88 quarters); another
+  separator is given by `sep`; a byte order mark is not part of the first
+  column's name (a `;`-separated file starting with one reads `page`, `acc`,
+  `piece`).
+- **One file per loader**, refused by the shared single-source rule.
+- **IDs from the source.** Two fresh loaders of one file give the table the
+  same root ID (`clt_…`), minted from the loader's minter.
+- **Round trip.** The Anhalt table's compressed rows (pinned: the first four)
+  rebuild the same table without a warning, and its skeleton reads back to
+  it.

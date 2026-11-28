@@ -43,7 +43,10 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     have fewer cells than the header (the cells missing are blank), never
     more. Then
     :meth:`create_table`, :meth:`create_timeline` and
-    :meth:`create_measure_maps` build from what was read.
+    :meth:`create_measure_maps` build from what was read: the skeleton's
+    items are named by their bare labels (a page ``83``, an accolade ``3``)
+    unless the levels give prefixes, and its root's ``meta`` ``skeleton``
+    names the levels the table uses.
 
     The skeleton's root ID, which every timeline ID of the skeleton and of
     its measure maps begins with, is fixed when the file is read: it is
@@ -77,8 +80,11 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         ...     columns={"Title": "piece", "accolades": "acc"},
         ...     timeline_id="book",
         ... )
-        >>> [page.id for _, _, page in book.create_timeline().iter_segments()]
-        ['book_p1']
+        >>> skeleton = book.create_timeline()
+        >>> [(page.id, page.name) for _, _, page in skeleton.iter_segments()]
+        [('book_p1', '1')]
+        >>> skeleton.meta
+        {'skeleton': ['page', 'accolade']}
     """
 
     _single_source: ClassVar[bool] = True

@@ -429,7 +429,10 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   specifies (242 pieces; `110.` (66/4) directly before `109b.` (67/1),
   `154.` before `153b.`, `192b.` before `192a.`; pages 1–143; the seven
   implied pages 125, 129, 130, 135, 139, 141, 142 warning in that order;
-  page 1 of three accolades, piece 1 the region [0, 2/3)). Without
+  page 1 of three accolades, piece 1 the region [0, 2/3)); its skeleton's
+  root states `meta` `{"skeleton": ["page", "accolade"]}`, and its pages
+  are named by their bare numbers (`1` … `143`), its accolades by theirs
+  (page 1: `1`, `2`, `3`). Without
   `"anacrusis": None` the loader refuses, naming the column and the way to
   drop it (exact message pinned).
 - **Cells as the `csv` module reads them.** The quoted title of No. 74 holds

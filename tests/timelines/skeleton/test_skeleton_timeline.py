@@ -75,8 +75,10 @@ def test_the_skeleton_counts_pages_accolades_and_measures(table: SkeletonTable) 
     assert root.length is not None and root.length.value == Fraction(3)
     assert (root.id, root.name) == ("ed", "NBA V/4")
     assert [page.id for page in pages] == ["ed_p82", "ed_p83", "ed_p84"]
-    assert [page.name for page in pages] == ["p. 82", "p. 83", "p. 84"]
+    assert [page.name for page in pages] == ["82", "83", "84"]
     assert all(type(measure) is ContinuousLogicalTimeline for measure in measures)
+    assert root.meta == {"skeleton": ["page", "accolade", "measure"]}
+    assert [item.meta for item in (*pages, *accolades, *measures)] == [{}] * 117
 
 
 def test_a_measure_lies_at_its_address(table: SkeletonTable) -> None:
@@ -85,7 +87,7 @@ def test_a_measure_lies_at_its_address(table: SkeletonTable) -> None:
     page_offset, page = segments(root)[1]
     accolade_offset, accolade = segments(page)[2]
     measure_offset, measure = segments(accolade)[2]
-    assert (page.name, accolade.name, measure.name) == ("p. 83", "acc. 3", "m. 13")
+    assert (page.name, accolade.name, measure.name) == ("83", "3", "13")
     assert (accolade.id, measure.id) == ("ed_p83_a3", "ed_p83_a3_m3")
     assert page_offset + accolade_offset + measure_offset == Fraction(25, 18)
     assert (len(segments(page)), len(segments(accolade))) == (6, 6)
@@ -208,6 +210,10 @@ def test_parts_are_segments_of_the_root() -> None:
     assert [page.id for _, page in segments(parts[2][1])] == [
         f"nba_3_p{page}" for page in range(133, 139)
     ]
+    assert [page.name for _, part in parts for _, page in segments(part)] == [
+        str(page) for page in range(1, 139)
+    ]
+    assert root.meta == {"skeleton": ["part", "page"]}
     assert SkeletonTable.from_timeline(root) == table
 
 
@@ -240,10 +246,11 @@ def test_an_inferred_page_says_so_in_its_meta() -> None:
     root = table.create_timeline()
 
     assert [(page.id, page.name, page.meta) for _, page in segments(root)] == [
-        ("c_p124", "p. 124", {}),
-        ("c_p125", "p. 125", {"page_number": "inferred"}),
-        ("c_p126", "p. 126", {}),
+        ("c_p124", "124", {}),
+        ("c_p125", "125", {"page_number": "inferred"}),
+        ("c_p126", "126", {}),
     ]
+    assert root.meta == {"skeleton": ["page"]}
     assert SkeletonTable.from_timeline(root) == table
 
 
@@ -278,6 +285,13 @@ def test_a_page_without_accolades_is_a_plain_timeline() -> None:
         2,
     ]
     assert [offset for offset, _ in segments(pages[3][1])] == [0, Fraction(1, 2)]
+    assert [accolade.name for _, accolade in segments(pages[0][1])] == [
+        "1",
+        "2",
+        "3",
+        "4",
+    ]
+    assert root.meta == {"skeleton": ["page", "accolade"]}
     assert [
         (region.name, region.start.value, region.end.value)
         for region in root.iter_regions()

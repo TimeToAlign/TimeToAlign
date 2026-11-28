@@ -17,11 +17,12 @@ Levels
 ------
 
 A :class:`SkeletonLevel` gives a level's name, the table column stating it,
-its kind, and the name prefix and ID key of its items. A table's levels, from
-the coarsest, are :data:`DEFAULT_LEVELS` unless it declares its own:
-``part`` (column ``part``, named), ``page`` (``page``, numbered, ``p. ``,
-``p``), ``accolade`` (``acc``, counted, ``acc. ``, ``a``) and ``measure``
-(``mn``, ``m. ``, ``m``). The kinds:
+its kind, and the name prefix (optional) and ID key of its items. A table's
+levels, from the coarsest, are :data:`DEFAULT_LEVELS` unless it declares its
+own: ``part`` (column ``part``, named), ``page`` (``page``, numbered, ID key
+``p``), ``accolade`` (``acc``, counted, ``a``) and ``measure`` (``mn``,
+``m``), none with a prefix: an item is named by its bare label, the level it
+lies on saying what the label counts. The kinds:
 
 - ``named``: a verbatim value written on the item's first row, each value
   once in the item above; items concatenate, the numbering below continuing
@@ -206,13 +207,18 @@ item's ``<parent>_<key><k>`` for a named level and the measure (k its
 position in its parent, from 1), ``<parent>_<key><label>`` for the unit and
 ``<parent>_<key><n>`` for a counted level (by default ``<root>_<k>``,
 ``<parent>_p<label>``, ``<page>_a<n>``, ``<accolade>_m<k>``). Names: a named
-item's is its value, the others' ``<prefix><label>`` or ``<prefix><n>``
-(``p. 83``, ``acc. 3``, ``m. 13``). An inferred unit carries ``meta``
-``{"<name>_number": "inferred"}`` (``page_number``). Pieces are regions of
-the root named by their identifiers. The regions' and flow-control
-elements' IDs are minted, in that order, from a fresh ``IdMinter`` seeded
-by the root's ID, the finest level's name and, when they are not the
-defaults, the levels: every build of a table gives the same IDs, whatever
+item's is its value, the others' their label or number after the level's
+prefix, if it has one (by default the bare labels: page ``83``, accolade
+``3``, measure ``13``, ``8a``, ``9.1``; with a prefix ``"p. "``, ``p. 83``).
+An inferred unit carries ``meta`` ``{"<name>_number": "inferred"}``
+(``page_number``). The root states the skeleton's levels: its ``meta``
+``skeleton`` is the list of the names of the levels the table uses,
+outermost first (``["part", "page", "accolade", "measure"]``, ``["page",
+"accolade"]`` for a table of accolades without parts); no other timeline
+carries it. Pieces are regions of the root named by their identifiers.
+The regions' and flow-control elements' IDs are minted, in that order,
+from a fresh ``IdMinter`` seeded by the root's ID, the finest level's name
+and, when they are not the defaults, the levels: every build of a table gives the same IDs, whatever
 was built before it (:meth:`SkeletonTable.create_measure_maps` included),
 and tables of other roots never share one. A root ID minted from the
 table's content changes with every edit of the table, and every ID with it;
@@ -244,6 +250,11 @@ D.S., Fine and To Coda as a score loader writes them):
 
 Endings are thus flow control too (a Jump before the brackets, a
 ``JumpTarget`` and a ``Break`` at the start of every later one).
+
+:meth:`SkeletonTable.from_timeline` reads a skeleton back: the depths below
+the root are the levels its ``meta`` ``skeleton`` names, each looked up by
+name among the levels given; an item's label is its name without the
+level's prefix.
 """
 
 from __future__ import annotations
@@ -297,6 +308,8 @@ _KINDS: tuple[LevelKind, ...] = ("named", "numbered", "counted", "measure")
 _MEASURE_COLUMNS = ("mn", "volta", "ts", "act_dur", "flow")
 _MEASURE_KEYS = ("mn", "label", "volta", "ts", "nominal", "act_dur", "flow")
 _UNIT = TimeUnit.ordinals
+_LEVELS_KEY = "skeleton"
+"""The root's ``meta`` key naming the skeleton's levels, outermost first."""
 
 
 @dataclass(frozen=True)
@@ -310,19 +323,18 @@ class SkeletonLevel:
             level's is ``mn``.
         kind: How the column is read: ``named``, ``numbered``, ``counted``
             or ``measure`` (module docstring, "Levels").
-        prefix: The name prefix of the level's items (``"p. "``); None for a
-            named level, whose items are named by their values; never empty
-            for the numbered level, whose items a skeleton read back is told
-            apart by it.
+        prefix: The prefix of the level's items' names (``"p. "`` names a
+            page ``p. 83``), or None for names that are the bare labels (the
+            default levels'); always None for a named level, whose items are
+            named by their values.
         key: The infix of the items' IDs (``"p"``; ``""`` gives
             ``<parent>_<k>``).
         plural: The name's plural, in messages; the name + ``s`` when None.
 
     Raises:
         ValueError: If the kind is none of the four, the name or column is
-            empty, a named level has a prefix or another none, a numbered
-            level's prefix is empty, or a measure level's column is not
-            ``mn``.
+            empty, a named level has a prefix, or a measure level's column
+            is not ``mn``.
 
     Examples:
         >>> SkeletonLevel("line", "line", "counted", "l. ", "l").plural
@@ -351,16 +363,6 @@ class SkeletonLevel:
                 f"Skeleton level {self.name!r}: a named level's items are named by "
                 "their values, so it takes no prefix"
             )
-        if self.kind != "named" and self.prefix is None:
-            raise ValueError(
-                f"Skeleton level {self.name!r}: a {self.kind} level takes the prefix "
-                "of its items' names"
-            )
-        if self.kind == "numbered" and not self.prefix:
-            raise ValueError(
-                f"Skeleton level {self.name!r}: a numbered level's prefix tells its "
-                "items apart from the items above them, so it is not empty"
-            )
         if self.kind == "measure" and self.column != "mn":
             raise ValueError(
                 f"Skeleton level {self.name!r}: a measure level's column is mn, not "
@@ -372,11 +374,14 @@ class SkeletonLevel:
 
 DEFAULT_LEVELS: tuple[SkeletonLevel, ...] = (
     SkeletonLevel("part", "part", "named", None, ""),
-    SkeletonLevel("page", "page", "numbered", "p. ", "p"),
-    SkeletonLevel("accolade", "acc", "counted", "acc. ", "a"),
-    SkeletonLevel("measure", "mn", "measure", "m. ", "m"),
+    SkeletonLevel("page", "page", "numbered", None, "p"),
+    SkeletonLevel("accolade", "acc", "counted", None, "a"),
+    SkeletonLevel("measure", "mn", "measure", None, "m"),
 )
-"""The levels of a table that declares none: part, page, accolade, measure."""
+"""The levels of a table that declares none: part, page, accolade, measure.
+
+None has a prefix: their items are named by their bare labels.
+"""
 
 
 def _check_levels(levels: Iterable[SkeletonLevel]) -> tuple[SkeletonLevel, ...]:
@@ -1957,12 +1962,12 @@ def _layout(
                 suffix, child.name = str(k), row[level.column]
             elif level.kind == "numbered":
                 suffix = row[level.column]
-                child.name = f"{level.prefix}{suffix}"
+                child.name = f"{level.prefix or ''}{suffix}"
             elif level.kind == "counted":
                 suffix = str(row[level.column])
-                child.name = f"{level.prefix}{suffix}"
+                child.name = f"{level.prefix or ''}{suffix}"
             else:
-                suffix, child.name = str(k), f"{level.prefix}{row['label']}"
+                suffix, child.name = str(k), f"{level.prefix or ''}{row['label']}"
             child.id = f"{node.id}_{level.key}{suffix}"
             place(child)
 
@@ -2010,6 +2015,14 @@ class SkeletonTable:
         >>> skeleton = table.create_timeline()
         >>> skeleton.length
         Coordinate(Fraction(1, 1), ordinals)
+        >>> skeleton.meta
+        {'skeleton': ['page', 'accolade', 'measure']}
+        >>> page = next(skeleton.iter_segments())[2]
+        >>> accolade = list(page.iter_segments())[1][2]
+        >>> page.name, accolade.name, list(accolade.iter_segments())[0][2].name
+        ('1', '2', '9')
+        >>> SkeletonTable.from_timeline(skeleton, table.create_measure_maps()) == table
+        True
 
         A table of its own levels, pages and their lines:
 
@@ -2024,6 +2037,10 @@ class SkeletonTable:
         ... )
         >>> table.level, [row["line"] for row in table.expand()]
         ('line', [1, 2, 3, 4])
+        >>> poem = table.create_timeline()
+        >>> page = next(poem.iter_segments())[2]
+        >>> poem.meta, [line.name for _, _, line in page.iter_segments()]
+        ({'skeleton': ['page', 'line']}, ['l. 1', 'l. 2', 'l. 3', 'l. 4'])
     """
 
     @classmethod
@@ -2123,15 +2140,14 @@ class SkeletonTable:
     ) -> SkeletonTable:
         """Read a skeleton back into its table.
 
-        The units are the first depth of segments, at most the number of
-        named levels deep, whose items are all 1 long and named with the
-        unit's prefix; the segments above them are the named levels nearest
-        the unit, the deepest segments below them give the levels used
-        below it. Unit labels come from the units' names, inferred units
-        from their ``meta``, counted numbers from the items' positions,
-        measure labels (and with them numbers and endings) from the
-        measures' names, pieces from the root's regions, flow words from its
-        flow control, and time signatures and actual lengths from
+        The root's ``meta`` ``skeleton`` names the levels used, outermost
+        first, each looked up by name in *levels*: the root's segments are
+        items of the first, theirs of the second, and so on. Labels come
+        from the items' names, without their level's prefix where it has
+        one: the units' labels, and the measures' (and with them numbers and
+        endings); inferred units from their ``meta``, counted numbers from
+        the items' positions, pieces from the root's regions, flow words
+        from its flow control, and time signatures and actual lengths from
         *measure_maps*, the row of each measure being the one whose ``ID``
         is the measure's.
 
@@ -2150,9 +2166,15 @@ class SkeletonTable:
 
         Raises:
             ValueError: If the levels are not valid, or the timeline is no
-                skeleton of them: not in ``ordinals``, deeper than they
-                reach, a name that is no unit or measure name, or a
-                flow-control element no flow word states; or if
+                skeleton of them: not in ``ordinals``, its root's ``meta``
+                ``skeleton`` missing, no list of level names, naming a level
+                *levels* do not declare, or naming levels a table of them
+                does not use together (out of their order, twice, without
+                the numbered level, a counted level skipped), the tree
+                deeper than the levels named, an item of a named level
+                without items, a name without its level's prefix or a
+                measure name that is no label, or a flow-control element
+                no flow word states; or if
                 *measure_maps* are given and no row of them describes a
                 measure of the skeleton, or a row names no measure of it
                 (the first of each named).
@@ -2169,32 +2191,13 @@ class SkeletonTable:
             else measure_maps or ()
         )
         described = {measure.id: measure for each in maps for measure in each}
-        named = [level for level in declared if level.kind == "named"]
-        unit = next(level for level in declared if level.kind == "numbered")
-        below = [level for level in declared if level.kind in ("counted", "measure")]
-        layer: list[Timeline] = [timeline]
-        depth = 0
-        while depth < len(named):
-            children = [child for node in layer for _, _, child in _segments(node)]
-            if all(
-                child.length is not None
-                and Fraction(child.length.value) == 1
-                and (child.name or "").startswith(unit.prefix or "")
-                for child in children
-            ):
-                break
-            layer = children
-            depth += 1
-        units = [child for node in layer for _, _, child in _segments(node)]
-        deepest = max((_height(child) for child in units), default=0)
-        if deepest > len(below):
+        used = _Levels(declared, _stated_levels(timeline, declared))
+        deepest = _height(timeline)
+        if deepest > len(used.used):
             raise ValueError(
-                f"Timeline {timeline.id!r} reaches {deepest} levels below its "
-                f"{unit.plural}, but the levels declare {len(below)}"
+                f"Timeline {timeline.id!r} reaches {deepest} levels below its root, "
+                f"but its meta['{_LEVELS_KEY}'] names {len(used.used)}"
             )
-        nearest = len(named) - depth
-        present = named[nearest:]
-        used = _Levels(declared, (*present, unit, *below[:deepest]))
         rows: list[dict[str, Any]] = []
         starts: list[Fraction] = []
         ends: list[Fraction] = []
@@ -2211,7 +2214,7 @@ class SkeletonTable:
             if level.kind == "named":
                 values[level.column] = node.name
             elif level.kind == "numbered":
-                values[level.column] = _name_label(node, level.prefix or "")
+                values[level.column] = _name_label(node, level.prefix)
                 values[f"{level.column}_inferred"] = (
                     node.meta.get(f"{level.name}_number") == "inferred"
                 )
@@ -2220,6 +2223,11 @@ class SkeletonTable:
             else:
                 values["_measure"] = node
             segments = _segments(node)
+            if not segments and level.kind == "named":
+                raise ValueError(
+                    f"Timeline {node.id!r} is a {level.name} without "
+                    f"{used.unit.plural}: it is no part of a skeleton"
+                )
             if not segments:
                 if index + 1 < len(used.used):
                     lower = used.used[index + 1]
@@ -2278,7 +2286,7 @@ class SkeletonTable:
                 row.update(dict.fromkeys(_MEASURE_KEYS[:-1]), flow=[])
                 measure = values.get("_measure")
                 if measure is not None:
-                    label = _name_label(measure, used.measure.prefix or "")
+                    label = _name_label(measure, used.measure.prefix)
                     number, volta = _read_label(label)
                     row.update(mn=number, label=label, volta=volta)
                     if measure.id in described:
@@ -2405,7 +2413,8 @@ class SkeletonTable:
     def create_timeline(self, *, name: str | None = None) -> SegmentLine:
         """Build the skeleton (module docstring, "The timeline").
 
-        Its root's ID is :attr:`timeline_id`, fixed when the table is built.
+        Its root's ID is :attr:`timeline_id`, fixed when the table is built;
+        its ``meta`` ``skeleton`` names the levels used, outermost first.
 
         Args:
             name: The root's name (the edition's).
@@ -2430,6 +2439,8 @@ class SkeletonTable:
                 keys["meta"] = {f"{unit.name}_number": "inferred"}
             elif level is unit:
                 keys["meta"] = None
+            elif node is layout.root:
+                keys["meta"] = {_LEVELS_KEY: [used.name for used in self._levels.used]}
             if not node.children:
                 return ContinuousLogicalTimeline(
                     length=node.length,
@@ -2749,14 +2760,72 @@ def _height(timeline: Timeline) -> int:
     return max((1 + _height(child) for _, _, child in _segments(timeline)), default=0)
 
 
-def _name_label(timeline: Timeline, prefix: str) -> str:
-    name = timeline.name or ""
-    if not name.startswith(prefix):
+def _stated_levels(
+    timeline: Timeline, declared: tuple[SkeletonLevel, ...]
+) -> tuple[SkeletonLevel, ...]:
+    """The levels a skeleton's root names in its ``meta``, among *declared*.
+
+    Raises:
+        ValueError: If the root names none, names them in no list of
+            strings, names one *declared* lacks, or names levels a table of
+            *declared* does not use together.
+    """
+    key = f"meta[{_LEVELS_KEY!r}]"
+    if _LEVELS_KEY not in timeline.meta:
         raise ValueError(
-            f"Timeline {timeline.id!r} is named {timeline.name!r}, not {prefix}<label>: "
+            f"Timeline {timeline.id!r} states no skeleton levels: a skeleton's root "
+            f"names the levels it uses in {key}, outermost first"
+        )
+    stated = timeline.meta[_LEVELS_KEY]
+    if not isinstance(stated, (list, tuple)) or not all(
+        isinstance(name, str) for name in stated
+    ):
+        raise ValueError(
+            f"Timeline {timeline.id!r}: {key} is {stated!r}, not a list of level names"
+        )
+    by_name = {level.name: level for level in declared}
+    for name in stated:
+        if name not in by_name:
+            raise ValueError(
+                f"Timeline {timeline.id!r}: {key} names the level {name!r}, which the "
+                f"levels given do not declare. Available levels: {list(by_name)}"
+            )
+    chosen = tuple(by_name[name] for name in stated)
+    counted = [level for level in declared if level.kind == "counted"]
+    used = [level for level in chosen if level.kind == "counted"]
+    why = None
+    if chosen != tuple(level for level in declared if level in chosen):
+        why = "out of the levels' order or twice"
+    elif not any(level.kind == "numbered" for level in chosen):
+        why = "without the numbered level"
+    elif used != counted[: len(used)] or (
+        chosen[-1].kind == "measure" and len(used) != len(counted)
+    ):
+        why = (
+            "skipping a counted level, which a table uses from the coarsest down, "
+            "every one with the measure level"
+        )
+    if why is not None:
+        raise ValueError(
+            f"Timeline {timeline.id!r}: {key} names {list(stated)}, {why}; a table of "
+            f"the levels given uses them in the order {list(by_name)}"
+        )
+    return chosen
+
+
+def _name_label(timeline: Timeline, prefix: str | None) -> str:
+    """The label of an item named ``<prefix><label>`` (the bare label without one).
+
+    Raises:
+        ValueError: If the item has no name, or one without *prefix*.
+    """
+    name = timeline.name
+    if name is None or not name.startswith(prefix or ""):
+        raise ValueError(
+            f"Timeline {timeline.id!r} is named {name!r}, not {prefix or ''}<label>: "
             "it is no part of a skeleton"
         )
-    return name.removeprefix(prefix)
+    return name.removeprefix(prefix or "")
 
 
 def _read_flow(

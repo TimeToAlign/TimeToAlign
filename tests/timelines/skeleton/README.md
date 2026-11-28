@@ -10,14 +10,31 @@ section "SkeletonTableLoader"), on the files of this folder.
 The levels part, page, accolade and measure are the table's defaults
 (`DEFAULT_LEVELS`); a table may declare its own (`levels=`). Every case of
 §1–§6 uses the defaults, and its values are the ones the table gave before
-levels could be declared: the full rows, `to_rows()`, the IDs, names
-and the minted root IDs are unchanged. Two
+levels could be declared: the full rows, `to_rows()`, the IDs and the
+minted root IDs are unchanged. Two
 corrections change a default table where it was wrong: a row the
 compressed form would leave empty writes `mn` (§6), and a finest counted
 column writing only `0` is not used (§7 (x)). The one
 change in structure is that an item without sub-items (a page without
 accolades, an accolade without measures) is a plain timeline with no
 children, never an empty segment line (§3 (ii)). §7 proves declared levels.
+
+Names: an item of the default levels is named by its bare label (page `83`,
+accolade `3`, measure `13`, `8a`, `9.1`), the level it lies on saying what
+the label counts; a part by its value. A declared level may give its items'
+names a prefix (`p. `), which they then carry; the default levels give none.
+Every ID, region ID and flow-control ID of the default levels is the one the
+names with prefixes gave (`p. 83`): IDs never contained the names. This was
+checked once, when the names changed, by dumping every ID of both files of
+this folder (the sample and the Anhalt table, each with a minted and a given
+root ID, measure-map row IDs included) before and after: they are identical,
+only names and the root's `meta` differ; the tests below pin the IDs they
+name.
+
+A skeleton states its levels: the root's `meta["skeleton"]` is the list of
+the names of the levels the table uses, outermost first, and no other
+timeline carries it. `from_timeline` maps the depths below the root to the
+levels by it (§8), never by names, prefixes or lengths.
 
 Files: `skeleton_sample.tsv` (rows describing pages of the NBA V/4 edition of
 the *Klavierbüchlein für Anna Magdalena Bach*) and `page_music.csv` (the
@@ -74,7 +91,10 @@ pages, 18 accolades, 96 measures. Coordinates follow from page = 1,
 accolade = 1/n, measure = 1/(n·m): page 83 has 6 accolades and its accolade
 3 has 6 measures (both counted on the built timeline), so its measure 13
 (the accolade's 3rd) starts at 1 + 2/6 + 2/36 = 25/18 on the root, and its
-ID is `ed_p83_a3_m3`; names `p. 83`, `acc. 3`, `m. 13`. Regions `3`, `4`, `5` lie at
+ID is `ed_p83_a3_m3`; names `83`, `3`, `13`; the pages are named `82`,
+`83`, `84`. The root's `meta` is `{"skeleton": ["page", "accolade",
+"measure"]}`, and the pages, accolades and measures carry no `skeleton`
+key (no page `meta` at all, none being inferred). Regions `3`, `4`, `5` lie at
 [0, 1), [1, 2), [2, 3). The repeat signs are checked through the registry's
 own `place_of` (where each destination goes on), so the representation is
 proved by what the flow engine reads, not by element counts: the repeat ends
@@ -127,13 +147,16 @@ written as manifests by two child interpreters, read back here and join one
   parts of lengths 44, 88, 6 (IDs `nba_1`, `nba_2`, `nba_3`), and compress to
   the four rows `part 1722, page 1` / `part 1725, page 45` / `part Anhang,
   page 133` / `page 138` (a part's row writing a later page implies the pages
-  between, which stay in the part before).
+  between, which stay in the part before). The root's `meta` is
+  `{"skeleton": ["part", "page"]}`; the parts are named `1722`, `1725`,
+  `Anhang`, the pages by their numbers (`1` … `138`).
 - (ii) Page + acc: `page 1, acc 1` / `acc 4` / `page 2, acc 0` /
   `page 3, acc 1` / `page 4, acc 2`: pages of 4, 0, 1 and 2 accolades
   (compressed: the same rows with page 4 written as `acc 1` and `acc 2`); page 4
   accolade 2 at 3 + 1/2; the page without accolades is a plain
   `ContinuousLogicalTimeline` of length 1 with no children, not a segment
-  line (an item without sub-items is a plain child of its share, at every
+  line; the root's `meta` is `{"skeleton": ["page", "accolade"]}`, the
+  accolades of page 1 are named `1` … `4` (an item without sub-items is a plain child of its share, at every
   level). Likewise, at measure level, `page 1, acc 3, mn 1` / `mn 2` gives
   accolades 1 and 2 as plain timelines of length 1/3 (`g_p1_a1`, `g_p1_a2`,
   at 0 and 1/3) and accolade 3 as a segment line of the measures `g_p1_a3_m1`,
@@ -146,7 +169,9 @@ written as manifests by two child interpreters, read back here and join one
   `XII` at 11 (`b_1_pXII`); compressed, `page XII` is kept, since the
   numbering restarts after it.
 - (v) `page [125]` at page level gives label `125`, `page_inferred`, and
-  `meta {"page_number": "inferred"}` on its timeline; implied pages continue
+  `meta {"page_number": "inferred"}` on its timeline, which is named `125`
+  like its neighbours `124` and `126` (the brackets are the table's
+  spelling, never the name); the root's `meta` is `{"skeleton": ["page"]}`; implied pages continue
   case and are printed (`x`, `[xii]`, `xv` give `x xi xii xiii xiv xv`, only
   `xii` inferred); at accolade level `page 124, acc 1` / `page 126, acc 1`
   warns once, for page 125.
@@ -226,7 +251,9 @@ row before it, `acc 0` rows for the implied pages).
 
 ### 7. Declared levels (`test_skeleton_levels.py`)
 
-A level is `SkeletonLevel(name, column, kind, prefix, key)`; its kind says
+A level is `SkeletonLevel(name, column, kind, prefix, key)`; *prefix* is
+None or a string the items' names begin with (a named level takes none, its
+items being named by their values); its kind says
 how its column is read (`named`: a verbatim value, as `part`; `numbered`:
 the unit, as `page`; `counted`: from 1 in each item above, `0` for none, as
 `acc`; `measure`: the measure columns). The defaults are the columns
@@ -248,8 +275,10 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   `r_p1`, `r_p2`, `r_p3` named `p. 1` …; `r_p2` a plain timeline of length
   1; lines `r_p1_l1`, `r_p1_l2`, `r_p1_l3`, `r_p3_l1`, `r_p3_l2` named `l.
   1`, `l. 2`, `l. 3`, `l. 1`, `l. 2`, at 0, 1/3, 2/3, 2, 5/2 (each 1/n of
-  its page).
-  `from_timeline(root, levels=…)` reads the table back. The page implied
+  its page): declared prefixes stay in the names. The root's `meta` is
+  `{"skeleton": ["page", "line"]}`.
+  `from_timeline(root, levels=…)` reads the table back; read with the
+  default levels it is refused, since `line` is no default level (§8). The page implied
   between `page 1, line 1` and `page 3, line 1` warns `Page 2 is not
   written: it lies between pages 1 and 3, and is expanded as a page without
   lines`.
@@ -282,8 +311,8 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   at 1 + 4/5 = 9/5, length 1/5; measure `5.2` is `r_v2_p3_s3_t1` (`T. 5.2`),
   the first of two on system 3 of three: at 3 + 2/3 = 11/3, length 1/6.
   Regions `Prelude` [0, 1), `Air` [1, 4). `from_timeline(root, maps,
-  levels=…)` reads the table back (the unit depth found from the pages'
-  prefix `S. `).
+  levels=…)` reads the table back (the depths found from the root's
+  `meta["skeleton"]`, `["volume", "page", "system", "measure"]`).
 - (iii) **Invalid sequences**, each refused with the first rule broken
   (`ValueError`, exact messages pinned): two numbered levels; a named level
   after the numbered one; a counted level before it; a measure level that
@@ -293,16 +322,18 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   `ts`, `act_dur` and `flow` likewise but for the measure level's `mn`),
   `page_inferred` (the numbered level's `<column>_inferred`) and `_row`
   (any column beginning with `_`). A single level is refused when a named
-  level has a prefix, the numbered level's prefix is empty (`from_timeline`
-  tells the units from the named items above them by it: with `""`, a
-  volume of one page would be read as a page), or a measure level's column
-  is not `mn`.
+  level has a prefix or a measure level's column is not `mn`. A level of
+  another kind without a prefix (`None`, as the defaults) is valid, and so
+  is one with any prefix.
 - (iv) Levels other than the defaults take part in the minted IDs: the
   table `page 1, acc 2` declared with the default levels but an accolade
-  prefix `Akk. ` names its accolades `Akk. 1`, `Akk. 2`, is not equal to
-  the default table of the same rows, and its content-minted root ID
-  differs from the default table's (each the same on a fresh content
-  minter), while a given seed gives both the same ID.
+  prefix `Akk. ` names its accolades `Akk. 1`, `Akk. 2` (the default
+  table's are `1`, `2`), is not equal to the default table of the same
+  rows, and its content-minted root ID differs from the default table's
+  (each the same on a fresh content minter), while a given seed gives both
+  the same ID. Its skeleton reads back with `from_timeline(root,
+  levels=…)` to the same table: the prefix is removed from the names
+  before they are read.
 - (v) The tables of (i), (ii), (vi), (viii) and (ix) round-trip as §6
   states (`to_rows()` a fixpoint, re-expanding without warning).
 - (vi) **page > column > line**, two counted levels: `column` counted
@@ -363,8 +394,9 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   length 1. Without the volume column (the first four rows, no `volume`)
   the volume level is not used: `levels` are part and page, the six full
   rows have volume None, the root's segments are the parts `r_1` (`Front`)
-  and `r_2` (`Main`). Both read back with `from_timeline(root, levels=…)`
-  of the three levels (the volumes found by their pages' prefix `p. `).
+  and `r_2` (`Main`); its root's `meta` is `{"skeleton": ["part",
+  "page"]}`, so both read back with `from_timeline(root, levels=…)` of the
+  three levels, the second without a volume.
 - (ix) **page > measure**, no counted level: rows `page 1, piece A, mn 1,
   ts 3/4` / `mn 3` / `page 2` / `flow :|`. Measure 2 is implied on page 1
   (in the item of the measure before it), page 2's row without `mn` is
@@ -393,12 +425,40 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
   `("1", False, 1, None, None)`, `("2", False, 1, None, None)`, each page
   of one column), and they read back equal. With the default levels,
   `page 1, acc 0` / `page 2, acc 0` is the page-level table of `page 1` /
-  `page 2` (`to_rows()` `page 1` / `page 2`). A column of zeros that is not
+  `page 2` (`to_rows()` `page 1` / `page 2`), and its root's `meta` is
+  `{"skeleton": ["page"]}`: the levels used, not those declared. A column of zeros that is not
   the finest written (a counted column above a written one, or any beside
   a measure column) is used as before.
 
 The loader reads a table of declared levels (`tests/loader/tabular/`, its
 README).
+
+### 8. Reading a skeleton back (`test_skeleton_levels.py`)
+
+`from_timeline(timeline, measure_maps=None, *, levels=DEFAULT_LEVELS)`
+reads the depths below the root as the levels its `meta["skeleton"]` names,
+each looked up by name in *levels*; a name is a label once the level's
+prefix, if it has one, is removed. Each case below takes the skeleton of
+`page 1, acc 2` (root `k`, default levels) or a timeline built by hand, and
+is refused with a `ValueError` whose message is pinned exactly:
+
+- no `meta["skeleton"]` (a root of the same segments built without it);
+- a `meta["skeleton"]` that is no list of strings (`"page"`);
+- a name *levels* do not declare (`line`, the root of §7 (i) read with the
+  defaults), the message listing the declared names;
+- names out of the levels' order or twice (`["accolade", "page"]`,
+  `["page", "page"]`);
+- no numbered level (`["accolade"]`);
+- a counted level skipped (`["page", "measure"]` with the defaults: a table
+  of measures uses every counted level);
+- a tree deeper than the levels named (the skeleton of `page 1, acc 2`
+  stating `["page"]`);
+- a named item without units (a root stating `["part", "page"]` whose one
+  segment, `X`, has no segments);
+- a unit's or measure's name not beginning with its level's prefix, as
+  before (the default levels but the page's prefix `p. `, reading the page
+  named `1`; a counted item's number is its position, its name is not
+  read).
 
 ## Canonical choices of `to_rows()`
 

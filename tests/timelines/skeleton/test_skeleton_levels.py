@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.ids import reset_content_minters
 from timetoalign.timelines import (
     DEFAULT_LEVELS,
@@ -130,8 +131,8 @@ def test_lines_build_their_skeleton() -> None:
         ("r_p3_l2", "l. 2", Fraction(5, 2), Fraction(1, 2), False),
     ]
     assert type(segments(root)[1][1]) is ContinuousLogicalTimeline
+    assert root.meta == {"skeleton": ["page", "line"]}
     assert SkeletonTable.from_timeline(root, levels=PAGE_LINE) == table
-    assert SkeletonTable.from_timeline(root) != table  # read with the defaults
 
 
 def test_an_implied_page_names_the_level_below() -> None:
@@ -335,6 +336,7 @@ def test_four_levels_come_back(volumes: SkeletonTable) -> None:
 
     back = SkeletonTable.from_timeline(root, volumes.create_measure_maps(), levels=FOUR)
 
+    assert root.meta == {"skeleton": ["volume", "page", "system", "measure"]}
     assert back == volumes
     assert back.levels == FOUR
 
@@ -361,13 +363,15 @@ def test_custom_levels_take_part_in_the_ids() -> None:
     assert SkeletonTable.from_rows(rows) != SkeletonTable.from_rows(
         rows, levels=renamed
     )
-    root = SkeletonTable.from_rows(
-        rows, levels=renamed, timeline_id="k"
-    ).create_timeline()
+    table = SkeletonTable.from_rows(rows, levels=renamed, timeline_id="k")
+    root = table.create_timeline()
     assert [child.name for _, child in segments(segments(root)[0][1])] == [
         "Akk. 1",
         "Akk. 2",
     ]
+    assert SkeletonTable.from_timeline(root, levels=renamed) == table
+    plain = SkeletonTable.from_rows(rows, timeline_id="k").create_timeline()
+    assert [child.name for _, child in segments(segments(plain)[0][1])] == ["1", "2"]
 
 
 # endregion
@@ -537,6 +541,7 @@ def test_two_named_levels_build_their_skeleton() -> None:
     }
     assert [uid for uid, page in pages.items() if page.meta] == ["r_v1_2_p3"]
     assert pages["r_v1_2_p3"].meta == {"page_number": "inferred"}
+    assert root.meta == {"skeleton": ["volume", "part", "page"]}
     assert SkeletonTable.from_timeline(root, levels=VOLUME_PART_PAGE) == table
 
 
@@ -559,6 +564,7 @@ def test_a_named_level_without_its_column_is_not_used() -> None:
         (0, "r_1", "Front"),
         (3, "r_2", "Main"),
     ]
+    assert root.meta == {"skeleton": ["part", "page"]}
     assert SkeletonTable.from_timeline(root, levels=VOLUME_PART_PAGE) == table
 
 
@@ -670,6 +676,7 @@ def test_a_column_of_zeros_is_the_table_without_it() -> None:
     assert accolades == SkeletonTable.from_rows([{"page": "1"}, {"page": "2"}])
     assert accolades.level == "page"
     assert accolades.to_rows() == [{"page": "1"}, {"page": "2"}]
+    assert accolades.create_timeline().meta == {"skeleton": ["page"]}
     assert SkeletonTable.from_timeline(accolades.create_timeline()) == accolades
     beside = SkeletonTable.from_rows(
         [{"page": "1", "acc": "0"}, {"page": "2", "mn": "1"}]
@@ -771,16 +778,162 @@ def test_invalid_levels_are_refused(
             ("bar", "bar", "measure", "b. ", "b"),
             "Skeleton level 'bar': a measure level's column is mn, not 'bar'",
         ),
-        (
-            ("page", "page", "numbered", "", "p"),
-            "Skeleton level 'page': a numbered level's prefix tells its items apart "
-            "from the items above them, so it is not empty",
-        ),
     ],
 )
 def test_an_invalid_level_is_refused(keys: tuple[Any, ...], message: str) -> None:
     with pytest.raises(ValueError) as caught:
         SkeletonLevel(*keys)
+
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize("kind", ["numbered", "counted", "measure"])
+@pytest.mark.parametrize("prefix", [None, "", "x. "])
+def test_a_level_takes_any_prefix_or_none(kind: Any, prefix: str | None) -> None:
+    level = SkeletonLevel(
+        "item", "mn" if kind == "measure" else "item", kind, prefix, "i"
+    )
+
+    assert level.prefix == prefix
+    assert [level.prefix for level in DEFAULT_LEVELS] == [None] * 4
+
+
+# endregion
+
+# region Reading a skeleton back
+
+DEFAULT_ORDER = "a table of the levels given uses them in the order " + str(
+    ["part", "page", "accolade", "measure"]
+)
+
+
+def stating(meta: dict[str, Any]) -> Timeline:
+    """The skeleton of ``page 1, acc 2`` (root ``k``), its root's meta *meta*."""
+    root = SkeletonTable.from_rows(
+        [{"page": "1", "acc": "2"}], timeline_id="k"
+    ).create_timeline()
+    manifest = root.to_dict()
+    manifest["timelines"][0]["meta"] = meta
+    return Timeline.from_dict(manifest)
+
+
+def a_part_without_pages() -> Timeline:
+    def line(uid: str, **keys: Any) -> SegmentLine:
+        return SegmentLine[ContinuousLogicalTimeline](
+            length=0,
+            unit=TimeUnit.ordinals,
+            number_type=NumberType.fraction,
+            uid=uid,
+            **keys,
+        )
+
+    root = line("h", meta={"skeleton": ["part", "page"]})
+    root.append_segment(
+        ContinuousLogicalTimeline(
+            length=1,
+            unit=TimeUnit.ordinals,
+            number_type=NumberType.fraction,
+            uid="h_1",
+            name="X",
+        )
+    )
+    return root
+
+
+def test_the_levels_are_read_from_the_root() -> None:
+    assert SkeletonTable.from_timeline(
+        stating({"skeleton": ["page", "accolade"]})
+    ) == SkeletonTable.from_rows([{"page": "1", "acc": "2"}])
+
+
+@pytest.mark.parametrize(
+    ("timeline", "levels", "message"),
+    [
+        (
+            stating({}),
+            DEFAULT_LEVELS,
+            "Timeline 'k' states no skeleton levels: a skeleton's root names the "
+            "levels it uses in meta['skeleton'], outermost first",
+        ),
+        (
+            stating({"skeleton": "page"}),
+            DEFAULT_LEVELS,
+            "Timeline 'k': meta['skeleton'] is 'page', not a list of level names",
+        ),
+        (
+            SkeletonTable.from_rows(
+                LINES, levels=PAGE_LINE, timeline_id="r"
+            ).create_timeline(),
+            DEFAULT_LEVELS,
+            "Timeline 'r': meta['skeleton'] names the level 'line', which the levels "
+            "given do not declare. Available levels: ['part', 'page', 'accolade', "
+            "'measure']",
+        ),
+        (
+            stating({"skeleton": ["accolade", "page"]}),
+            DEFAULT_LEVELS,
+            "Timeline 'k': meta['skeleton'] names ['accolade', 'page'], out of the "
+            f"levels' order or twice; {DEFAULT_ORDER}",
+        ),
+        (
+            stating({"skeleton": ["page", "page"]}),
+            DEFAULT_LEVELS,
+            "Timeline 'k': meta['skeleton'] names ['page', 'page'], out of the "
+            f"levels' order or twice; {DEFAULT_ORDER}",
+        ),
+        (
+            stating({"skeleton": ["accolade"]}),
+            DEFAULT_LEVELS,
+            "Timeline 'k': meta['skeleton'] names ['accolade'], without the "
+            f"numbered level; {DEFAULT_ORDER}",
+        ),
+        (
+            stating({"skeleton": ["page", "measure"]}),
+            DEFAULT_LEVELS,
+            "Timeline 'k': meta['skeleton'] names ['page', 'measure'], skipping a "
+            "counted level, which a table uses from the coarsest down, every one "
+            f"with the measure level; {DEFAULT_ORDER}",
+        ),
+        (
+            stating({"skeleton": ["page"]}),
+            DEFAULT_LEVELS,
+            "Timeline 'k' reaches 2 levels below its root, but its meta['skeleton'] "
+            "names 1",
+        ),
+        (
+            a_part_without_pages(),
+            DEFAULT_LEVELS,
+            "Timeline 'h_1' is a part without pages: it is no part of a skeleton",
+        ),
+        (
+            stating({"skeleton": ["page", "accolade"]}),
+            (
+                DEFAULT_LEVELS[0],
+                SkeletonLevel("page", "page", "numbered", "p. ", "p"),
+                *DEFAULT_LEVELS[2:],
+            ),
+            "Timeline 'k_p1' is named '1', not p. <label>: it is no part of a "
+            "skeleton",
+        ),
+    ],
+    ids=[
+        "no_meta",
+        "no_list",
+        "unknown",
+        "out_of_order",
+        "twice",
+        "no_unit",
+        "skipped",
+        "deeper",
+        "named_leaf",
+        "prefix",
+    ],
+)
+def test_a_skeleton_read_back_is_refused(
+    timeline: Timeline, levels: tuple[SkeletonLevel, ...], message: str
+) -> None:
+    with pytest.raises(ValueError) as caught:
+        SkeletonTable.from_timeline(timeline, levels=levels)
 
     assert str(caught.value) == message
 

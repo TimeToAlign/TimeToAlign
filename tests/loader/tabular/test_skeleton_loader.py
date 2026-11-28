@@ -107,6 +107,15 @@ def test_the_anhalt_skeleton(anhalt: tuple[SkeletonTableLoader, list[str]]) -> N
         0,
         Fraction(2, 3),
     )
+    assert root.meta == {"skeleton": ["page", "accolade"]}
+    pages = [page for _, _, page in root.iter_segments()]
+    assert [page.name for page in pages] == [str(page) for page in range(1, 144)]
+    assert isinstance(pages[0], SegmentLine)
+    assert [accolade.name for _, _, accolade in pages[0].iter_segments()] == [
+        "1",
+        "2",
+        "3",
+    ]
     assert SkeletonTable.from_timeline(root) == loader.create_table()
 
 

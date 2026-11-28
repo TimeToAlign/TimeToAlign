@@ -178,8 +178,9 @@ below writes ``0`` in the column of the level below when that is counted.
   implicit ``:|``, a number other than the predicted one). The first
   measure of a piece writes ``ts``, as does every change of time signature.
   ``mn`` is written unless the row directly follows the measure written
-  before it with the predicted number and begins neither an item just
-  above the measure nor a piece.
+  before it with the predicted number, begins neither an item just above
+  the measure nor a piece, and writes another cell (a row is never empty,
+  since a file leaves out a row of blank cells).
 - every level: ``piece`` where it begins; the unit in its written form
   (``[125]`` for an inferred page).
 
@@ -1131,7 +1132,7 @@ class _Expander:
         if mn < previous["mn"] and not ending_start:
             raise _out_of_order(
                 k,
-                f"measure {mn} follows measure {previous['label']} of piece "
+                f"measure {mn} follows measure {previous['mn']} of piece "
                 f"{previous['piece']!r}",
                 self.levels,
             )
@@ -1831,6 +1832,8 @@ def _compress_measures(
             out["act_dur"] = row["act_dur"]
         if flow:
             out["flow"] = ",".join(flow)
+        if not out:  # a row writes a cell: a file drops an empty one
+            out["mn"] = row["mn"]
         written.append(out)
         previous_written = index
     return written

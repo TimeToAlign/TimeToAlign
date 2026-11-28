@@ -468,4 +468,9 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   not inside the loader.
 - **Round trip.** The Anhalt table's compressed rows (pinned: the first four)
   rebuild the same table without a warning, and its skeleton reads back to
-  it.
+  it. A table's compressed rows written to a file read back to it: the
+  table `page 1, acc 1, piece A, mn 1, ts 4/4` / `acc 2, mn 3` / `mn 4`
+  (the timeline README, §6), its `to_rows()` written with `csv.DictWriter`
+  to a TSV file of the columns `SkeletonTable.columns_of()`, is read back
+  equal, four measures (the last row writes `mn 4`; an empty row would be
+  skipped as blank and lose measure 4).

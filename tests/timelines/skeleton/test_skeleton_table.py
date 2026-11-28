@@ -609,6 +609,12 @@ def test_measure_maps_need_time_signatures() -> None:
             "number of quarters (1, 3/2, 1.5)",
         ),
         (
+            [{"page": "1", "acc": "1", "piece": "x", "mn": "2"}, {"mn": "1"}],
+            "Skeleton table row 2 is out of reading order: measure 1 follows measure "
+            "2 of piece 'x'. A table not in reading order writes page and acc on "
+            "every row and is then sorted",
+        ),
+        (
             [{"page": "1"}, {"page": "i"}],
             "Skeleton table row 2, column page: page i follows page 1 in another "
             "numeral system; write the new numbering as a part of its own",

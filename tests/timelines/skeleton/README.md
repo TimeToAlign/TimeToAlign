@@ -166,7 +166,10 @@ column.
 - an unknown flow word (`dsx`);
 - `ds` without a segno of its number in its piece;
 - a table out of reading order that is not keyed (`page 2, acc 1` /
-  `page 1, acc 1` / `acc 2`: row 2);
+  `page 1, acc 1` / `acc 2`: row 2); a measure number lower than the one
+  before it (`page 1, acc 1, piece x, mn 2` / `mn 1`: `measure 1 follows
+  measure 2 of piece 'x'`, the earlier measure named by its number as in
+  the other messages, never `None`);
 - `create_measure_maps()` on a table without `ts`;
 - a cell that is no column (`bar`), a part and a piece written twice, a
   measure on a page without accolades;
@@ -195,6 +198,16 @@ A part beginning on an accolade without measures (`part X, page 1, acc
 the numbering, its accolade 1 is implied without measures) is written on
 the first row the compressed form keeps of it: `to_rows()` is the same two
 rows, typed; a part is never left on a row the form leaves out.
+
+A compressed row is never empty, since a file leaves out a row of blank
+cells (the loader skips it): `page 1, acc 1, piece A, mn 1, ts 4/4` /
+`acc 2, mn 3` / `mn 4` (measures 1, 2 on accolade 1, 3, 4 on accolade 2)
+has as its last row measure 4, the last of piece A, which follows the row
+written before it with the predicted number and states nothing else; it
+writes `mn 4`, so `to_rows()` is `page 1, acc 1, piece A, mn 1, ts 4/4` /
+`acc 2, mn 3` / `mn 4`. Written to a TSV file and read with
+`SkeletonTableLoader`, it is the same table (four measures, not three;
+`tests/loader/tabular/`, its README).
 
 For every table above: `to_rows()` is a fixpoint
 (`from_rows(t.to_rows()).to_rows() == t.to_rows()`), it re-expands to the

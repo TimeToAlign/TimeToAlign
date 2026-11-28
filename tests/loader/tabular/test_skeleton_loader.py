@@ -6,6 +6,7 @@ and in ``tests/timelines/skeleton/README.md``, whose files these tests read.
 
 from __future__ import annotations
 
+import csv
 import warnings
 from fractions import Fraction
 from pathlib import Path
@@ -218,6 +219,30 @@ def test_a_byte_order_mark_and_another_separator(tmp_path: Path) -> None:
         ("1", 2, "A"),
         ("1", 3, "B"),
     ]
+
+
+def test_compressed_rows_written_to_a_file_read_back(tmp_path: Path) -> None:
+    table = SkeletonTable.from_rows(
+        [
+            {"page": "1", "acc": "1", "piece": "A", "mn": "1", "ts": "4/4"},
+            {"acc": "2", "mn": "3"},
+            {"mn": "4"},
+        ]
+    )
+    rows = table.to_rows()
+    path = tmp_path / "t.tsv"
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(
+            file, fieldnames=SkeletonTable.columns_of(), delimiter="\t"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+    back = SkeletonTableLoader().load(path).create_table()
+
+    assert rows[-1] == {"mn": 4}
+    assert back == table
+    assert [row["mn"] for row in back.expand()] == [1, 2, 3, 4]
 
 
 PAGE_LINE = (

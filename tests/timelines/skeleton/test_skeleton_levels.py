@@ -376,6 +376,12 @@ def test_custom_levels_take_part_in_the_ids() -> None:
 # region Refusals
 
 
+FULL_ROW_KEYS = (
+    "piece is no level's, and mn, label, volta, ts, nominal, act_dur and flow are "
+    "the measure's keys of a full row"
+)
+
+
 @pytest.mark.parametrize(
     ("levels", "message"),
     [
@@ -401,8 +407,33 @@ def test_custom_levels_take_part_in_the_ids() -> None:
         (
             (PAGE, SkeletonLevel("work", "piece", "counted", "w. ", "w")),
             "Skeleton levels: level 'work' takes the column 'piece', which is "
-            "reserved: piece is no level's, and mn, volta, ts, act_dur and flow are "
-            "the measure level's",
+            f"reserved: {FULL_ROW_KEYS}",
+        ),
+        (
+            (PAGE, SkeletonLevel("label", "label", "counted", "lb. ", "lb"), TAKT),
+            "Skeleton levels: level 'label' takes the column 'label', which is "
+            f"reserved: {FULL_ROW_KEYS}",
+        ),
+        (
+            (PAGE, SkeletonLevel("sheet", "nominal", "counted", "sh. ", "sh")),
+            "Skeleton levels: level 'sheet' takes the column 'nominal', which is "
+            f"reserved: {FULL_ROW_KEYS}",
+        ),
+        (
+            (PAGE, SkeletonLevel("staff", "mn", "counted", "st. ", "st")),
+            "Skeleton levels: level 'staff' takes the column 'mn', which is "
+            f"reserved: {FULL_ROW_KEYS}",
+        ),
+        (
+            (PAGE, SkeletonLevel("flag", "page_inferred", "counted", "f. ", "f")),
+            "Skeleton levels: level 'flag' takes the column 'page_inferred', which "
+            "is reserved: a full row states under it whether the number of the "
+            "numbered level's item is inferred",
+        ),
+        (
+            (PAGE, SkeletonLevel("row", "_row", "counted", "r. ", "r")),
+            "Skeleton levels: level 'row' takes the column '_row', which is "
+            "reserved: a column beginning with _ is internal",
         ),
     ],
 )
@@ -429,6 +460,11 @@ def test_invalid_levels_are_refused(
         (
             ("bar", "bar", "measure", "b. ", "b"),
             "Skeleton level 'bar': a measure level's column is mn, not 'bar'",
+        ),
+        (
+            ("page", "page", "numbered", "", "p"),
+            "Skeleton level 'page': a numbered level's prefix tells its items apart "
+            "from the items above them, so it is not empty",
         ),
     ],
 )

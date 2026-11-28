@@ -269,9 +269,16 @@ of `DEFAULT_LEVELS` is `COLUMNS`).
 - (iii) **Invalid sequences**, each refused with the first rule broken
   (`ValueError`, exact messages pinned): two numbered levels; a named level
   after the numbered one; a counted level before it; a measure level that
-  is not the last; a level whose column is `piece`. A single level is
-  refused when a named level has a prefix or a measure level's column is
-  not `mn`.
+  is not the last; a level whose column is a key of the full row or
+  internal, which would overwrite that key or be overwritten by it: `piece`
+  and the measure keys `label` and `nominal` (no level's; `mn`, `volta`,
+  `ts`, `act_dur` and `flow` likewise but for the measure level's `mn`),
+  `page_inferred` (the numbered level's `<column>_inferred`) and `_row`
+  (any column beginning with `_`). A single level is refused when a named
+  level has a prefix, the numbered level's prefix is empty (`from_timeline`
+  tells the units from the named items above them by it: with `""`, a
+  volume of one page would be read as a page), or a measure level's column
+  is not `mn`.
 - (iv) Levels other than the defaults take part in the minted IDs: the
   table `page 1, acc 2` declared with the default levels but an accolade
   prefix `Akk. ` names its accolades `Akk. 1`, `Akk. 2`, is not equal to

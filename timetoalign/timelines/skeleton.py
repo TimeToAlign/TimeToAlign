@@ -47,9 +47,10 @@ the coarsest, are :data:`DEFAULT_LEVELS` unless it declares its own:
   length equally.
 - ``measure``, the finest: the measure columns below.
 
-Levels are valid when their names and columns are unique, no column is
-``piece`` or a measure column but the measure level's ``mn``, exactly one
-is numbered, the named ones precede it, the counted ones follow it and a
+Levels are valid when their names and columns are unique, no column is a
+key of the full row but its own (``piece``, the measure keys but the
+measure level's ``mn``, the numbered level's ``<column>_inferred``) or
+begins with ``_``, exactly one is numbered, the named ones precede it, the counted ones follow it and a
 measure level, if any, is the last. A table's columns, every one optional
 and in any order, are its levels' columns with ``piece`` after the last
 level above the measure and the measure level's ``mn``, ``volta``, ``ts``,
@@ -303,15 +304,18 @@ class SkeletonLevel:
         kind: How the column is read: ``named``, ``numbered``, ``counted``
             or ``measure`` (module docstring, "Levels").
         prefix: The name prefix of the level's items (``"p. "``); None for a
-            named level, whose items are named by their values.
+            named level, whose items are named by their values; never empty
+            for the numbered level, whose items a skeleton read back is told
+            apart by it.
         key: The infix of the items' IDs (``"p"``; ``""`` gives
             ``<parent>_<k>``).
         plural: The name's plural, in messages; the name + ``s`` when None.
 
     Raises:
         ValueError: If the kind is none of the four, the name or column is
-            empty, a named level has a prefix or another none, or a
-            measure level's column is not ``mn``.
+            empty, a named level has a prefix or another none, a numbered
+            level's prefix is empty, or a measure level's column is not
+            ``mn``.
 
     Examples:
         >>> SkeletonLevel("line", "line", "counted", "l. ", "l").plural
@@ -344,6 +348,11 @@ class SkeletonLevel:
             raise ValueError(
                 f"Skeleton level {self.name!r}: a {self.kind} level takes the prefix "
                 "of its items' names"
+            )
+        if self.kind == "numbered" and not self.prefix:
+            raise ValueError(
+                f"Skeleton level {self.name!r}: a numbered level's prefix tells its "
+                "items apart from the items above them, so it is not empty"
             )
         if self.kind == "measure" and self.column != "mn":
             raise ValueError(
@@ -382,12 +391,29 @@ def _check_levels(levels: Iterable[SkeletonLevel]) -> tuple[SkeletonLevel, ...]:
                 f"Skeleton levels: the column {level.column!r} is given twice"
             )
         columns.add(level.column)
+    inferred = {
+        f"{level.column}_inferred" for level in levels if level.kind == "numbered"
+    }
     for level in levels:
-        if level.column in ("piece", *_MEASURE_COLUMNS) and level.kind != "measure":
+        if level.kind == "measure":
+            continue
+        why = None
+        if level.column in ("piece", *_MEASURE_KEYS):
+            why = (
+                "piece is no level's, and mn, label, volta, ts, nominal, act_dur and "
+                "flow are the measure's keys of a full row"
+            )
+        elif level.column in inferred:
+            why = (
+                "a full row states under it whether the number of the numbered "
+                "level's item is inferred"
+            )
+        elif level.column.startswith("_"):
+            why = "a column beginning with _ is internal"
+        if why is not None:
             raise ValueError(
                 f"Skeleton levels: level {level.name!r} takes the column "
-                f"{level.column!r}, which is reserved: piece is no level's, and mn, "
-                "volta, ts, act_dur and flow are the measure level's"
+                f"{level.column!r}, which is reserved: {why}"
             )
     numbered = [index for index, level in enumerate(levels) if level.kind == "numbered"]
     if len(numbered) != 1:

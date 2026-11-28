@@ -29,8 +29,8 @@ __all__ = ["SkeletonTableLoader"]
 class SkeletonTableLoader(Loader[SkeletonTable]):
     """Load a skeleton table from a CSV or TSV file.
 
-    ``load(path, *, columns=None, sep=None, levels=DEFAULT_LEVELS)`` reads
-    the file: UTF-8, with or
+    ``load(path, *, columns=None, sep=None, levels=DEFAULT_LEVELS,
+    timeline_id=None)`` reads the file: UTF-8, with or
     without a byte order mark, its first line the column names, cells as
     the :mod:`csv` module reads them (quoted cells kept verbatim, a
     backslash included). The separator is a tab for a ``.tsv`` or ``.tab``
@@ -44,6 +44,17 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     more. Then
     :meth:`create_table`, :meth:`create_timeline` and
     :meth:`create_measure_maps` build from what was read.
+
+    The skeleton's root ID, which every timeline ID of the skeleton and of
+    its measure maps begins with, is fixed when the file is read: it is
+    *timeline_id* when given (any ID a timeline takes, such as
+    ``anhaltisches_choralbuch``), else minted with the prefix ``clt`` from
+    the loader's minter, whose seed is the loader's ``seed`` or, without
+    one, the file's content. A minted root ID therefore changes with every
+    edit of the file, and every ID of the skeleton with it; a dataset whose
+    skeleton is cited gives *timeline_id*, which keeps every timeline,
+    region and flow-control ID while the table's structure stays (a
+    respelled title renames none).
 
     Examples:
         >>> import tempfile
@@ -61,6 +72,13 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         ('accolade', ('Chorale', 'Hymn'))
         >>> loader.create_timeline().length
         Coordinate(Fraction(1, 1), ordinals)
+        >>> book = SkeletonTableLoader().load(
+        ...     folder / "book.csv",
+        ...     columns={"Title": "piece", "accolades": "acc"},
+        ...     timeline_id="book",
+        ... )
+        >>> [page.id for _, _, page in book.create_timeline().iter_segments()]
+        ['book_p1']
     """
 
     _single_source: ClassVar[bool] = True
@@ -76,6 +94,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._columns: Mapping[str, str | None] = {}
         self._sep: str | None = None
         self._levels: tuple[SkeletonLevel, ...] = DEFAULT_LEVELS
+        self._timeline_id: str | None = None
 
     def load(
         self,
@@ -83,6 +102,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         columns: Mapping[str, str | None] | None = None,
         sep: str | None = None,
         levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+        timeline_id: str | None = None,
     ) -> Self:
         """Read one table file.
 
@@ -93,6 +113,9 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
                 drops a column.
             sep: The separator; from the file's extension when None.
             levels: The table's levels, from the coarsest.
+            timeline_id: The skeleton's root ID; when None, minted from the
+                loader's minter (its ``seed``, else the file's content), so
+                that it changes with every edit of the file.
 
         Returns:
             Self, for chaining.
@@ -116,6 +139,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._columns = dict(columns or {})
         self._sep = sep
         self._levels = tuple(levels)
+        self._timeline_id = timeline_id
         SkeletonTable.columns_of(self._levels)  # refuses invalid levels first
         return super().load(*sources)
 
@@ -159,7 +183,9 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
                     if name is not None
                 }
             )
-        return SkeletonTable.from_rows(rows, levels=self._levels)
+        return SkeletonTable.from_rows(
+            rows, levels=self._levels, timeline_id=self._timeline_id
+        )
 
     def _accept_source(
         self, path: Source, source_meta: dict[str, Any], payload: SkeletonTable
@@ -185,12 +211,15 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     def create_timeline(self, uid: str | None = None, **kwargs: Any) -> SegmentLine:
         """Build the skeleton of the table read.
 
-        Its root's ID is the table's ``timeline_id``, minted from the
-        loader's minter when the file was read: the ID every ID of the
-        skeleton and of its measure maps begins with, so no other is taken.
+        Its root's ID is the table's ``timeline_id``, fixed when the file
+        was read: the ``timeline_id`` given to :meth:`load`, else minted
+        from the loader's minter (its ``seed``, else the file's content).
+        Every ID of the skeleton and of its measure maps begins with it, so
+        no other is taken here.
 
         Args:
-            uid: Refused: the root's ID is the table's.
+            uid: Refused: the root's ID is given to
+                ``load(..., timeline_id=...)``.
             **kwargs: The keywords of :meth:`SkeletonTable.create_timeline
                 <timetoalign.timelines.skeleton.SkeletonTable.create_timeline>`
                 (``name``).
@@ -207,7 +236,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         if uid is not None:
             raise ValueError(
                 f"SkeletonTableLoader.create_timeline() takes no uid: the root's ID "
-                f"is the table's timeline_id, {table.timeline_id!r}"
+                f"is the table's timeline_id, {table.timeline_id!r}; give the ID to "
+                f"load(..., timeline_id=...)"
             )
         return table.create_timeline(**kwargs)
 

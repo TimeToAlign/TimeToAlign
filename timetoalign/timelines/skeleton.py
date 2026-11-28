@@ -211,10 +211,13 @@ item's is its value, the others' ``<prefix><label>`` or ``<prefix><n>``
 ``{"<name>_number": "inferred"}`` (``page_number``). Pieces are regions of
 the root named by their identifiers. The regions' and flow-control
 elements' IDs are minted, in that order, from a fresh ``IdMinter`` seeded
-by the root's ID, the finest level's name, the full rows and, when they are
-not the defaults, the levels: every build of a table gives the same IDs,
-whatever was built before it (:meth:`SkeletonTable.create_measure_maps`
-included), and tables of other content or root never share one.
+by the root's ID, the finest level's name and, when they are not the
+defaults, the levels: every build of a table gives the same IDs, whatever
+was built before it (:meth:`SkeletonTable.create_measure_maps` included),
+and tables of other roots never share one. A root ID minted from the
+table's content changes with every edit of the table, and every ID with it;
+a given root ID (``timeline_id``) keeps every ID of the skeleton while the
+table's structure stays (a respelled title renames no ID).
 
 Flow control lies on the root, written through
 :class:`~timetoalign.timelines.flow.measures.FlowControlDraft` (the D.C.,
@@ -2460,16 +2463,18 @@ class SkeletonTable:
     def _element_minter(self) -> IdMinter:
         """A fresh minter of the regions' and flow control's IDs.
 
-        Seeded by the root's ID, the finest level, the full rows and the
-        levels when they are not the defaults, so that every build of the
-        table mints the same IDs, whatever was built before it.
+        Seeded by the root's ID, the finest level and the levels when they
+        are not the defaults, so that every build of the table mints the
+        same IDs, whatever was built before it. The rows take no part: a
+        table edited under a given root ID (a respelled title) keeps its
+        IDs, and a root ID minted from the content already differs between
+        tables of other rows.
         """
         return IdMinter(
             seed_from(
                 "SkeletonTable",
                 self._timeline_id,
                 self.level,
-                [repr(dict(row)) for row in self._rows],
                 *self._levels.seed_parts(),
             )
         )

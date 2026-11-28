@@ -462,7 +462,26 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   loader builds has that ID, and its measure maps' rows begin with it. A
   `uid` given to `create_timeline` is refused (`SkeletonTableLoader.
   create_timeline() takes no uid: the root's ID is the table's timeline_id,
-  '<that ID>'`), so the skeleton and its maps can never disagree.
+  '<that ID>'; give the ID to load(..., timeline_id=...)`), so the skeleton
+  and its maps can never disagree.
+- **A given root ID survives an edit.** A minted root ID follows the file's
+  content, so a corrected title renames every ID of the skeleton and breaks
+  every citation of one; `load(path, timeline_id=…)` fixes it instead. The
+  proof is a pair of files that differ in one title only: a TSV of two
+  pages written to `tmp_path` (`page 1, acc 1, piece Chorale, mn 1, ts
+  2/4` / `mn 4, flow :|` / `acc 2, piece Hymn, mn 1, ts 3/4` / `page 2,
+  acc 1, mn 3`) and the same file with `Chorale` respelled `Choral`.
+  Without `timeline_id` the two give different root IDs (both `clt_…`):
+  the defect being fixed. Read with `timeline_id="book"`, each gives a
+  table whose `timeline_id` is `"book"`, a root `book` and the pages
+  `book_p1`, `book_p2`; the thirteen timeline IDs of each skeleton (root,
+  pages, accolades `book_p1_a1`, `book_p1_a2`, `book_p2_a1`, measures
+  `book_p1_a1_m1` … `book_p2_a1_m1`) are the same set, its two regions
+  (named `Chorale` or `Choral`, and `Hymn`) the same IDs in the same order,
+  so the respelled piece keeps its region's ID, and its two flow-control
+  elements (the repeat's jump and its section break) the same set of IDs.
+  The `uid` refusal names the given ID: `… timeline_id, 'book'; give the
+  ID to load(..., timeline_id=...)`.
 - **Warnings at the caller.** The implied-page warning of the Anhalt table
   is issued at the frame calling `load` (its `filename` is the test file),
   not inside the loader.

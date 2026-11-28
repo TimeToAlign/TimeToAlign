@@ -10,8 +10,8 @@ section "SkeletonTableLoader"), on the files of this folder.
 The levels part, page, accolade and measure are the table's defaults
 (`DEFAULT_LEVELS`); a table may declare its own (`levels=`). Every case of
 §1–§6 uses the defaults, and its values are the ones the table gave before
-levels could be declared: the full rows, `to_rows()`, the IDs, names,
-region and flow-control IDs and the minted root IDs are unchanged. Two
+levels could be declared: the full rows, `to_rows()`, the IDs, names
+and the minted root IDs are unchanged. Two
 corrections change a default table where it was wrong: a row the
 compressed form would leave empty writes `mn` (§6), and a finest counted
 column writing only `0` is not used (§7 (x)). The one
@@ -108,12 +108,14 @@ of piece 'A': the measure map states no next for it`. No other table of
 this folder warns there.
 
 IDs of regions and flow control are minted from a minter seeded by the
-root's ID and the full rows, fresh for each build: the same table builds
+root's ID (and the levels when they are not the defaults), not by the
+rows, fresh for each build: the same table builds
 the same region and element IDs whether `create_timeline()` runs first,
 after `create_measure_maps()` or twice (checked on the flow table above,
 `timeline_id="e"`, against a second table of the same rows built after
-`create_measure_maps()`). Two different tables built in separate processes
-therefore never share an ID: the two tables of one piece each (piece Z,
+`create_measure_maps()`). Two different tables whose root IDs are minted
+from their content, built in separate processes, therefore never share an
+ID: the two tables of one piece each (piece Z,
 p. 1, 2/4, `:|` at m. 9; piece Q, p. 40, 3/8, `:|` at m. 16) are built and
 written as manifests by two child interpreters, read back here and join one
 `AlignmentBundle` (slow: it starts interpreters).

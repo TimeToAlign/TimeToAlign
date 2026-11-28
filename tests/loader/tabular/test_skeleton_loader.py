@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from timetoalign.loader.tabular import SkeletonTableLoader
-from timetoalign.timelines import SegmentLine, SkeletonLevel, SkeletonTable
+from timetoalign.timelines import SegmentLine, SkeletonLevel, SkeletonTable, Timeline
 
 FILES = Path(__file__).parents[2] / "timelines" / "skeleton"
 ANHALT = FILES / "page_music.csv"
@@ -313,5 +313,98 @@ def test_the_loader_mints_from_its_source() -> None:
         first.create_timeline("anhalt")
     assert str(caught.value) == (
         "SkeletonTableLoader.create_timeline() takes no uid: the root's ID is the "
-        f"table's timeline_id, {first.create_table().timeline_id!r}"
+        f"table's timeline_id, {first.create_table().timeline_id!r}; give the ID "
+        "to load(..., timeline_id=...)"
+    )
+
+
+BOOK = (
+    "page\tacc\tpiece\tmn\tts\tflow\n"
+    "1\t1\tChorale\t1\t2/4\t\n"
+    "\t\t\t4\t\t:|\n"
+    "\t2\tHymn\t1\t3/4\t\n"
+    "2\t1\t\t3\t\t\n"
+)
+
+
+def timeline_ids(timeline: Timeline) -> list[str]:
+    ids = [timeline.id]
+    if isinstance(timeline, SegmentLine):
+        for _, _, child in timeline.iter_segments():
+            ids += timeline_ids(child)
+    return ids
+
+
+@pytest.fixture
+def book_files(tmp_path: Path) -> tuple[Path, Path]:
+    first, respelled = tmp_path / "book.tsv", tmp_path / "book_respelled.tsv"
+    first.write_text(BOOK, encoding="utf-8")
+    respelled.write_text(BOOK.replace("Chorale", "Choral"), encoding="utf-8")
+    return first, respelled
+
+
+def test_a_minted_root_id_follows_the_content(book_files: tuple[Path, Path]) -> None:
+    first, respelled = (
+        SkeletonTableLoader().load(path).create_table().timeline_id
+        for path in book_files
+    )
+
+    assert first.startswith("clt_") and respelled.startswith("clt_")
+    assert first != respelled
+
+
+def test_a_given_root_id_survives_a_respelled_title(
+    book_files: tuple[Path, Path],
+) -> None:
+    built = []
+    for path in book_files:
+        loader = SkeletonTableLoader().load(path, timeline_id="book")
+        table = loader.create_table()
+        root = loader.create_timeline()
+        assert table.timeline_id == root.id == "book"
+        assert [page.id for _, _, page in root.iter_segments()] == [
+            "book_p1",
+            "book_p2",
+        ]
+        built.append(root)
+    first, respelled = built
+
+    assert timeline_ids(first) == [
+        "book",
+        "book_p1",
+        "book_p1_a1",
+        "book_p1_a1_m1",
+        "book_p1_a1_m2",
+        "book_p1_a1_m3",
+        "book_p1_a1_m4",
+        "book_p1_a2",
+        "book_p1_a2_m1",
+        "book_p1_a2_m2",
+        "book_p2",
+        "book_p2_a1",
+        "book_p2_a1_m1",
+    ]
+    assert set(timeline_ids(respelled)) == set(timeline_ids(first))
+    assert [region.name for region in first.iter_regions()] == ["Chorale", "Hymn"]
+    assert [region.name for region in respelled.iter_regions()] == ["Choral", "Hymn"]
+    regions = [region.id for region in first.iter_regions()]
+    assert len(set(regions)) == 2
+    assert [region.id for region in respelled.iter_regions()] == regions
+    elements = {element.id for element in first.flow_control.elements}
+    assert sorted(element.rsplit("_", 1)[0] for element in elements) == [
+        "jump",
+        "section_break",
+    ]
+    assert {element.id for element in respelled.flow_control.elements} == elements
+
+
+def test_create_timeline_points_a_uid_to_load(book_files: tuple[Path, Path]) -> None:
+    loader = SkeletonTableLoader().load(book_files[0], timeline_id="book")
+
+    with pytest.raises(ValueError) as caught:
+        loader.create_timeline(uid="other")
+
+    assert str(caught.value) == (
+        "SkeletonTableLoader.create_timeline() takes no uid: the root's ID is the "
+        "table's timeline_id, 'book'; give the ID to load(..., timeline_id=...)"
     )

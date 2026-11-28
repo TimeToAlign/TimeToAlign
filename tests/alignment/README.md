@@ -897,7 +897,15 @@ does a timeline's. What would prove it wrong:
   another `timeline_id` or axis than its own, or missing after the package
   is read back; a written package the TimeToShare package check refuses;
 - a refusal by event type, or children, flow control or conversion maps
-  admitted on it, or an event growing its length (its map gives it).
+  admitted on it, or an event growing its length (its map gives it);
+- its events lost by a writer that writes events inline (`to_dict` /
+  `to_file` with `events=True`), or written twice, or read back as an
+  unknown key of its entry instead of as events;
+- a state that can be built but not written: one event ID held by the tree
+  and by the virtual timeline, or events ending past a length its rewritten
+  FlowMap gives;
+- a refusal that names a remedy the virtual timeline refuses
+  (`allow_expansion=True`).
 
 Each expected value below is worked out by hand from the stated lengths
 and anchors, then checked against the library once.
@@ -947,9 +955,17 @@ parse `parse_chords` (`ChordReader` 1), added through
 not have), `get_timestamp_for("chord_3")` the interval [32, 40), and the
 bundle's `get_matchstamp_for("chord_3")` reaches `recording` 1411200. The
 bundle's registry holds them under `timeline_id` `played`, `unit`
-`quarters`, `number_type` `fraction`. A Chord ending at 42 is refused (past
-the length 40), and `allow_expansion=True` is refused outright: the length
-is the one the FlowMap gives. `create_match_claims` from the position 16
+`quarters`, `number_type` `fraction`. A Chord [38, 42) is refused with the
+virtual timeline's own message, whole: `virtual timeline 'played' ends at 40
+quarters, the length its map gives: nothing on it can end at 42` (never the
+locked timeline's `Use allow_expansion=True`), and `allow_expansion=True` is
+refused outright: the length is the one the FlowMap gives. A synchronous
+pair of positions (`CHUNK_SENTINEL` on both sides) at 42 on `played` and 0
+on `recording` is refused by `create_match_claims`'s own check of a span on
+a locked timeline, whole message pinned; nothing is added on either side.
+A package whose registry row for `chord_3` is moved to start at 38 (ending
+at 46) is refused on reading with the virtual timeline's message (`… can
+end at 46`): the rows read are held within the length by the same check. `create_match_claims` from the position 16
 on `played` to the Onset `onset_16` of `recording` (at 705600) adds a
 Projection on `played` at 16, `projection_of` = (`recording`, `onset_16`):
 a Projection on a virtual timeline is an event like any other.
@@ -993,7 +1009,81 @@ The float fixture goes through the package too: its rows are
 `floating_measures` / `float`, start 1.0, duration 2.5, the check passes.
 
 A copy of the score (`_copy_tree`) and a deep copy of the bundle hold
-copies of the virtual timeline's events, on new objects.
+copies of the virtual timeline's events, on new objects: the same IDs,
+types, starts and durations (`_events`) and the same raw `chord` per ID.
+
+### Inline events (`TestInlineEvents`)
+
+A timeline object holds its events inline with `events=True`; a virtual
+timeline's entry in `virtual_timelines` is treated exactly so. The fixture:
+`score` holds the Note `s1` [0, 1); `played` holds the chords of the table
+above, without parse or locator (inline rows carry neither). Each writer
+family, written with `events=True` and read back by its own reader:
+
+| writer | read by |
+|---|---|
+| `score.to_dict` | `Timeline.from_dict` |
+| `score.to_file` | `Timeline.from_file` |
+| `TimelineGroup([score, recording]).to_dict` | `TimelineGroup.from_dict` |
+| `TimelineGroup([score, recording]).to_file` | `TimelineGroup.from_file` |
+| `bundle.to_dict` | `AlignmentBundle.from_dict` |
+| `bundle.to_file` | `AlignmentBundle.from_file` |
+
+The inline writers' `played` entry holds `events` in the row form of a
+timeline object's, exactly
+`{id, name: null, temporal_type: interval, event_type: Chord, start, end,
+duration, chord}` with `[n, d]` numbers (`chord_1` [0, 1], [16, 1], [16, 1],
+`I`; `chord_2` [16, 1], [32, 1], [16, 1], `I`; `chord_3` [32, 1], [40, 1],
+[8, 1], `V7`), and the manifest passes `timetoshare.validate`. The bundle's
+file writes its events into its registry once, never inline: its entry
+has no `events`. Read back, the member of `played` holds the three chords
+with the same IDs, types, starts and durations (`_events`, exact
+Fractions), the same raw `chord` per ID and, row for row, the same parse
+as the member written (the library's parse of events made in code, parser
+`timetoalign`); `s1` is back on `score`. Written again without events, the
+entry holds no `events` key: they were read as events, not kept as an
+unknown key. A file read keeps its form: `Timeline.from_file` and
+`TimelineGroup.from_file` write the same text back with no argument.
+
+### Event IDs across the tree and its virtual timelines (`TestEventIds`)
+
+A package holds an event ID once, so an ID is unique among a root
+timeline, its descendants and its virtual timelines, whose events are
+families of their own; the refusal comes where the ID is added, so the
+state cannot be built at all. With `score` holding `s1` and `played`
+holding `chord_1`:
+
+- `played.add_events` of a Chord `s1`: `Event id 's1' is already held by
+  an event of timeline 'score', so it cannot join virtual timeline
+  'played': event ids are unique among a root timeline, its descendants
+  and its virtual timelines`; `played` keeps its one event;
+- `score.add_events` of a Note `chord_1`: `… held by an event of virtual
+  timeline 'played', so it cannot join timeline 'score': …`; `score` keeps
+  `s1` only;
+- `score.add_child` of a child holding `chord_1`: `… cannot join timeline
+  'child': …`; `score` has no child;
+- a manifest whose `played` entry holds an event `s1` (written by
+  `score.to_dict(events=True)`, the ID changed): `Timeline.from_dict`
+  refuses it with the first message.
+
+### The length a rewritten FlowMap gives (`TestLengthFollowsItsFlowMap`)
+
+`score`: 12 quarters, the Jump `repeat` at 8 `{repeat_count: 1}`;
+`create_flow_maps_from_flow_control()` writes `default` (A A B, A [0, 8),
+B [8, 12)), the virtual timeline `played` applies it (length 20), and
+holds the Chords `early` [0, 4) and `late` [16, 20).
+
+- **Growth followed.** A Jump at 12 `{repeat_count: 1}` makes `default`
+  A A B A A B; after the call `played` has the length 40, which is
+  `default.resolve(score).length`, and still holds `early` and `late`
+  at [0, 4) and [16, 20).
+- **A shrink below its events refused.** The repeat rejected by an
+  editor and a JumpTarget added at 4 make the sections [0, 4) and
+  [4, 12), so `default` would give 12: the call raises `virtual timeline
+  'played' cannot take the length 12 quarters its map gives: its event
+  'late' ends at 20 quarters` before it changes anything: Regions,
+  FlowMaps, virtual timelines and the manifest written are equal before
+  and after, and `played` keeps its length 20 and both events.
 
 ### What still holds
 

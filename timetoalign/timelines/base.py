@@ -23,6 +23,8 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Iterator, Literal
 
+import pyarrow as pa
+import pyarrow.compute as pc
 from typing_extensions import Self
 
 from timetoalign.core import (
@@ -291,6 +293,11 @@ class Timeline(
     # The manifest this timeline was read from as a whole, written back
     # around it; None for a timeline not read from a manifest.
     _manifest: Manifest | None = None
+
+    # What holds this timeline's events as its own where that is not the
+    # timeline itself: the member of a virtual timeline, whose hidden axis
+    # this timeline is. It answers for their length and their IDs.
+    _events_holder: Timeline | None = None
 
     @classmethod
     def _from_dict_initial_length(
@@ -1360,6 +1367,57 @@ class Timeline(
                 if virtual_id in self._virtual_members
             ),
         ]
+
+    def _family_event_ids(self) -> pa.Table:
+        """Return the event IDs of this root's tree and of each virtual
+        timeline it holds, with the timeline holding each (columns ``id``
+        and ``timeline_id``): every event its families hold
+        (:meth:`_family_registries`)."""
+        return EventRegistry.concat(*self._family_registries()).table.select(
+            ["id", "timeline_id"]
+        )
+
+    def _refuse_family_event_ids(
+        self, timeline_id: str, ids: pa.Array | pa.ChunkedArray
+    ) -> None:
+        """Refuse event IDs joining *timeline_id* that another family of this
+        root holds.
+
+        Event IDs are unique among a root timeline, its descendants and its
+        virtual timelines, whose events are families of their own: a package
+        holds each ID once. Each family refuses the IDs it holds itself; this
+        refuses those held across them, on whichever side they join.
+
+        Args:
+            timeline_id: The timeline of this root's tree, or the virtual
+                timeline of this root, the IDs join.
+            ids: The IDs joining it, not yet held by its own family.
+
+        Raises:
+            ValueError: Naming the first ID held, its holder and
+                *timeline_id*; nothing is added then.
+        """
+        if not self._virtual_members:
+            return
+        held = self._family_event_ids()
+        hits = held.filter(pc.is_in(held.column("id"), value_set=ids))
+        if not hits.num_rows:
+            return
+        event_id = str(hits.column("id")[0].as_py())
+        holder = str(hits.column("timeline_id")[0].as_py())
+
+        def named(held_by: str) -> str:
+            kind = (
+                "virtual timeline" if held_by in self._virtual_members else "timeline"
+            )
+            return f"{kind} {quote_id(held_by)}"
+
+        raise ValueError(
+            f"Event id {quote_id(event_id)} is already held by an event of "
+            f"{named(holder)}, so it cannot join {named(timeline_id)}: event ids "
+            "are unique among a root timeline, its descendants and its virtual "
+            "timelines"
+        )
 
     def _statement_holders(self) -> list[Any]:
         """Return everything holding statements in this timeline's manifest.

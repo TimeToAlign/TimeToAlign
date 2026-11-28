@@ -976,8 +976,10 @@ class VirtualTimeline(_IdentifiedElement):
         """Restore a virtual timeline from its object in ``virtual_timelines``.
 
         IDs are bare. ``length`` is a bare value read as ``number_type``
-        decides; ``through`` and ``name`` may be left out. Keys the library
-        does not know are kept and written back.
+        decides; ``through`` and ``name`` may be left out. ``events`` holds
+        the rows of the events on the virtual timeline, which its member
+        holds: the manifest's reader puts them there. Every other key the
+        library does not know is kept and written back.
 
         Args:
             data: The virtual timeline object.
@@ -1005,7 +1007,7 @@ class VirtualTimeline(_IdentifiedElement):
             name=read_name(data, what),
             id=virtual_id,
         )
-        virtual._keep_unknown_keys(data)
+        virtual._keep_unknown_keys(data, (*cls._dict_keys, "events"))
         return virtual
 
     def _complete(self) -> None:

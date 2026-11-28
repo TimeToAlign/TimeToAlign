@@ -12,6 +12,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+import timetoshare
 from timetoshare.tables import (
     CHUNK_SENTINEL,
     MATCH_CLAIM_SCHEMA,
@@ -21,6 +22,7 @@ from timetoshare.tables import (
 
 from timetoalign.alignment import AlignmentBundle, MatchClaimField, Package
 from timetoalign.core import Coordinate, Duration, Interval, TimeUnit
+from timetoalign.core.enums import FlowConvention
 from timetoalign.maps import FloatingMeasureMap
 from timetoalign.storage import Parse
 from timetoalign.timelines import (
@@ -28,8 +30,11 @@ from timetoalign.timelines import (
     ContinuousPhysicalTimeline,
     DiscretePhysicalTimeline,
     MeasureMap,
+    Timeline,
+    TimelineGroup,
 )
 from timetoalign.timelines.flow import VirtualMember
+from timetoalign.timelines.flowcontrol import Jump, JumpDestination, JumpTarget
 
 Q = TimeUnit.quarters
 SAMPLES = TimeUnit.samples
@@ -179,6 +184,12 @@ def _events(timeline: Any) -> list[tuple[str, str, Coordinate, Duration | None]]
         )
         for index in range(table.num_rows)
     ]
+
+
+def _chords(timeline: Any) -> dict[str, Any]:
+    """The raw ``chord`` field of each event of *timeline*, by ID."""
+    table = timeline.get_events().table
+    return dict(zip(table.column("id").to_pylist(), table.column("chord").to_pylist()))
 
 
 def _stamps(bundle: AlignmentBundle) -> list[tuple[dict[str, Any], dict[str, Any]]]:
@@ -387,8 +398,12 @@ class TestEvents:
         _score, bundle = _performance()
         played = bundle.get_timeline("played")
         late = [{"id": "late", "event_type": "Chord", "start": 38, "duration": 4}]
-        with pytest.raises(ValueError, match="exceeds timeline length 40"):
+        with pytest.raises(ValueError) as raised:
             played.add_events(late)
+        assert str(raised.value) == (
+            "virtual timeline 'played' ends at 40 quarters, the length its map "
+            "gives: nothing on it can end at 42"
+        )
         with pytest.raises(ValueError) as raised:
             played.add_events(late, allow_expansion=True)
         assert str(raised.value) == (
@@ -398,18 +413,55 @@ class TestEvents:
         assert played.n_events == 0
         assert played.length == q(40)
 
+    def test_a_chunk_side_past_the_length_is_refused(self) -> None:
+        _score, bundle = _performance()
+        with pytest.raises(ValueError) as raised:
+            bundle.create_match_claims(
+                [({"start": 42}, "played", {"start": 0}, "recording")]
+            )
+        assert str(raised.value) == (
+            "Pair 0: the side on timeline 'played' reaches 42 quarters, past the "
+            "end of timeline 'played' at 40 quarters. The timeline is locked: its "
+            "length is fixed, as a loader fixes a length its source states, and a "
+            "MatchClaim never lengthens it. Correct the span; or, if the source is "
+            "known to be longer than the timeline states, make the timeline with "
+            "the source's length."
+        )
+        assert bundle.get_timeline("played").n_events == 0
+        assert bundle.get_timeline("recording").n_events == 0
+        assert len(bundle.match_claim_table.package_table) == 0
+
+    def test_rows_read_past_the_length_are_refused(self, tmp_path: Path) -> None:
+        _score, bundle = _performance()
+        _add_chords(bundle)
+        path = bundle.to_file(tmp_path / "performance.tts.yaml", events=True)
+        registry = pq.read_table(tmp_path / "registry.parquet")
+        rows = registry.to_pylist()
+        for row in rows:
+            if row["id"] == "chord_3":
+                row["start"] = _pair(Fraction(38))
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=registry.schema),
+            tmp_path / "registry.parquet",
+        )
+        with pytest.raises(ValueError) as raised:
+            AlignmentBundle.from_file(path)
+        assert str(raised.value) == (
+            "virtual timeline 'played' ends at 40 quarters, the length its map "
+            "gives: nothing on it can end at 46"
+        )
+
     def test_copies_hold_copies_of_the_events(self) -> None:
         score, bundle = _performance()
         _add_chords(bundle)
+        held = bundle.get_timeline("played")
         copied = score._copy_tree()
         member = copied.get_virtual_timeline("played").as_member(copied)
-        assert member is not bundle.get_timeline("played")
-        assert [row[0] for row in _events(member)] == ["chord_1", "chord_2", "chord_3"]
         deep = copy.deepcopy(bundle)
-        assert deep.get_timeline("played") is not bundle.get_timeline("played")
-        assert _events(deep.get_timeline("played")) == _events(
-            bundle.get_timeline("played")
-        )
+        for copy_of in (member, deep.get_timeline("played")):
+            assert copy_of is not held
+            assert _events(copy_of) == _events(held)
+            assert _chords(copy_of) == {"chord_1": "I", "chord_2": "I", "chord_3": "V7"}
 
     def test_the_events_live_as_long_as_the_root(self) -> None:
         score, bundle = _performance()
@@ -670,6 +722,297 @@ class TestRefusals:
             played.length = q(48)  # type: ignore[misc]
         with pytest.raises(AttributeError, match="not on its member"):
             played.name = "renamed"
+
+
+# endregion
+
+
+# region Inline events
+
+
+def _inline() -> tuple[ContinuousLogicalTimeline, AlignmentBundle]:
+    """The performance with the Note ``s1`` on the score and the chords on
+    ``played``, without parse or locator."""
+    score, bundle = _performance()
+    score.add_events([{"id": "s1", "event_type": "Note", "start": 0, "duration": 1}])
+    bundle.get_timeline("played").add_events(
+        [
+            {
+                "id": event_id,
+                "event_type": "Chord",
+                "start": start,
+                "duration": duration,
+                "chord": chord,
+            }
+            for event_id, start, duration, chord, _locator in CHORDS
+        ]
+    )
+    return score, bundle
+
+
+def _member_of(read: Any) -> VirtualMember:
+    """The member of ``played`` in what a reader returned."""
+    if isinstance(read, AlignmentBundle):
+        member = read.get_timeline("played")
+        assert isinstance(member, VirtualMember)
+        return member
+    root = read if isinstance(read, Timeline) else read.get_timeline("score")
+    return root.get_virtual_timeline("played").as_member(root)
+
+
+def _score_of(read: Any) -> Timeline:
+    return read if isinstance(read, Timeline) else read.get_timeline("score")
+
+
+def _group(score: Timeline, bundle: AlignmentBundle) -> TimelineGroup:
+    return TimelineGroup(id="g", timelines=[score, bundle.get_timeline("recording")])
+
+
+#: Each writer family with ``events=True``: (write, read, writes a file).
+WRITERS = {
+    "Timeline.to_dict": (
+        lambda score, bundle, path: score.to_dict(events=True),
+        Timeline.from_dict,
+        False,
+    ),
+    "Timeline.to_file": (
+        lambda score, bundle, path: score.to_file(path, events=True),
+        Timeline.from_file,
+        True,
+    ),
+    "TimelineGroup.to_dict": (
+        lambda score, bundle, path: _group(score, bundle).to_dict(events=True),
+        TimelineGroup.from_dict,
+        False,
+    ),
+    "TimelineGroup.to_file": (
+        lambda score, bundle, path: _group(score, bundle).to_file(path, events=True),
+        TimelineGroup.from_file,
+        True,
+    ),
+    "AlignmentBundle.to_dict": (
+        lambda score, bundle, path: bundle.to_dict(events=True),
+        AlignmentBundle.from_dict,
+        False,
+    ),
+    "AlignmentBundle.to_file": (
+        lambda score, bundle, path: bundle.to_file(path, events=True),
+        AlignmentBundle.from_file,
+        True,
+    ),
+}
+
+#: The chords as a ``virtual_timelines`` entry holds them.
+INLINE_ROWS = [
+    {
+        "id": event_id,
+        "name": None,
+        "temporal_type": "interval",
+        "event_type": "Chord",
+        "start": [start.numerator, start.denominator],
+        "end": [(start + duration).numerator, (start + duration).denominator],
+        "duration": [duration.numerator, duration.denominator],
+        "chord": chord,
+    }
+    for event_id, start, duration, chord, _locator in CHORDS
+]
+
+
+class TestInlineEvents:
+    """A virtual timeline's entry holds its events as a timeline object does."""
+
+    @pytest.mark.parametrize("writer", list(WRITERS))
+    def test_written_and_read_back(self, tmp_path: Path, writer: str) -> None:
+        write, read_back, to_file = WRITERS[writer]
+        score, bundle = _inline()
+        held = bundle.get_timeline("played")
+        expected = _events(held)
+        parses = held.registry.table.select(["id", "parse_id"]).to_pylist()
+        path = tmp_path / "performance.tts.yaml"
+
+        written = write(score, bundle, path)
+        data = (
+            timetoshare.loads(path.read_text(encoding="utf-8")) if to_file else written
+        )
+        timetoshare.validate(data)
+        (entry,) = data["virtual_timelines"]
+        if writer == "AlignmentBundle.to_file":
+            # The bundle's file writes its events once, into its registry.
+            assert "events" not in entry
+        else:
+            assert entry["events"] == INLINE_ROWS
+
+        read = read_back(path if to_file else data)
+        member = _member_of(read)
+        assert _events(member) == expected
+        assert _chords(member) == {"chord_1": "I", "chord_2": "I", "chord_3": "V7"}
+        assert member.registry.table.select(["id", "parse_id"]).to_pylist() == parses
+        assert [parse.parser for parse in member.registry.parses] == ["timetoalign"]
+        assert [row[0] for row in _events(_score_of(read))] == ["s1"]
+        # Read as events, not kept as an unknown key of the entry.
+        (again,) = read.to_dict()["virtual_timelines"]
+        assert "events" not in again
+
+    @pytest.mark.parametrize("writer", ["Timeline.to_file", "TimelineGroup.to_file"])
+    def test_a_file_read_keeps_its_events(self, tmp_path: Path, writer: str) -> None:
+        write, read_back, _ = WRITERS[writer]
+        score, bundle = _inline()
+        path = write(score, bundle, tmp_path / "first.tts.yaml")
+        again = read_back(path).to_file(tmp_path / "again.tts.yaml")
+        assert again.read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
+
+
+# endregion
+
+
+# region Event IDs
+
+
+def _held_by_both() -> tuple[ContinuousLogicalTimeline, AlignmentBundle]:
+    """``score`` holding ``s1``, ``played`` holding ``chord_1``."""
+    score, bundle = _performance()
+    score.add_events([{"id": "s1", "event_type": "Note", "start": 0, "duration": 1}])
+    bundle.get_timeline("played").add_events(
+        [{"id": "chord_1", "event_type": "Chord", "start": 0, "duration": 16}]
+    )
+    return score, bundle
+
+
+def _shared(event_id: str, holder: str, joining: str) -> str:
+    return (
+        f"Event id '{event_id}' is already held by an event of {holder}, so it "
+        f"cannot join {joining}: event ids are unique among a root timeline, its "
+        "descendants and its virtual timelines"
+    )
+
+
+class TestEventIds:
+    """One event ID is held once among the tree and its virtual timelines."""
+
+    def test_an_id_of_the_tree_is_refused_on_the_virtual_timeline(self) -> None:
+        _score, bundle = _held_by_both()
+        played = bundle.get_timeline("played")
+        with pytest.raises(ValueError) as raised:
+            played.add_events(
+                [{"id": "s1", "event_type": "Chord", "start": 16, "duration": 16}]
+            )
+        assert str(raised.value) == _shared(
+            "s1", "timeline 'score'", "virtual timeline 'played'"
+        )
+        assert [row[0] for row in _events(played)] == ["chord_1"]
+
+    def test_an_id_of_the_virtual_timeline_is_refused_on_the_tree(self) -> None:
+        score, _bundle = _held_by_both()
+        with pytest.raises(ValueError) as raised:
+            score.add_events(
+                [{"id": "chord_1", "event_type": "Note", "start": 2, "duration": 1}]
+            )
+        assert str(raised.value) == _shared(
+            "chord_1", "virtual timeline 'played'", "timeline 'score'"
+        )
+        assert [row[0] for row in _events(score)] == ["s1"]
+
+    def test_nor_may_a_child_bring_one(self) -> None:
+        score, _bundle = _held_by_both()
+        child = ContinuousLogicalTimeline(length=4, uid="child")
+        child.add_events(
+            [{"id": "chord_1", "event_type": "Note", "start": 0, "duration": 1}]
+        )
+        with pytest.raises(ValueError) as raised:
+            score.add_child(child, offset=0)
+        assert str(raised.value) == _shared(
+            "chord_1", "virtual timeline 'played'", "timeline 'child'"
+        )
+        assert score.n_children == 0
+        assert child._parent is None
+
+    def test_nor_may_a_manifest(self) -> None:
+        score, _bundle = _held_by_both()
+        data = score.to_dict(events=True)
+        data["virtual_timelines"][0]["events"][0]["id"] = "s1"
+        with pytest.raises(ValueError) as raised:
+            Timeline.from_dict(data)
+        assert str(raised.value) == _shared(
+            "s1", "timeline 'score'", "virtual timeline 'played'"
+        )
+
+
+# endregion
+
+
+# region The length a rewritten FlowMap gives
+
+
+EDITOR = "https://example.org/people/editor"
+
+
+def _repeated() -> tuple[ContinuousLogicalTimeline, VirtualMember, str]:
+    """``|: 8 :| 12`` with ``default`` (A A B) written and ``played``
+    applying it (length 20), holding ``early`` [0, 4) and ``late`` [16, 20)."""
+    score = ContinuousLogicalTimeline(length=12, uid="score")
+    score.flow_control.add(Jump(q(8), [JumpDestination(repeat_count=1)], id="repeat"))
+    written = score.create_flow_maps_from_flow_control()
+    assert written is not None
+    (default,) = [
+        flow_map.id
+        for flow_map in written.flow_maps
+        if flow_map.convention is FlowConvention.default
+    ]
+    score.create_virtual_timeline(default, id="played")
+    played = score.get_virtual_timeline("played").as_member(score)
+    played.add_events(
+        [
+            {"id": "early", "event_type": "Chord", "start": 0, "duration": 4},
+            {"id": "late", "event_type": "Chord", "start": 16, "duration": 4},
+        ]
+    )
+    assert played.length == q(20)
+    return score, played, default
+
+
+EARLY_AND_LATE = [
+    ("early", "Chord", q(0), Duration(Fraction(4), Q)),
+    ("late", "Chord", q(16), Duration(Fraction(4), Q)),
+]
+
+
+def _state(timeline: Timeline) -> tuple[Any, ...]:
+    """Everything the call may change."""
+    return (
+        dict(timeline._regions),
+        dict(timeline._flow_maps),
+        dict(timeline._virtual_timelines),
+        timeline.to_dict(minimal=False),
+    )
+
+
+class TestLengthFollowsItsFlowMap:
+    """A virtual timeline takes the length its rewritten FlowMap gives."""
+
+    def test_a_growth_is_followed(self) -> None:
+        score, played, default = _repeated()
+        score.flow_control.add(
+            Jump(q(12), [JumpDestination(repeat_count=1)], id="again")
+        )
+        score.create_flow_maps_from_flow_control()
+        assert played.length == q(40)
+        assert score.get_flow_map(default).resolve(score).length == q(40)
+        assert _events(played) == EARLY_AND_LATE
+
+    def test_a_shrink_below_its_events_is_refused(self) -> None:
+        score, played, _default = _repeated()
+        score.flow_control.with_belief("repeat", EDITOR, "false", date="2026-11-25")
+        score.flow_control.add(JumpTarget(q(4), id="sign"))
+        before = _state(score)
+        with pytest.raises(ValueError) as raised:
+            score.create_flow_maps_from_flow_control(actor=EDITOR, date="2026-11-26")
+        assert str(raised.value) == (
+            "virtual timeline 'played' cannot take the length 12 quarters its map "
+            "gives: its event 'late' ends at 20 quarters"
+        )
+        assert _state(score) == before
+        assert played.length == q(20)
+        assert _events(played) == EARLY_AND_LATE
 
 
 # endregion

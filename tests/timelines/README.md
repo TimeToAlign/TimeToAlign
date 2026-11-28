@@ -5447,7 +5447,10 @@ chunks come to equal `default`'s. In `|: 8 :| 12` the repeat is rejected
 and a section break added at 8: the sections are the same two (no actor
 needed), every flow is (1, 2), and `single` and `printed` are
 still held under their IDs, with those chunks, because a virtual timeline may apply them;
-`played` states 12.
+`played` states 12. A virtual timeline holding an event that would end past
+the length its rewritten FlowMap gives is refused before anything changes,
+and one that grows keeps its events (`../alignment/README.md`, *The length
+a rewritten FlowMap gives*).
 
 **FlowMaps of another origin stand untouched beside the computed ones.**
 Three cases: the FlowMap by hand above; a FlowMap stating `inferred` under

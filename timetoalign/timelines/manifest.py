@@ -1680,7 +1680,10 @@ class Manifest(_OpenObject):
         Each FlowMap joins the root timeline it names and each virtual
         timeline the root of the tree it comes from
         (:func:`~timetoalign.timelines.flow.flowmap.place_on_roots`), so that
-        a timeline carries them wherever it goes.
+        a timeline carries them wherever it goes; the ``events`` of a
+        virtual timeline's entry go to its member, as a timeline object's
+        go to its timeline
+        (:func:`~timetoalign.timelines.flow.virtual.place_virtual_events`).
         Groups are left as JSON for the class reading them.
         ``graphical.order`` is split by its keys: a group's display order
         goes to the content, a timeline's band order to the envelope. The
@@ -1706,9 +1709,12 @@ class Manifest(_OpenObject):
                 library alone: a negative child offset, a region ending
                 before it starts, a measure map or conversion map the library
                 cannot read (see the element readers), virtual timelines
-                naming one another in a circle.
+                naming one another in a circle, an event of a virtual
+                timeline's entry ending past its length or holding an ID an
+                event of its root's tree holds.
         """
         from .flow.flowmap import FlowMap, VirtualTimeline, place_on_roots
+        from .flow.virtual import place_virtual_events
 
         timetoshare.validate(data)
         bare = timetoshare.with_bare_ids(data)
@@ -1750,6 +1756,7 @@ class Manifest(_OpenObject):
             ],
             timelines,
         )
+        place_virtual_events(data.get("virtual_timelines", []), timelines)
         holders.extend(
             (element_id, description)
             for root in roots
@@ -1856,7 +1863,8 @@ class Manifest(_OpenObject):
             order: Every group's member order, keyed by group id.
             minimal: Write the minimal form (the default): every key at its
                 default value left out. With False, the complete form.
-            events: Write each timeline's event rows.
+            events: Write each timeline's event rows, and each virtual
+                timeline's in its ``virtual_timelines`` entry.
             external_references: Write each timeline's external reference
                 table.
             table_prefixes: The prefixes a table written beside the manifest
@@ -1882,6 +1890,8 @@ class Manifest(_OpenObject):
                 'timestamp_1' is beyond the length [10, 1] of its timeline
                 'clt_1'``).
         """
+        from .flow.virtual import virtual_event_rows
+
         trees = [
             timeline
             for root in roots
@@ -1949,6 +1959,16 @@ class Manifest(_OpenObject):
                     element.to_dict(minimal=False)
                     for element in sorted(elements, key=lambda element: element.id)
                 ]
+        if events:
+            # A virtual timeline holds its events as a timeline does: in
+            # its entry, in the row form of a timeline object's.
+            roots_of = {
+                virtual_id: timeline
+                for timeline in trees
+                for virtual_id in timeline._virtual_timelines
+            }
+            for entry in fields.get("virtual_timelines", []):
+                entry["events"] = virtual_event_rows(roots_of[entry["id"]], entry["id"])
         fields.update(copy.deepcopy(self.statement_state))
         fields = _leave_out_unwritten(
             fields,
@@ -2324,7 +2344,8 @@ class FileForm(timetoshare.FileForm):
         The form, the styling and the serialization are the ones
         ``timetoshare.file_form`` reads off *text*; ``events`` and
         ``external_references`` are each written when a timeline object of
-        the manifest, at any depth, holds the key; ``events`` also where
+        the manifest, at any depth, holds the key, ``events`` also when a
+        virtual timeline's entry holds it, and where
         *events* says the registry read with the manifest held events of a
         kind other than Projection and Box, so a bundle read with them
         writes them again.
@@ -2334,7 +2355,11 @@ class FileForm(timetoshare.FileForm):
             data: The manifest *text* holds.
             events: Whether the tables read with it held such events.
         """
-        keys = {key for timeline in _timeline_objects(data) for key in timeline}
+        keys = {
+            key
+            for holder in (*_timeline_objects(data), *_virtual_entries(data))
+            for key in holder
+        }
         return cls(
             **asdict(timetoshare.file_form(text)),
             events="events" in keys or events,
@@ -2359,6 +2384,13 @@ def _validated_by_the_file() -> Iterator[None]:
         yield
     finally:
         _VALIDATED_BY_THE_FILE.reset(token)
+
+
+def _virtual_entries(data: Any) -> Iterator[dict[str, Any]]:
+    """Yield every entry of a manifest's ``virtual_timelines``."""
+    for entry in data.get("virtual_timelines") or ():
+        if isinstance(entry, dict):
+            yield entry
 
 
 def _timeline_objects(data: Any) -> Iterator[dict[str, Any]]:

@@ -59,6 +59,7 @@ from timetoalign.core.retrieval import (
     TableFormat,
 )
 from timetoalign.timelines import TimelineGroup
+from timetoalign.timelines.flow import VirtualMember
 from timetoalign.timelines.groups import (
     _groups_by_timeline,
     _IdScope,
@@ -1974,11 +1975,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     def _event_owners(self, key: str) -> list[str]:
         """Return the IDs of the timelines owning an event key: the
         registered timelines, then the virtual timelines of their trees,
-        each the root of a family of its own (:meth:`_known_timelines`)."""
+        each holding a family of its own (:meth:`_known_timelines`)."""
         return [
             timeline_id
             for timeline_id, timeline in self._known_timelines().items()
-            if (timeline_id in self.timelines or timeline._family_root() is timeline)
+            if (timeline_id in self.timelines or isinstance(timeline, VirtualMember))
             and timeline.get_event(key) is not None
         ]
 

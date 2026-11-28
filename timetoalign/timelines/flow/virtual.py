@@ -42,14 +42,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from timetoalign.core import Coordinate, IdCoordinate
 from timetoalign.core.enums import NumberType, TimeUnit
+from timetoalign.core.fields import _filled
 from timetoalign.core.ids import quote_id
+from timetoalign.core.time import compare_number_column, struct_to_coordinate
+from timetoalign.core.timestamp import _format_coordinate_value
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
-    from timetoalign.core import Event, Projection
+    from timetoalign.core import CoordinateValue, Event, Projection
     from timetoalign.storage import Parse
 
     from ..base import Timeline
@@ -84,7 +90,12 @@ class VirtualMember(_MemberBase):
     group's timestamps reach it, a group's table has its column, a
     MatchClaim may name it, a package's registry holds its events under
     its ID. It holds no children, no flow control and no conversion maps of
-    its own, and its length is the one its map gives: nothing extends it.
+    its own, and its length is the one its map gives: nothing extends it,
+    and a map giving it a length shorter than its events is refused. Event
+    IDs are unique among the tree it comes from and every virtual timeline
+    of that tree's root. Written with ``events=True``, its events are the
+    ``events`` of its ``virtual_timelines`` entry, in the row form of a
+    timeline object's.
 
     The member's manifest tree is the tree its virtual timeline comes from,
     which holds its ID: a group or bundle admitting the member admits that
@@ -121,7 +132,6 @@ class VirtualMember(_MemberBase):
             "_children",
             "_conversion_maps",
             "_convert_coordinate_to_self",
-            "_ensure_capacity",
             "_events",
             "_find_descendant",
             "_get_available_units",
@@ -132,6 +142,7 @@ class VirtualMember(_MemberBase):
             "_get_unit_maps",
             "_holds_position",
             "_iter_descendants",
+            "_refuse_boxes_off_their_shapes",
             "_registry",
             "_require_length",
             "domain",
@@ -302,8 +313,10 @@ class VirtualMember(_MemberBase):
         length the virtual timeline's map gives.
 
         Raises:
-            ValueError: If *allow_expansion* is given, or a row ends past
-                the length, or as :meth:`Timeline.add_events
+            ValueError: If *allow_expansion* is given, a row ends past the
+                length (:meth:`_ensure_capacity`), an ID is held by an event
+                of the tree the virtual timeline comes from or of another of
+                its root's virtual timelines, or as :meth:`Timeline.add_events
                 <timetoalign.timelines.Timeline.add_events>` refuses a row;
                 nothing is added then.
         """
@@ -329,6 +342,103 @@ class VirtualMember(_MemberBase):
         """
         self._refuse_expansion(allow_expansion)
         return self._axis().add_projections(projections, seed=seed, parses=parses)
+
+    def _ensure_capacity(
+        self,
+        required_end: CoordinateValue | Coordinate,
+        allow_expansion: bool = False,
+    ) -> None:
+        """Refuse anything ending past the length the virtual timeline's map gives.
+
+        The one check of an end on the virtual axis, whatever brings it:
+        events added (:meth:`add_events`, :meth:`add_projections`), a
+        ``CHUNK_SENTINEL`` side of :meth:`AlignmentBundle.create_match_claims
+        <timetoalign.alignment.AlignmentBundle.create_match_claims>`, rows
+        read from a package's registry or a manifest's ``virtual_timelines``
+        entry. The length never grows; *allow_expansion* changes nothing.
+
+        Raises:
+            ValueError: If *required_end* lies past the length.
+        """
+        required = (
+            required_end.value if isinstance(required_end, Coordinate) else required_end
+        )
+        length = self.length
+        if required > length.value:
+            raise ValueError(
+                f"virtual timeline {quote_id(self._virtual_id)} ends at {length}, "
+                "the length its map gives: nothing on it can end at "
+                f"{_format_coordinate_value(required)}"
+            )
+
+    def _refuse_length(self, length: Coordinate) -> None:
+        """Refuse *length* for the virtual timeline where an event the member
+        holds ends past it.
+
+        Each end is compared exactly on an exact axis (an instant's end is
+        its start).
+
+        Raises:
+            ValueError: Naming the virtual timeline, *length*, and the first
+                event of the member ending past it with its end.
+        """
+        axis = self._axis_timeline
+        if axis is None:
+            return
+        table = axis._events.table
+        if not table.num_rows:
+            return
+        number_type = self.number_type
+        start = table.column("start").combine_chunks()
+        end = table.column("end").combine_chunks()
+        ends = pc.if_else(end.is_valid(), end, start)
+        past = _filled(
+            pc.invert(
+                compare_number_column(ends, length.value, "less_equal", number_type)
+            ),
+            pa.scalar(False),
+        )
+        if not pc.any(past).as_py():
+            return
+        at = pc.index(past, True).as_py()
+        event_id = table.column("id")[at].as_py()
+        event_end = Coordinate(
+            struct_to_coordinate(ends[at].as_py(), number_type),
+            self.unit,
+            number_type=number_type,
+        )
+        raise ValueError(
+            f"virtual timeline {quote_id(self._virtual_id)} cannot take the "
+            f"length {length} its map gives: its event {quote_id(event_id)} "
+            f"ends at {event_end}"
+        )
+
+    def _add_rows_read(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Add the event rows of the virtual timeline's manifest entry.
+
+        Read as a timeline reads the rows of its timeline object
+        (:meth:`Timeline._event_rows_from_json
+        <timetoalign.timelines.Timeline._event_rows_from_json>`), each held
+        within the length (:meth:`_ensure_capacity`), their IDs unique
+        among the root's families (:meth:`Timeline._refuse_family_event_ids
+        <timetoalign.timelines.Timeline._refuse_family_event_ids>`).
+
+        Raises:
+            ValueError: As a timeline object's rows are refused, or a row
+                ends past the length, or its ID is held by another family
+                of the root; nothing is added then.
+        """
+        if not rows:
+            return
+        axis = self._axis()
+        read = axis._event_rows_from_json([dict(row) for row in rows])
+        self._root._refuse_family_event_ids(
+            self._virtual_id,
+            pa.array([row.get("id") for row in read], pa.string()),
+        )
+        added = axis._add_stated_events(read)
+        if added is not None:
+            axis._fit_length(added)
 
     def _refuse_expansion(self, allow_expansion: bool) -> None:
         """Refuse growing the axis: its length is the one its map gives."""
@@ -395,8 +505,11 @@ class VirtualMember(_MemberBase):
         """The axis the member answers on: a locked timeline holding its events.
 
         Built in the member's unit and number type, with its ID and length,
-        when first asked for; it is the root of its events' family. Its
-        length follows the virtual timeline's.
+        when first asked for; it is the root of its events' family, and the
+        member holds its events (its ``_events_holder``), answering for
+        their length and IDs. Its length follows the virtual timeline's: a
+        rewritten FlowMap giving a length shorter than the events is refused
+        before it changes anything (:meth:`_refuse_length`).
 
         Raises:
             ValueError: If the virtual timeline's length changed to end before
@@ -418,16 +531,47 @@ class VirtualMember(_MemberBase):
                 uid=self._virtual_id,
                 locked=True,
             )
+            axis._events_holder = self
             self._axis_timeline = axis
         elif axis.length != virtual.length:
-            extent = axis._events.coordinate_range()
-            if extent is not None and extent[1] > virtual.length.value:
-                raise ValueError(
-                    f"virtual timeline {quote_id(self._virtual_id)} has the length "
-                    f"{virtual.length}, and an event it holds ends at {extent[1]}"
-                )
+            self._refuse_length(virtual.length)
             axis._set_length(virtual.length)
         return axis
+
+
+def virtual_event_rows(root: Timeline, virtual_id: str) -> list[dict[str, Any]]:
+    """Return the event rows of a virtual timeline of *root* as its manifest
+    entry holds them with ``events=True``.
+
+    The row form of a timeline object's ``events``
+    (:meth:`Timeline._event_rows_to_json
+    <timetoalign.timelines.Timeline._event_rows_to_json>`), written by the
+    same code; none where the virtual timeline was never given a member.
+    """
+    member = root._virtual_members.get(virtual_id)
+    return [] if member is None else member._axis()._event_rows_to_json()
+
+
+def place_virtual_events(
+    entries: Sequence[Mapping[str, Any]], timelines: Mapping[str, Timeline]
+) -> None:
+    """Put the ``events`` of a manifest's virtual timeline entries on their members.
+
+    Args:
+        entries: The manifest's ``virtual_timelines`` entries, IDs bare.
+        timelines: Every timeline of the manifest, by ID; the roots hold
+            the virtual timelines already.
+
+    Raises:
+        ValueError: As :meth:`VirtualMember._add_rows_read` refuses rows.
+    """
+    rows = {entry["id"]: entry["events"] for entry in entries if "events" in entry}
+    if not rows:
+        return
+    for timeline in timelines.values():
+        for virtual_id in timeline._virtual_timelines:
+            if virtual_id in rows:
+                VirtualMember.of(virtual_id, timeline)._add_rows_read(rows[virtual_id])
 
 
 def _member_named(timelines: dict[str, Timeline], member_id: str) -> Timeline:

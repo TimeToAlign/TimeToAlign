@@ -432,8 +432,14 @@ class EventsMixin(_Host):
         Raises:
             ValueError: If expansion is needed but not permitted, the content
                 would pass where its parent ends a segment of unknown length,
-                or the parent cannot contain the new end.
+                or the parent cannot contain the new end. The hidden axis of a
+                virtual timeline refuses as its member does (its holder of
+                events), with the member's own message.
         """
+        holder = self._events_holder
+        if holder is not None:
+            holder._ensure_capacity(required_end, allow_expansion)
+            return
         required = (
             required_end.value if isinstance(required_end, Coordinate) else required_end
         )
@@ -961,8 +967,12 @@ class EventsMixin(_Host):
                     [holders.take(hits), pa.array([self._id] * len(hits), pa.string())]
                 ),
             )
-        # Event IDs are unique across the timeline's family.
+        # Event IDs are unique across the timeline's family, and across the
+        # families of its root's manifest tree: the tree's and its virtual
+        # timelines' (a virtual timeline's axis answers through its member).
         self._registry._family.refuse_held_ids(self._id, ids)
+        holder = self._events_holder or self._timeline
+        holder._tree_root()._refuse_family_event_ids(self._id, ids)
         return rows
 
     def _resolve_row_coordinates(self, row: dict[str, Any]) -> dict[str, Any]:

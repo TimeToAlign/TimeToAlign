@@ -62,6 +62,7 @@ class TimelineHost(Protocol):
     _unit: TimeUnit
     _number_type: NumberType
     _parent: Timeline | None
+    _events_holder: Timeline | None
     _length: Coordinate | None
     _locked: bool
     _meta: dict[str, Any]

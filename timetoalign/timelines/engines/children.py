@@ -674,6 +674,11 @@ class ChildrenMixin(_Host):
         family = self._registry._family
         joining = child._registry._family
         family.refuse_joining(joining)
+        # Nor may the child's events take an ID a virtual timeline of this
+        # root holds.
+        joining_ids = joining.held_ids()
+        if joining_ids is not None:
+            self._timeline._tree_root()._refuse_family_event_ids(child.id, joining_ids)
         # The child's Segment row, named by the child's ID, is an event of
         # this timeline: its ID is refused here too, where either family
         # holds it.

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import timetoshare
 from timetoshare import DEFAULT_BELIEFS, BeliefState
 
-from timetoalign.core import CoordinateSpec, Gap
+from timetoalign.core import Coordinate, CoordinateSpec, Gap, Interval
 from timetoalign.core.enums import FlowConvention
 from timetoalign.core.ids import IdMinter, minting_from, quote_id, timeline_id_prefix
 from timetoalign.core.provenance import Provenance
@@ -664,7 +664,7 @@ class SegmentsMixin(_Host):
           and list the new sections; one written before for ``single`` or
           ``printed`` stays, also where its chunks have come to equal
           ``default``'s; a virtual timeline applying one takes its new
-          length.
+          length, which must hold the events it holds.
 
         Args:
             believer: The actor whose beliefs decide which flow-control
@@ -689,8 +689,9 @@ class SegmentsMixin(_Host):
         Raises:
             ValueError: If the flow control cannot be played; an atomic
                 section the timeline holds is none any more and no *actor* is
-                given to reject it; or the date is invalid. Nothing has
-                changed then.
+                given to reject it; the date is invalid; or a virtual timeline
+                applying a computed FlowMap holds an event ending past the
+                length the FlowMap is written with. Nothing has changed then.
             UnknownLengthError: If the length is unknown.
 
         Examples:
@@ -732,7 +733,7 @@ class SegmentsMixin(_Host):
             True
         """
         from ..flow.engine import FlowFinding, atomic_sections, play
-        from ..flow.flowmap import ComputedFlows, FlowMap
+        from ..flow.flowmap import ComputedFlows, FlowMap, ResolvedFlowMap
 
         owner = self._timeline
         while owner._parent is not None:
@@ -791,6 +792,46 @@ class SegmentsMixin(_Host):
             if actor is not None
         ]
 
+        # The computed FlowMaps of this timeline's flow control are those of
+        # its root listing Regions of this timeline.
+        computed = {
+            flow_map.convention: flow_map
+            for flow_map in owner._flow_maps.values()
+            if flow_map.is_computed
+            and all(
+                isinstance(chunk, str) and chunk in self._regions
+                for chunk in flow_map.chunks
+            )
+        }
+        # A virtual timeline applying one of them to the root takes the
+        # length the FlowMap is written with: its sections one after the
+        # other, in the order played. Refused before anything changes where
+        # an event the virtual timeline holds would end past it.
+        lengths: dict[str, Coordinate] = {}
+        for convention, order in orders.items():
+            if convention in computed:
+                played_order = ResolvedFlowMap.from_stretches(
+                    owner._id,
+                    (
+                        Interval(start=sections[index].start, end=sections[index].end)
+                        for index in order
+                    ),
+                    unit=owner._unit,
+                    number_type=owner._number_type,
+                )
+                lengths[computed[convention].id] = played_order.length
+        following = {
+            virtual_id: lengths[virtual.map]
+            for virtual_id, virtual in owner._virtual_timelines.items()
+            if virtual.map in lengths
+            and virtual.timeline == owner._id
+            and virtual.through is None
+        }
+        for virtual_id, virtual_length in following.items():
+            member = owner._virtual_members.get(virtual_id)
+            if member is not None:
+                member._refuse_length(virtual_length)
+
         for region in rejected:
             self._regions[region.id] = region
         inferred = Provenance(method="inferred")
@@ -819,17 +860,6 @@ class SegmentsMixin(_Host):
                 self._regions[region.id] = region
             regions.append(region)
 
-        # The computed FlowMaps of this timeline's flow control are those of
-        # its root listing Regions of this timeline.
-        computed = {
-            flow_map.convention: flow_map
-            for flow_map in owner._flow_maps.values()
-            if flow_map.is_computed
-            and all(
-                isinstance(chunk, str) and chunk in self._regions
-                for chunk in flow_map.chunks
-            )
-        }
         listed = list(owner._flow_maps)
         written: list[FlowMap] = []
         for convention, order in orders.items():
@@ -869,22 +899,15 @@ class SegmentsMixin(_Host):
                     )
                 )
             )
-        rewritten = {flow_map.id: flow_map for flow_map in written}
         # A FlowMap written again keeps its place among the timeline's.
         owner._flow_maps = {
             flow_map_id: owner._flow_maps[flow_map_id]
             for flow_map_id in dict.fromkeys([*listed, *owner._flow_maps])
         }
-        for virtual_id, virtual in list(owner._virtual_timelines.items()):
-            if (
-                virtual.map in rewritten
-                and virtual.timeline == owner._id
-                and virtual.through is None
-            ):
-                owner._virtual_timelines[virtual_id] = replace(
-                    virtual,
-                    length=rewritten[virtual.map].resolve(owner).length,
-                )
+        for virtual_id, virtual_length in following.items():
+            owner._virtual_timelines[virtual_id] = replace(
+                owner._virtual_timelines[virtual_id], length=virtual_length
+            )
         return ComputedFlows(tuple(regions), tuple(written), findings)
 
     def create_flow_map_from_measure_order(

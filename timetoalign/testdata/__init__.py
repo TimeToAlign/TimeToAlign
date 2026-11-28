@@ -128,6 +128,7 @@ BASE_URL = (
 REGISTRY = {
     "audio.tar.gz": "sha256:fe2d402828579e48124e9c9cbec2579c7945f336002061b0c471ab27e06bbf92",
     "audiolabs_omr.tar.gz": "sha256:92560e241a592572af28aa04a2f7286d92613df98946201c20f449d65563c591",
+    "audiveris.tar.gz": "sha256:6a1144670de3a3409fbfb2752155e4b6679c91ef564c0d1c64435699233931c7",
     "fixtures.tar.gz": "sha256:30e57a44c6ccd505e5722791c4d242dedb01401ee1bbbe0e7d896f6d32c656fc",
     "hendrix.tar.gz": "sha256:0f8c18413451912df932fbeb7e8f9b5eb2c85c22920e11201af36ffa9e38021e",
     "ieee1599.tar.gz": "sha256:bd36de84560cf29bdf79abf72e14b79d2b00425ebeb4d488cf8ab68101de9e36",

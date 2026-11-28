@@ -9,6 +9,8 @@ images and of the two modules they share:
   of an MEI facsimile;
 - `IIIFManifestLoader` (`test_iiif_loader.py`): the canvases of a IIIF
   manifest, along a time path that is given;
+- `AudiverisLayoutLoader` (`test_audiveris.py`): sheets, systems and stacks
+  of an Audiveris book, the one reader here that reads a corpus specimen;
 - time paths (`test_paths.py`) and the builder of pages and volumes
   (`test_pages.py`), in "Time paths and pages".
 
@@ -606,6 +608,59 @@ told from the structure where `@context` names none. What proves it:
 
 Annotations and the bodies of a canvas are not read: a canvas is what it
 states (`width`, `height`, `duration`), as for every manifest.
+
+## `AudiverisLayoutLoader`
+
+**Source:** the specimen `IMSLP226462.omr` (`ensure_data("audiveris")`), the
+Audiveris book of an IMSLP scan of Chaminade's Sérénade op. 29: sheets 3 to
+7 recognised (4, 5, 5, 5, 5 systems; 20, 20, 22, 22, 27 stacks), sheets 1, 2
+and 8 not. The numbers below are read from `sheet#N/sheet#N.xml` by hand.
+
+**What the numbers are, by hand.**
+
+- **A system's x extent** is the least and greatest x over its staves and its
+  stacks. Sheet 3, system 1: staves 803–2867 and 805–2866, stacks from 801
+  (stack 1's `left`) to 2868 (stack 5's `right`): 801 to 2868, length 2067.
+  System 2: staves 587–2872 and 589–2874, first stack `left` 585: 585 to
+  2874, 2289. Systems 3 and 4: 586–2870 (2284), 587–2876 (2289). Sheet 3:
+  8929, its accolades at 0, 2067, 4356, 6640. The other sheets (system
+  extents summed): 11405, 11401, 11391, 11404; the volume 54530, its pages at
+  0, 8929, 20334, 31735, 43126.
+- **A corner's y** is the pixel row of the staff line at the corner's x. The
+  top line of sheet 3's staff 1 has points (2480, 792.9), (2609, 792.5) …
+  (2867, 791.4); the bottom line of staff 2 (2479.6, 1148.6), (2608.4,
+  1147.1) … (2866, 1146.3), and both start at (803, 799.4) and (805, 1154.3).
+  Stack 5 (x 2502 to 2868): top left 792.9 − 0.4 · 22/129 = 792.83 → 792; top
+  right, past the last point, 791.4 → 791; bottom right 1146.3 → 1146; bottom
+  left 1148.6 − 1.5 · 22.4/128.8 = 1148.34 → 1148. The quadrilateral is
+  (2502, 792) (2868, 791) (2868, 1146) (2502, 1148), on system 1's accolade
+  start 1701 (2502 − 801), duration 366. System 1's own area, from x 801
+  (left of both lines' first points): (801, 799) (2868, 791) (2868, 1146)
+  (801, 1154).
+- **The time path** of sheet 3 is its four systems, one horizontal piece
+  each, at the middle of the area's y extent: system 1 spans y 791 to 1154,
+  so (x0 801, x1 2868, y 1945/2, tolerance 363/2).
+
+**What proves the loader right.**
+
+1. **The tree mirrors the path**: `create_timeline()` is a locked segment
+   line of length 54530 of the five sheets named `"3"` … `"7"` at the
+   offsets above, each a locked segment line of its accolades named by
+   their system ids, at the offsets above for sheet 3; `create_timelines()`
+   gives the same five pages as roots; `create_paths()` is keyed 3 to 7.
+   Unrecognised sheets give no timeline, and loading logs one warning naming
+   them.
+2. **Who states what**: an accolade states its area in `meta["box"]` and the
+   sheet's image `sheet#3/BINARY.png` in `meta["image"]`; a page states only
+   `meta["image"]`.
+3. **Every shape is the source's, and the Boxes keep the image-space
+   invariant**: stack 5 of sheet 3 is the quadrilateral above, and the
+   helper of `test_dmos_loader.py` checks `start = x_min − o(T)` over every Box of the
+   volume. Stacks are counted per sheet (20, 20, 22, 22, 27, 111 in all),
+   named `m1` … `m111` by `box_ids="m{n}"`.
+4. **One measure, two loaders**: the Boxes' locators, in book order, are the
+   locators of `AudiverisLoader`'s 111 measure rows (`sheet:<N> system:<S>
+   key:<stack id>`), so a stack's area and its measure can be joined.
 
 ## Time paths and pages
 

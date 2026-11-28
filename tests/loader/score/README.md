@@ -18,6 +18,7 @@ loaded by `Ms3Loader` is authoritative whenever loaders are compared.
 | `test_ms3_facets.py` | `Ms3Loader`'s companion discovery in both corpus layouts and its reading of empty note cells, and its refusal of a measure without a count or a length (see "MS3 facet discovery", "MS3 empty note cells" and "MS3 measures without a count or a length" below). |
 | `test_verovio_loader.py` | `VerovioLoader` on MEI fixtures and specimens: exact onsets, kept ids, measures as structure, ties, grace notes, repeats, movements, the physical timeline, music21 parity, Verovio's expansion against the played flow control (see below). |
 | `test_verovio_ids.py` | `VerovioLoader`'s minted timeline ids when the root's id is given (see "Ids of a given root" below). |
+| `test_audiveris.py` | `AudiverisLoader` on an Audiveris book: measures laid out by nominal lengths, onsets, spelled pitches, the book's own MusicXML export as oracle, and small books written by the tests (see "AudiverisLoader" below). |
 
 ## Parsing matrix
 
@@ -1145,6 +1146,91 @@ Without `verovio` the lazy export raises `ImportError` naming `timetoalign[verov
 older than 4.4 (no exact timemap positions) raises `ImportError` naming the version. A float
 `qstamp` that is not the nearest double to the exact position makes the cross-check raise.
 `create_timeline()` and `create_physical_timeline()` before `load()` raise `ValueError`.
+
+## AudiverisLoader
+
+`AudiverisLoader` reads an Audiveris book (`.omr`, a ZIP of `book.xml` and one
+`sheet#N/sheet#N.xml` per scanned page). Two sources:
+
+- **The specimen** (`ensure_data("audiveris")`): `IMSLP226462.omr`, Audiveris 5.11.0 on an
+  IMSLP scan of Chaminade's Sérénade op. 29, eight sheets of which 3–7 are recognised, and
+  `IMSLP226462.xml`, the MusicXML file Audiveris exported from the same book.
+- **Small books** written by the tests into `tmp_path`, each holding exactly the inters a rule
+  needs, so that every rule of the spelling and of the time layout is met in isolation.
+
+### What proves the reading right
+
+1. **The measures are the stacks, laid out by their nominal lengths.** The book has 111 stacks:
+   sheets 3–7 hold 4, 5, 5, 5, 5 systems and 20, 20, 22, 22, 27 stacks (counted in the sheet
+   files by hand). `mc` runs 1…111, `mn` is Audiveris's measure id: page-based stack id plus the
+   `delta-measure-id` of the pages before (sheet 4's first stack is `"21"`, sheet 7's last
+   `"111"`), the numbers its MusicXML export prints. Every measure is 3/4 (`time-pair` 3/4 on sheet
+   3), so measure `mc` starts at `3 (mc − 1)` quarters and lasts 3, `nominal_length` and
+   `actual_length` both 3.0: a reading that took Audiveris's recognised `duration` would shift
+   every measure after mc 4 (`duration` 1 whole note). The recognised lengths stay in
+   `recognized_length` (stack `duration` × 4): 21 stacks differ from 3 quarters, listed in the
+   test by `mc` with their exact length (mc 4: 4, mc 17: 10/3, mc 39: 13/6, …, mc 111: 1), found by
+   reading every stack's `duration` attribute. The timeline built from the store is 333 quarters
+   long and locked.
+2. **Onsets are the slots' time offsets, kept as stated.** A note's `mc_onset` is the
+   `time-offset` (whole notes) of the slot where its chord's voice says `BEGIN`, × 4. In mc 5 the
+   treble F♯4 is at slot 1 (offset 0) and A4 at slot 3 (1/4): quarterbeats 12 and 13; in mc 6 G4,
+   A4, B4 at 0, 1/8, 1/4: 15, 31/2, 16 (read from stacks 5 and 6 of sheet 3, system 1). An onset at
+   or beyond the nominal length is not moved: mc 4 (recognised as 4 quarters) has F♯3 at
+   `mc_onset` 3 and A3 at 7/2, quarterbeats 12 and 25/2, past the measure's end at 12. Notes have
+   no duration (`temporal_type` `instant`): Audiveris persists none (`CONTINUE` entries only
+   bound it).
+3. **One row per placed notehead.** The book has 1203 heads; 10 belong to head chords that start
+   in no voice of their measure (sheet 6, system 1, stack 2: chords 7187, 7255, 7264, 7268; sheet
+   7, system 5, stack 23: 10374, 10375, 10436, 10442, 10446, 10450), which Audiveris gives no
+   onset and does not export. The store holds 1193 notes; the ten chords are named in the
+   metadata (`unplaced_chords`) and in one warning.
+4. **The book's own export agrees, measure by measure.** `IMSLP226462.xml` read with
+   `PartituraLoader` gives, for every one of the 111 measures, the same multiset of
+   (`mc_onset`, MIDI pitch) as the store, 1193 notes on both sides. This is the oracle for
+   pitches and onsets; it is independent of the loader's spelling code (Audiveris spelled the
+   export itself). There is no known difference: the one met while building the loader (mc 69,
+   three G4 against G♯4) came from a head holding two candidate accidentals, a sharp (grade
+   0.857) and a natural (0.324); Audiveris takes the first `alter-head` relation in the file, and
+   so does the loader. `quarterbeats` are deliberately not compared: the export lays measures out
+   by their recognised lengths.
+5. **Raw properties are the book's.** The A4 of mc 5 is head 2131 of sheet 3, system 1:
+   `locator` `sheet:3 system:1 key:2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
+   `BoundingBox` x 2642, y 831, width 27, height 24 in pixels, `voice` 1, `staff` 1, `chord_id`
+   `6938` (copied from the sheet file). A measure row keeps `sheet`, `system`, `left`, `right`:
+   mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504. The metadata names the unrecognised
+   sheets `[1, 2, 8]` (`invalid="true"` in `book.xml`), and loading logs one warning naming them.
+
+### The rules, each in a small book
+
+The spelling follows Audiveris (`AbstractNoteInter.getStep`/`getOctave`,
+`HeadInter.getAlteration`, `ClefInter`, `KeyInter.getAlterFor` in its sources). A system of two
+staves (treble with a 2-sharp key and a 3/4 time signature, bass without key) and two stacks,
+then a second system without clefs or keys:
+
+- **Clef and position.** Position 0 under the G clef is B4, −4 F5, 7 B3; under the F clef
+  (`pitch` −2) position 0 is D3.
+- **Key.** F5 under two sharps is F♯5; B is not altered by them.
+- **Accidentals carry within the measure, per staff, step and octave.** B4 with a flat is B♭4;
+  a later B4 of the measure without accidental is B♭4; B3 in the same measure is B3; B4 in the
+  next measure is B4 again.
+- **The first accidental wins.** A head named by two `alter-head` relations (flat first, sharp
+  second) is flat.
+- **A tie carries the alteration into the next measure**, and only to the tied head: the B4 a tie
+  from the flat B4 ends at is B♭4, a later B4 of that measure is B4.
+- **Neither clef nor key crosses a system.** In the second system, position 0 is B4 on both
+  staves (Audiveris's default treble clef, no key): the bass clef of the first system is not
+  carried.
+- **Time.** The first stack states `duration` 1 (whole note): its `recognized_length` is 4, its
+  nominal length 3, and a slot at time offset 3/4 gives `mc_onset` 3, kept. A book without any
+  time signature takes the nominal length from the stack's `expected`; a stack with neither is
+  refused naming sheet, system and stack.
+- **An unplaced chord** (a head chord in no voice) gives no row and one warning naming it.
+
+**Refusals**, each message asserted whole: a file that is no ZIP archive; a book whose recognised
+sheet has no `sheet#N.xml`; a head chord containing an inter that is no head; a voice naming a
+slot its stack does not hold; a part with fewer measures than its system has stacks; a second
+source (one loader reads one book).
 
 ## Running the tests
 

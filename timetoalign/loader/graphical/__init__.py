@@ -30,6 +30,10 @@ from images and PDFs. The key components are:
 - **DmosLoader**: Read the pages, systems and measures of a DMOS JSON file as page
   timelines made of their systems' accolades, with the measures as Box events.
 
+- **AudiverisLayoutLoader**: Read the sheets, systems and measures of an Audiveris
+  book as page timelines made of their systems' accolades, with the measures as Box
+  events.
+
 - **MeiFacsimileLoader**: Read the surfaces and zones of an MEI facsimile as pages
   made of accolades, the zones as Box events of their accolade, and the ``@facs``
   links to them.
@@ -56,6 +60,9 @@ Examples:
 """
 
 from __future__ import annotations
+
+# Audiveris page layout
+from .audiveris import AudiverisLayoutLoader
 
 # DMOS page layout
 from .dmos import DmosLoader
@@ -112,5 +119,6 @@ __all__ = [
     "IIIFCanvasInfo",
     "ScoreWarpLoader",
     "DmosLoader",
+    "AudiverisLayoutLoader",
     "MeiFacsimileLoader",
 ]

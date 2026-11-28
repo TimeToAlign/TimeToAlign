@@ -27,7 +27,7 @@ from timetoalign.timelines.flowcontrol import (
     JumpTarget,
 )
 
-ensure_data("score", "target_flows", "vienna_1x22", "midi", "supra")
+ensure_data("score", "target_flows", "vienna_1x22", "midi", "supra", "audiveris")
 SCORE_DIR = ensure_data("score")
 FLOW_CONTROL_DIR = SCORE_DIR / "flow_control"
 VIENNA_DIR = ensure_data("vienna_1x22")

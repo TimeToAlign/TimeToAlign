@@ -8,7 +8,7 @@ Loader Taxonomy:
 
     **Loader** - Returns EventStore (events only):
         - ScoreLoader subclasses: Music21Loader, PartituraLoader, Ms3Loader,
-          VerovioLoader
+          VerovioLoader, AudiverisLoader
         - MidiLoader subclasses: ScoreMidiLoader, PerformanceMidiLoader
         - TabularLoader subclasses: CsvLoader, TsvLoader
 
@@ -19,6 +19,7 @@ Loader Taxonomy:
     **Readers of areas on page images** - Return timelines holding Box events
     (in ``timetoalign.loader.graphical``):
         - DmosLoader: DMOS page layout -> pages, systems, measures
+        - AudiverisLayoutLoader: Audiveris page layout -> sheets, systems, measures
         - MeiFacsimileLoader: MEI facsimile -> surfaces, zones, ``@facs`` links
 
     **AlignmentLoader** - Returns AlignmentStore (events + C-maps):

@@ -4,4 +4,4 @@ from __future__ import annotations
 
 from timetoalign.testdata import ensure_data
 
-ensure_data("supra", "fixtures")
+ensure_data("supra", "fixtures", "audiveris")

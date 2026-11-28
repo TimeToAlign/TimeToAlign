@@ -1,8 +1,8 @@
 """Score loading module for TimeToAlign!
 
 This package provides loaders for symbolic music scores.  The core classes
-(:class:`ScoreStore`, :class:`ScoreEventType`, :class:`MeasureMapLoader`) are
-always available.  Individual loader backends are guarded behind optional
+(:class:`ScoreStore`, :class:`ScoreEventType`, :class:`MeasureMapLoader`,
+:class:`AudiverisLoader`) are always available.  Individual loader backends are guarded behind optional
 dependencies:
 
 * :class:`PartituraLoader` — requires the ``partitura`` extra
@@ -18,11 +18,13 @@ from __future__ import annotations
 
 from timetoalign.loader._optional import import_optional, resolve_optional
 
+from .audiveris import AudiverisLoader
 from .events import ScoreEventType
 from .measuremap import MeasureMapLoader
 from .store import ScoreStore
 
 __all__ = [
+    "AudiverisLoader",
     "MeasureMapLoader",
     "ScoreStore",
     "ScoreEventType",

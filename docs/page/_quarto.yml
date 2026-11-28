@@ -74,6 +74,8 @@ website:
               href: howto/how01_thoresen_annotation_transfer.ipynb
             - text: "How to Represent Areas of Page Images as Boxes"
               href: howto/how01_graphical_boxes.ipynb
+            - text: "How to Read an Audiveris Book"
+              href: howto/how01_audiveris_books.ipynb
             - text: "How to Build Beat Grids"
               href: howto/how01_beat_grids.ipynb
             - text: "How to Encode and Play Flow Control"

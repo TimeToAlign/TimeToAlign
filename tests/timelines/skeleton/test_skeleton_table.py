@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from timetoalign.core import MeasureConstituent
-from timetoalign.timelines import SkeletonTable
+from timetoalign.timelines import SectionBreak, SkeletonTable
 
 HERE = Path(__file__).parent
 SAMPLE = HERE / "skeleton_sample.tsv"
@@ -212,7 +212,7 @@ def test_a_full_row_holds_every_key() -> None:
         "page": "85",
         "page_inferred": False,
         "acc": 0,
-        "piece": "5",
+        "piece": None,
         "mn": None,
         "label": None,
         "volta": None,
@@ -222,6 +222,22 @@ def test_a_full_row_holds_every_key() -> None:
         "flow": (),
     }
     assert len(table) == len(rows) == 183
+
+
+def test_a_piece_ends_at_its_last_measure() -> None:
+    rows = quietly(sample_rows()).expand()
+
+    assert [(row["page"], row["acc"]) for row in rows if row["piece"] is None] == [
+        *[(str(page), 0) for page in range(85, 89)],
+        ("89", 1),
+        ("89", 2),
+        *[(str(page), 0) for page in range(90, 94)],
+        *[(str(page), 0) for page in range(95, 99)],
+        ("99", 1),
+        ("99", 2),
+        ("99", 3),
+    ]
+    assert all(row["mn"] is not None for row in rows if row["piece"] is not None)
 
 
 def test_the_sample_compresses_to_its_canonical_rows() -> None:
@@ -391,6 +407,45 @@ def test_pieces_run_to_the_next() -> None:
         {"page": "4", "acc": 1},
         {"acc": 2},
     ]
+    assert [
+        (region.name, region.start.value, region.end.value)
+        for region in table.create_timeline().iter_regions()
+    ] == [("A", 0, Fraction(1, 2)), ("B", Fraction(1, 2), 2), ("C", 2, 4)]
+
+
+PIECES_AND_EMPTY_PAGES = [
+    {"page": "1", "acc": "1", "piece": "A", "mn": "1", "ts": "4/4"},
+    {"page": "2", "acc": "0"},
+    {"page": "3", "acc": "1", "mn": "2"},
+    {"page": "4", "acc": "0"},
+    {"page": "5", "acc": "1", "piece": "B", "mn": "1"},
+    {"page": "6", "acc": "0"},
+]
+
+
+def test_pages_after_a_piece_s_last_measure_belong_to_none() -> None:
+    table = SkeletonTable.from_rows(PIECES_AND_EMPTY_PAGES, timeline_id="g")
+    root = table.create_timeline()
+
+    assert [row["piece"] for row in table.expand()] == ["A", "A", "A", None, "B", None]
+    assert table.to_rows() == [
+        {"page": "1", "acc": 1, "piece": "A", "mn": 1, "ts": "4/4"},
+        {"page": "2", "acc": 0},
+        {"page": "3", "acc": 1, "mn": 2},
+        {"page": "4", "acc": 0},
+        {"page": "5", "acc": 1, "piece": "B", "mn": 1, "ts": "4/4"},
+        {"page": "6", "acc": 0},
+    ]
+    assert root.length is not None and root.length.value == 6
+    assert [
+        (region.name, region.start.value, region.end.value)
+        for region in root.iter_regions()
+    ] == [("A", 0, 3), ("B", 4, 5)]
+    assert [
+        element.coordinate.value
+        for element in root.flow_control.elements
+        if isinstance(element, SectionBreak)
+    ] == [4]
 
 
 def test_roman_pages_restart_with_a_part() -> None:
@@ -666,6 +721,7 @@ TABLES = {
     "roman": lambda: ROMAN,
     "flow": lambda: FLOW,
     "part_after_an_empty_accolade": lambda: PART_AFTER_AN_EMPTY_ACCOLADE,
+    "pieces_and_empty_pages": lambda: PIECES_AND_EMPTY_PAGES,
 }
 
 
@@ -682,6 +738,19 @@ def test_to_rows_is_a_fixpoint_and_expands_back(name: str) -> None:
     assert again == table
     assert again.to_rows() == rows
     assert expanded == table.expand()
+
+
+@pytest.mark.parametrize("name", list(TABLES))
+def test_every_table_comes_back_from_its_timeline(name: str) -> None:
+    table = quietly(TABLES[name]())
+    root = table.create_timeline()
+    timed = any(row.get("ts") is not None for row in table.expand())
+
+    back = SkeletonTable.from_timeline(
+        root, table.create_measure_maps() if timed else None
+    )
+
+    assert back == table
 
 
 # endregion

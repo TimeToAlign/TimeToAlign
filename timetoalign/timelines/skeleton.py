@@ -118,8 +118,13 @@ reading order nor keyed is refused, naming the first row out of order.
    finest level; above it, it is an item without items below, and a
    ``UserWarning`` names it.
 5. A piece runs from the item naming it to the item before the next one
-   naming a piece, or to the end. Items before the first piece belong to
-   none.
+   naming a piece, or to the end. With a measure level, a piece holding a
+   measure ends at its last measure: the items after it up to the next
+   piece's first item (pages without accolades, accolades without
+   measures) belong to none, so that no piece covers pages without its
+   music, and the compressed form, which writes ``piece`` only where a
+   piece begins, states them as a person writes them. Items before the
+   first piece belong to none.
 6. Endings: the first measure of a later ending gives the last measure of
    the ending before it an implicit ``:|``. Measures of one piece sharing
    one number and one ``volta``, one right after the other, are the parts
@@ -215,7 +220,8 @@ An inferred unit carries ``meta`` ``{"<name>_number": "inferred"}``
 ``skeleton`` is the list of the names of the levels the table uses,
 outermost first (``["part", "page", "accolade", "measure"]``, ``["page",
 "accolade"]`` for a table of accolades without parts); no other timeline
-carries it. Pieces are regions of the root named by their identifiers.
+carries it. Pieces are regions of the root named by their identifiers,
+each from its first item's start to its last item's end (rule 5).
 The regions' and flow-control elements' IDs are minted, in that order,
 from a fresh ``IdMinter`` seeded by the root's ID, the finest level's name
 and, when they are not the defaults, the levels: every build of a table gives the same IDs, whatever
@@ -1585,9 +1591,25 @@ def _expand(
         expander.add(cell)
     items = expander.items
     if levels.measure is not None:
+        _end_pieces_at_measures(items)
         _label_measures(items)
         _canonical_flow(items)
     return levels, items
+
+
+def _end_pieces_at_measures(items: Sequence[dict[str, Any]]) -> None:
+    """End every piece holding a measure at its last measure, in place (rule 5).
+
+    The items after a piece's last measure up to the next piece's first item
+    hold no measure, and belong to no piece.
+    """
+    last: dict[str, int] = {}
+    for index, item in enumerate(items):
+        if item["piece"] is not None and item["mn"] is not None:
+            last[item["piece"]] = index
+    for index, item in enumerate(items):
+        if item["piece"] in last and index > last[item["piece"]]:
+            item["piece"] = None
 
 
 # endregion
@@ -2491,15 +2513,17 @@ class SkeletonTable:
         )
 
     def _piece_spans(self, layout: _Layout) -> list[tuple[str, Fraction, Fraction]]:
+        """Each piece's span: from its first item's start to its last item's end."""
         spans: list[tuple[str, Fraction, Fraction]] = []
-        previous: str | None = None
         for index, row in enumerate(self._rows):
-            if row["piece"] is not None and row["piece"] != previous:
-                start = layout.starts[index]
-                if spans:
-                    spans[-1] = (spans[-1][0], spans[-1][1], start)
-                spans.append((row["piece"], start, layout.length))
-                previous = row["piece"]
+            piece = row["piece"]
+            if piece is None:
+                continue
+            end = layout.starts[index] + layout.lengths[index]
+            if spans and spans[-1][0] == piece:
+                spans[-1] = (piece, spans[-1][1], end)
+            else:
+                spans.append((piece, layout.starts[index], end))
         return spans
 
     def _add_regions(

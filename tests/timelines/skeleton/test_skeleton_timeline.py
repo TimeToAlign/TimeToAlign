@@ -535,6 +535,31 @@ def test_the_sample_comes_back() -> None:
     assert SkeletonTable.from_timeline(root, table.create_measure_maps()) == table
 
 
+def test_the_sample_s_regions_end_at_their_last_measures() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        root = SkeletonTable.from_rows(
+            sample_rows(), timeline_id="ed"
+        ).create_timeline()
+
+    assert [
+        (region.name, region.start.value, region.end.value)
+        for region in root.iter_regions()
+    ] == [
+        ("3", 0, 1),
+        ("4", 1, 2),
+        ("5", 2, 3),
+        ("9", Fraction(22, 3), 8),
+        ("16", 12, 13),
+        ("22", Fraction(35, 2), 18),
+    ]
+    assert [
+        element.coordinate.value
+        for element in root.flow_control.elements
+        if isinstance(element, SectionBreak)
+    ] == [1, 2, Fraction(22, 3), 12, Fraction(35, 2)]
+
+
 def test_the_skeleton_survives_its_manifest(table: SkeletonTable) -> None:
     root = table.create_timeline()
 

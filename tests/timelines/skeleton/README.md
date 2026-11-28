@@ -11,10 +11,13 @@ The levels part, page, accolade and measure are the table's defaults
 (`DEFAULT_LEVELS`); a table may declare its own (`levels=`). Every case of
 §1–§6 uses the defaults, and its values are the ones the table gave before
 levels could be declared: the full rows, `to_rows()`, the IDs and the
-minted root IDs are unchanged. Two
+minted root IDs are unchanged. Three
 corrections change a default table where it was wrong: a row the
-compressed form would leave empty writes `mn` (§6), and a finest counted
-column writing only `0` is not used (§7 (x)). The one
+compressed form would leave empty writes `mn` (§6), a finest counted
+column writing only `0` is not used (§7 (x)), and with a measure level a
+piece ends at its last measure (rule 5, §1), so the sample's full rows of
+the pages and accolades without measures after a piece (and the root ID
+minted from the rows) differ there; its compressed form does not. The one
 change in structure is that an item without sub-items (a page without
 accolades, an accolade without measures) is a plain timeline with no
 children, never an empty segment line (§3 (ii)). §7 proves declared levels.
@@ -71,6 +74,16 @@ as a page without accolades`, …), and p. 89 accolades 1–2 and p. 99
 accolades 1–3 as accolades without measures (implied before the first written
 accolade, no warning). By rule 3 (the last accolade written is the page's last) page 94 has 5 accolades.
 
+A piece holding a measure ends at its last measure (rule 5): the items
+after it up to the next piece's first item hold no music of it. In the
+sample, pieces 5, 9 and 16 are each followed by pages without accolades
+(85–88, 90–93, 95–98), piece 5 also by accolades 1–2 of p. 89, and the
+first three accolades of p. 99 precede piece 22: the full rows of exactly
+these 17 items have `piece` None (pages 85–88 were piece 5's before the
+rule), every other row keeps the piece it lies in. The compressed form
+writes those pages as `acc 0` rows without `piece`, as a person writes
+them, and they re-expand to `piece` None.
+
 Piece 16's measure map proves that the measure map is built from the same
 rows in quarters: qstamps 0 (m. 0, length 1), 1 (m. 1), 5, 9, …, 29
 (m. 8), 33 (9.1, length 3), 36 (9.2, length 1), 37 (m. 10), …, 85 (m. 22,
@@ -103,6 +116,16 @@ m. 12 to its start, end of m. 32 to m. 13; pieces 4 and 5: end of m. 16 to
 their starts, end of m. 32 to m. 17); a section break lies at 1 and at 2
 (the starts of pieces 4 and 5) and nowhere else. The default flow plays
 `[0, 7/18) [0, 1) [7/18, 3/2) [1, 2) [3/2, 5/2) [2, 3) [5/2, 3)`.
+
+The whole sample (`timeline_id="ed"`, length 18) proves that a region ends
+at the end of its piece's last measure, not at the next piece: pages 82–84
+lie at 0–3, the pages without accolades 85–88 at 3–7, p. 89 at 7 (its 6
+accolades of 1/6), p. 94 at 12 (5 accolades), p. 99 at 17 (6 accolades).
+So the regions are `3` [0, 1), `4` [1, 2), `5` [2, 3) (not up to piece 9's
+start 22/3), `9` [22/3, 8) (from p. 89 acc. 3 to the end of the page, its
+m. 24b on acc. 6), `16` [12, 13) (m. 22 on the last accolade of p. 94) and
+`22` [35/2, 18) (from p. 99 acc. 4); the section breaks still lie at the
+pieces' starts 1, 2, 22/3, 12, 35/2 and nowhere else.
 
 The other flow words on a small table (piece A on page 1: segno at m. 3,
 To Coda at the end of m. 4, D.S. al Coda at the end of m. 6, coda at m. 7,
@@ -163,7 +186,9 @@ written as manifests by two child interpreters, read back here and join one
   `g_p1_a3_m2`; both tables read back from their timelines.
 - (iii) + piece: `page 1, acc 1, piece A` / `acc 3, piece B` / `acc 4` /
   `page 2, acc 0` / `page 3, acc 1, piece C` / `page 4, acc 2`: regions A
-  [0, 1/2), B [1/2, 2), C [2, 4).
+  [0, 1/2), B [1/2, 2), C [2, 4). Without a measure level rule 5 is
+  unchanged: the page without accolades (page 2) stays in B (the full
+  rows' `piece` is `A A B B B C C C`), and C runs to the end of the table.
 - (iv) Roman pages: `part Vorrede, page I` / `page XII` / `part Choräle,
   page 1` / `page 3`: page `1` lies at 12 on the root (ID `b_2_p1`), page
   `XII` at 11 (`b_1_pXII`); compressed, `page XII` is kept, since the
@@ -175,6 +200,15 @@ written as manifests by two child interpreters, read back here and join one
   case and are printed (`x`, `[xii]`, `xv` give `x xi xii xiii xiv xv`, only
   `xii` inferred); at accolade level `page 124, acc 1` / `page 126, acc 1`
   warns once, for page 125.
+- (vi) + piece at measure level: `page 1, acc 1, piece A, mn 1, ts 4/4` /
+  `page 2, acc 0` / `page 3, acc 1, mn 2` / `page 4, acc 0` / `page 5, acc
+  1, piece B, mn 1` / `page 6, acc 0`. Page 2 lies between two measures of A
+  and stays in it; pages 4 and 6 follow the last measures of A and B and
+  belong to no piece: the full rows' `piece` is `A A A None B None`. The
+  skeleton (`timeline_id="g"`, length 6) has the regions A [0, 3) and B
+  [4, 5) and one section break, at 4. `to_rows()` is the table as written,
+  typed, with `ts 4/4` on B's first measure (the first measure of a piece
+  writes `ts`): an empty page after a piece needs no cell saying so.
 
 ### 4. The Anhalt piece table (`tests/loader/tabular/test_skeleton_loader.py`)
 

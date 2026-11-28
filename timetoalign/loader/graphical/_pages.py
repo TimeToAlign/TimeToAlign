@@ -82,7 +82,9 @@ are unique across a tree, so ``box_ids="m{box}"``, numbering each
 accolade's Boxes from 1, is refused on a page of two accolades, and
 ``"m{n}"`` is not), or to a Box and a timeline the tree holds as a child, a
 Box outside its accolade, an accolade area that is not its piece's x
-extent, pages of one volume of two kinds.
+extent. The pages of a volume may be of either kind: a page built of
+accolades is a segment line of them, a page without accolades one plain
+timeline beside it.
 
 Examples:
     One scanned page with two systems, the first holding two measures::
@@ -752,8 +754,8 @@ def build_volume(
 
     Args:
         owner: The loader whose minter the minted ids are drawn from.
-        pages: The pages, at least one; all built of accolades (each path a
-            ``PiecewisePath``) or none.
+        pages: The pages, at least one; each built of accolades (its path a
+            ``PiecewisePath``) or not, whatever the others are.
         uid: The volume's id; minted ``dgt_…`` when None.
         name: The volume's name (the source's title).
         image: A reference to the volume's images as a whole, where the
@@ -769,9 +771,7 @@ def build_volume(
         its pages' lengths.
 
     Raises:
-        ValueError: As :func:`build_pages`; also if there is no page, or
-            some pages are built of accolades and others are not (the
-            segments of a segment line are of one class).
+        ValueError: As :func:`build_pages`; also if there is no page.
 
     Examples:
         See the module docstring.
@@ -786,13 +786,6 @@ def build_volume(
     )
     if not plans:
         raise ValueError("A volume needs at least one page.")
-    of_accolades = [plan.name for plan in plans if plan.accolades is not None]
-    plain = [plan.name for plan in plans if plan.accolades is None]
-    if of_accolades and plain:
-        raise ValueError(
-            "The pages of a volume are all built of accolades or none is: page "
-            f"{of_accolades[0]!r} has a PiecewisePath, page {plain[0]!r} has none."
-        )
     volume = _timeline(
         owner,
         SegmentLine[DiscreteGraphicalTimeline],

@@ -748,6 +748,41 @@ class TestOtherPaths:
         assert second.meta == {"image": "img"}
 
 
+class TestPagesOfBothKinds:
+    def test_a_page_without_accolades_beside_a_page_of_accolades(self) -> None:
+        volume = build_volume(
+            _Loader(),
+            [
+                _chorale_page(),
+                Page(name="roll", image=None, path=VerticalLinePath(x=5, y0=0, y1=70)),
+            ],
+            uid="vol",
+        )
+
+        assert type(volume) is SegmentLine[DiscreteGraphicalTimeline]
+        assert volume.length == Coordinate(5680, TimeUnit.pixels)
+        assert volume.is_locked
+        (offset_15, page_15), (offset_roll, roll) = _segments(volume)
+        assert (offset_15, page_15.name, type(page_15)) == (
+            0,
+            "15",
+            SegmentLine[DiscreteGraphicalTimeline],
+        )
+        assert page_15.length == Coordinate(5610, TimeUnit.pixels)
+        assert page_15.is_locked
+        assert [
+            (accolade.name, accolade.length.value) for _, accolade in _segments(page_15)
+        ] == [("accolade_1", 2806), ("accolade_2", 2804)]
+        assert (offset_roll, roll.name, type(roll)) == (
+            5610,
+            "roll",
+            DiscreteGraphicalTimeline,
+        )
+        assert roll.length == Coordinate(70, TimeUnit.pixels)
+        assert not roll.is_locked
+        assert roll.n_children == 0
+
+
 class TestRefusals:
     def _refused(self, message: str, *pages: Page, volume: bool = False) -> None:
         loader = _Loader()
@@ -846,15 +881,6 @@ class TestRefusals:
                 path=HorizontalLinePath(x0=0, x1=10, y=5),
                 boxes=[PageBox(box)],
             ),
-        )
-
-    def test_pages_of_two_kinds_in_one_volume(self) -> None:
-        self._refused(
-            "The pages of a volume are all built of accolades or none is: page "
-            "'15' has a PiecewisePath, page 'roll' has none.",
-            _chorale_page(),
-            Page(name="roll", image=None, path=VerticalLinePath(x=5, y0=0, y1=70)),
-            volume=True,
         )
 
     def test_a_volume_without_pages(self) -> None:

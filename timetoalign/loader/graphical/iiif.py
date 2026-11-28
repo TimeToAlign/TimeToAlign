@@ -608,7 +608,7 @@ class IIIFManifestLoader(Loader[IIIFManifestInfo]):
             TypeError: As :meth:`create_timeline`.
             KeyError: As :meth:`create_timeline`.
             ValueError: As :meth:`create_timeline`, except that no canvas
-                need be selected and the pages need not be of one kind.
+                need be selected.
 
         Examples:
             A piano roll, read from top to bottom::

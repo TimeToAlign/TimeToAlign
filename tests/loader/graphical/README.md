@@ -796,9 +796,16 @@ against the hand-derived numbers above:
    unknown template field, invalid id, one id for two timelines, one id for
    two Boxes of a page, a Box on no
    piece, a Box leaving its accolade, a stated area that is not its piece's x
-   extent, a length that is no whole pixel, pages of two kinds in one volume,
-   no page) is asserted whole, and after it the next id minted from the
+   extent, a length that is no whole pixel, no page) is asserted whole, and after it the next id minted from the
    same loader is still the minter's first, so no id was drawn.
+
+A volume may hold pages of both kinds: the chorale page (a segment line
+of its two accolades, 2806 and 2804 pixels, locked) followed by a page
+along a vertical line of 70 pixels (one plain timeline, unlocked as every
+plain segment, without children) is a locked
+`SegmentLine[DiscreteGraphicalTimeline]` of 5680 pixels with the plain
+page at 5610; a builder still asking the pages of a volume to be of one
+kind refuses it.
 
 A diagonal of length 500.0 (300, 400) is a page of 500 pixels; one of length
 141.42… (100, 100) is refused: lengths are never rounded.

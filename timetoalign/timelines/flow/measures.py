@@ -47,10 +47,13 @@ from timetoalign.core.time import TimeScalarValue
 from ..flowcontrol import (
     Barline,
     Break,
+    DestinationReference,
+    FlowCondition,
     FlowControlElement,
     Jump,
     JumpDestination,
     JumpTarget,
+    PassesFrom,
     SectionBreak,
 )
 
@@ -197,7 +200,11 @@ class FlowControlDraft:
     ``ordinals`` of an edition's skeleton, whose measures' ``qstamp`` and
     ``actual_length`` are then positions and lengths on that axis).
     :func:`flow_control_from_measures`, the score loaders and
-    :class:`~timetoalign.timelines.skeleton.SkeletonTable` write through it.
+    :class:`~timetoalign.timelines.skeleton.SkeletonTable` write through it:
+    a measure map's repeats and brackets with :meth:`add_measures`, a D.C.
+    or D.S. with :meth:`add_leap`, a Fine with :meth:`add_fine` and a To
+    Coda with :meth:`add_to_coda`, so that one sign has one representation
+    whoever writes it.
 
     Examples:
         >>> from fractions import Fraction
@@ -253,6 +260,96 @@ Jump('jump_0g2wfq87pa7jx' @ 16 quarters, 2 destinations)]
         """Write *destination* on the Jump at *at*; return that Jump's ID."""
         self._destinations.setdefault(at, []).append(destination)
         return self.jump_at(at)
+
+    def add_leap(
+        self, at: Fraction, manifestation: FlowManifestation, *, to: str | None
+    ) -> DestinationReference:
+        """Write a D.C. or D.S. (al Fine, al Coda) on the Jump at *at*.
+
+        The leap is a destination ``{to, repeat_count: 1, reset: false}``:
+        taken once, it leaves the passes counted before it standing.
+
+        Args:
+            at: Where the sign lies: the end of its measure.
+            manifestation: What the sign looks like (``da_capo``,
+                ``dal_segno_al_fine``, ...).
+            to: Where the leap goes on: a D.S.'s segno, a D.C.'s start (the
+                writer's choice: a region, a timeline, or None for no
+                place).
+
+        Returns:
+            The reference naming the leap, for the signs acting after it
+            (:meth:`add_fine`, :meth:`add_to_coda`).
+        """
+        leap = JumpDestination(
+            to=to, repeat_count=1, reset=False, manifestation=manifestation
+        )
+        return DestinationReference(jump=self.add_destination(at, leap), to=to)
+
+    def add_fine(
+        self,
+        at: Fraction,
+        *,
+        after: DestinationReference | None = None,
+        name: str | None = None,
+        manifestation: FlowManifestation | None = FlowManifestation.fine,
+    ) -> Break:
+        """Write a Fine at *at*: a :class:`Break` that ends the flow.
+
+        It ends the flow after the leap *after* (a D.C. or D.S. al Fine
+        written with :meth:`add_leap`); without one, from its second arrival
+        on (``ends: {passes: {from: 2}}``): no leap says when it ends, so the
+        count of arrivals stands in for it.
+
+        Args:
+            at: Where the sign lies: the end of its measure.
+            after: The leap after which it ends the flow.
+            name: The break's name.
+            manifestation: What the break looks like; None for an end that
+                is no printed Fine.
+        """
+        ends = (
+            FlowCondition(passes=PassesFrom(2))
+            if after is None
+            else FlowCondition(after=after)
+        )
+        return self.add(Break, at, name=name, manifestation=manifestation, ends=ends)
+
+    def add_to_coda(
+        self,
+        at: Fraction,
+        to: str,
+        *,
+        after: DestinationReference,
+        manifestation: FlowManifestation | None = FlowManifestation.to_coda,
+        label: str | None = None,
+    ) -> str | None:
+        """Write a To Coda at *at*: a destination ``to`` its coda, ``after`` its leap.
+
+        Nothing is written where the sign could not be told from another
+        sign of its barline: *at* is where its leap lies, or another
+        destination of the Jump at *at* goes on at *to*.
+
+        Args:
+            at: Where the sign lies: the end of its measure.
+            to: The coda's jump target.
+            after: The D.C. or D.S. al Coda (:meth:`add_leap`) after which
+                it is taken.
+            manifestation: What the sign looks like; None for a jump forward
+                that is no printed To Coda.
+            label: The destination's label.
+
+        Returns:
+            The ID of the Jump at *at*, or None if nothing was written.
+        """
+        destination = JumpDestination(
+            to=to, after=after, manifestation=manifestation, label=label
+        )
+        if self._jump_ids.get(at) == after.jump or any(
+            held.place == destination.place for held in self.destinations_at(at)
+        ):
+            return None
+        return self.add_destination(at, destination)
 
     def add_measures(self, measures: MeasureMap | Iterable[Any]) -> None:
         """Write what the rows of *measures* state: repeats and brackets."""

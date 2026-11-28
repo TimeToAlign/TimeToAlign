@@ -368,12 +368,8 @@ class ScoreLoader(EventLoader):
         """
         from timetoalign.timelines.flowcontrol import (
             Barline,
-            Break,
             DestinationReference,
-            FlowCondition,
-            JumpDestination,
             JumpTarget,
-            PassesFrom,
             SectionBreak,
         )
 
@@ -412,13 +408,7 @@ class ScoreLoader(EventLoader):
                 if name not in gone_to and name == FlowManifestation.fine.value:
                     # No leap of the source says when this Fine ends the
                     # flow: it does from its second arrival on.
-                    draft.add(
-                        Break,
-                        bounds[row["mc"]][1],
-                        name=name,
-                        manifestation=FlowManifestation.fine,
-                        ends=FlowCondition(passes=PassesFrom(2)),
-                    )
+                    draft.add_fine(bounds[row["mc"]][1], name=name)
                     continue
                 sign = draft.add(
                     JumpTarget,
@@ -428,7 +418,7 @@ class ScoreLoader(EventLoader):
                 )
                 signs.setdefault(name, sign.id)
 
-        written: list[tuple[dict[str, Any], Fraction, DestinationReference]] = []
+        written: list[tuple[dict[str, Any], DestinationReference]] = []
         for row in rows:
             name = row.get("jump_bwd")
             if not name:
@@ -457,18 +447,12 @@ class ScoreLoader(EventLoader):
                 # A repeat end without a printed start lies on this barline
                 # and has no place either: the D.C. names the timeline.
                 to = timeline_id
-            leap = JumpDestination(
-                to=to,
-                repeat_count=1,
-                reset=False,
-                manifestation=_leap_manifestation(da_capo, row.get("play_until")),
+            reference = draft.add_leap(
+                at, _leap_manifestation(da_capo, row.get("play_until")), to=to
             )
-            reference = DestinationReference(
-                jump=draft.add_destination(at, leap), to=to
-            )
-            written.append((row, at, reference))
+            written.append((row, reference))
 
-        for row, leap_at, reference in written:
+        for row, reference in written:
             until, onward = row.get("play_until"), row.get("jump_fwd")
             if not until:
                 if onward:
@@ -489,16 +473,15 @@ class ScoreLoader(EventLoader):
                 continue
             at = bounds[marked[until]][1]
             if not onward:
-                draft.add(
-                    Break,
+                draft.add_fine(
                     at,
+                    after=reference,
                     name=until,
                     manifestation=(
                         FlowManifestation.fine
                         if until == FlowManifestation.fine.value
                         else None
                     ),
-                    ends=FlowCondition(after=reference),
                 )
                 continue
             if onward not in signs:
@@ -509,8 +492,9 @@ class ScoreLoader(EventLoader):
                     onward,
                 )
                 continue
-            destination = JumpDestination(
-                to=signs[onward],
+            written_at = draft.add_to_coda(
+                at,
+                signs[onward],
                 after=reference,
                 manifestation=(
                     FlowManifestation.to_coda
@@ -519,9 +503,7 @@ class ScoreLoader(EventLoader):
                 ),
                 label=until,
             )
-            if at == leap_at or any(
-                held.place == destination.place for held in draft.destinations_at(at)
-            ):
+            if written_at is None:
                 module_logger.warning(
                     "The jump from %r to %r that MC %s states cannot be told from "
                     "another sign of its barline; it is not written.",
@@ -529,8 +511,6 @@ class ScoreLoader(EventLoader):
                     onward,
                     row["mc"],
                 )
-                continue
-            draft.add_destination(at, destination)
 
         for row in rows:
             end = bounds[row["mc"]][1]

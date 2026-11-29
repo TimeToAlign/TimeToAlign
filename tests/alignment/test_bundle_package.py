@@ -2596,21 +2596,27 @@ class TestFolderResources:
 
         after = files()
         first = "registry/part_0000000000000.parquet"
+        (added,) = [
+            name
+            for name in after
+            if name.startswith("registry/") and name not in before and name != first
+        ]
         assert sorted(name for name in after if name.startswith("registry/")) == [
             first,
+            added,
             "registry/part_a.parquet",
             "registry/part_b.parquet",
         ]
-        # The event row joins the one part holding event rows (in the order of
-        # the format: by timeline), the new non-event rows the folder's first
-        # part; the held non-event rows stay where they lie, but the parse
-        # rows, whose Parse table moved into a folder: their location is new.
+        # The event row goes into a new part, the part of event rows losing no
+        # row and staying as it lies; the new non-event rows go into the
+        # folder's first part; the held non-event rows stay where they lie,
+        # but the parse rows, whose Parse table moved into a folder: their
+        # location is new.
         (parse,) = bundle.registry.parses
         moved = ["parse_1", "parse_2", "parse_3"]
-        assert ids("registry/part_b.parquet") == [
-            *held["registry/part_b.parquet"],
-            "new_n1",
-        ]
+        assert re.fullmatch(r"registry/part_[0-9a-z]{13}\.parquet", added)
+        assert ids(added) == ["new_n1"]
+        assert after["registry/part_b.parquet"] == before["registry/part_b.parquet"]
         assert sorted(ids("registry/part_a.parquet")) == sorted(
             i for i in held["registry/part_a.parquet"] if i not in moved
         )
@@ -2624,7 +2630,8 @@ class TestFolderResources:
         } == {"tables/parses/"}
         assert "tables/parses.parquet" not in after
         (parses,) = [name for name in after if name.startswith("tables/parses/")]
-        assert ids(parses) == sorted(["parse_1", "parse_2", "parse_3", parse.id])
+        # The rows of the file moved, then the new parse's.
+        assert ids(parses) == ["parse_1", "parse_2", "parse_3", parse.id]
         kept = [
             name
             for name in before

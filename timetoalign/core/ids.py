@@ -581,6 +581,14 @@ FLOW_MAP_PREFIX = "flow"
 RESOURCE_PREFIX = "resource"
 #: The prefix of a MatchClaim's minted id.
 CLAIM_PREFIX = "claim"
+#: The prefix of a metric map's minted id.
+METRIC_MAP_PREFIX = "metric_map"
+#: The prefix of a metric map reading's minted id.
+READING_PREFIX = "reading"
+#: The prefix of an oscillator's minted id.
+OSCILLATOR_PREFIX = "oscillator"
+#: The prefix of a tempo map's minted id.
+TEMPO_MAP_PREFIX = "tempo_map"
 #: The prefix of an event's minted id when its row states no event type;
 #: an event of a type takes the type in lower case (``note``, ``box``).
 EVENT_PREFIX = "event"

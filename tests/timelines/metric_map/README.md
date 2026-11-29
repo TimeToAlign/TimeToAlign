@@ -31,7 +31,12 @@ and as an address, `until` with and without an oscillator ID, `overrides` as
 spelling the fixture changes is the kind of a score's tempo marking: the
 format's examples write `indication`, the library (which uses the full term in
 kind literals) `tempo_indication`, and a map spelling it `indication` is
-refused, naming the right spelling.
+refused, naming the right spelling. Provenance is the other change: the
+format writes it as an array of provenance entries, so the examples' prose
+provenance is written as one entry each, a source file in `basis` and the
+words in `note` (as the format's fixture of these maps writes them), and an
+entry stating an actor by a bare name, which is no IRI, leaves the actor out.
+An object instead of the array is refused.
 
 Positions on the timeline's axis keep the axis's number type: a recording's
 `0.061` is a float and written back as the same JSON number, a score's
@@ -46,7 +51,8 @@ a beat role in a hypermeter and a hyperbeat role in a meter; an address naming
 an oscillator that does not exist, one in a reading outside the varied chain,
 one listed later than the oscillator using it, and a layer the oscillator does
 not have; `varies` naming no reading; `use` and `overrides` naming no
-definition; two elements with one ID. A rejection test that passes on a
+definition; two elements with one ID; a provenance that is no array of
+entries, or an empty one. A rejection test that passes on a
 different error would prove nothing, so each pins the message.
 
 ### 3. Ticks, weights, labels and cycle starts (`test_metric_plots.py`)

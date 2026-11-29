@@ -151,8 +151,8 @@ def test_tempo_rejects_exact_rate_outside_storage_limit_at_construction() -> Non
         Tempo(bpm=Fraction(1, limit + 1))
 
 
-def test_forest_values_are_not_core_event_scalars() -> None:
-    moved_names = {"Expansion", "MetricNode", "Reading", "TempoEntry", "TempoMap"}
+def test_metric_map_values_are_not_core_event_scalars() -> None:
+    moved_names = {"MetricMap", "Oscillator", "Reading", "TempoEntry", "TempoMap"}
     moved_fields = {f"{name}Field" for name in moved_names}
     assert moved_names.isdisjoint(core.__all__)
     assert moved_fields.isdisjoint(core.__all__)

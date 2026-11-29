@@ -1,17 +1,14 @@
-"""Validation of measure-anchored metrical readings."""
+"""Validation of measure maps: their rows, measures and dictionary forms."""
 
 from __future__ import annotations
 
 import json
 import warnings
 from fractions import Fraction as F
-from numbers import Real
 from pathlib import Path
 
-import numpy as np
 import pydantic
 import pytest
-from pydantic import ValidationError
 
 from timetoalign.core import (
     BeatPolicy,
@@ -20,10 +17,10 @@ from timetoalign.core import (
 )
 from timetoalign.core import Duration as D
 from timetoalign.core import (
-    Interval,
     IrregularMeasure,
     Measure,
     MeasureConstituent,
+    NumberType,
     RegularMeasure,
     SplitIrregularMeasure,
     SplitRegularMeasure,
@@ -34,11 +31,7 @@ from timetoalign.core.time import number_to_json
 from timetoalign.loader.score import MeasureMapLoader, Ms3Loader
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines import (
-    Expansion,
     MeasureMap,
-    MetricHierarchy,
-    MetricNode,
-    Reading,
     TempoEntry,
     TempoMap,
     Timeline,
@@ -125,7 +118,11 @@ def _tempi() -> tuple[Tempo, ...]:
 
 
 def _rows(*, anacrusis: bool = False) -> list[dict[str, object]]:
-    """Return compressed rows for the four movements."""
+    """Return compressed rows for the four movements.
+
+    A row beginning one of the five tempi (:func:`_tempi`) has a ``tempo`` key,
+    which no row of a measure map holds: :func:`_measure_rows` leaves it out.
+    """
     allegro, scherzo, adagio, largo, risoluto = _tempi()
     return [
         {
@@ -152,6 +149,71 @@ def _rows(*, anacrusis: bool = False) -> list[dict[str, object]]:
         {"number": 11, "tempo": risoluto},
         {"number": 400},
     ]
+
+
+def _measure_rows(*, anacrusis: bool = False) -> list[dict[str, object]]:
+    """The rows of :func:`_rows` without their tempi."""
+    return [
+        {key: value for key, value in row.items() if key != "tempo"}
+        for row in _rows(anacrusis=anacrusis)
+    ]
+
+
+def _tempo_indications(starts: list[F]) -> TempoMap:
+    """The five sonata tempi as a score's tempo marking, each from its start."""
+    return TempoMap(
+        id="tempo_map_sonata",
+        kind="tempo_indication",
+        entries=tuple(
+            TempoEntry(at=Coordinate(start, "quarters"), tempo=tempo)
+            for start, tempo in zip(starts, _tempi(), strict=True)
+        ),
+    )
+
+
+def test_sonata_rows_build_exact_measures_and_carry_their_tempi() -> None:
+    measure_map = MeasureMap.from_rows(_measure_rows())
+    selected = [measure_map[index - 1] for index in (1, 406, 581, 768, 778)]
+
+    assert len(measure_map) == 1167
+    assert all(type(measure) is RegularMeasure for measure in measure_map)
+    assert [measure.id for measure in (measure_map[0], measure_map[-1])] == [
+        "1",
+        "1167",
+    ]
+    assert [measure.number for measure in selected] == [1, 1, 1, 1, 11]
+    assert [measure.qstamp for measure in selected] == [0, 1620, 2145, 2706, 2746]
+    assert measure_map.total_actual_length == 4306
+    with pytest.raises(ValueError, match="Unknown Measure Map row key 'tempo'"):
+        MeasureMap.from_rows(_rows())
+
+    tempo_map = _tempo_indications([measure.qstamp for measure in selected])
+    payload = json.loads(json.dumps(tempo_map.to_dict()))
+    assert payload["entries"] == [
+        {"at": [0, 1], "bpm": 138, "per": [1, 2], "text": "Allegro"},
+        {"at": [1620, 1], "bpm": 80, "per": [3, 4], "text": "Assai vivace"},
+        {"at": [2145, 1], "bpm": 92, "per": [1, 8], "text": "Adagio sostenuto"},
+        {"at": [2706, 1], "bpm": 76, "per": [1, 16], "text": "Largo"},
+        {"at": [2746, 1], "bpm": 144, "per": [1, 4], "text": "Allegro risoluto"},
+    ]
+    restored = TempoMap.from_dict(
+        payload, unit=TimeUnit.quarters, number_type=NumberType.fraction
+    )
+    assert restored == tempo_map
+    assert [entry.tempo for entry in restored.entries] == list(_tempi())
+
+
+def test_anacrusis_clips_the_nominal_grid() -> None:
+    measure_map = MeasureMap.from_rows(_measure_rows(anacrusis=True))
+    assert len(measure_map) == 1169
+    assert measure_map.total_actual_length == F(8615, 2)
+    starts = [measure_map[index].qstamp for index in (0, 406, 582, 769, 779)]
+    assert starts == [0, F(3241, 2), F(4293, 2), F(5415, 2), F(5495, 2)]
+    first, second = measure_map[0], measure_map[406]
+    assert isinstance(first, MeasureConstituent) and first.offset_within_measure == F(
+        7, 2
+    )
+    assert isinstance(second, MeasureConstituent) and second.offset_within_measure == 2
 
 
 def test_rows_round_trip_fixpoint() -> None:
@@ -287,160 +349,6 @@ def test_document_form_is_the_compressed_row_list() -> None:
     assert Timeline.from_dict(timeline.to_dict()).to_dict() == timeline.to_dict()
 
 
-def _span(start: int | F, end: int | F) -> Interval:
-    """Construct an exact quarter-note test span."""
-    return Interval(Coordinate(F(start), "quarters"), Coordinate(F(end), "quarters"))
-
-
-def test_sonata_rows_anchor_exact_pulses_levels_and_policies() -> None:
-    hierarchy = MetricHierarchy.from_rows(_rows())
-    measure_map = hierarchy.measure_map
-    selected = [measure_map[index - 1] for index in (1, 406, 581, 768, 778)]
-
-    assert len(measure_map) == 1167
-    assert all(type(measure) is RegularMeasure for measure in measure_map)
-    assert [measure.id for measure in (measure_map[0], measure_map[-1])] == [
-        "1",
-        "1167",
-    ]
-    assert [measure.number for measure in selected] == [1, 1, 1, 1, 11]
-    assert [measure.qstamp for measure in selected] == [0, 1620, 2145, 2706, 2746]
-    assert measure_map.total_actual_length == 4306
-    assert [entry.at.value for entry in hierarchy.tempo_indications] == [
-        0,
-        1620,
-        2145,
-        2706,
-        2746,
-    ]
-    assert [entry.tempo for entry in hierarchy.tempo_indications] == list(_tempi())
-    assert hierarchy.tempo_maps[0].kind == "tempo_indication"
-    assert [
-        hierarchy.pulse_at(at) for at in (0, 1620, 2145, 2706, 2746, 2707, 4305)
-    ] == [
-        D(F(2), "quarters"),
-        D(F(3), "quarters"),
-        D(F(1, 2), "quarters"),
-        D(F(1, 4), "quarters"),
-        D(F(1), "quarters"),
-        D(F(1, 4), "quarters"),
-        D(F(1), "quarters"),
-    ]
-    assert [
-        hierarchy.node_at(at, level=level).level
-        for at, level in ((0, 1), (1620, 0), (2145, 2), (2706, 2), (2746, 1))
-    ] == [1, 0, 2, 2, 1]
-    assert len(hierarchy.nodes(level=0)) == 3827
-    assert len(hierarchy.forest) == 1167
-
-    adagio_bar = hierarchy.node_at(2145, level=2)
-    assert len(adagio_bar.expansions) == 1
-    beats = adagio_bar.expansions[0].children
-    assert [beat.span for beat in beats] == [
-        _span(2145, F(4293, 2)),
-        _span(F(4293, 2), 2148),
-    ]
-    assert all(len(beat.expansions[0].children) == 3 for beat in beats)
-    assert all(
-        child.span.duration == D(F(1, 2), "quarters")
-        for beat in beats
-        for child in beat.expansions[0].children
-    )
-
-    assert hierarchy.policy_at(0) == BeatPolicy.from_time_signature("2/2")
-    assert hierarchy.policy_at(1620) == BeatPolicy(
-        grouping=(3,), division=F(1), name="3/4"
-    )
-    assert hierarchy.policy_at(1620, level=-1) == BeatPolicy.from_time_signature("3/4")
-    assert (
-        hierarchy.policy_at(2145)
-        == BeatPolicy.from_time_signature("6/8").as_divisions()
-    )
-    assert hierarchy.policy_at(2145, level=1) == BeatPolicy.from_time_signature("6/8")
-    assert hierarchy.policy_at(2706) == BeatPolicy(
-        grouping=(1,) * 16, division=F(1, 4), name="4/4"
-    )
-    assert hierarchy.policy_at(2706, level=1) == BeatPolicy(
-        grouping=(4,) * 4, division=F(1, 4), name="4/4"
-    )
-    assert hierarchy.policy_at(2746) == BeatPolicy.from_time_signature("4/4")
-
-    with pytest.raises(ValueError, match="MetricHierarchy.from_rows"):
-        MeasureMap.from_rows(_rows())
-    without_tempo = [
-        {key: value for key, value in row.items() if key != "tempo"} for row in _rows()
-    ]
-    assert MeasureMap.from_rows(without_tempo) == measure_map
-
-
-def test_anacrusis_clips_the_nominal_grid() -> None:
-    hierarchy = MetricHierarchy.from_rows(_rows(anacrusis=True))
-    assert len(hierarchy.measure_map) == 1169
-    assert hierarchy.measure_map.total_actual_length == F(8615, 2)
-    assert [entry.at.value for entry in hierarchy.tempo_indications] == [
-        0,
-        F(3241, 2),
-        F(4293, 2),
-        F(5415, 2),
-        F(5495, 2),
-    ]
-    first, second = hierarchy.measure_map[0], hierarchy.measure_map[406]
-    assert isinstance(first, MeasureConstituent) and first.offset_within_measure == F(
-        7, 2
-    )
-    assert isinstance(second, MeasureConstituent) and second.offset_within_measure == 2
-    assert hierarchy.pulse_at(0) == D(F(1, 2), "quarters")
-    assert hierarchy.pulse_at(F(1, 2)) == D(F(2), "quarters")
-    assert hierarchy.pulse_at(F(3241, 2)) == D(F(1), "quarters")
-    assert hierarchy.pulse_at(F(3243, 2)) == D(F(3), "quarters")
-
-
-def _upbeat_rows() -> list[dict[str, object]]:
-    """The Beethoven rows, the opening eighth in 2/2 stating no offset."""
-    rows = _rows(anacrusis=True)
-    rows[0] = {
-        key: value for key, value in rows[0].items() if key != "offset_within_measure"
-    }
-    return rows
-
-
-def _first_bar(hierarchy: MetricHierarchy) -> MetricNode:
-    """The default forest's root at quarter 0."""
-    return next(node for node in hierarchy.forest if node.span.start.value == 0)
-
-
-def test_an_upbeat_without_offset_is_clipped_as_floating_measures_read_it() -> None:
-    """The hierarchy places the upbeat by the lattice's anacrusis convention."""
-    hierarchy = MetricHierarchy.from_rows(_upbeat_rows())
-
-    first = hierarchy.measure_map[0]
-    assert type(first) is IrregularMeasure
-    assert hierarchy.measure_map.stated_offset(first.id) is None
-    assert hierarchy == MetricHierarchy.from_rows(_rows(anacrusis=True))
-    bar = _first_bar(hierarchy)
-    assert (bar.level, bar.span.start.value, bar.span.end.value) == (1, 0, F(1, 2))
-    assert [
-        (child.level, child.span.start.value, child.span.end.value)
-        for expansion in bar.expansions
-        for child in expansion.children
-    ] == [(0, 0, F(1, 2))]
-    assert hierarchy.pulse_at(0) == D(F(1, 2), "quarters")
-
-
-def test_an_upbeat_stating_offset_0_is_no_anacrusis() -> None:
-    """A stated 0 says the bar begins with it: an irregular bar, unpartitioned."""
-    rows = MetricHierarchy.from_rows(_upbeat_rows())
-    hierarchy = MetricHierarchy(
-        measure_map=MeasureMap(rows.measure_map, zero_offsets={"1"}),
-        tempo_maps=rows.tempo_maps,
-    )
-
-    bar = _first_bar(hierarchy)
-    assert (bar.level, bar.span.start.value, bar.span.end.value) == (1, 0, F(1, 2))
-    assert bar.expansions == ()
-    assert hierarchy != rows
-
-
 class TestStatedOffsets:
     """A map tells a stated offset of 0 from an absent one."""
 
@@ -530,141 +438,6 @@ class TestStatedOffsets:
         assert str(raised.value) == message
 
 
-def test_forest_equality_includes_only_structural_beat_effects() -> None:
-    base = MetricHierarchy.from_rows(_rows())
-    assert base == MetricHierarchy.from_rows(_rows())
-    no_text = [
-        {
-            **row,
-            **(
-                {"tempo": row["tempo"].model_copy(update={"text": None})}
-                if "tempo" in row
-                else {}
-            ),
-        }
-        for row in _rows()
-    ]
-    new_rates = [
-        {
-            **row,
-            **(
-                {"tempo": row["tempo"].model_copy(update={"bpm": F(1)})}
-                if "tempo" in row
-                else {}
-            ),
-        }
-        for row in _rows()
-    ]
-    assert base == MetricHierarchy.from_rows(no_text)
-    assert base == MetricHierarchy.from_rows(new_rates)
-    changed = _rows()
-    changed[2] = {
-        **changed[2],
-        "tempo": changed[2]["tempo"].model_copy(
-            update={"beat": D(F(1, 4), "whole_notes")}
-        ),
-    }
-    assert base != MetricHierarchy.from_rows(changed)
-    assert base != MetricHierarchy.from_rows(_rows(anacrusis=True))
-
-
-def test_generated_readings_tile_complete_groups() -> None:
-    tempo = Tempo(bpm=F(60), beat=D(F(1, 2), "whole_notes"))
-    hierarchy = MetricHierarchy.from_rows(
-        [{"number": 1, "time_signature": "3/4", "tempo": tempo}, {"number": 4}]
-    )
-    assert len(hierarchy.readings) == 2
-    generated = hierarchy.generated_readings[0]
-    assert generated.reinterprets == "default"
-    assert [node.span for node in hierarchy.nodes(reading=generated, level=1)] == [
-        _span(0, 6),
-        _span(6, 12),
-    ]
-    assert len(hierarchy.nodes(reading=generated, level=0)) == 6
-    assert hierarchy.pulse_at(0) == D(F(1), "quarters")
-    assert hierarchy.pulse_at(0, reading=generated) == D(F(2), "quarters")
-    with pytest.raises(ValueError, match="remainder 3"):
-        MetricHierarchy.from_rows(
-            [{"number": 1, "time_signature": "3/4", "tempo": tempo}, {"number": 3}]
-        )
-
-    dotted = Tempo(bpm=F(60), beat=D(F(3, 8), "whole_notes"))
-    packed = MetricHierarchy.from_rows(
-        [{"number": 1, "time_signature": "3/4", "tempo": dotted}, {"number": 4}]
-    )
-    assert len(packed.forest[0].expansions) == 2
-    assert {expansion.readings for expansion in packed.forest[0].expansions} == {
-        frozenset({"default"}),
-        frozenset({packed.generated_readings[0].id}),
-    }
-
-
-def test_authored_hypermeasures_share_default_bars() -> None:
-    hierarchy = MetricHierarchy.from_rows(
-        [{"number": 1, "time_signature": "2/4"}, {"number": 4}]
-    )
-    roots = tuple(
-        MetricNode(
-            level=2,
-            span=_span(start, start + 4),
-            expansions=(
-                Expansion(
-                    children=tuple(
-                        MetricNode(level=1, span=_span(bar, bar + 2))
-                        for bar in (start, start + 2)
-                    ),
-                    readings=frozenset(),
-                ),
-            ),
-        )
-        for start in (0, 4)
-    )
-    merged = hierarchy.with_reading(Reading(id="mine", source="analysis"), roots)
-    assert len(merged.forest) == 2
-    assert len(merged.nodes(reading="mine", level=2)) == 2
-    bars = tuple(
-        child for root in merged.forest for child in root.expansions[0].children
-    )
-    assert all(bar.expansions[0].readings == frozenset({"default"}) for bar in bars)
-    with pytest.raises(ValidationError, match="not covered"):
-        MetricNode(
-            level=1,
-            span=_span(0, 2),
-            expansions=(
-                Expansion(
-                    children=(MetricNode(level=0, span=_span(0, 1)),),
-                    readings=frozenset(),
-                ),
-            ),
-        )
-    bad = MetricNode(
-        level=1,
-        span=_span(0, 2),
-        expansions=(
-            Expansion(
-                children=(MetricNode(level=0, span=_span(0, 2)),),
-                readings=frozenset({"default"}),
-            ),
-        ),
-    )
-    with pytest.raises(ValueError, match="invalid reading ids"):
-        hierarchy.with_reading(Reading(id="bad", source="analysis"), (bad,))
-
-
-def test_json_requirements_and_fixpoint() -> None:
-    hierarchy = MetricHierarchy.from_rows(_rows())
-    payload = json.loads(json.dumps(hierarchy.to_dict()))
-    restored = MetricHierarchy.from_dict(payload, measure_map=hierarchy.measure_map)
-    assert restored == hierarchy
-    assert restored.to_dict() == payload
-    with pytest.raises(ValidationError):
-        TempoEntry(tempo=Tempo(bpm=F(60)))
-    with pytest.raises(ValidationError):
-        MetricNode(span=_span(0, 1))
-    with pytest.raises(ValidationError):
-        TempoMap(kind="indica" + "tion", entries=(), provenance={})
-
-
 @pytest.mark.parametrize(
     ("rows", "message"),
     [
@@ -672,7 +445,10 @@ def test_json_requirements_and_fixpoint() -> None:
         ([{"count": 2, "time_signature": "4/4"}], "count"),
         ([{"time_signature": "nonsense"}], "time signature"),
         ([{"time_signature": "cadenza"}], "actual_length"),
-        ([{"time_signature": "4/4", "tempo": 60}], "Tempo instance"),
+        (
+            [{"time_signature": "4/4", "tempo": 60}],
+            "Unknown Measure Map row key 'tempo'",
+        ),
     ],
 )
 def test_authoring_lane_rejects_contradictions(
@@ -740,156 +516,6 @@ class TestMeasureMapEqualityAndJson:
         assert restored.to_dict() == payload
 
 
-class TestTempoRealizationValues:
-    """Tempo-map values preserve exact, distinct, immutable source evidence."""
-
-    def test_observation_states_are_distinct_and_round_trip(self) -> None:
-        at = Coordinate(F(0), "quarters")
-        point = TempoEntry(at=at, observed=Coordinate(F(1, 3), "seconds"))
-        interval = TempoEntry(
-            at=at,
-            observed=Interval(
-                Coordinate(F(1, 3), "seconds"),
-                Coordinate(F(2, 3), "seconds"),
-            ),
-        )
-        undefined = TempoEntry(at=at, observation_undefined=True)
-        unstated = TempoEntry(at=at)
-
-        assert point.to_dict()["observed"]["type"] == "coordinate"
-        assert interval.to_dict()["observed"]["type"] == "interval"
-        assert undefined.to_dict()["observed"] is None
-        assert undefined.to_dict()["observation_undefined"] is True
-        assert unstated.to_dict()["observed"] is None
-        assert unstated.to_dict()["observation_undefined"] is False
-        assert len({point, interval, undefined, unstated}) == 4
-
-        for entry in (point, interval, undefined, unstated):
-            payload = json.loads(json.dumps(entry.to_dict()))
-            restored = TempoEntry.from_dict(payload)
-            assert restored == entry
-            assert restored.to_dict() == payload
-
-    def test_observation_cannot_be_present_and_explicitly_undefined(self) -> None:
-        with pytest.raises(pydantic.ValidationError, match="cannot be true"):
-            TempoEntry(
-                at=Coordinate(F(0), "quarters"),
-                observed=Coordinate(F(1), "seconds"),
-                observation_undefined=True,
-            )
-
-    def test_symbolic_position_rejects_physical_unit(self) -> None:
-        with pytest.raises(pydantic.ValidationError, match="seconds.*allowed units"):
-            TempoEntry(at=Coordinate(F(3), "seconds"))
-
-    def test_alternative_weights_are_exact_and_bounded(self) -> None:
-        entry = TempoEntry(
-            at=Coordinate(F(0), "quarters"),
-            alternatives=((Coordinate(F(1), "seconds"), F(1, 3)),),
-        )
-        payload = json.loads(json.dumps(entry.to_dict()))
-        assert entry.alternatives[0][1] == F(1, 3)
-        assert type(entry.alternatives[0][1]) is F
-        assert payload["alternatives"][0]["weight"] == number_to_json(F(1, 3))
-        assert TempoEntry.from_dict(payload) == entry
-
-    @pytest.mark.parametrize(
-        ("weight", "exact"),
-        [
-            (np.float32(0.5), F(1, 2)),
-            (np.float32(0.1), F(13421773, 134217728)),
-            (np.float16(0.25), F(1, 4)),
-            (np.float64(0.1), F(0.1)),
-        ],
-    )
-    def test_numpy_float_weights_are_their_exact_values(
-        self, weight: Real, exact: F
-    ) -> None:
-        entry = TempoEntry(
-            at=Coordinate(F(0), "quarters"),
-            alternatives=((Coordinate(F(1), "seconds"), weight),),
-        )
-        assert entry.alternatives[0][1] == exact
-        assert type(entry.alternatives[0][1]) is F
-
-    @pytest.mark.parametrize(
-        "weight",
-        [
-            float("nan"),
-            float("inf"),
-            F(0),
-            F(-1),
-            F(2),
-            np.float32("nan"),
-            np.float32("inf"),
-            np.float32(0),
-            np.float32(2),
-        ],
-    )
-    def test_invalid_alternative_weight_is_rejected(self, weight: Real) -> None:
-        with pytest.raises(
-            pydantic.ValidationError,
-            match="finite real number greater than zero and at most one",
-        ):
-            TempoEntry(
-                at=Coordinate(F(0), "quarters"),
-                alternatives=((Coordinate(F(1), "seconds"), weight),),
-            )
-
-    def test_provenance_and_level_names_are_immutable(self) -> None:
-        tempo_map = TempoMap(kind="steady", entries=(), provenance={"nested": {"x": 1}})
-        reading = Reading(id="analysis", source="analysis", level_names={-1: "groove"})
-        with pytest.raises(TypeError):
-            tempo_map.provenance["new"] = 2  # type: ignore[index]
-        with pytest.raises(TypeError):
-            tempo_map.provenance["nested"]["x"] = 2  # type: ignore[index]
-        with pytest.raises(TypeError):
-            reading.level_names[-1] = "changed"  # type: ignore[index]
-        assert tempo_map.to_dict()["provenance"] == {"nested": {"x": 1}}
-        assert reading.level_names[-1] == "groove"
-
-    def test_non_json_provenance_is_rejected_at_construction(self) -> None:
-        with pytest.raises(
-            pydantic.ValidationError, match="key 'ratio'.*type Fraction"
-        ):
-            TempoMap(
-                kind="tempo_indication",
-                entries=(),
-                provenance={"ratio": F(1, 3)},
-            )
-
-    def test_non_default_members_appear_in_representations(self) -> None:
-        observed = Coordinate(F(2), "seconds")
-        entry = TempoEntry(
-            at=Coordinate(F(1), "quarters"),
-            tempo=Tempo(bpm=90),
-            observed=observed,
-            alternatives=((Coordinate(F(3), "seconds"), F(1)),),
-            is_interpolated=True,
-        )
-        tempo_map = TempoMap(
-            kind="steady", entries=(entry,), provenance={"by": "probe"}
-        )
-        reading = Reading(
-            id="performed",
-            source="performance",
-            by="A. Player",
-            reinterprets="notation",
-            level_names={-1: "groove"},
-        )
-        node = MetricNode(level=0, span=_span(0, F(3, 8)))
-
-        assert "span=[0, 3/8) quarters" in repr(node)
-        assert str(node) == repr(node)
-        assert f"observed={observed!r}" in repr(entry)
-        assert "alternatives=" in repr(entry)
-        assert "is_interpolated=True" in repr(entry)
-        assert "provenance={'by': 'probe'}" in repr(tempo_map)
-        assert "by='A. Player'" in repr(reading)
-        assert "reinterprets='notation'" in repr(reading)
-        assert "level_names={-1: 'groove'}" in repr(reading)
-
-
 class TestBeatPolicyScalarEquality:
     """Beat policies retain name-aware scalar equality."""
 
@@ -904,8 +530,8 @@ class TestBeatPolicyScalarEquality:
         assert first == second
 
 
-class TestBeatPolicyAndMetricHierarchyJson:
-    """Metric dictionary forms preserve authored units and complete forest values."""
+class TestBeatPolicyJson:
+    """A beat policy's dictionary form preserves its authored units."""
 
     @pytest.mark.parametrize(
         "policy",
@@ -932,72 +558,6 @@ class TestBeatPolicyAndMetricHierarchyJson:
         assert restored == policy
         assert restored.to_dict() == payload
         assert payload["beat_size"]["number_type"] == "fraction"
-
-    @staticmethod
-    def _hierarchy() -> MetricHierarchy:
-        measure_map = MeasureMap([Measure(actual_length=F(1))])
-        root = MetricNode(
-            level=1,
-            span=_span(0, 1),
-            expansions=(
-                Expansion(
-                    children=(
-                        MetricNode(level=0, span=_span(0, F(1, 3))),
-                        MetricNode(level=0, span=_span(F(1, 3), 1)),
-                    ),
-                    readings=frozenset({"performed"}),
-                ),
-            ),
-        )
-        return MetricHierarchy(
-            measure_map=measure_map,
-            authored_readings=(
-                Reading(id="performed", source="performance", reinterprets="default"),
-            ),
-            authored_forest=(root,),
-            tempo_maps=(
-                TempoMap(
-                    kind="tempo_indication",
-                    entries=(
-                        TempoEntry(
-                            at=Coordinate(F(1, 3), "quarters"),
-                            tempo=Tempo(bpm=F(90)),
-                        ),
-                    ),
-                    provenance={"source": "score"},
-                ),
-            ),
-        )
-
-    def test_metric_hierarchy_round_trip_preserves_forest_and_maps(self) -> None:
-        hierarchy = self._hierarchy()
-        payload = json.loads(json.dumps(hierarchy.to_dict()))
-        restored = MetricHierarchy.from_dict(payload, measure_map=hierarchy.measure_map)
-        assert restored == hierarchy
-        assert restored.to_dict() == payload
-        assert restored.tempo_maps == hierarchy.tempo_maps
-        assert restored.authored_forest[0].span == _span(0, 1)
-        assert restored.authored_forest[0].expansions[0].children[0].span == _span(
-            0, F(1, 3)
-        )
-        assert restored.authored_readings[0].reinterprets == "default"
-
-    def test_timeline_payload_carries_the_same_hierarchy_json(self) -> None:
-        hierarchy = self._hierarchy()
-        timeline = Timeline(length=F(1), unit=TimeUnit.quarters, uid="metric_json")
-        timeline.add_measure_map(hierarchy.measure_map)
-        timeline.add_metric_hierarchy(hierarchy)
-        payload = json.loads(json.dumps(hierarchy.to_dict()))
-        restored = MetricHierarchy.from_dict(payload, measure_map=timeline.measure_map)
-
-        assert restored == hierarchy
-        assert restored.to_dict() == hierarchy.to_dict()
-        assert restored.authored_forest[0].expansions[0].children[0].span == _span(
-            0, F(1, 3)
-        )
-        assert restored.tempo_maps == hierarchy.tempo_maps
-        assert "metric_hierarchy" not in timeline.to_dict()["timelines"][0]
-        assert Timeline.from_dict(timeline.to_dict()).metric_hierarchy is None
 
 
 class TestMeasureScalar:
@@ -1142,205 +702,6 @@ class TestMeasureJson:
             RegularMeasure.from_dict(IrregularMeasure().to_dict())
 
 
-def test_abstract_measure_map_is_refused() -> None:
-    with pytest.raises(ValueError, match="abstract measure map"):
-        MetricHierarchy(measure_map=MeasureMap([Measure(), Measure()]))
-
-
-def test_a_metric_hierarchy_key_in_a_manifest_is_kept_and_never_read() -> None:
-    payload = Timeline(length=F(4), unit=TimeUnit.quarters, uid="score").to_dict()
-    payload["timelines"][0]["metric_hierarchy"] = {
-        "authored_readings": [],
-        "authored_forest": [],
-        "tempo_maps": [],
-    }
-    restored = Timeline.from_dict(payload)
-    assert restored.metric_hierarchy is None
-    assert restored.to_dict() == payload
-
-
-def test_default_reading_is_never_serialized() -> None:
-    hierarchy = MetricHierarchy.from_rows(_rows())
-    assert set(hierarchy.to_dict()) == {
-        "authored_readings",
-        "authored_forest",
-        "tempo_maps",
-    }
-    assert "default" not in json.dumps(hierarchy.to_dict())
-
-
-def test_signature_less_map_reads_bar_wise() -> None:
-    hierarchy = MetricHierarchy(
-        measure_map=MeasureMap(
-            [
-                Measure(actual_length=F(1)),
-                Measure(actual_length=F(3, 2)),
-                Measure(actual_length=F(2)),
-            ]
-        )
-    )
-    assert [(node.level, node.expansions) for node in hierarchy.forest] == [
-        (0, ()),
-        (0, ()),
-        (0, ()),
-    ]
-    assert [hierarchy.pulse_at(at) for at in (0, 1, F(5, 2))] == [
-        D(F(1), "quarters"),
-        D(F(3, 2), "quarters"),
-        D(F(2), "quarters"),
-    ]
-
-
-def test_bar_nodes_span_their_measures() -> None:
-    hierarchy = MetricHierarchy.from_rows(_rows())
-    assert [
-        hierarchy.node_at(at, level=level).span
-        for at, level in ((0, 1), (1620, 0), (2145, 2), (2706, 2), (2746, 1))
-    ] == [
-        _span(0, 4),
-        _span(1620, 1623),
-        _span(2145, 2148),
-        _span(2706, 2710),
-        _span(2746, 2750),
-    ]
-
-
-def test_reserved_reading_ids_and_default_tagged_expansions_are_refused() -> None:
-    hierarchy = MetricHierarchy.from_rows([{"number": 1, "time_signature": "2/4"}])
-    with pytest.raises(ValueError, match="Reserved"):
-        MetricHierarchy(
-            measure_map=hierarchy.measure_map,
-            authored_readings=(Reading(id="default", source="analysis"),),
-        )
-    with pytest.raises(ValueError, match="reserved"):
-        hierarchy.with_reading(Reading(id="generated_q_2_1", source="analysis"), ())
-    tagged = MetricNode(
-        level=1,
-        span=_span(0, 2),
-        expansions=(
-            Expansion(
-                children=(MetricNode(level=0, span=_span(0, 2)),),
-                readings=frozenset({"default"}),
-            ),
-        ),
-    )
-    with pytest.raises(ValueError, match="reserved or unknown.*default"):
-        MetricHierarchy(
-            measure_map=hierarchy.measure_map,
-            authored_readings=(Reading(id="mine", source="analysis"),),
-            authored_forest=(tagged,),
-        )
-
-
-def test_simultaneous_tempo_indications_with_different_beats_are_refused() -> None:
-    measure_map = MeasureMap.from_rows([{"number": 1, "time_signature": "4/4"}])
-    tempo_map = TempoMap(
-        kind="tempo_indication",
-        entries=(
-            TempoEntry(
-                at=Coordinate(F(0), "quarters"),
-                tempo=Tempo(bpm=F(60), beat=D(F(1), "quarters")),
-            ),
-            TempoEntry(
-                at=Coordinate(F(0), "quarters"),
-                tempo=Tempo(bpm=F(60), beat=D(F(2), "quarters")),
-            ),
-        ),
-        provenance={},
-    )
-    with pytest.raises(ValueError, match="different beat units"):
-        MetricHierarchy(measure_map=measure_map, tempo_maps=(tempo_map,))
-
-
-def test_irregular_bar_without_window_is_unpartitioned() -> None:
-    """The bar states offset 0: it opens its bar, so no upbeat window is read."""
-    hierarchy = MetricHierarchy(
-        measure_map=MeasureMap(
-            [
-                IrregularMeasure(
-                    time_signature="4/4", nominal_length=F(4), actual_length=F(3)
-                )
-            ],
-            zero_offsets={"1"},
-        )
-    )
-    assert len(hierarchy.forest) == 1
-    assert hierarchy.forest[0].span == _span(0, 3)
-    assert hierarchy.forest[0].expansions == ()
-
-
-def test_overlapping_children_and_child_level_not_below_parent_are_refused() -> None:
-    with pytest.raises(ValidationError, match="not covered"):
-        MetricNode(
-            level=2,
-            span=_span(0, 2),
-            expansions=(
-                Expansion(
-                    children=(
-                        MetricNode(level=1, span=_span(0, F(3, 2))),
-                        MetricNode(level=1, span=_span(1, 2)),
-                    ),
-                    readings=frozenset(),
-                ),
-            ),
-        )
-    with pytest.raises(ValidationError, match="not lower than parent"):
-        MetricNode(
-            level=1,
-            span=_span(0, 1),
-            expansions=(
-                Expansion(
-                    children=(MetricNode(level=1, span=_span(0, 1)),),
-                    readings=frozenset(),
-                ),
-            ),
-        )
-
-
-def test_from_sections_is_gone() -> None:
-    import timetoalign
-    import timetoalign.timelines as timelines
-
-    assert not hasattr(MetricHierarchy, "from_sections")
-    assert "from_sections" not in timetoalign.__all__
-    assert "from_sections" not in timelines.__all__
-
-
-def test_construction_does_not_build_the_forest(monkeypatch) -> None:
-    import timetoalign.timelines.structure as structure
-
-    def refuse(*_args, **_kwargs):
-        raise RuntimeError("packing called")
-
-    monkeypatch.setattr(structure, "_pack_trees", refuse)
-    hierarchy = MetricHierarchy.from_rows([{"number": 1, "time_signature": "4/4"}])
-    with pytest.raises(RuntimeError, match="packing called"):
-        _ = hierarchy.forest
-
-
-def test_derived_forest_cannot_be_poisoned_through_the_instance_namespace() -> None:
-    hierarchy = MetricHierarchy.from_rows([{"number": 1, "time_signature": "4/4"}])
-    assert not hasattr(hierarchy, "__dict__")
-    with pytest.raises((AttributeError, TypeError)):
-        hierarchy.forest = ()  # type: ignore[misc]
-
-
-def test_repeated_queries_reuse_the_flattened_reading(monkeypatch) -> None:
-    import timetoalign.timelines.structure as structure
-
-    hierarchy = MetricHierarchy.from_rows([{"number": 1, "time_signature": "4/4"}])
-    expected = hierarchy.nodes()
-
-    def refuse(*_args, **_kwargs):
-        raise RuntimeError("flattening called")
-
-    monkeypatch.setattr(structure, "_flatten_nodes", refuse)
-    assert hierarchy.nodes() == expected
-    assert hierarchy.nodes(level=0) == tuple(
-        node for node in expected if node.level == 0
-    )
-
-
 def test_rows_without_nominal_length_are_plain_measures() -> None:
     measure_map = MeasureMap.from_rows(
         [
@@ -1410,38 +771,6 @@ def test_nominal_length_contradicting_signature_is_refused() -> None:
         )
 
 
-def test_measure_constituent_beyond_nominal_window_names_the_measure() -> None:
-    measure_map = MeasureMap(
-        [
-            MeasureConstituent(
-                id="overflow",
-                time_signature="4/4",
-                nominal_length=F(4),
-                actual_length=F(2),
-                offset_within_measure=F(3),
-            )
-        ]
-    )
-    hierarchy = MetricHierarchy(measure_map=measure_map)
-    with pytest.raises(
-        ValueError,
-        match=r"Measure 'overflow'.*offset 3.*actual length 2.*nominal length 4",
-    ):
-        _ = hierarchy.forest
-
-
-def test_cadenza_states_no_pulse() -> None:
-    hierarchy = MetricHierarchy(
-        measure_map=MeasureMap(
-            [CadenzaMeasure(time_signature="cadenza", actual_length=F(3))]
-        )
-    )
-    with pytest.raises(ValueError, match="cadenza"):
-        hierarchy.pulse_at(0)
-    with pytest.raises(ValueError, match="cadenza"):
-        hierarchy.policy_at(0)
-
-
 def test_representations_name_what_they_hold() -> None:
     measure_map = MeasureMap.from_rows(
         [
@@ -1462,89 +791,6 @@ def test_representations_name_what_they_hold() -> None:
         "actual_length=Fraction(3, 1)",
     ):
         assert fragment in measure_repr
-    node = MetricNode(level=0, span=_span(0, 1))
-    assert str(node) == repr(node)
-
-
-def test_authored_readings_coalesce_or_retain_their_partition() -> None:
-    hierarchy = MetricHierarchy.from_rows([{"number": 1, "time_signature": "2/4"}])
-    agreeing = MetricNode(
-        level=1,
-        span=_span(0, 2),
-        expansions=(
-            Expansion(
-                children=(
-                    MetricNode(level=0, span=_span(0, 1)),
-                    MetricNode(level=0, span=_span(1, 2)),
-                ),
-                readings=frozenset(),
-            ),
-        ),
-    )
-    merged = hierarchy.with_reading(
-        Reading(id="agreeing", source="analysis"), (agreeing,)
-    )
-    assert len(merged.forest[0].expansions) == 1
-    assert merged.forest[0].expansions[0].readings == frozenset({"default", "agreeing"})
-
-    divergent = MetricNode(
-        level=1,
-        span=_span(0, 2),
-        expansions=(
-            Expansion(
-                children=(
-                    MetricNode(level=0, span=_span(0, F(1, 2))),
-                    MetricNode(level=0, span=_span(F(1, 2), 2)),
-                ),
-                readings=frozenset(),
-            ),
-        ),
-    )
-    split = hierarchy.with_reading(
-        Reading(id="divergent", source="analysis"), (divergent,)
-    )
-    assert len(split.forest[0].expansions) == 2
-    assert split.forest[0].expansions[1].readings == frozenset({"divergent"})
-
-
-def test_policy_at_uses_only_the_named_authored_reading() -> None:
-    hierarchy = MetricHierarchy(measure_map=MeasureMap([Measure(actual_length=F(1))]))
-
-    def partition(points: tuple[F, ...]) -> MetricNode:
-        boundaries = (F(0), *points, F(1))
-        return MetricNode(
-            level=1,
-            span=_span(0, 1),
-            expansions=(
-                Expansion(
-                    children=tuple(
-                        MetricNode(level=0, span=_span(start, end))
-                        for start, end in zip(
-                            boundaries[:-1], boundaries[1:], strict=True
-                        )
-                    ),
-                    readings=frozenset(),
-                ),
-            ),
-        )
-
-    hierarchy = hierarchy.with_reading(
-        Reading(id="halves", source="analysis"),
-        (partition((F(1, 2),)),),
-    ).with_reading(
-        Reading(id="thirds", source="analysis"),
-        (partition((F(1, 3), F(2, 3))),),
-    )
-    assert hierarchy.policy_at(0, reading="halves") == BeatPolicy(
-        grouping=(1, 1), division=F(1, 2)
-    )
-    assert hierarchy.policy_at(0, reading="thirds") == BeatPolicy(
-        grouping=(1, 1, 1), division=F(1, 3)
-    )
-    with pytest.raises(ValueError, match="seconds.*quarters"):
-        hierarchy.policy_at(Coordinate(F(1, 2), "seconds"), reading="halves")
-    with pytest.raises(ValueError, match="Unknown.*known ids: default, halves, thirds"):
-        hierarchy.policy_at(0, reading="missing")
 
 
 class TestRowIdentity:

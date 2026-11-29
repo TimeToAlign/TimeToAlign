@@ -153,8 +153,7 @@ both go through one helper.
 **Axis.** A measure map is anchored in quarter notes: a quarters timeline
 holds it as it is, a ``whole_notes`` or ticks timeline through a
 ``LinearMap`` to quarters (see *Measure maps in a manifest*), and
-``add_measure_map`` on any other unit raises; ``add_metric_hierarchy`` stays
-bound to a quarters timeline holding its measure map as it is.
+``add_measure_map`` on any other unit raises.
 
 **Corpus measure classes.** Every folded corpus specimen was probed before
 and after the classifier was unified; the only differences are the ones the
@@ -321,9 +320,9 @@ instant control and annotation rows keep null ``end`` and ``duration`` cells.
 Timeline structure is validated as one hierarchy-wide storage contract. A fresh
 instance of the base timeline, each of the six domain/modality classes, and a
 parameterized segment line must expose an axis-bound flow-control registry while
-both optional measure structures are exactly ``None``. Adding either structure a
-second time must raise, because replacing the authored structure would describe a
-different timeline.
+both optional structures, the measure map and the metric map, are exactly
+``None``. Adding either a second time must raise, because replacing the
+authored structure would describe a different timeline.
 
 The registry's binding to its axis (units, number types, unbound storage,
 copies) is described under *Flow control* below.
@@ -340,16 +339,22 @@ back against that axis. The registry is written as one array of elements (see
 A structure-bearing timeline combines a measure map containing regular,
 irregular, and constituent measures, each with the number and nominal length
 its class requires (the constituent at offset ``1/3``, so a codec dropping the
-offset fails strict map equality); a metric hierarchy; a region; one break;
+offset fails strict map equality); a metric map with a reading and a tempo
+marking; a region; one break;
 one jump; one jump target; one child; and one conversion map. Its default timeline
 object has exactly ``id``, ``name``, ``unit``, ``number_type``, ``length``,
 ``locked``, ``is_segment_line``, ``meta``, ``children``, ``conversion_maps``,
 ``regions`` and ``flow_control``; ``events`` remains absent, and the measure
 map is a ``MeasureRecordMap`` among the conversion maps naming the manifest's
-one ``measure_maps`` entry. The metric hierarchy has no manifest form: it is
-not written, and the timeline read back has none. JSON must be a fixpoint,
+one ``measure_maps`` entry. The metric map is written at the manifest's top
+level and read back equal. JSON must be a fixpoint,
 and restoration must reproduce each written constituent by exact equality. Same-extent retyping and conversions to and from a segment
 line preserve both structure slots and copy the registry into a distinct object.
+A metric map naming another timeline, or lying on another unit or number
+type, is refused with a message naming both, and so is one holding an ID the
+timeline's manifest holds (a region's); nothing is attached. A timeline read
+under another ID (`from_dict(..., timeline_id=)`) is named by its metric map
+under that ID, written and read again equal.
 A slice carries none of those three objects, pinning the current derivation
 boundary: slicing, child derivation, and unfolding do not infer how authored
 structure should be partitioned.
@@ -931,8 +936,7 @@ entry, with literal manifests written from the format's rules.
   `{"type": "MeasureRecordMap", "id": <its minted cmap id, read from the
   timeline>, "source_unit": "quarters", "target_unit": null,
   "measure_map": "bars"}` in its `conversion_maps`, sorted with the others
-  by id; the timeline object has no `measure_map` and no
-  `metric_hierarchy` key. A `whole_notes` timeline writes its record map
+  by id; the timeline object has no `measure_map` key. A `whole_notes` timeline writes its record map
   inside a `ChainMap` after `LinearMap(scalar=4)` from `whole_notes` to
   `quarters`, the chain, the `LinearMap` and the record map holding three
   distinct IDs (a nested map holds an id of its own), and a ticks timeline after the `LinearMap` it
@@ -1004,6 +1008,46 @@ entry, with literal manifests written from the format's rules.
   whose measures state `(1, 3)` and `(2,)`, and is written back equal to
   itself. The same holds with `"volta": 1` and `"volta": 2`, which stay
   numbers: neither form is written as the other.
+
+### Metric maps in a manifest (`test_manifest_metric_maps.py`)
+
+A manifest lists its metric maps in the top-level `metric_maps` array, each
+naming its timeline; a timeline holds its one map as `Timeline.metric_map`.
+The format's fixture `bundles/bundle_metric_maps` (five timelines, five maps,
+both forms) and every shared rejection case of metric maps (two maps naming
+one timeline, an address naming no oscillator or a later one, a layer list
+without a pulse, a grouping that is no positive number, and the others) are
+proved by the conformance test: each form read and written back byte for
+byte, each case refused with the validator's own code and path. What these
+tests add is what reading and writing do with the maps:
+
+- **Each map joins the timeline it names, on that timeline's axis.** Read
+  from the fixture, each of the five timelines holds the map naming it, equal
+  to the map read alone from the same entry (IDs bare) on the unit and number
+  type the fixture's timeline object states. Positions on the recordings are
+  floats and on the scores exact values, so a map read on another axis would
+  differ.
+- **Provenance is the format's array of entries.** The Beethoven reading's
+  first oscillator holds exactly the one entry
+  `Provenance(method="inferred", note="tempo indication, dotted half = 116")`,
+  the Bass Kick reading the entry with `basis` `("bass_kick.tla",)`, method
+  `inferred` and its note; an object in place of the array is refused on
+  reading (`test_metric_rejections.py`).
+- **Written at the top level, by ID, only when there is one.** A timeline
+  without a map writes no `metric_maps` key in either form. A bundle whose
+  timeline `a` holds the map `metric_map_b` and `b` the map `metric_map_a`
+  writes `[metric_map_a, metric_map_b]`, each naming its timeline (`#b`,
+  `#a`). A timeline of that bundle written alone writes its own map only.
+- **A child's map.** A map on a child timeline is written at the manifest's
+  top level naming the child and read back onto the child, equal; the child
+  selected out of the manifest (`timeline_id=`) keeps it and writes it.
+- **The one weight default.** A layer of weight 2 writes `weight: 2` in both
+  forms; a layer of weight 1 writes `weight: 1` in the complete form only.
+- **IDs are unique across the manifest.** A map added to a timeline of a
+  bundle whose other timeline holds a region with the ID of the map's reading
+  is refused, the message naming both holders exactly, and nothing is
+  attached; a manifest stating that clash is refused on reading by the
+  validator (`duplicate_id` at the reading's `id`).
 
 ### Flow control (`test_flowcontrol.py`, `test_manifest_flow_control.py`)
 
@@ -2023,70 +2067,24 @@ What proves it:
   elements and the destinations of a jump read back in the order spelled
   out, on the object and on its copy.
 
-### Measure and hierarchy structure
-
-The hierarchy specimens prove that every metrical claim is anchored to the
-exact quarter-note extents of one measure map. A default reading is reconstructed
-from signatures rather than serialized: regular bars cover their beats and
-compound beats cover their divisions, while irregular bars without a stated
-window remain unpartitioned (`test_irregular_bar_without_window_is_unpartitioned`:
-a lone 4/4 bar of 3 quarters stating offset 0, so that the anacrusis convention
-below gives it no window). Constituent bars clip that same nominal grid, so
-an anacrusis pulse means the represented fragment and never an invented full
-beat. An upbeat that states no offset is read where the floating measures read
-it, by the one anacrusis convention of the lattice (a first measure of one
-record, shorter than its bar and stating no offset, at `nominal_length -
-actual_length`): the Beethoven rows with the opening eighth in 2/2 stating no
-offset build a hierarchy equal to the one whose row states the offset 7/2, its
-first bar `[0, 1/2)` holding one level-0 beat `[0, 1/2)`, the represented end
-of the bar's second half-note beat, and `pulse_at(0)` an eighth; its measure
-map still holds the `IrregularMeasure` as the rows state it. The same opening
-stating offset 0 (`zero_offsets`) is no anacrusis: its bar `[0, 1/2)` has no
-beat, as for any irregular bar without a stated window. A hierarchy reading
-the upbeat as an unpartitioned irregular bar would lose the beat the floating
-measures place there; one reading a stated 0 by the convention would invent a
-window the source denies. Missing levels, positions, gaps, overlaps, and children at or above their
-parent's level all fail validation.
+### Measure structure and tempo markings (`test_structure.py`)
 
 The Beethoven rows exercise compressed-row expansion across four number
-restarts. Exact counts, qstamps, lengths, classes, tempo positions, pulse
-lengths, levels, and derived policies prove that a tempo indication's beat unit
-selects the pulse without turning its rate or text into structure. Changing
-only rate or text preserves forest equality; changing the beat unit can move
-the pulse and therefore changes equality. Abstract rows remain abstract, and
-unknown keys, contradictory counts or qstamps, unreadable signatures, invalid
-cadenzas, and non-tempo extension values cannot be silently repaired.
+restarts. Exact counts, qstamps, lengths and classes prove the expansion; a
+row carrying a ``tempo`` is refused by name, since a tempo is no fact of a
+measure map but of a tempo map of the timeline's metric map. The five tempi
+the rows used to carry are written as one tempo map of a score's marking
+(``tempo_indication``), each entry at the qstamp of the measure that begins
+its movement: its dictionary form states each ``at`` as the exact position,
+``bpm`` and ``per`` (the note value in whole notes, ``[1, 2]`` for a half)
+and the ``text``, all five literal, and reads back equal, every ``Tempo``
+as given. With pickups, the measures beginning the movements start at the
+five exact positions ``0``, ``3241/2``, ``4293/2``, ``5415/2``, ``5495/2``.
+Abstract rows remain abstract, and unknown keys, contradictory counts or
+qstamps, unreadable signatures and invalid cadenzas cannot be silently
+repaired.
 A JSON float length enters as its exact binary expansion, never rounded and
 never guessed, because the Measure Map standard writes lengths as floats.
-
-An off-grid beat unit produces a separate deterministic reading only across a
-stretch that complete rational least-common-multiple groups can tile. The
-tests distinguish a valid four-bar reinterpretation from an invalid three-bar
-remainder and prove that a group coinciding with a bar packs as an alternative
-expansion of the same node. Authored hypermeasures similarly pack shared bar
-identities under their stated parents while leaving the default bar partition
-attributed only to the default reading. Reserved reading ids and falsely
-attributed expansions are rejected.
-
-Tempo observations retain their four source states, but every tempo entry has
-a logical position. Typed coordinates and exact spans survive JSON as a
-fixpoint; derived readings and the owning measure map do not enter the hierarchy
-payload. ``MetricHierarchy.from_dict`` is given that map, and a timeline
-rejects a hierarchy without one or anchored on a different map. A manifest
-carries no hierarchy: ``to_dict`` writes none, and a ``metric_hierarchy`` key
-on a timeline object is an unknown key, kept and written back, never read. These checks rule out detached
-forests, positionless tempo facts, ambiguous simultaneous pulse units, and
-accidental mixing of symbolic and physical axes.
-
-A tempo entry's alternative weight is read as the exact value of the number
-given: a rational number as it is, any other finite real number (a `float`,
-or a NumPy float of any width) as the exact value of its double, so
-`np.float32(0.5)` is `1/2`, `np.float32(0.1)` is `13421773/134217728` (the
-float32's own value, not the double nearest 0.1), `np.float16(0.25)` is
-`1/4` and `np.float64(0.1)` equals `Fraction(0.1)`. The bounds apply to that
-value: NaN, the infinities, 0 and 2 are refused as NumPy float32 values just
-as they are as Python numbers. A reader passing a NumPy float32 to
-`Fraction` refused every float32 weight with a `TypeError`.
 
 Measure serialization is tested with all six concrete subclasses and
 non-dyadic fractions such as ``Fraction(1, 3)``. The exact class name and every
@@ -2101,16 +2099,9 @@ maps of the same concrete measure classes are equal; changing only one element
 from ``RegularMeasure`` to ``IrregularMeasure`` makes the maps unequal even when
 all field values match.
 
-Metric dictionary tests cover a whole-note beat size, a quarters beat size, and a policy
+Beat-policy dictionary tests cover a whole-note beat size, a quarters beat size, and a policy
 authored from division alone. Each reconstructed policy must equal the original
-full pydantic scalar, including its name and the authored beat-size unit. A metric
-hierarchy round trip preserves the recursive forest, attributed reading ids,
-reading provenance, and every independent tempo map as an exact JSON fixpoint.
-
-Equivalence is deliberately narrower than the dictionary contract. Alternative child
-partitions and their asserting reading ids define structural identity. Tempo
-maps, verbal tempo text, reading authorship, reinterpretation links, and local
-level vocabulary remain queryable but do not affect equality.
+full pydantic scalar, including its name and the authored beat-size unit.
 
 ### `test_groups.py` and `test_group_definition.py` - Timeline Groups
 

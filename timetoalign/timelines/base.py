@@ -94,6 +94,7 @@ from .manifest import (
     matches_any,
     select,
 )
+from .metric import MetricMap
 from .regions import Region
 from .statements import (
     STATE_KEYS,
@@ -102,7 +103,7 @@ from .statements import (
     read_statement_state,
     statement_holders,
 )
-from .structure import MeasureMap, MetricHierarchy
+from .structure import MeasureMap
 
 if TYPE_CHECKING:
     from timetoalign.display.ascii import Diagram
@@ -430,7 +431,7 @@ class Timeline(
         # axis: a MeasureRecordMap, or a ChainMap of a LinearMap to quarters
         # and a MeasureRecordMap.
         self._measure_record_map = None
-        self._metric_hierarchy: MetricHierarchy | None = None
+        self._metric_map: MetricMap | None = None
         self._adopt_flow_control(
             FlowControlRegistry(unit=self._unit, number_type=self._number_type)
         )
@@ -907,9 +908,14 @@ class Timeline(
         return record.measure_map
 
     @property
-    def metric_hierarchy(self) -> MetricHierarchy | None:
-        """Authored metric structure, absent on fresh and derived slices."""
-        return self._metric_hierarchy
+    def metric_map(self) -> MetricMap | None:
+        """The timeline's one metric map, or None (see :meth:`add_metric_map`).
+
+        Its meters, hypermeters, readings and tempo maps lie on this
+        timeline's axis; it names the timeline by its ID. A manifest lists it
+        among its top-level ``metric_maps``. A derived slice holds none.
+        """
+        return self._metric_map
 
     @property
     def flow_control(self) -> FlowControlRegistry:
@@ -1153,7 +1159,8 @@ class Timeline(
         """Give this timeline a new id, renaming it under its parent.
 
         Every statement of the timeline's manifest naming the old id names
-        the new one (:meth:`_rename_references`).
+        the new one (:meth:`_rename_references`), and so does the timeline's
+        metric map.
         """
         validate_id(new_id)
         old_id = self._id
@@ -1168,13 +1175,16 @@ class Timeline(
             self._parent._rename_child(old_id, new_id)
         family.rename(old_id, new_id)
         self._id = new_id
+        if self._metric_map is not None:
+            self._metric_map = self._metric_map.model_copy(update={"timeline": new_id})
         self._rename_references(old_id, new_id)
 
     def _identity_entries(self) -> list[tuple[str, str]]:
         """Return ``(id, description)`` for this timeline and every element it
         holds itself (its children excluded), in the order timeline,
         conversion maps (each followed by the maps nested in it), regions,
-        flow-control elements, FlowMaps, virtual timelines."""
+        flow-control elements, FlowMaps, virtual timelines, its metric map
+        followed by the readings, oscillators and tempo maps it holds."""
         owner = f"of timeline {quote_id(self._id)}"
         return [
             (self._id, f"timeline {quote_id(self._id)}"),
@@ -1197,6 +1207,11 @@ class Timeline(
                     ("virtual timeline", self._virtual_timelines),
                 )
                 for element in held.values()
+            ),
+            *(
+                self._metric_map._identity_entries(f" {owner}")
+                if self._metric_map is not None
+                else ()
             ),
         ]
 
@@ -1562,43 +1577,47 @@ class Timeline(
             maps.append(self._measure_record_map)
         return maps
 
-    def add_metric_hierarchy(self, metric_hierarchy: MetricHierarchy) -> Self:
-        """Attach the timeline's single measure-anchored metric hierarchy.
+    def add_metric_map(self, metric_map: MetricMap) -> Self:
+        """Attach the timeline's one metric map.
 
         Args:
-            metric_hierarchy: Hierarchy anchored on this timeline's measure map.
+            metric_map: A metric map naming this timeline (its ``timeline``
+                this timeline's ID), in this timeline's unit and number type.
 
         Returns:
             This timeline after attachment.
 
         Raises:
-            ValueError: If the timeline has no matching measure map, is not on
-                the quarter-note axis, or already carries a hierarchy.
+            ValueError: If the timeline already carries a metric map, the map
+                names another timeline or lies on another unit or number
+                type, or an ID of the map or of an element it holds is
+                already held in the timeline's manifest.
         """
-        if self._metric_hierarchy is not None:
-            raise ValueError(f"Timeline {self._id!r} already has a metric hierarchy")
-        if self.measure_map is None:
-            raise ValueError("A metric hierarchy requires the timeline's measure map")
-        if metric_hierarchy.measure_map != self.measure_map:
+        if self._metric_map is not None:
             raise ValueError(
-                "The metric hierarchy is anchored on a different measure map"
+                f"timeline {quote_id(self._id)} already has metric map "
+                f"{quote_id(self._metric_map.id)}: a timeline has one metric map"
             )
-        self._require_quarters_axis("metric hierarchy")
-        if isinstance(self._measure_record_map, ChainMap):
+        if metric_map.timeline != self._id:
             raise ValueError(
-                f"Timeline {self._id!r} reads its measure map through a LinearMap: "
-                "a metric hierarchy is anchored on a measure map read as it is"
+                f"metric map {quote_id(metric_map.id)} names timeline "
+                f"{quote_id(metric_map.timeline)}, not timeline {quote_id(self._id)}"
             )
-        self._metric_hierarchy = metric_hierarchy
+        if (metric_map.unit, metric_map.number_type) != (
+            self._unit,
+            self._number_type,
+        ):
+            raise ValueError(
+                f"metric map {quote_id(metric_map.id)} lies on an axis in "
+                f"{metric_map.unit.value} ({metric_map.number_type.name}), but timeline "
+                f"{quote_id(self._id)} is in {self._unit.value} "
+                f"({self._number_type.name})"
+            )
+        self._refuse_held(
+            metric_map._identity_entries(f" of timeline {quote_id(self._id)}")
+        )
+        self._metric_map = metric_map
         return self
-
-    def _require_quarters_axis(self, structure: str) -> None:
-        """Refuse quarter-anchored structure on any other axis."""
-        if self.unit is not TimeUnit.quarters:
-            raise ValueError(
-                f"Timeline unit {self.unit.value!r} does not match {structure} "
-                f"unit {TimeUnit.quarters.value!r}"
-            )
 
     # endregion
 
@@ -1850,7 +1869,8 @@ class Timeline(
         ``LinearMap`` to quarters on an axis in whole notes or ticks) naming
         an entry of the manifest's ``measure_maps``, which also holds every
         measure map a measure view names; equal measure maps share one entry.
-        The metric hierarchy has no manifest form and is not written. Every
+        The metric map is written at the manifest's top level, in
+        ``metric_maps``. Every
         conversion map is written as one of the format's map types (see
         :meth:`ConversionMap.to_dict <timetoalign.maps.ConversionMap.to_dict>`).
         The library's class is not written: the unit decides it. A value on
@@ -1861,8 +1881,9 @@ class Timeline(
         ``"events"`` and ``"external_references"`` are written only on
         request. The FlowMaps naming the timeline and the virtual timelines
         that come from its tree are written at the manifest's top level
-        (``flow_maps``, ``virtual_timelines``), each list sorted by id and
-        left out when empty.
+        (``flow_maps``, ``virtual_timelines``), and so is the metric map of
+        every timeline of the tree (``metric_maps``), each list sorted by id
+        and left out when empty.
 
         By default every key at its default value is left out, except
         ``length`` (the minimal form); with ``minimal=False`` every optional
@@ -2438,7 +2459,7 @@ class Timeline(
         Everything the timeline holds is carried over: events, external
         references, conversion maps, regions, FlowMaps, virtual timelines
         with their events, measure map, metric
-        hierarchy, a copy of its flow control, its length and lock, its root
+        map, a copy of its flow control, its length and lock, its root
         offset, the keys it was read with, a copy of its statements and
         prefixes and a copy of the manifest it was read from.
         Each entry of *children* pairs a child's id with the timeline to embed
@@ -2493,7 +2514,7 @@ class Timeline(
             if virtual_id in self._virtual_timelines:
                 member._copy_events_to(copied)
         copied._measure_record_map = self._measure_record_map
-        copied._metric_hierarchy = self._metric_hierarchy
+        copied._metric_map = self._metric_map
         copied._adopt_flow_control(self._flow_control.copy())
         copied._length = self._length
         copied._locked = self._locked

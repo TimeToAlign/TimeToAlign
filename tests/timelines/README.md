@@ -235,9 +235,10 @@ A Verovio timemap is a JSON list whose measure-start entries carry a
 `measureOn` entry, in file order: its `qstamp` the entry's (absolute
 quarters), its `number` the integer of the measure-number token and its
 `name` that token, its `actual_length` the distance to the next measure,
-the last bounded by the timemap's final `qstamp`. What proves it reads the
-file faithfully is that every value of the Chopin Nocturne specimen
-(`performance_precision` corpus) is pinned exactly:
+the last bounded by the timemap's final `qstamp`, its `time_signature` the
+second token as written and its `nominal_length` the length that signature
+gives. What proves it reads the file faithfully is that every value of the
+Chopin Nocturne specimen (`performance_precision` corpus) is pinned exactly:
 
 - 38 measures; `total_actual_length == Fraction(425, 2)` (212.5 quarters)
 - qstamps `Fraction(0)`, `Fraction(1, 2)` (the timemap's `0.5` read from
@@ -245,6 +246,12 @@ file faithfully is that every value of the Chopin Nocturne specimen
   first three and `Fraction(413, 2)` (206.5) for the last
 - names `"1"` … `"38"`, numbers and counts `1` … `38`
 - last measure's actual length `Fraction(6)` (212.5 − 206.5)
+- the signatures as the `meterSig` entries state them: `12/8` for measures
+  1–33, `3/4` for 34–35, `2/4` for 36, `12/8` for 37–38, with the nominal
+  lengths 6, 3, 2 and 6 quarters; so measure 1, half a quarter long under
+  12/8, is the one irregular measure (the pickup) and every other is regular
+- a `meterSig` holding only the measure number states no signature: the
+  measure keeps the one of the measure before it, the first none
 - a timemap without `measureOn` entries raises `ValueError` ("no measure
   boundaries"); a path given as `str` reads the same 38 measures.
 

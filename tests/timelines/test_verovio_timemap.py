@@ -57,6 +57,36 @@ class TestFromVerovioTimemap:
     def test_last_measure_length(self, measures: MeasureMap) -> None:
         assert measures[-1].actual_length == Fraction(6)
 
+    def test_signatures_as_stated(self, measures: MeasureMap) -> None:
+        assert [measure.time_signature for measure in measures] == (
+            ["12/8"] * 33 + ["3/4"] * 2 + ["2/4"] + ["12/8"] * 2
+        )
+        assert [measure.nominal_length for measure in measures] == (
+            [Fraction(6)] * 33 + [Fraction(3)] * 2 + [Fraction(2)] + [Fraction(6)] * 2
+        )
+
+    def test_the_pickup_is_the_one_irregular_measure(
+        self, measures: MeasureMap
+    ) -> None:
+        assert [type(measure).__name__ for measure in measures] == (
+            ["IrregularMeasure"] + ["RegularMeasure"] * 37
+        )
+
+    def test_a_meter_sig_without_signature_states_none(self, tmp_path: Path) -> None:
+        timemap = tmp_path / "numbers_only.json"
+        timemap.write_text(
+            json.dumps(
+                [
+                    {"qstamp": 0.0, "measureOn": "m1", "meterSig": "1"},
+                    {"qstamp": 3.0, "measureOn": "m2", "meterSig": "2 3/4"},
+                    {"qstamp": 6.0, "measureOn": "m3", "meterSig": "3"},
+                    {"qstamp": 9.0},
+                ]
+            )
+        )
+        read = MeasureMap.from_verovio_timemap(timemap)
+        assert [measure.time_signature for measure in read] == [None, "3/4", "3/4"]
+
     def test_starts_are_fractions(self, measures: MeasureMap) -> None:
         # Fraction(str(qstamp)) keeps 0.5 exact as 1/2 (not a float artifact).
         assert all(type(measure.qstamp) is Fraction for measure in measures)

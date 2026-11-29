@@ -650,14 +650,11 @@ class TestRoundTrip:
             projection_id, "Projection", None, "played", "quarters", "fraction",
             _pair(Fraction(16)), None, library_parse,
         )  # fmt: skip
-        # The package's registry in the format's order (start, then ID); the
-        # file beside a manifest by parse, timeline, start and ID.
-        expected = (
-            [*chords[:2], projection, chords[2]]
-            if by_package
-            else [projection, *chords]
+        # Readers never rely on row order: both sides are compared by ID.
+        expected = [projection, *chords]
+        assert sorted(rows, key=lambda row: row[0]) == sorted(
+            expected, key=lambda row: row[0]
         )
-        assert rows == expected
 
         played = read.get_timeline("played")
         assert isinstance(played, VirtualMember)

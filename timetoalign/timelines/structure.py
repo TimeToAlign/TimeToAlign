@@ -268,7 +268,12 @@ class MeasureMap(_OpenObject):
         ``actual_length`` the distance to the next measure's ``qstamp``,
         the last measure's to the ``qstamp`` of the final entry. A
         ``qstamp`` is read from its decimal text, so ``0.5`` is exactly
-        ``1/2``. The measures state no time signature.
+        ``1/2``. Its ``time_signature`` is the second token of ``meterSig``
+        as the timemap spells it, and its ``nominal_length`` the length that
+        signature gives, so a first measure shorter than its signature (a
+        pickup) is a measure of irregular length. An entry whose
+        ``meterSig`` states no signature leaves the measure the signature of
+        the one before it.
 
         Args:
             path: The timemap JSON file.
@@ -285,28 +290,33 @@ class MeasureMap(_OpenObject):
         timemap = json.loads(Path(path).read_text(encoding="utf-8"))
         starts: list[Fraction] = []
         labels: list[str] = []
+        signatures: list[str | None] = []
         for entry in timemap:
             if "measureOn" in entry:
                 starts.append(Fraction(str(entry["qstamp"])))
-                labels.append(str(entry["meterSig"]).split()[0])
+                tokens = str(entry["meterSig"]).split(maxsplit=1)
+                labels.append(tokens[0])
+                signatures.append(tokens[1].strip() if len(tokens) > 1 else None)
         if not starts:
             raise ValueError(
                 "Verovio timemap contains no measure boundaries (no "
                 "'measureOn' entries)."
             )
         ends = [*starts[1:], Fraction(str(timemap[-1]["qstamp"]))]
-        rows = [
-            {
+        rows: list[dict[str, Any]] = []
+        for count, (start, end, label, signature) in enumerate(
+            zip(starts, ends, labels, signatures, strict=True), start=1
+        ):
+            row: dict[str, Any] = {
                 "count": count,
                 "qstamp": number_to_json(start),
                 "number": int(label),
                 "name": label,
                 "actual_length": number_to_json(end - start),
             }
-            for count, (start, end, label) in enumerate(
-                zip(starts, ends, labels), start=1
-            )
-        ]
+            if signature is not None:
+                row["time_signature"] = signature
+            rows.append(row)
         return cls.from_rows(rows, id=id, name=name, seed=seed)
 
     @classmethod

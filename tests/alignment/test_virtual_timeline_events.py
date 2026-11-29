@@ -96,25 +96,26 @@ def _claim_table(
     other: tuple[str, str, str] = ("recording", "samples", "int"),
 ) -> pa.Table:
     """MatchClaims between *timeline* and *other* in the package form,
-    ``CHUNK_SENTINEL`` on both sides, IDs ``claim_0`` … in order."""
+    ``CHUNK_SENTINEL`` on both nodes, IDs ``claim_0`` … in order."""
     other_id, other_unit, other_type = other
     rows = [
         {
-            "timeline_a_id": timeline,
-            "timeline_b_id": other_id,
-            "start_anchor": {
-                "coordinate_a": _cell(a, unit, number_type),
-                "coordinate_b": _cell(b, other_unit, other_type),
-            },
-            "end_anchor": None,
-            "is_synchronous": True,
-            "provenance": None,
-            "certainty": None,
-            "event_a_id": CHUNK_SENTINEL,
-            "event_a_name": None,
-            "event_b_id": CHUNK_SENTINEL,
-            "event_b_name": None,
             "id": f"claim_{index}",
+            "is_synchronous": True,
+            "nodes": [
+                {
+                    "timeline_id": timeline,
+                    "event_id": CHUNK_SENTINEL,
+                    "start": _cell(a, unit, number_type),
+                },
+                {
+                    "timeline_id": other_id,
+                    "event_id": CHUNK_SENTINEL,
+                    "start": _cell(b, other_unit, other_type),
+                },
+            ],
+            "certainty": None,
+            "provenance": None,
         }
         for index, (a, b) in enumerate(anchors)
     ]
@@ -255,7 +256,7 @@ class TestMatchClaims:
         )
         held = bundle.get_match_claims(timeline_id="played")
         assert [claim.id for claim in held] == ["claim_0", "claim_1", "claim_2"]
-        assert {(claim.timeline_a_id, claim.timeline_b_id) for claim in held} == {
+        assert {tuple(node.timeline_id for node in claim.nodes) for claim in held} == {
             ("played", "recording")
         }
         assert _stamps(bundle) == _expected_stamps()
@@ -272,7 +273,7 @@ class TestMatchClaims:
                 for played, samples in ANCHORS
             ]
         )
-        assert [(c.event_a_id, c.event_b_id) for c in claims] == [
+        assert [(c.nodes[0].event_id, c.nodes[1].event_id) for c in claims] == [
             (CHUNK_SENTINEL, CHUNK_SENTINEL)
         ] * 3
         assert _stamps(bundle) == _expected_stamps()
@@ -296,7 +297,7 @@ class TestMatchClaims:
             assert len(bundle.match_claim_table) == 0
         assert refusals[0] == refusals[1]
         assert refusals[0] == (
-            f"Row 0 start_anchor.coordinate_a is in {unit} ({number_type}), but "
+            f"Row 0 nodes[0].start is in {unit} ({number_type}), but "
             "timeline 'X' counts in quarters (fraction): a MatchClaim's coordinates "
             "are on its timelines' own axes. Convert a position through the "
             "timeline's C-Map before the MatchClaim is made."

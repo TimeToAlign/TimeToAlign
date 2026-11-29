@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import math
 import os
 import posixpath
@@ -40,6 +41,8 @@ from timetoshare.tables import (
     PARSE_SCHEMA,
     REGISTRY_SCHEMA,
     TYPE_METADATA_KEY,
+    VERSION_METADATA_KEY,
+    RegistryWriter,
     check_parses,
     check_registry,
     package_problems,
@@ -49,7 +52,6 @@ from timetoshare.tables import resolve as timetoshare_resolve
 from timetoshare.tables import (
     table_files,
     write_non_event_rows,
-    write_registry,
 )
 from timetoshare.tables.package import non_event_rows_of, table_non_event_rows
 from timetoshare.validation.diagnostics import axes_by_id, manifest_ids
@@ -60,7 +62,9 @@ from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.fields import _filled
 from timetoalign.core.ids import (
     IdMinter,
+    _HashSink,
     _refuse_held_ids,
+    _stream_into,
     quote_id,
     seed_from,
 )
@@ -68,6 +72,7 @@ from timetoalign.storage.registry import Parse, parse_table
 from timetoalign.timelines import TimelineGroup
 from timetoalign.timelines.manifest import (
     _NEW_FILE,
+    _ROW_GROUP_SIZE,
     ALWAYS_WRITTEN_KINDS,
     PARQUET_MEDIA_TYPE,
     PARSES_FILE_NAME,
@@ -1041,9 +1046,6 @@ _FIRST_PART = f"{_PART_PREFIX}_{'0' * 13}.parquet"
 #: The columns naming a row's timelines in a MatchClaim table.
 _CLAIM_TIMELINES = ("timeline_a_id", "timeline_b_id")
 
-#: The sorting columns of a written MatchClaim file.
-_CLAIM_ORDER = ("timeline_a_id", "timeline_b_id", "id")
-
 #: The bytes of a mebibyte, the unit of :attr:`Chunks.max_mb` (GitHub's
 #: limits are stated in it).
 _MEBIBYTE = 2**20
@@ -1052,26 +1054,24 @@ _MEBIBYTE = 2**20
 @dataclass(frozen=True)
 class Chunks:
     """The ``parquet_layout`` of size-based parts: each table a folder of
-    Parquet files, each part a write rewrites cut to at most *max_mb*
-    mebibytes.
+    Parquet files, a write's rows streamed into new parts, each closed once
+    it reaches *max_mb* mebibytes.
 
-    A table's parts are cut along its sort order (:class:`Package`), so a
-    later write keeps the existing cuts: new rows go into the part whose
-    key range holds them, and only a part that grows past the limit is
-    split, at key boundaries. A part whose rows do not change is not
-    written, so git stores nothing new for it. The default limit is 50
-    mebibytes, where GitHub starts warning about a file (it refuses one of
-    100).
+    Rows are written in the order the bundles were staged, never sorted,
+    and a part is closed, the next rows going into a new one, once its
+    bytes reach the limit: estimated as it fills from the rows handed to it
+    and how much the part before shrank them on disk, never by writing a
+    table whole to measure it. A part may therefore exceed the limit by
+    what that estimate misses, and by its footer where the limit is very
+    small. A write that removes rows (a manifest written again) rewrites
+    the parts holding them, their rows kept then the new rows streamed into
+    new parts; a part whose rows do not change is not written, so git
+    stores nothing new for it. The default limit is 50 mebibytes, where
+    GitHub starts warning about a file (it refuses one of 100).
 
-    The limit applies to the parts a write rewrites, never to the others: a
+    The limit applies to the parts a write writes, never to the others: a
     part written in another layout or under a larger limit, or of a table
     the write does not concern, keeps its size until a write rewrites it.
-    A part may exceed the limit where it holds the rows of one key alone
-    (rows of one timeline at one start are never parted), and where the
-    limit leaves no room beside the bytes every part takes (those of a part
-    of one row: its footer, statistics and page index): a part is cut only
-    while cutting it shrinks its pieces meaningfully, never into a part per
-    row.
 
     Args:
         max_mb: The largest size of a part on disk, in mebibytes (2**20
@@ -1155,28 +1155,15 @@ def _relative_url(url: str, folder: str) -> str:
     return quote(relative + ("/" if path.endswith("/") else ""), safe="/.")
 
 
-def _sorted_by(kind: str) -> tuple[str, ...]:
-    """The columns a package file of *kind* is sorted by and declares: a
-    MatchClaim file's timelines and IDs, a Parse table's IDs, none for a
-    pre-parsed table (sorted by its events' registry rows, no column of its
-    own)."""
-    if kind == "MatchClaim":
-        return _CLAIM_ORDER
-    return ("id",) if kind == "Parse" else ()
-
-
 def _claim_file_table(claims: MatchClaimField) -> pa.Table:
     """A bundle's MatchClaim table as a package file holds it.
 
     The package form (:attr:`MatchClaimField.package_table`), every row's
-    provenance in its own cell; sorted by ``timeline_a_id``,
-    ``timeline_b_id`` and ``id``; its metadata naming its type alone.
+    provenance in its own cell, in the bundle's order; its metadata naming
+    its type alone.
     """
-    table = claims.package_table.replace_schema_metadata(
+    return claims.package_table.replace_schema_metadata(
         {TYPE_METADATA_KEY: "MatchClaim"}
-    )
-    return table.take(
-        pc.sort_indices(table, sort_keys=[(name, "ascending") for name in _CLAIM_ORDER])
     )
 
 
@@ -1731,20 +1718,23 @@ class _Undo:
                 pass
 
 
-# The parts of a package's tables. One mechanism places the rows of every
+# The parts of a package's tables. One mechanism writes the rows of every
 # table type the package writes (the registry, the Parse table, the
-# MatchClaim table, each pre-parsed table) in the parts of its layout; the
-# types differ only in the key their parts are cut along and how a part is
-# written.
+# MatchClaim table, each pre-parsed table) into the parts of its layout:
+# streamed in the order the rows come, a row group at a time, never sorted
+# and never held whole.
 
-#: The columns of a part read to place its rows, by table type: what names
-#: a row, its timelines and, in the registry, its location and position;
-#: a pre-parsed table's IDs alone.
+#: The columns of a part read to find the rows a write removes or moves, by
+#: table type: what names a row, its timelines and, in the registry, its
+#: kind and location; a pre-parsed table's IDs alone.
 _INDEX_COLUMNS = {
-    "Registry": ("id", "kind", "location", "timeline_id", "start"),
+    "Registry": ("id", "kind", "location", "timeline_id"),
     "MatchClaim": ("id", *_CLAIM_TIMELINES),
     "Parse": ("id",),
 }
+
+#: Numbers the files parts are written into before they are named.
+_WRITING = itertools.count()
 
 
 def _read_index(kind: str, path: Path) -> pa.Table:
@@ -1762,312 +1752,9 @@ def _strings_of(table: pa.Table, name: str) -> pa.Array:
     return _flat(table.column(name)).cast(pa.string())
 
 
-def _start_doubles(table: pa.Table) -> pa.Array:
-    """Row for row, the ``start`` of a registry's rows (package numbers) as a
-    double, as the format's writer orders starts wherever two doubles
-    differ (``timetoshare.tables.write_registry``): a float's value, an
-    int's or a fraction's quotient; null where the row holds none."""
-    if "start" not in table.column_names:
-        return pa.nulls(table.num_rows, pa.float64())
-    starts = _flat(table.column("start"))
-    kind = starts.type
-    if not pa.types.is_struct(kind) or any(
-        kind.get_field_index(name) < 0 for name in ("numerator", "denominator", "value")
-    ):
-        return pa.nulls(table.num_rows, pa.float64())
-    numerator = pc.cast(pc.struct_field(starts, "numerator"), pa.float64(), safe=False)
-    denominator = pc.cast(
-        pc.struct_field(starts, "denominator"), pa.float64(), safe=False
-    )
-    quotient = pc.divide(numerator, pc.coalesce(denominator, pa.scalar(1.0)))
-    value = pc.cast(pc.struct_field(starts, "value"), pa.float64(), safe=False)
-    return _flat(pc.coalesce(value, quotient))
-
-
-@dataclass(frozen=True)
-class _Positions:
-    """Event IDs with the registry's key of each: its timeline and its
-    start as a double (:func:`_start_doubles`)."""
-
-    ids: pa.Array
-    timelines: pa.Array
-    starts: pa.Array
-
-    @classmethod
-    def of(cls, rows: Sequence[pa.Table]) -> _Positions:
-        """The positions of the event rows of the registry rows *rows*."""
-        events = [table.filter(pc.invert(_is_non_event(table))) for table in rows]
-        return cls(
-            _joined([_strings_of(table, "id") for table in events], pa.string()),
-            _joined(
-                [_strings_of(table, "timeline_id") for table in events], pa.string()
-            ),
-            _joined([_start_doubles(table) for table in events], pa.float64()),
-        )
-
-    def keys(self, ids: pa.Array) -> pa.Table:
-        """The key of each event of *ids*, null where it holds none."""
-        at = pc.index_in(ids, value_set=self.ids)
-        return pa.table(
-            {"timeline": self.timelines.take(at), "start": self.starts.take(at)}
-        )
-
-
 def _joined(arrays: Sequence[pa.Array], type_: pa.DataType) -> pa.Array:
     """*arrays* in one, of *type_*."""
     return pa.concat_arrays([pa.array([], type_), *arrays])
-
-
-def _keys(
-    kind: str, index: pa.Table, positions: _Positions | None
-) -> tuple[pa.Table, np.ndarray]:
-    """The key each row of *index* (a part's index columns, or rows the write
-    adds) is placed by, and row for row whether it has one.
-
-    The registry's event rows by ``timeline_id`` and start (a non-event row
-    has none: they come first, in the part holding them); the MatchClaim
-    table by ``timeline_a_id``, ``timeline_b_id`` and ``id``; the Parse
-    table by ``id``; a pre-parsed table, whose rows name no timeline, by
-    the registry's key of its event (*positions*), so that each timeline's
-    rows lie together, in the registry's order.
-    """
-    if kind == "Registry":
-        keys = pa.table(
-            {
-                "timeline": _strings_of(index, "timeline_id"),
-                "start": _start_doubles(index),
-            }
-        )
-        keyed = (
-            pc.invert(_is_non_event(index)) if "kind" in index.column_names else None
-        )
-        mask = (
-            np.ones(index.num_rows, dtype=bool)
-            if keyed is None
-            else np.asarray(_flat(keyed).to_numpy(zero_copy_only=False), dtype=bool)
-        )
-        return keys, mask
-    if kind == "MatchClaim":
-        keys = pa.table({name: _strings_of(index, name) for name in _CLAIM_ORDER})
-    elif kind == "Parse":
-        keys = pa.table({"id": _strings_of(index, "id")})
-    else:
-        assert positions is not None
-        keys = positions.keys(_strings_of(index, "id"))
-    return keys, np.ones(index.num_rows, dtype=bool)
-
-
-def _dense_ranks(keys: Sequence[pa.Table]) -> list[np.ndarray]:
-    """The rank of each row of *keys* (tables of one schema) in their joint
-    order, equal keys one rank, nulls last."""
-    lengths = [table.num_rows for table in keys]
-    joined = pa.concat_tables(keys)
-    n = joined.num_rows
-    if not n:
-        return [np.zeros(0, dtype=np.int64) for _ in keys]
-    order = pc.sort_indices(
-        joined, sort_keys=[(name, "ascending") for name in joined.column_names]
-    )
-    ordered = joined.take(order)
-    change = np.zeros(n, dtype=bool)
-    for name in ordered.column_names:
-        column = _flat(ordered.column(name))
-        after, before = column.slice(1), column.slice(0, n - 1)
-        differs = pc.or_(
-            _filled(pc.not_equal(after, before), pa.scalar(False)),
-            pc.xor(pc.is_null(after), pc.is_null(before)),
-        )
-        change[1:] |= np.asarray(differs.to_numpy(zero_copy_only=False), dtype=bool)
-    ranks = np.empty(n, dtype=np.int64)
-    ranks[order.to_numpy()] = np.cumsum(change)
-    return list(np.split(ranks, np.cumsum(lengths)[:-1]))
-
-
-@dataclass
-class _Part:
-    """A part of a package table as the package holds it, while a write
-    places rows in it.
-
-    Attributes:
-        path: Its file.
-        index: Its index columns (:data:`_INDEX_COLUMNS`).
-        keyed: Row for row, whether the row has a key (:func:`_keys`).
-        rank: Row for row, the rank of its key among the table's, -1 for a
-            row without one.
-        removed: Row for row, whether the write removes it.
-        relocated: Whether a row of it names a table the write moves.
-    """
-
-    path: Path
-    index: pa.Table
-    keyed: np.ndarray
-    rank: np.ndarray
-    removed: np.ndarray
-    relocated: bool = False
-    _full: pa.Table | None = None
-
-    @classmethod
-    def of(cls, path: Path, index: pa.Table) -> _Part:
-        """The part lying at *path*, of the index *index*
-        (:func:`_read_index`)."""
-        n = index.num_rows
-        return cls(
-            path,
-            index,
-            np.ones(n, dtype=bool),
-            np.zeros(n, dtype=np.int64),
-            np.zeros(n, dtype=bool),
-        )
-
-    @property
-    def full(self) -> pa.Table:
-        """Every row and column of the part, read once."""
-        if self._full is None:
-            self._full = pq.read_table(self.path)
-        return self._full
-
-    @property
-    def touched(self) -> bool:
-        """Whether the write removes or moves a row of it."""
-        return bool(self.removed.any()) or self.relocated
-
-
-class _Added:
-    """The rows a write adds to a table of *kind*: each bundle's, with its
-    holder as a message names it, joined as :func:`joined_parts` joins them
-    (the type of the table stated alone) when read, column by column, so
-    that no more than the table and one column of its parts are held at
-    once.
-
-    Attributes:
-        kind: The table's type.
-        parts: Each bundle's rows, with its holder.
-        schema: The schema they are joined into (*empty*'s where there are
-            none).
-    """
-
-    def __init__(
-        self, kind: str, parts: list[tuple[str, _Held]], empty: pa.Schema
-    ) -> None:
-        self.kind = kind
-        self.parts = parts
-        schema = (
-            joined_schema([(holder, held.schema) for holder, held in parts], kind)
-            if parts
-            else empty
-        )
-        self.schema = schema.with_metadata({TYPE_METADATA_KEY: kind})
-        self._index: pa.Table | None = None
-
-    @property
-    def num_rows(self) -> int:
-        """The number of rows added."""
-        return sum(held.num_rows for _, held in self.parts)
-
-    def index(self) -> pa.Table:
-        """The rows' index columns (:data:`_INDEX_COLUMNS`), read once, until
-        :meth:`forget_index`."""
-        if self._index is None:
-            self._index = self.table(_INDEX_COLUMNS.get(self.kind, ("id",)))
-        return self._index
-
-    def forget_index(self) -> None:
-        """Hold the index columns no more."""
-        self._index = None
-
-    def table(
-        self, columns: Sequence[str] | None = None, order: Any = None
-    ) -> pa.Table:
-        """The rows, of the columns *columns* (those the table holds; all
-        where None), in the order *order* (the indices of the rows joined in
-        the parts' order; their own order where None)."""
-        fields = [
-            field for field in self.schema if columns is None or field.name in columns
-        ]
-        if not self.parts:
-            return self.schema.empty_table().select([field.name for field in fields])
-        arrays = []
-        for field in fields:
-            chunks: list[pa.Array] = []
-            for _, held in self.parts:
-                joined = joined_column(held.read([field.name]), field)
-                chunks.extend(
-                    joined.chunks if isinstance(joined, pa.ChunkedArray) else [joined]
-                )
-            column = pa.chunked_array(chunks, field.type)
-            arrays.append(column if order is None else column.take(order))
-        metadata: dict[bytes | str, bytes | str] = dict(
-            (self.schema.metadata or {}).items()
-        )
-        return pa.Table.from_arrays(arrays, schema=pa.schema(fields, metadata))
-
-
-@dataclass
-class _Change:
-    """One table of a package as a write changes it.
-
-    Attributes:
-        kind: Its type.
-        url: The URL from the package's root it lies at once written.
-        held: The URL ``package.yaml`` lists it at now, None where it lists
-            none.
-        parts: Its parts as the package holds them, in file-name order.
-        added: The rows the write adds.
-        added_rank: Row for row of the rows added in the order of a part
-            (:func:`_ordering`), the rank of their keys among the table's.
-        relocations: In the registry, each location naming a table the
-            write moves, with the URL it lies at once written.
-    """
-
-    kind: str
-    url: str
-    held: str | None
-    parts: list[_Part]
-    added: _Added
-    added_rank: np.ndarray = dataclass_field(default_factory=lambda: np.zeros(0))
-    relocations: dict[str, str] = dataclass_field(default_factory=dict)
-    _order: np.ndarray | None = None
-
-    @property
-    def converted(self) -> bool:
-        """Whether the write converts it between a file and a folder."""
-        return self.held is not None and self.held.endswith("/") != self.url.endswith(
-            "/"
-        )
-
-    def ranked(self, positions: tuple[_Positions, _Positions] | None) -> None:
-        """Rank the keys of its held rows and of its rows added
-        (*positions*: the held events' and the added events'), each part
-        flagged where a row of it names a table the write moves."""
-        held, new = positions if positions is not None else (None, None)
-        keys = [_keys(self.kind, part.index, held) for part in self.parts]
-        index = self.added.index()
-        self.added.forget_index()
-        added = _keys(self.kind, index, new)
-        ranks = _dense_ranks([key for key, _ in keys] + [added[0]])
-        for part, (_, keyed), rank in zip(self.parts, keys, ranks[:-1], strict=True):
-            part.keyed = keyed
-            part.rank = np.where(keyed, rank, -1)
-            if self.relocations and "location" in part.index.column_names:
-                part.relocated = bool(
-                    pc.any(
-                        _filled(
-                            pc.is_in(
-                                part.index.column("location"),
-                                value_set=pa.array(list(self.relocations), pa.string()),
-                            ),
-                            pa.scalar(False),
-                        )
-                    ).as_py()
-                )
-        rank = np.where(added[1], ranks[-1], -1)
-        self._order = _ordering(self.kind, index, rank).to_numpy()
-        self.added_rank = rank[self._order]
-
-    def rows(self) -> pa.Table:
-        """The rows the write adds, every column, in the order of a part, as
-        :attr:`added_rank` ranks them."""
-        return self.added.table(order=self._order)
 
 
 def _relocated(table: pa.Table, relocations: Mapping[str, str]) -> pa.Table:
@@ -2088,16 +1775,162 @@ def _relocated(table: pa.Table, relocations: Mapping[str, str]) -> pa.Table:
     )
 
 
-def _ordering(kind: str, table: pa.Table, rank: np.ndarray) -> pa.Array:
-    """The order of *table*'s rows in a part: by the rank of their keys,
-    then ``id`` (and, in the registry, ``location``: a non-event row's ID is
-    held once per manifest or table)."""
-    keys = {"rank": pa.array(rank, pa.int64()), "id": _strings_of(table, "id")}
-    if kind == "Registry":
-        keys["location"] = _strings_of(table, "location")
-    return pc.sort_indices(
-        pa.table(keys), sort_keys=[(name, "ascending") for name in keys]
-    )
+@dataclass
+class _Part:
+    """A part of a package table as the package holds it, while a write
+    removes rows from it.
+
+    Attributes:
+        path: Its file.
+        index: Its index columns (:data:`_INDEX_COLUMNS`).
+        removed: Row for row, whether the write removes it.
+        relocated: Whether a row of it names a table the write moves.
+    """
+
+    path: Path
+    index: pa.Table
+    removed: np.ndarray
+    relocated: bool = False
+
+    @classmethod
+    def of(cls, path: Path, index: pa.Table) -> _Part:
+        """The part lying at *path*, of the index *index*
+        (:func:`_read_index`)."""
+        return cls(path, index, np.zeros(index.num_rows, dtype=bool))
+
+    @property
+    def touched(self) -> bool:
+        """Whether the write removes or moves a row of it."""
+        return bool(self.removed.any()) or self.relocated
+
+    @property
+    def loose(self) -> bool:
+        """Whether it holds a registry's non-event row."""
+        return "kind" in self.index.column_names and bool(
+            pc.any(_is_non_event(self.index)).as_py()
+        )
+
+    def kept(self, relocations: Mapping[str, str]) -> Iterator[pa.Table]:
+        """Its rows the write keeps, a row group at a time, in their order,
+        each location naming a table the write moves (*relocations*) naming
+        where it lies once written."""
+        start = 0
+        with pq.ParquetFile(self.path) as file:
+            for batch in file.iter_batches(batch_size=_ROW_GROUP_SIZE):
+                stop = start + batch.num_rows
+                keep = ~self.removed[start:stop]
+                start = stop
+                rows = pa.Table.from_batches([batch])
+                if not keep.all():
+                    rows = rows.filter(pa.array(keep))
+                if rows.num_rows:
+                    yield _relocated(rows, relocations)
+
+    def gone(self) -> pa.Table:
+        """Its rows the write removes."""
+        return pq.read_table(self.path).filter(pa.array(self.removed))
+
+
+@dataclass(frozen=True)
+class _Source:
+    """Rows a write streams into a table: a bundle's rows staged, or the rows
+    a part rewritten keeps.
+
+    Attributes:
+        holder: Who holds them, as a message names it.
+        schema: Their schema.
+        pieces: Their rows, a piece at a time, in their order.
+    """
+
+    holder: str
+    schema: pa.Schema
+    pieces: Callable[[], Iterable[pa.Table]]
+
+
+class _Added:
+    """The rows a write adds to a table of *kind*: each bundle's, with its
+    holder as a message names it, in the order the bundles were staged.
+
+    Attributes:
+        kind: The table's type.
+        parts: Each bundle's rows, with its holder.
+        schema: The schema they are joined into (*empty*'s where there are
+            none), stating the table's type alone.
+    """
+
+    def __init__(
+        self, kind: str, parts: list[tuple[str, _Held]], empty: pa.Schema
+    ) -> None:
+        self.kind = kind
+        self.parts = parts
+        schema = (
+            joined_schema([(holder, held.schema) for holder, held in parts], kind)
+            if parts
+            else empty
+        )
+        self.schema = schema.with_metadata({TYPE_METADATA_KEY: kind})
+
+    @property
+    def num_rows(self) -> int:
+        """The number of rows added."""
+        return sum(held.num_rows for _, held in self.parts)
+
+    def sources(self) -> list[_Source]:
+        """Each bundle's rows as a write streams them, one bundle at a time."""
+        return [
+            _Source(
+                holder, held.schema, lambda held=held: [held.read(held.schema.names)]
+            )
+            for holder, held in self.parts
+        ]
+
+    def table(self) -> pa.Table:
+        """Every row added, in one table (:func:`joined_parts`)."""
+        if not self.parts:
+            return self.schema.empty_table()
+        return joined_parts(
+            [(holder, held.read(held.schema.names)) for holder, held in self.parts],
+            self.kind,
+        )
+
+
+@dataclass
+class _Change:
+    """One table of a package as a write changes it.
+
+    Attributes:
+        kind: Its type.
+        url: The URL from the package's root it lies at once written.
+        held: The URL ``package.yaml`` lists it at now, None where it lists
+            none.
+        parts: Its parts as the package holds them, in file-name order.
+        added: The rows the write adds.
+        relocations: In the registry, each location naming a table the
+            write moves, with the URL it lies at once written.
+    """
+
+    kind: str
+    url: str
+    held: str | None
+    parts: list[_Part]
+    added: _Added
+    relocations: dict[str, str] = dataclass_field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.relocations:
+            return
+        moved = pa.array(list(self.relocations), pa.string())
+        for part in self.parts:
+            if "location" in part.index.column_names:
+                held = pc.is_in(part.index.column("location"), value_set=moved)
+                part.relocated = bool(pc.any(_filled(held, pa.scalar(False))).as_py())
+
+    @property
+    def converted(self) -> bool:
+        """Whether the write converts it between a file and a folder."""
+        return self.held is not None and self.held.endswith("/") != self.url.endswith(
+            "/"
+        )
 
 
 def _plain(kind: pa.DataType) -> pa.DataType:
@@ -2162,21 +1995,33 @@ def _parquet_bytes(table: pa.Table) -> bytes:
     return sink.getvalue().to_pybytes()
 
 
-def _same_rows(
-    kind: str, held: pa.Table, held_rank: np.ndarray, table: pa.Table, rank: np.ndarray
-) -> bool:
-    """Whether *table* holds the rows of *held* exactly (ranked as
-    *held_rank* and *rank*): every column both hold of one type and equal
-    values, a NaN equal to a NaN; a column one lacks null throughout in the
-    other. A column of another type (an ``int64`` given back as ``double``,
-    a string as an integer) is another table, whatever its values: written,
-    it reads back in its new type. Only what writing and reading cannot
-    keep is set aside: the metadata, a nested field's nullability and the
-    name of a list's item."""
+def _by_identifier(table: pa.Table) -> pa.Table:
+    """*table* in the order of its rows' ``id``, ``timeline_id`` and
+    ``location`` (those it holds), so that two tables of the same rows in
+    two orders compare equal. For comparing alone: no table is written in
+    this order."""
+    names = [
+        name for name in ("id", "timeline_id", "location") if name in table.column_names
+    ]
+    if not names:
+        return table
+    return table.take(
+        pc.sort_indices(table, sort_keys=[(name, "ascending") for name in names])
+    )
+
+
+def _same_rows(held: pa.Table, table: pa.Table) -> bool:
+    """Whether *table* holds the rows of *held* exactly, in whatever order:
+    every column both hold of one type and equal values, a NaN equal to a
+    NaN; a column one lacks null throughout in the other. A column of
+    another type (an ``int64`` given back as ``double``, a string as an
+    integer) is another table, whatever its values: written, it reads back
+    in its new type. Only what writing and reading cannot keep is set aside:
+    the metadata, a nested field's nullability and the name of a list's
+    item."""
     if held.num_rows != table.num_rows:
         return False
-    held = held.take(_ordering(kind, held, held_rank))
-    table = table.take(_ordering(kind, table, rank))
+    held, table = _by_identifier(held), _by_identifier(table)
     for one, other in ((held, table), (table, held)):
         for name in one.column_names:
             if name not in other.column_names and (
@@ -2196,89 +2041,45 @@ def _same_rows(
     return _parquet_bytes(held) == _parquet_bytes(table)
 
 
-def _composed(
-    kind: str, pieces: Sequence[tuple[str, pa.Table, np.ndarray]]
-) -> tuple[pa.Table, np.ndarray]:
-    """The rows of *pieces* (each with its holder, as a message names it,
-    and its ranks) in one table of *kind*
-    (:func:`~timetoalign.timelines.manifest.joined_parts`: a column two
-    pieces hold in two integer widths widened, never in a type that may
-    change a value), stating its type alone."""
-    present = [piece for piece in pieces if piece[1].num_rows] or list(pieces[:1])
-    table = joined_parts([(holder, rows) for holder, rows, _ in present], kind)
-    rank = np.concatenate([np.zeros(0, dtype=np.int64)] + [r for _, _, r in present])
-    return table.replace_schema_metadata({TYPE_METADATA_KEY: kind}), rank
+def _gives_back(change: _Change) -> bool:
+    """Whether the rows *change* adds are exactly the rows it removes
+    (:func:`_same_rows`): a bundle written again as it was. Only then are
+    the rows removed and added read whole, both of the bundles written
+    again."""
+    gone = [part for part in change.parts if part.removed.any()]
+    count = sum(int(part.removed.sum()) for part in gone)
+    if not gone or count != change.added.num_rows:
+        return False
+    try:
+        held = joined_parts([("", part.gone()) for part in gone], change.kind)
+    except ValueError:
+        # Rows of two parts holding a column in two types are no rows the
+        # write gives back.
+        return False
+    return _same_rows(held, change.added.table())
 
 
-def _write_part(kind: str, table: pa.Table, path: Path) -> None:
-    """Write a part of a table of *kind* at *path*: the registry's by
-    ``timetoshare.tables.write_registry``, in the order of the format; any
-    other by :func:`~timetoalign.timelines.manifest._write_package_file`,
-    declaring its sorting columns (:func:`_sorted_by`)."""
-    if kind == "Registry":
-        write_registry(table, path)
-    else:
-        _write_package_file(table, path, _sorted_by(kind))
+def _conformed(rows: pa.Table, schema: pa.Schema) -> pa.Table:
+    """*rows* in the columns and types of *schema* (:func:`joined_column`:
+    each column cast, a column it lacks null)."""
+    columns = []
+    for field in schema:
+        column = joined_column(rows, field)
+        if not isinstance(column, pa.ChunkedArray):
+            column = pa.chunked_array([column], field.type)
+        columns.append(column)
+    return pa.Table.from_arrays(columns, schema=schema)
 
 
-def _in_order(table: pa.Table, order: np.ndarray) -> bool:
-    """Whether *table* lies in the order *order* already, each column in one
-    chunk, as taking it in that order would give it."""
-    return all(column.num_chunks == 1 for column in table.columns) and bool(
-        np.array_equal(order, np.arange(len(order)))
-    )
-
-
-def _where(table: pa.Table, mask: np.ndarray) -> pa.Table:
-    """The rows of *table* where *mask* holds (*table* itself where it holds
-    throughout)."""
-    return table if mask.all() else table.filter(pa.array(mask))
-
-
-def _cuts(rank: np.ndarray, size: int, limit: int, overhead: int) -> list[int]:
-    """Where to cut the rows of a part of *size* bytes, ranked *rank* (in
-    order), into parts under *limit*, *overhead* the bytes every part takes
-    whatever its rows (a part of one row): about evenly by rows, into as many pieces as the rows' own bytes
-    need, each cut moved to the nearest key boundary on either side, never
-    inside a key and never before the first row with a key.
-
-    No cut where a piece could not meaningfully shrink: where the rows' own
-    bytes fit the room a part leaves them (the limit less the overhead), or,
-    where the limit leaves no room (a limit below the overhead), fit the
-    limit itself.
-
-    Examples:
-        >>> _cuts(np.array([0] * 45 + [1] * 55), 200, 120, 0)
-        [45]
-        >>> _cuts(np.array([0] * 45 + [1] * 55), 140, 50, 100)
-        []
-    """
-    n = len(rank)
-    allowed = np.flatnonzero((rank[1:] != rank[:-1]) & (rank[:-1] >= 0)) + 1
-    room = limit - overhead if limit > overhead else limit
-    data = size - overhead
-    if not allowed.size or data <= room:
-        return []
-    pieces = -(-data // room)
-    targets = (np.arange(1, pieces) * n) // pieces
-    after = np.minimum(np.searchsorted(allowed, targets, side="left"), allowed.size - 1)
-    before = np.maximum(after - 1, 0)
-    nearest = np.where(
-        np.abs(allowed[before] - targets) < np.abs(allowed[after] - targets),
-        allowed[before],
-        allowed[after],
-    )
-    return sorted({int(at) for at in nearest})
-
-
-def _file_name(kind: str, table: pa.Table, folder: Path, taken: set[str]) -> str:
-    """The name of a new part of *table* in *folder*: ``part_`` and 13
-    base-36 characters minted from the type and the table's content by a
-    minter of that seed alone, so that equal content is given one name in
-    every run; drawn again where it is the registry's first part's
-    (:data:`_FIRST_PART`), a part of that name lies there, is being written
-    there (``.<name>``) or is *taken* by another part this write names."""
-    minter = IdMinter(seed_from(_PART_PREFIX, kind, table))
+def _file_name(kind: str, digest: bytes, folder: Path, taken: set[str]) -> str:
+    """The name of a new part in *folder* of a table of *kind* whose rows
+    hash to *digest*: ``part_`` and 13 base-36 characters minted from the
+    type and the digest by a minter of that seed alone, so that equal
+    content written alike is given one name in every run; drawn again where
+    it is the registry's first part's (:data:`_FIRST_PART`), a part of that
+    name lies there, is being written there (``.<name>``) or is *taken* by
+    another part this write names."""
+    minter = IdMinter(seed_from(_PART_PREFIX, kind, digest))
     while True:
         name = f"{minter.mint(_PART_PREFIX)}.parquet"
         if (
@@ -2292,73 +2093,255 @@ def _file_name(kind: str, table: pa.Table, folder: Path, taken: set[str]) -> str
         return name
 
 
-def _written_parts(
-    kind: str,
-    table: pa.Table,
-    rank: np.ndarray,
-    final: Path | None,
-    folder: Path,
-    limit: int | None,
-    taken: set[str],
-    undo: _Undo,
-    overhead: int | None = None,
-) -> list[tuple[Path, Path]]:
-    """Write *table* (ranked *rank*), in the order of a part
-    (:func:`_ordering`), as the part *final* in *folder* (a new one, named
-    from its content, where *final* is None), under its hidden name, and,
-    where *limit* is given and the file is larger, as parts under it: cut
-    at key boundaries (:func:`_cuts`), the first keeping the name of the
-    whole, each other named from its content, each verified on disk and
-    cut again while larger, holding more than one key and able to shrink
-    (*overhead*: the bytes of a part of the table holding one row, measured
-    on disk where None).
+class _TableFile:
+    """A Parquet file of a package table other than the registry, written as
+    its rows come: row groups of at most 65,536 rows, zstd, statistics of
+    every column, the page index; its metadata the schema's (naming its
+    type) and the format version. Rows are held until they fill a row
+    group, never longer.
 
-    Returns:
-        Each hidden file written with the part it becomes once renamed.
+    Args:
+        path: The file.
+        schema: The rows' schema.
     """
-    order = _ordering(kind, table, rank).to_numpy()
-    if not _in_order(table, order):
-        table, rank = table.take(order), rank[order]
-    if final is None:
-        final = folder / _file_name(kind, table, folder, taken)
-    hidden = final.with_name(f".{final.name}")
-    undo.folder(final.parent)
-    undo.keep(hidden)
-    undo.keep(final)
-    _write_part(kind, table, hidden)
-    size = hidden.stat().st_size
-    if limit is None or size <= limit:
-        return [(hidden, final)]
-    if overhead is None:
-        # The bytes of a part of this table holding one row (its footer, a
-        # row group's statistics and page index): what no cut takes off a
-        # piece.
-        single = hidden.with_name(f".{_PART_PREFIX}_one{hidden.name}")
-        try:
-            _write_part(kind, table.slice(0, 1), single)
-            overhead = single.stat().st_size
-        finally:
-            single.unlink(missing_ok=True)
-    cuts = _cuts(rank, size, limit, overhead)
-    if not cuts:
-        return [(hidden, final)]
-    hidden.unlink()
-    bounds = [0, *cuts, table.num_rows]
-    written: list[tuple[Path, Path]] = []
-    for at, (start, stop) in enumerate(zip(bounds[:-1], bounds[1:], strict=True)):
-        written.extend(
-            _written_parts(
-                kind,
-                table.slice(start, stop - start),
-                rank[start:stop],
-                final if at == 0 else None,
-                folder,
-                limit,
-                taken,
-                undo,
-                overhead,
-            )
+
+    def __init__(self, path: Path, schema: pa.Schema) -> None:
+        metadata: dict[bytes | str, bytes | str] = dict((schema.metadata or {}).items())
+        metadata[VERSION_METADATA_KEY.encode()] = timetoshare.SCHEMA_VERSION.encode()
+        self._schema = schema.with_metadata(metadata)
+        self._sink = pa.OSFile(str(path), mode="wb")
+        self._writer = pq.ParquetWriter(
+            self._sink,
+            self._schema,
+            compression="zstd",
+            write_statistics=True,
+            write_page_index=True,
         )
+        self._buffer: list[pa.Table] = []
+        self._buffered = 0
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
+        if kind is None:
+            self.close()
+        else:
+            self._writer.close()
+            self._sink.close()
+
+    @property
+    def bytes_written(self) -> int:
+        """The bytes handed to the file so far."""
+        return self._sink.tell()
+
+    def write(self, rows: pa.Table) -> None:
+        """Append *rows* (of the file's schema)."""
+        self._buffer.append(rows.replace_schema_metadata(self._schema.metadata))
+        self._buffered += rows.num_rows
+        while self._buffered >= _ROW_GROUP_SIZE:
+            self._flush(_ROW_GROUP_SIZE)
+
+    def close(self) -> None:
+        """Write the rows held and the footer."""
+        if self._buffered:
+            self._flush(self._buffered)
+        self._writer.close()
+        self._sink.close()
+
+    def _flush(self, n: int) -> None:
+        """Write the first *n* rows held as a row group."""
+        rows = pa.concat_tables(self._buffer)
+        self._writer.write_table(rows.slice(0, n), row_group_size=n)
+        rest = rows.slice(n)
+        self._buffer = [rest] if rest.num_rows else []
+        self._buffered = rest.num_rows
+
+
+class _Parts:
+    """The parts of a table of *kind* that a write streams rows into, in
+    *folder*, in the order the rows come.
+
+    The registry's parts are written by ``timetoshare.tables.RegistryWriter``,
+    every other table's by :class:`_TableFile`. Where *limit* is given, a part
+    is closed, and the next rows go into a new one, once its bytes reach
+    the limit; its bytes are estimated as it fills, from the bytes of the
+    rows handed to it and, from the second part on, what the part before
+    took on disk: how much its pages shrank its rows, and the bytes beside
+    them (footer, statistics, page index), so that a part is closed near the
+    limit without being written whole to be measured. Where the limit
+    leaves no room beside those bytes, the limit itself bounds the pages. A part is named from the hash of the
+    rows handed to it (:func:`_file_name`), the first *first* where that is
+    given; each is written under a temporary name and renamed, at its close,
+    to its hidden name (``.<name>``), which the caller renames into place.
+
+    Args:
+        kind: The table's type.
+        schema: The rows' schema.
+        folder: The folder the parts lie in.
+        limit: The bytes at which a part is closed, None for no limit.
+        undo: Where every file changed is recorded.
+        taken: The part names the write has given.
+        first: The file the first part becomes, written even where no row
+            comes; None to name every part from its rows.
+
+    Attributes:
+        written: Each part closed: its hidden file with the part it becomes.
+    """
+
+    def __init__(
+        self,
+        kind: str,
+        schema: pa.Schema,
+        folder: Path,
+        limit: int | None,
+        undo: _Undo,
+        taken: set[str],
+        first: Path | None = None,
+    ) -> None:
+        self.kind = kind
+        self.schema = schema
+        self.folder = folder
+        self.limit = limit
+        self.undo = undo
+        self.taken = taken
+        self.first = first
+        self.written: list[tuple[Path, Path]] = []
+        self._file: RegistryWriter | _TableFile | None = None
+        self._path = folder
+        self._digest = hashlib.sha256()
+        self._handed = 0
+        self._ratio = 1.0
+        self._overhead = 0
+
+    @property
+    def started(self) -> bool:
+        """Whether a row has been handed to it."""
+        return bool(self.written) or self._file is not None
+
+    def write(self, rows: pa.Table) -> None:
+        """Append *rows* (of its schema), closing a part and opening the
+        next wherever one reaches the limit."""
+        while rows.num_rows:
+            if self._file is None:
+                self._open()
+            assert self._file is not None
+            n = self._room(rows)
+            piece = rows.slice(0, n) if n < rows.num_rows else rows
+            self._file.write(piece)
+            _stream_into(_HashSink(self._digest), piece)
+            self._handed += piece.nbytes
+            rows = rows.slice(n)
+            if self._full():
+                self._close_part()
+
+    def close(self) -> list[tuple[Path, Path]]:
+        """Close the part open (opening the first where *first* is given and
+        no row came), returning every part written."""
+        if self.first is not None and not self.started:
+            self._open()
+        if self._file is not None:
+            self._close_part()
+        return self.written
+
+    def abort(self) -> None:
+        """Stop writing on a failure: the part open is closed and its file
+        left to the record of changes, which removes it."""
+        if self._file is not None:
+            file, self._file = self._file, None
+            file.__exit__(BaseException, None, None)
+
+    def _open(self) -> None:
+        self.undo.folder(self.folder)
+        self._path = self.folder / f".writing-{next(_WRITING)}.parquet"
+        self.undo.keep(self._path)
+        self.undo.keep(self._path.with_name(f".{self._path.name}"))
+        self._file = (
+            RegistryWriter(self._path)
+            if self.kind == "Registry"
+            else _TableFile(self._path, self.schema)
+        )
+        self._digest = hashlib.sha256()
+        self._handed = 0
+
+    def _pages(self) -> int:
+        """The bytes the pages of a part may take: the limit less the bytes
+        beside them, or the limit itself where that leaves no room."""
+        assert self.limit is not None
+        if self.limit > self._overhead:
+            return self.limit - self._overhead
+        return self.limit
+
+    def _full(self) -> bool:
+        """Whether the part open has reached the limit."""
+        if self.limit is None:
+            return False
+        assert self._file is not None
+        return (
+            self._file.bytes_written >= self.limit
+            or self._handed * self._ratio >= self._pages()
+        )
+
+    def _room(self, rows: pa.Table) -> int:
+        """How many of *rows* the part open takes before its pages are
+        expected to fill: one at least, all where there is no limit."""
+        if self.limit is None or not rows.nbytes:
+            return rows.num_rows
+        per_row = self._ratio * rows.nbytes / rows.num_rows
+        left = self._pages() - self._handed * self._ratio
+        return max(1, min(rows.num_rows, int(left // per_row)))
+
+    def _close_part(self) -> None:
+        file, self._file = self._file, None
+        assert file is not None
+        file.close()
+        if self._handed:
+            metadata = pq.read_metadata(self._path)
+            pages = sum(
+                metadata.row_group(i).column(j).total_compressed_size
+                for i in range(metadata.num_row_groups)
+                for j in range(metadata.num_columns)
+            )
+            self._overhead = self._path.stat().st_size - pages
+            self._ratio = max(pages, 1) / self._handed
+        if self.first is not None and not self.written:
+            final = self.first
+        else:
+            name = _file_name(self.kind, self._digest.digest(), self.folder, self.taken)
+            final = self.folder / name
+        hidden = final.with_name(f".{final.name}")
+        self.undo.keep(hidden)
+        self.undo.keep(final)
+        os.replace(self._path, hidden)
+        self.written.append((hidden, final))
+
+
+def _streamed(
+    sources: Sequence[_Source],
+    schema: pa.Schema,
+    out: _Parts,
+    loose: _Parts | None = None,
+) -> list[tuple[Path, Path]]:
+    """Stream the rows of *sources*, in order, conformed to *schema*, into
+    *out*, a registry's non-event rows into *loose* where it is given (once
+    one comes); every part written, each hidden file with the part it
+    becomes."""
+    try:
+        for source in sources:
+            for piece in source.pieces():
+                rows = _conformed(piece, schema)
+                if loose is not None:
+                    mask = _is_non_event(rows)
+                    if pc.any(mask).as_py():
+                        loose.write(rows.filter(mask))
+                        rows = rows.filter(pc.invert(mask))
+                if rows.num_rows:
+                    out.write(rows)
+        written = out.close()
+        if loose is not None and loose.started:
+            written = [*written, *loose.close()]
+    except BaseException:
+        out.abort()
+        if loose is not None:
+            loose.abort()
+        raise
     return written
 
 
@@ -2367,149 +2350,71 @@ def _apply(
 ) -> list[tuple[Path, Path]]:
     """Write *change* in *layout* into the package lying at *root*, every
     file changed recorded in *undo*: each part it writes under its hidden
-    name (renamed into place by the caller), each part left without a row
-    deleted.
+    name (renamed into place by the caller), each part it rewrites deleted
+    unless a part written takes its name.
 
-    A write giving back exactly the rows it takes, of a table it neither
-    converts nor moves a row of, writes nothing. A table converted between
-    a file and a folder has every part's rows written anew in *layout* and
-    its old files deleted. Then, by layout: ``"file"``: the one file, held
-    rows and added; ``"per_write"``: each part losing rows rewritten, and
-    one new part of the rows added; :class:`Chunks`: each row added placed
-    in the part whose key range holds it (the last part, in key order,
-    whose first key is not after it), each part changed rewritten and split
-    where larger than the limit, and a new part where no part holds a row
-    with a key. In a registry folder, non-event rows added go into its
-    first part (:data:`_FIRST_PART`), and no event row ever does. A part
-    rewritten keeps its name; a part whose rows do not change (compared
-    strictly, :func:`_same_rows`) is not written.
+    A write giving back exactly the rows it takes (:func:`_gives_back`), of
+    a table it neither converts nor moves a row of, writes nothing. The
+    parts a write rewrites are every part of a table it converts between a
+    file and a folder, the one file in ``"file"``, else each part it removes
+    or moves a row of; their rows kept, then the rows added, bundle by
+    bundle in the order staged, stream in that order (:func:`_streamed`)
+    into the one file (``"file"``), one new part (``"per_write"``), or new
+    parts closed at the limit (:class:`Chunks`). A part no row of which the
+    write changes is not written. In a registry folder, the non-event rows
+    of a part rewritten go into its first part (:data:`_FIRST_PART`), which
+    no event row ever goes into.
 
     Returns:
         Each hidden file written with the part it becomes.
     """
     kind = change.kind
-    parts = change.parts
     target = resource_path(root, change.url)
     folder = target if change.url.endswith("/") else target.parent
-    taken: set[str] = set()
-
-    def kept(part: _Part) -> tuple[str, pa.Table, np.ndarray]:
-        rows = part.full.filter(pa.array(~part.removed))
-        return (
-            f"'{part.path.relative_to(root).as_posix()}'",
-            _relocated(rows, change.relocations),
-            part.rank[~part.removed],
-        )
-
-    def delete(part: _Part) -> None:
-        undo.keep(part.path)
-        part.path.unlink()
-
-    added = ("the manifests written", change.rows(), change.added_rank)
-    if not change.converted and not any(part.relocated for part in parts):
-        removed = [
-            (
-                "",
-                part.full.filter(pa.array(part.removed)),
-                part.rank[part.removed],
-            )
-            for part in parts
-            if part.removed.any()
-        ]
-        if not removed and not change.added.num_rows:
+    if not change.converted and not any(part.relocated for part in change.parts):
+        if not change.added.num_rows and not any(
+            part.removed.any() for part in change.parts
+        ):
             return []
-        if removed:
-            try:
-                rows, rank = _composed(kind, removed)
-            except ValueError:
-                # Rows of two parts holding a column in two types are no
-                # rows the write gives back.
-                pass
-            else:
-                if _same_rows(kind, rows, rank, added[1], added[2]):
-                    return []
-    if change.converted:
-        # Every row held joins the rows added, in the new layout.
-        pieces = [kept(part) for part in parts]
-        for part in parts:
-            delete(part)
-        rows, rank = _composed(kind, [*pieces, added])
-        added = (added[0], rows, rank)
-        parts = []
-    if layout == "file":
-        rows, rank = _composed(kind, [*(kept(part) for part in parts), added])
-        if parts and _same_rows(kind, parts[0].full, parts[0].rank, rows, rank):
+        if _gives_back(change):
             return []
-        for part in parts:
-            if part.path != target:
-                delete(part)
-        return _written_parts(kind, rows, rank, target, folder, None, taken, undo)
-    written: list[tuple[Path, Path]] = []
-    loose = added[2] < 0
-    if kind == "Registry" and loose.any():
-        # Non-event rows added (those of a registry file converted into a
-        # folder) go into the folder's first part, which holds no event row.
-        first = folder / _FIRST_PART
-        rows, rank = _composed(
-            kind,
-            [
-                *(kept(part) for part in parts if part.path == first),
-                (added[0], _where(added[1], loose), added[2][loose]),
-            ],
-        )
-        written.extend(
-            _written_parts(kind, rows, rank, first, folder, None, taken, undo)
-        )
-        parts = [part for part in parts if part.path != first]
-        added = (added[0], _where(added[1], ~loose), added[2][~loose])
-    limit = layout.max_bytes if isinstance(layout, Chunks) else None
-    taking = np.full(len(added[2]), -1)
-    if limit is not None:
-        taking = _taking(parts, added[2])
-    for index, part in enumerate(parts):
-        mine = taking == index
-        if not (part.touched or mine.any()):
-            continue
-        rows, rank = _composed(
-            kind,
-            [
-                kept(part),
-                (added[0], _where(added[1], mine), added[2][mine]),
-            ],
-        )
-        if not rows.num_rows:
-            delete(part)
-        elif not _same_rows(kind, part.full, part.rank, rows, rank):
-            written.extend(
-                _written_parts(kind, rows, rank, part.path, folder, limit, taken, undo)
-            )
-    rest = taking < 0
-    if rest.any():
-        rows, rank = _composed(
-            kind, [(added[0], _where(added[1], rest), added[2][rest])]
-        )
-        written.extend(
-            _written_parts(kind, rows, rank, None, folder, limit, taken, undo)
-        )
-    return written
-
-
-def _taking(parts: Sequence[_Part], rank: np.ndarray) -> np.ndarray:
-    """Row for row of the ranks *rank* of rows added, the index of the part
-    of *parts* taking it: the last part, in the order of their first keys,
-    whose first key is not after the row's (the first such part where the
-    row's key comes before every part's); -1 (a new part) where no part
-    holds a row with a key, so that a registry part of non-event rows
-    alone never takes an event row."""
-    holding = [index for index, part in enumerate(parts) if part.keyed.any()]
-    if not holding:
-        return np.full(len(rank), -1)
-    firsts = np.array(
-        [parts[index].rank[parts[index].keyed].min() for index in holding]
+    rewritten = (
+        change.parts
+        if change.converted or layout == "file"
+        else [part for part in change.parts if part.touched]
     )
-    order = np.argsort(firsts, kind="stable")
-    at = np.maximum(np.searchsorted(firsts[order], rank, side="right") - 1, 0)
-    return np.asarray(holding)[order[at]]
+    sources = [
+        _Source(
+            f"'{part.path.relative_to(root).as_posix()}'",
+            pq.read_schema(part.path),
+            lambda part=part: part.kept(change.relocations),
+        )
+        for part in rewritten
+        if not part.removed.all()
+    ] + change.added.sources()
+    schema = (
+        joined_schema([(source.holder, source.schema) for source in sources], kind)
+        if sources
+        else change.added.schema
+    ).with_metadata({TYPE_METADATA_KEY: kind})
+    taken: set[str] = set()
+    if change.url.endswith("/"):
+        limit = layout.max_bytes if isinstance(layout, Chunks) else None
+        out = _Parts(kind, schema, folder, limit, undo, taken)
+    else:
+        out = _Parts(kind, schema, folder, None, undo, taken, first=target)
+    loose = (
+        _Parts(kind, schema, folder, None, undo, taken, first=folder / _FIRST_PART)
+        if kind == "Registry" and change.url.endswith("/")
+        else None
+    )
+    written = _streamed(sources, schema, out, loose)
+    finals = {final for _, final in written}
+    for part in rewritten:
+        if part.path not in finals:
+            undo.keep(part.path)
+            part.path.unlink()
+    return written
 
 
 def _split_non_event_parts(
@@ -2517,15 +2422,12 @@ def _split_non_event_parts(
 ) -> list[tuple[Path, Path]]:
     """Split each part of the registry folder *folder* holding non-event
     rows that is larger than *limit* (as
-    ``timetoshare.tables.write_non_event_rows`` leaves it), the way every
-    part is split (:func:`_written_parts`): its non-event rows ranked by
-    ``location`` and ``id`` ahead of every event key, the first piece
-    keeping the part's name, so that the first part (:data:`_FIRST_PART`)
-    goes on taking every new non-event row. A non-event row stays in its
-    part from then on. The IDs of MatchClaims are minted, not ordered by
-    timeline, so the non-event rows of one manifest's MatchClaims lie in
-    no particular part: a manifest whose MatchClaims change rewrites every
-    part holding one of them.
+    ``timetoshare.tables.write_non_event_rows`` leaves it): its rows
+    streamed, in their order, into parts closed at the limit
+    (:class:`_Parts`), the first keeping the part's name, so that the first
+    part (:data:`_FIRST_PART`) goes on taking every new non-event row. A
+    non-event row stays in its part from then on, and a manifest whose
+    MatchClaims change rewrites every part holding one of their rows.
 
     Returns:
         Each hidden file written with the part it becomes.
@@ -2535,27 +2437,14 @@ def _split_non_event_parts(
     for file in table_files(folder):
         if file.stat().st_size <= limit:
             continue
-        table = pq.read_table(file)
-        loose = np.asarray(
-            _flat(_is_non_event(table)).to_numpy(zero_copy_only=False), dtype=bool
-        )
-        if not loose.any():
+        part = _Part.of(file, pq.read_table(file, columns=["kind"]))
+        if not part.loose:
             continue
-        named = pa.table(
-            {
-                "location": _strings_of(table, "location"),
-                "id": _strings_of(table, "id"),
-            }
+        out = _Parts(
+            "Registry", pq.read_schema(file), folder, limit, undo, taken, first=file
         )
-        keys, _ = _keys("Registry", table, None)
-        (head,) = _dense_ranks([named.filter(pa.array(loose))])
-        (tail,) = _dense_ranks([keys.filter(pa.array(~loose))])
-        rank = np.empty(table.num_rows, dtype=np.int64)
-        rank[loose] = head
-        rank[~loose] = tail + (int(head.max()) + 1)
-        pieces = _written_parts(
-            "Registry", table, rank, file, folder, limit, taken, undo
-        )
+        source = _Source("", out.schema, lambda part=part: part.kept({}))
+        pieces = _streamed([source], out.schema, out)
         if len(pieces) == 1:
             # No cut shrinks it: the part stays as it lies.
             pieces[0][0].unlink()
@@ -2590,31 +2479,28 @@ class Package:
       ``tables/MatchClaim.parquet``.
     - ``"per_write"``: a folder per table (``registry/``, ``tables/parses/``,
       ``tables/<Kind>/``, ``tables/MatchClaim/``), each write adding one new
-      part holding the rows it adds, each part losing rows rewritten, one
-      left without a row deleted; the registry's non-event rows in its
+      part: the rows kept of each part losing rows, then the rows it adds;
+      each part losing rows deleted; the registry's non-event rows in its
       first part, as below.
     - :class:`Chunks` (the default, ``Chunks(max_mb=50)``): the same
-      folders, cut by size. A table's parts are cut along its sort order:
-      the registry's event rows by ``timeline_id`` and start (the order of
-      the format, ``timetoshare.tables.write_registry``, which writes each
-      registry part sorted), the MatchClaim table by ``timeline_a_id``,
-      ``timeline_b_id`` and ``id``, the Parse table by ``id``, a pre-parsed
-      table by the registry's key of each row's event, so that each
-      timeline's rows lie together. A later write keeps the existing cuts:
-      a new row goes into the part whose key range holds it, and only a
-      part that grows past the limit is split, at key boundaries (rows of
-      one timeline with one start never part), into parts under it,
-      measured on disk; parts are never merged, and a part left without a
-      row is deleted. Only a part a write rewrites is cut; one key's rows
-      may exceed the limit. A registry folder's first part,
-      ``part_0000000000000.parquet``, holds non-event rows and never an
-      event row; the non-event rows are written last, into the parts
-      holding them, a new one into that first part
-      (``timetoshare.tables.write_non_event_rows``), and a part of them
-      grown past the limit is split like any other, its rows ranked by
-      ``location`` and ``id``, so that a non-event change never rewrites
-      an event part. A MatchClaim's ID is minted, so the non-event rows of
-      one manifest's MatchClaims lie in no particular part.
+      folders, a write's rows streamed into new parts, each closed once it
+      reaches the limit (:class:`Chunks`). Parts are never merged, and a
+      part losing rows is rewritten: its rows kept join the rows the write
+      adds. A registry folder's first part, ``part_0000000000000.parquet``,
+      holds non-event rows and never an event row; the non-event rows are
+      written last, into the parts holding them, a new one into that first
+      part (``timetoshare.tables.write_non_event_rows``), and a part of
+      them grown past the limit is split the same way, the first piece
+      keeping its name, so that a non-event change never rewrites an event
+      part. A MatchClaim's ID is minted, so the non-event rows of one
+      manifest's MatchClaims lie in no particular part.
+
+    In every layout the rows are written in the order the bundles were
+    staged, each bundle's in its own order: no table is sorted, since
+    readers never rely on the order of rows, and no table is held whole. A
+    new part is named ``part_<13 base-36 characters>.parquet`` from its
+    type and the hash of the rows written into it, so that building the
+    same package again names its parts again.
 
     In every layout a table whose rows a write does not change is not
     written, and a part is rewritten only where its rows change (a value,
@@ -2633,11 +2519,10 @@ class Package:
     Memory: a bundle staged in a new package waits on disk, in a folder of
     the system's temporary directory (:func:`tempfile.mkdtemp`, so under
     ``TMPDIR``; where that directory is held in memory, so are the staged
-    tables). :meth:`to_file` then writes one kind of table at a time, and
-    holds the rows of that kind from every bundle of the package at once,
-    about twice while it orders them; so the peak memory of writing follows
-    the largest table of the package (the registry, a pre-parsed table, the
-    MatchClaim table), not the largest bundle.
+    tables). :meth:`to_file` then streams them into the package's files, a
+    bundle's table at a time, holding at most a row group (65,536 rows) of
+    the table it writes beside the bundle's table it reads; so the peak
+    memory of writing follows the largest bundle, not the package.
 
     :meth:`from_file` opens a package; :meth:`bundle` reads one of its
     manifests as an :class:`~timetoalign.alignment.AlignmentBundle`, every
@@ -2889,10 +2774,7 @@ class Package:
         the writer has no file to copy.
 
         Its events of every kind (:func:`~timetoalign.timelines.manifest.event_tables`)
-        go into the registry, in the order of the format
-        (``timetoshare.tables.write_registry``: the non-event rows by
-        ``location`` and ``id``, then the event rows by ``timeline_id``,
-        exact ``start`` and ``id``), each pre-parsed row naming the
+        go into the registry in their order, each pre-parsed row naming the
         pre-parsed table of its kind. Their parses go into the Parse table
         (each parse once): a source that *published* maps is written as its
         public URL, any other lying under the package's root as its path
@@ -2905,10 +2787,10 @@ class Package:
         MatchClaims (each row with its own provenance) into the MatchClaim
         table, each in the parts of the package's layout
         (:class:`Package`), a new part named
-        ``part_<13 base-36 characters>.parquet`` from its type and content,
-        so that a rebuild names its parts again: the rows of every bundle a
-        write writes (:meth:`to_file` writes every bundle staged at once)
-        are placed together; a column two bundles hold in two types is held
+        ``part_<13 base-36 characters>.parquet`` from its type and the rows
+        written into it, so that a rebuild names its parts again: the rows
+        of every bundle a write writes (:meth:`to_file` writes every bundle
+        staged at once) are streamed together, bundle by bundle; a column two bundles hold in two types is held
         in the one type holding both exactly (an ``int8`` and an ``int64``
         column as ``int64``), never in a type that may change a value. Last,
         the registry's non-event rows are written from the manifests and
@@ -3059,10 +2941,11 @@ class Package:
         removed, ``package.yaml`` included; in memory, a new package stays
         unwritten with its bundles staged.
 
-        Writing holds one kind of table at a time: the rows of that kind
-        from every bundle of the package, about twice while they are
-        ordered. The peak memory of a write therefore follows the largest
-        table of the package, not the largest bundle. The staged tables are
+        Writing streams the staged tables into the package's files, a
+        bundle's table at a time, in the order the bundles were staged; it
+        holds at most a row group (65,536 rows) of the table it writes
+        beside the bundle's table it reads, so the peak memory of a write
+        follows the largest bundle, not the package. The staged tables are
         read back from the staging folder in the system's temporary
         directory (``TMPDIR``), which is removed once the package is
         written and kept when the write fails.
@@ -3647,20 +3530,10 @@ class Package:
             if registry.url.endswith("/") and not (
                 first.exists() or any(final == first for _, final in placed)
             ):
-                empty = REGISTRY_SCHEMA.empty_table().replace_schema_metadata(
-                    {TYPE_METADATA_KEY: "Registry"}
-                )
                 placed.extend(
-                    _written_parts(
-                        "Registry",
-                        empty,
-                        np.zeros(0, np.int64),
-                        first,
-                        folder,
-                        None,
-                        set(),
-                        undo,
-                    )
+                    _Parts(
+                        "Registry", REGISTRY_SCHEMA, folder, None, undo, set(), first
+                    ).close()
                 )
             for hidden, final in placed:
                 os.replace(hidden, final)
@@ -3708,7 +3581,7 @@ class Package:
             # The non-event rows are rewritten in the registry's parts holding
             # them, a new one in its first part: those parts alone may change.
             if folder.is_dir():
-                loose = {part.path for part in registry.parts if not part.keyed.all()}
+                loose = {part.path for part in registry.parts if part.loose}
                 for file in table_files(folder):
                     if file == first or file in loose:
                         undo.keep(file)
@@ -3795,7 +3668,7 @@ class Package:
     ) -> list[_Change]:
         """The tables a write of the bundles *pending* concerns, each with
         its parts, the rows it removes from them (of the timelines
-        *removed*) and the rows it adds, ranked (:meth:`_Change.ranked`):
+        *removed*) and the rows it adds:
         the registry (its event rows of the timelines removed; the bundles'
         event rows), the Parse table (the parses new to the package,
         *parses*; never a parse removed), each pre-parsed table the
@@ -3826,10 +3699,6 @@ class Package:
                 if written.rows.num_rows
             ],
             REGISTRY_SCHEMA,
-        )
-        positions = (
-            _Positions.of([part.index for part in registry_parts]),
-            _Positions.of([added.index()]),
         )
         # The pre-parsed tables concerned: the bundles' kinds, then those the
         # rows removed locate.
@@ -3937,8 +3806,6 @@ class Package:
                     _Added("MatchClaim", claims, MATCH_CLAIM_SCHEMA),
                 )
             )
-        for change in changes:
-            change.ranked(positions)
         return changes
 
     def _listed(

@@ -386,6 +386,40 @@ def _unnumbered_bar(xml_id: str, pname: str, dur: int) -> str:
     )
 
 
+def _half_bar(xml_id: str, n: int, *notes: tuple[str, str, int]) -> str:
+    """One 2/4 measure holding the notes ``(xml_id, pname, dur)`` in octave 4."""
+    held = "".join(
+        f'<note xml:id="{note}" pname="{pname}" oct="4" dur="{dur}"/>'
+        for note, pname, dur in notes
+    )
+    return (
+        f'<measure xml:id="{xml_id}" n="{n}"><staff xml:id="{xml_id}s" n="1"><layer '
+        f'xml:id="{xml_id}l" n="1">{held}</layer></staff></measure>'
+    )
+
+
+APPARATUS = (
+    _HEAD
+    + _score(
+        "2/4",
+        '<measure xml:id="m1" n="1"><staff xml:id="m1s" n="1"><layer xml:id="m1l" n="1">'
+        '<app xml:id="app1"><lem xml:id="lem1">'
+        '<note xml:id="a1" pname="c" oct="4" dur="2"/></lem><rdg xml:id="rdg1">'
+        '<note xml:id="b1" pname="d" oct="4" dur="4"/>'
+        '<note xml:id="b2" pname="e" oct="4" dur="4"/></rdg></app>'
+        "</layer></staff></measure>"
+        '<app xml:id="app2"><lem xml:id="lem2">'
+        + _half_bar("m2", 2, ("m2n", "f", 2))
+        + '</lem><rdg xml:id="rdg2">'
+        + _half_bar("m2r", 2, ("m2rn", "g", 4), ("m2ro", "a", 4))
+        + _half_bar("m3r", 3, ("m3rn", "b", 2))
+        + "</rdg></app>"
+        + _half_bar("m4", 4, ("m4n", "c", 1)),
+    )
+    + _TAIL
+)
+
+
 UNNUMBERED = (
     _HEAD
     + _score(
@@ -401,6 +435,7 @@ UNNUMBERED = (
 FIXTURES = {
     "basic": BASIC,
     "unnumbered": UNNUMBERED,
+    "apparatus": APPARATUS,
     "grace": GRACE,
     "repeat": REPEAT,
     "repeat_endings": REPEAT_ENDINGS,
@@ -1475,6 +1510,64 @@ class TestNamedMovements:
             "m3n": Fraction(4),
             "m4n": Fraction(6),
         }
+
+
+class TestEditorialAlternatives:
+    """The loader reads the alternatives Verovio renders and no other."""
+
+    @staticmethod
+    def _read(
+        path: Path, **options: object
+    ) -> tuple[VerovioLoader, ContinuousLogicalTimeline]:
+        loader = VerovioLoader(options=dict(options)).load(path)
+        return loader, loader.create_timeline()
+
+    @staticmethod
+    def _spans(
+        timeline: ContinuousLogicalTimeline,
+    ) -> dict[str, tuple[Fraction, Fraction]]:
+        return {row["id"]: _span(row) for row in timeline.get_events()}
+
+    def test_the_lem_by_default(self, mei: dict[str, Path]) -> None:
+        loader, timeline = self._read(mei["apparatus"])
+        assert [
+            (m.id, m.name, m.qstamp, m.actual_length) for m in timeline.measure_map
+        ] == [
+            ("m1", "1", Fraction(0), Fraction(2)),
+            ("m2", "2", Fraction(2), Fraction(2)),
+            ("m4", "4", Fraction(4), Fraction(4)),
+        ]
+        assert timeline.length.value == Fraction(8)
+        assert self._spans(timeline) == {
+            "a1": (Fraction(0), Fraction(2)),
+            "m2n": (Fraction(2), Fraction(4)),
+            "m4n": (Fraction(4), Fraction(8)),
+        }
+        assert loader.store.metadata["unselected_alternatives"] == ["rdg1", "rdg2"]
+
+    def test_the_rdg_when_chosen(self, mei: dict[str, Path]) -> None:
+        loader, timeline = self._read(mei["apparatus"], appXPathQuery=["./rdg"])
+        assert [
+            (m.id, m.name, m.qstamp, m.actual_length) for m in timeline.measure_map
+        ] == [
+            ("m1", "1", Fraction(0), Fraction(2)),
+            ("m2r", "2", Fraction(2), Fraction(2)),
+            ("m3r", "3", Fraction(4), Fraction(2)),
+            ("m4", "4", Fraction(6), Fraction(4)),
+        ]
+        assert timeline.length.value == Fraction(10)
+        assert self._spans(timeline) == {
+            "b1": (Fraction(0), Fraction(1)),
+            "b2": (Fraction(1), Fraction(2)),
+            "m2rn": (Fraction(2), Fraction(3)),
+            "m2ro": (Fraction(3), Fraction(4)),
+            "m3rn": (Fraction(4), Fraction(6)),
+            "m4n": (Fraction(6), Fraction(10)),
+        }
+        assert loader.store.metadata["unselected_alternatives"] == ["lem1", "lem2"]
+
+    def test_none_without_alternatives(self, loader: VerovioLoader) -> None:
+        assert loader.store.metadata["unselected_alternatives"] == []
 
 
 class TestIdCheck:

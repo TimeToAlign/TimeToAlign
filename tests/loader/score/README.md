@@ -1474,6 +1474,39 @@ compared. An accidental outside the values the loader maps, the Arabic `bms` and
 the list of supported values it ends with (`Note 'q1': unsupported accidental 'koron'.
 Supported: [...]`).
 
+### Editorial alternatives
+
+An MEI file may hold alternatives of one passage: the `<lem>` and `<rdg>`s of an `<app>`, the
+children of a `<choice>` or a `<subst>`. Verovio renders one of each and leaves the others out of
+its timemap, while its MEI output still holds them all. A loader that reads every element of that
+output as part of the score expects a time for elements Verovio never placed; 20 of the 252
+encodings of the Anhalt chorale book's digital edition were refused so ("has no onset for", or
+"the timemap's measures differ"). What proves that the loader reads the score Verovio renders,
+whichever alternative it chooses:
+
+- **The fixture** `apparatus.mei` (2/4, one staff) holds two `<app>`s. In `m1` (n 1) the first
+  chooses within a layer: `lem1` holds `a1`, a C4 half note; `rdg1` holds `b1` D4 and `b2` E4,
+  quarters. The second chooses whole measures: `lem2` holds `m2` (n 2, `m2n` F4 half); `rdg2`
+  holds `m2r` (n 2, `m2rn` G4 and `m2ro` A4, quarters) and `m3r` (n 3, `m3rn` B4 half). `m4`
+  (n 4, `m4n` C5 whole note) follows the `<app>`.
+- **By default Verovio renders the `<lem>`s.** The measure map is `m1`, `m2`, `m4`, named `1`,
+  `2`, `4`, at 0, 2 and 4 quarters, actual lengths 2, 2 and 4 (a half note fills a 2/4 measure,
+  a whole note overfills it, and Verovio times the measure by its content); the timeline is 8
+  long. The notes are `a1` 0–2, `m2n` 2–4, `m4n` 4–8, and no other. The store metadata lists
+  the alternatives Verovio did not render under `"unselected_alternatives"`, in document order:
+  `["rdg1", "rdg2"]`.
+- **With `appXPathQuery: ["./rdg"]` Verovio renders the `<rdg>`s**, and the loader follows: the
+  measure map is `m1`, `m2r`, `m3r`, `m4` (names `1`, `2`, `3`, `4`) at 0, 2, 4 and 6, lengths
+  2, 2, 2 and 4, the timeline 10 long; the notes are `b1` 0–1, `b2` 1–2, `m2rn` 2–3, `m2ro` 3–4,
+  `m3rn` 4–6, `m4n` 6–10; the unselected alternatives are `["lem1", "lem2"]`. The same file read
+  with two choices gives the two scores the choices make, so the loader neither keeps a fixed
+  child nor drops a fixed one: it reads what the timemap places.
+- **A file without alternatives** lists none: `basic.mei` has `"unselected_alternatives": []`.
+
+Before the loader followed the rendering, `apparatus.mei` raised in both cases. An alternative
+is left out when it holds a measure, note, rest or measure rest and Verovio places none of them;
+one holding none of these (a direction, a slur) is read as it stands.
+
 ### Guards
 
 Without `verovio` the lazy export raises `ImportError` naming `timetoalign[verovio]`. A toolkit

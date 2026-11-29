@@ -64,6 +64,11 @@ _TIMEMAP_OPTIONS = {"includeMeasures": True, "includeRests": True}
 # Options that choose which ``<mdiv>``s Verovio loads; without one of them the
 # loader asks for all.
 _MDIV_OPTIONS = ("mdivAll", "mdivXPathQuery")
+# Elements whose children are alternatives of one passage, of which Verovio
+# renders one (``appXPathQuery``, ``choiceXPathQuery``, ``substXPathQuery``).
+_ALTERNATIVE_HOLDERS = frozenset({"app", "choice", "subst"})
+# The elements by which the timemap shows that an alternative is rendered.
+_PLACED_TAGS = frozenset({"measure", "note", "rest", "mRest"})
 
 _LETTER_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # MEI ``data.ACCIDENTAL.WRITTEN`` / ``.GESTURAL`` values as whole accidentals
@@ -223,6 +228,9 @@ class _Score:
     ids: set[str] = field(default_factory=set)
     duplicate_ids: list[str] = field(default_factory=list)
     title: str | None = None
+    #: Per alternative (a child of an ``<app>``, ``<choice>`` or ``<subst>``),
+    #: by its ``xml:id``, the measures, notes, rests and measure rests in it.
+    alternatives: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -306,13 +314,19 @@ def _check_unique_ids(root: ET.Element, score: _Score) -> None:
     score.duplicate_ids = duplicates
 
 
-def _read_score(mei: str) -> _Score:
+def _read_score(mei: str, skip: frozenset[str] = frozenset()) -> _Score:
     """Collect movements, measures, notes, rests, ties, tempos and repeat marks.
 
     The tree supplies what Verovio has no query for: which movement,
     measure, staff, layer and chord an element belongs to, the ``<tie>``
     elements, the tempo text and each measure's ``<repeatMark>``s (``@func``
     and text). Positions are not computed here; they come from the timemap.
+
+    Args:
+        mei: Verovio's MEI output.
+        skip: The ``xml:id``s of alternatives (children of an ``<app>``,
+            ``<choice>`` or ``<subst>``) Verovio did not render
+            (`_unselected_alternatives`): nothing inside them is read.
     """
     root = ET.fromstring(mei)
     score = _Score()
@@ -426,12 +440,49 @@ def _read_score(mei: str) -> _Score:
             score.timed[element.get(XML_ID)] = _timed(element, tag, ctx)
         elif tag == "mSpace" and "measure" in ctx:
             score.measures[ctx["measure"] - 1].spaces.append(element.get(XML_ID))
+        holder = tag in _ALTERNATIVE_HOLDERS
         for child in element:
+            xml_id = child.get(XML_ID)
+            if holder and xml_id is not None:
+                score.alternatives[xml_id] = {
+                    placed
+                    for inner in child.iter()
+                    if _local(inner.tag) in _PLACED_TAGS
+                    and (placed := inner.get(XML_ID)) is not None
+                }
+                if xml_id in skip:
+                    continue
             walk(child, ctx)
 
     walk(root, {})
     _check_unique_ids(root, score)
     return score
+
+
+def _unselected_alternatives(
+    score: _Score,
+    timemap: list[dict[str, Any]],
+    rendered: list[_RenderedMeasure],
+    notated: dict[str, str],
+) -> list[str]:
+    """Return the alternatives Verovio did not render, in document order.
+
+    Verovio renders one child of each ``<app>``, ``<choice>`` and
+    ``<subst>`` and leaves the others out of its timemap, while its MEI
+    output holds them all. An alternative holding a measure, note, rest or
+    measure rest of which the timemap places none is not rendered; one
+    holding none of them cannot be told from the timemap and is read.
+    """
+    placed = {measure.notated_id for measure in rendered}
+    for entry in timemap:
+        for key in ("on", "restsOn"):
+            ids: list[str] = entry.get(key, [])
+            placed.update(notated.get(xml_id, xml_id) for xml_id in ids)
+    return [
+        xml_id
+        for xml_id, held in score.alternatives.items()
+        if held and held.isdisjoint(placed)
+    ]
 
 
 def _timed(element: ET.Element, tag: str, ctx: dict[str, Any]) -> _Timed:
@@ -556,6 +607,15 @@ class VerovioLoader(ScoreLoader):
     * **Membership** (movement, measure, staff, layer), ``<tie>`` elements
       and tempo text come from the MEI tree that ``getMEI()`` returns, read
       with the standard library's XML parser.
+    * **Editorial alternatives**: of the children of an ``<app>`` (its
+      ``<lem>`` and ``<rdg>``s), a ``<choice>`` or a ``<subst>``, Verovio
+      renders one (the ``appXPathQuery``, ``choiceXPathQuery`` and
+      ``substXPathQuery`` options choose; by default the ``<lem>`` or the
+      first ``<rdg>``), and the loader reads the score it renders: an
+      alternative holding a measure, note, rest or measure rest of which
+      the timemap places none is left out, its ``xml:id`` listed in the
+      store metadata under ``"unselected_alternatives"``. An alternative
+      holding none of these is read as it stands.
     * **MIDI pitch** comes from ``getMIDIValuesForElement``.
     * **Spelling** comes from ``@pname``, ``@oct`` and ``@accid.ges`` or
       ``@accid``: a quarter-tone accidental (``1qf``, ``su``, …) spells its
@@ -709,6 +769,9 @@ class VerovioLoader(ScoreLoader):
 
         notated = _notated_ids(timemap, score, toolkit)
         rendered = _rendered_measures(timemap, notated)
+        unselected = _unselected_alternatives(score, timemap, rendered, notated)
+        if unselected:
+            score = _read_score(mei, frozenset(unselected))
         score = _loaded_movements(score, {m.notated_id for m in rendered})
         spaces = _silent_spaces(rendered, score)
         data: str | None = None
@@ -839,6 +902,7 @@ class VerovioLoader(ScoreLoader):
                 "has_rests": has_rests,
                 "dangling_ties": dangling,
                 "duplicate_ids": score.duplicate_ids,
+                "unselected_alternatives": unselected,
                 "omitted_measures": omitted,
             },
         )

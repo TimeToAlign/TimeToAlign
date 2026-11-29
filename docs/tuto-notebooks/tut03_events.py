@@ -86,30 +86,32 @@ beat_rows
 # ## Interval events
 #
 # A note occupies a span, so its row supplies `start` and `end` rather than one
-# `instant`.
+# `instant`. These notes are written in a score, spelled, so their event type is
+# `ScoreNote`; a note given by its MIDI pitch alone, as a recording states it,
+# is a `MidiNote`.
 
 # %%
 note_rows = [
     {
-        "event_type": "Note",
+        "event_type": "ScoreNote",
         "pitch": "C4",
         "start": Fraction(0),
         "end": Fraction(1),
     },
     {
-        "event_type": "Note",
+        "event_type": "ScoreNote",
         "pitch": "E♭4",
         "start": Fraction(1),
         "end": Fraction(5, 2),
     },
     {
-        "event_type": "Note",
+        "event_type": "ScoreNote",
         "pitch": "G4",
         "start": Fraction(3),
         "end": Fraction(5),
     },
     {
-        "event_type": "Note",
+        "event_type": "ScoreNote",
         "pitch": "C5",
         "start": Fraction(6),
         "end": Fraction(15, 2),
@@ -165,7 +167,10 @@ events_view.style.format({"start": repr, "end": repr, "duration": repr})
 # %% [markdown]
 # ## Filtering
 #
-# Filters can select an event type and an onset window together. The window
+# Filters can select an event type and an onset window together. `Note` is the
+# type every kind of note derives from: `event_type="Note"` takes `ScoreNote`
+# and `MidiNote` rows alike, while any other event type names its own rows. The
+# window
 # includes events whose `start` is at least `min_coord` and strictly less than
 # `max_coord`; it does not test overlap or containment.
 
@@ -246,7 +251,7 @@ upper_voice.add_events(
     [
         {
             "id": "upper:a4",
-            "event_type": "Note",
+            "event_type": "ScoreNote",
             "pitch": "A4",
             "start": Fraction(2),
             "end": Fraction(3),
@@ -257,7 +262,7 @@ lower_voice.add_events(
     [
         {
             "id": "lower:c3",
-            "event_type": "Note",
+            "event_type": "ScoreNote",
             "pitch": "C3",
             "start": Fraction(5),
             "end": Fraction(6),
@@ -318,7 +323,8 @@ timestamp_frame
 # ## `EventType`
 #
 # The library defines the temporal vocabulary, while a project supplies its
-# own descriptive event-type labels such as `Beat` and `Note`.
+# own descriptive event-type labels such as `Beat`, or uses the library's own
+# event types such as `ScoreNote`.
 
 # %%
 event_labels = sorted(events_frame["event_type"].unique())

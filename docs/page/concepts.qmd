@@ -702,8 +702,9 @@ An {{< glossary AlignmentBundle >}} holds all its claims in one MatchClaim
 table, a {{< glossary MatchClaimField >}} (`match_claim_table`): one row per
 claim, one column per property of a MatchClaim. A claim given no ID is
 minted one when it is constructed, and joining a bundle renames none. A MatchClaim is addressed by its ID alone,
-so `AlignmentBundle.from_bundles()` refuses two sources holding one ID. On disk the MatchClaim table is
-`match_claims.parquet`, and the Projections of every timeline are rows of
+so `AlignmentBundle.from_bundles()` refuses two sources holding one ID. Beside a lone manifest the MatchClaim table is
+`match_claims.parquet`, each row stating its claim's provenance, and the
+Projections of every timeline are rows of
 the {{< glossary Registry >}}, `registry.parquet`, each naming the event
 it stands for (`projection_of`), which is all a Projection holds. The
 MatchClaim table and the
@@ -714,7 +715,10 @@ what `MatchClaimField.package_table` gives and `from_package_table()`
 reads. Both lie beside the
 {{< glossary "TimeToShare manifest" >}}, which names each in its `resources`
 (see {{< glossary Resource >}}); a manifest and the files it names make a
-{{< glossary Package >}}. The manifest names no event: the claims name events by their
+{{< glossary Package >}}. Several manifests sharing their tables in one
+`Package` keep each table as a folder of Parquet parts by default
+(`registry/`, `tables/MatchClaim/`), its `parquet_layout` deciding how the
+parts are cut. The manifest names no event: the claims name events by their
 IDs, and by default the events stay with the sources they come from while
 the package holds the events it made itself, the Projections (and the
 Boxes of a page). `to_file(events=True)` writes every other event type as

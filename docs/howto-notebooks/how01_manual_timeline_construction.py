@@ -52,9 +52,14 @@ midi_tl = DiscreteLogicalTimeline(length=1920, uid="midi")
 # |-------|----------|-------------|
 # | `id` | Yes | Unique identifier |
 # | `temporal_type` | Yes | `"instant"` or `"interval"` |
-# | `event_type` | Yes | e.g. `"Note"`, `"Beat"` |
+# | `event_type` | Yes | e.g. `"MidiNote"`, `"Beat"` |
 # | `instant` | For instant | Coordinate value |
 # | `start`, `end` | For interval | Coordinate values |
+#
+# The event type names what the source states. A note is a `ScoreNote` (a
+# spelled note, written on a staff, in a voice) or a `MidiNote` (a note given
+# by its MIDI pitch), as the notes of a recording below; `Note` is the type
+# both derive from, which `get_events(event_type="Note")` reads for either.
 
 # %%
 audio_tl.add_events(
@@ -70,14 +75,14 @@ audio_tl.add_events(
         {
             "id": "n1",
             "temporal_type": "interval",
-            "event_type": "Note",
+            "event_type": "MidiNote",
             "start": 0.0,
             "end": 0.4,
         },
         {
             "id": "n2",
             "temporal_type": "interval",
-            "event_type": "Note",
+            "event_type": "MidiNote",
             "start": 0.5,
             "end": 0.9,
         },

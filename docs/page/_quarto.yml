@@ -206,6 +206,10 @@ quartodoc:
           package: timetoalign.core
         - name: ScoreNoteField
           package: timetoalign.core
+        - name: MidiNote
+          package: timetoalign.core
+        - name: MidiNoteField
+          package: timetoalign.core
         - OptionalCoordinate
         - ResolvedCoordinate
         - resolve_coordinate_spec
@@ -428,6 +432,8 @@ quartodoc:
         - name: Integrity
           package: timetoalign.timelines
         - name: Package
+          package: timetoalign.alignment
+        - name: Chunks
           package: timetoalign.alignment
         - name: resolve
           package: timetoalign.alignment

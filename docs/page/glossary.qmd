@@ -597,11 +597,11 @@ to the relevant section of the conceptual model.
     scalable backing for dense {{< glossary AlignmentMatrix >}} alignments,
     where the complete pairwise topology of a whole work runs to roughly a
     million claims, and an {{< glossary AlignmentBundle >}} keeps all its
-    claims in one, `match_claim_table`. Shared provenance is held once at
-    field level; only claims whose provenance differs carry it per row. The
-    `table` property gives the field as an Arrow table, the shared provenance
-    in its schema metadata under the key `timetoshare:provenance`, and
-    `from_table()` reads it back unchanged; `to_parquet()` and
+    claims in one, `match_claim_table`. In memory a provenance shared by
+    every claim may be held once at field level; the `table` property gives
+    the field as an Arrow table stating each claim's provenance in its own
+    row, as every file does, and `from_table()` reads it back; `to_parquet()`
+    and
     `from_parquet()` write and read `match_claims.parquet` in the package
     form. An
     {{< glossary AlignmentBundle >}}'s `to_file()` writes its table there,
@@ -771,6 +771,18 @@ to the relevant section of the conceptual model.
     MeasureMap's time signatures.
     See [How to Describe Meter and Hypermeter with Metric Maps](howto/how01_metric_maps.ipynb).
 
+**MidiNote**
+:   A note given by its MIDI pitch: a `Note` as a MIDI source states it, its
+    pitch an `EnharmonicPitch` (a spelling is refused, never inferred), with
+    the source's `velocity`, `channel` (0–15) and `track` (the index of the
+    file's track). The MIDI loaders, `SoloLoader` and the MIDI-pitch sides
+    of `ParangonadaLoader`, {{< glossary PerformancePrecisionLoader >}} and
+    {{< glossary MpmLoader >}} write rows of event type `MidiNote` (minted
+    IDs `midinote_…`); a MIDI file of a score gives MidiNotes too.
+    `get_field(Note)` and a filter `event_type="Note"` take them together
+    with every {{< glossary ScoreNote >}}.
+    See [Foundations](concepts.qmd#foundations).
+
 **Minimal form**
 :   The form in which every `to_dict()` writes a
     {{< glossary "TimeToShare manifest" >}} by default (`to_dict(minimal=False)`
@@ -848,19 +860,25 @@ to the relevant section of the conceptual model.
     writes and opens such a folder: `write_bundle(bundle, url)` adds a
     bundle as the manifest at `url` (a new package stages it and
     `to_file(path)` writes every bundle staged, then `package.yaml`; a
-    package on disk is written at once). The {{< glossary Registry >}} is
-    the file `registry.parquet` at the root and the Parse table the file
-    `tables/parses.parquet`; each write adds one file per
-    {{< glossary "Pre-parsed table" >}} type and one of MatchClaims under
-    `tables/<Type>/`, holding the rows of every bundle it writes, every
-    event type included, and named from its content.
+    package on disk is written at once). How it writes its Parquet files is
+    its `parquet_layout`, which governs every table alike: by default
+    `Chunks(max_mb=50)`, each table a folder of parts of at most about
+    50 MiB (the {{< glossary Registry >}} `registry/` at the root, its first
+    part `part_0000000000000.parquet` holding the non-event rows; the Parse
+    table `tables/parses/`; each {{< glossary "Pre-parsed table" >}}
+    `tables/<Type>/`; the MatchClaim table `tables/MatchClaim/`), a write
+    rewriting only the parts whose rows change, each under its own name, and
+    cutting a part grown past the limit; `"file"`, each table one file
+    (`registry.parquet`, `tables/<Type>.parquet`); or `"per_write"`, each
+    table a folder to which a write adds one part of the rows it adds.
+    Nothing in the package records the layout.
     `from_file(path)` opens a package, and `bundle(url)` reads one of its
     manifests with every table filtered to the timelines its resources
     list. In a package a timeline ID is held by one manifest, an event ID
     once among the events of every type, and a {{< glossary MatchClaim >}}
     ID once among its MatchClaims; a collision is refused before anything
     is written. A manifest written again replaces the old one: its rows
-    leave the files holding them, and its MatchClaims obey the succession
+    leave the parts holding them, and its MatchClaims obey the succession
     rule. After each write the package is checked whole
     (`timetoshare.tables.package_problems`), and a problem is raised with
     every file restored.
@@ -882,8 +900,14 @@ to the relevant section of the conceptual model.
     absolute quarters via its {{< glossary MeasureMap >}}, builds one logical score
     {{< glossary Timeline >}} (quarters) and one physical performance
     {{< glossary Timeline >}} per recording (seconds), and emits a
-    {{< glossary MatchClaim >}} per alignment row — synchronous for located
-    onsets, {{< glossary NOMATCH >}} for the dangling ones. Returns an
+    {{< glossary MatchClaim >}} per alignment row. A located row, note, bar or
+    beat alike, is an alignment anchor: a synchronous claim with
+    {{< glossary CHUNK >}} on both sides, its anchor stating the score
+    quarters and the performed seconds (a note row is one score position,
+    its time the mean onset of the audio events matched there). A dangling
+    row is a {{< glossary NOMATCH >}} from a score
+    {{< glossary Projection >}} standing for no event, one per position. The
+    performance timelines hold no events. Returns an
     {{< glossary AlignmentBundle >}} via `create_bundle()`.
     See the [API reference](reference/PerformancePrecisionLoader.qmd).
 
@@ -908,9 +932,10 @@ to the relevant section of the conceptual model.
     so that a run again over the same file mints the same IDs. Every event
     names the parse that made it in its {{< glossary Registry >}} row
     (`parse_id`); events made in code name the library's parse. A row of
-    the Parse table (`parses.parquet` beside a lone manifest,
-    `tables/parses.parquet` in a {{< glossary Package >}}), and a non-event
-    row of the registry. An update of an event is a new parse of its
+    the Parse table (`parses.parquet` beside a lone manifest; in a
+    {{< glossary Package >}} the folder `tables/parses/`, or the file
+    `tables/parses.parquet` in the `"file"` layout), and a non-event row of
+    the registry. An update of an event is a new parse of its
     source. In memory a `Parse` object, which `EventData.parses` and
     `EventRegistry.parses` hold.
     See the API reference ([Parse](reference/Parse.qmd)) and
@@ -918,13 +943,14 @@ to the relevant section of the conceptual model.
 
 **Pre-parsed table**
 :   A Parquet table holding what is particular to the {{< glossary Event >}}s
-    of one type, keyed by their IDs and without positions: a Note's name or
-    MIDI pitch, a {{< glossary Box >}}'s shape. An event's ID, type,
+    of one type, keyed by their IDs and without positions: a note's name or
+    pitch, a {{< glossary Box >}}'s shape. An event's ID, type,
     timeline and position are its {{< glossary Registry >}} row, whose
     `location` names the table holding its content. Beside a lone manifest
-    it is a file (`Note.parquet`; `boxes.parquet` for Boxes); in a
+    it is a file (`MidiNote.parquet`; `boxes.parquet` for Boxes); in a
     {{< glossary Package >}} it is the folder `tables/<Type>/`, shared by
-    every manifest. A type whose events hold nothing but their ID and
+    every manifest (the file `tables/<Type>.parquet` in the `"file"`
+    layout). A type whose events hold nothing but their ID and
     position has no pre-parsed table: its events lie in the registry alone,
     their `location` empty. So has the {{< glossary Projection >}}, whose
     `projection_of` is a column of the registry. An event whose content can
@@ -1067,8 +1093,9 @@ to the relevant section of the conceptual model.
     its type (`kind`), its timeline, its position on the axis of its
     timeline's root (`start` and, for a span, `duration`, with the axis's
     `unit` and `number_type`, each number once in the member its number type
-    names), the {{< glossary Parse >}} that made it with its `locator` in
-    the source, the `location` of the {{< glossary "Pre-parsed table" >}}
+    names), the {{< glossary Parse >}} that made it with its `locator`, its
+    place in the source as a list of named steps (`row=3`;
+    `track=1, message=5`), the `location` of the {{< glossary "Pre-parsed table" >}}
     holding its content (empty where the row holds all there is of the
     event, or where the content is only re-parsable from its parse's source
     file), and for a {{< glossary Projection >}} `projection_of`, the event
@@ -1077,10 +1104,20 @@ to the relevant section of the conceptual model.
     location. The registry holds no names. Beside it, the Parse table has
     one row per parse. A manifest names the registry among its `resources`
     with the type `Registry`: beside a lone manifest it is
-    `registry.parquet`, in a package the one file `registry.parquet` at the
-    package root, holding every row of every manifest. `resolve(target, id)`
+    `registry.parquet`; in a package, holding every row of every manifest,
+    it is by default the folder `registry/` at the package root, whose first
+    part `part_0000000000000.parquet` holds the non-event rows (the file
+    `registry.parquet` in the `"file"` layout). `resolve(target, id)`
     answers what an ID names, through a manifest or a package root, always
-    as a list.
+    as a list. `Loader.from_registry(registry).update(registry)` reads a
+    loader's source files again: a row found again at its locator keeps its
+    ID and takes the new content, a new row is added, and a row no longer
+    found is removed; it returns the IDs removed per timeline, and
+    `EventRegistry.removed()` lists them. A bundle whose MatchClaim or
+    Projection names an event an update removed is refused when written. An
+    update matches rows by locator alone: where a source states no keys of
+    its own, an event inserted into the file shifts the IDs of the events
+    after it onto other events.
     See the API reference ([resolve](reference/resolve.qmd),
     [EventRegistry](reference/EventRegistry.qmd),
     [Parse](reference/Parse.qmd)) and
@@ -1144,10 +1181,11 @@ to the relevant section of the conceptual model.
     `staff` and `voice` are the source's numbers (an MEI `<staff>` and
     `<layer>`, a MuseScore staff and voice); a performance states neither, so
     a `Note` has no staff and no voice. Every other member, the pitch among
-    them, is the `Note`'s. The score loaders write their notes as rows of
-    event type `Note`; `get_field(ScoreNote)` on such rows reads them back as
-    ScoreNotes where the table states an integer `staff` and `voice`, and
-    `get_field(Note)` reads the same rows as Notes.
+    them, is the `Note`'s. No source states a bare `Note`, the abstract type
+    of every note: the score loaders write their notes as rows of event type
+    `ScoreNote` (minted IDs `scorenote_…`), `get_field(ScoreNote)` reads
+    them, and `get_field(Note)` and a filter `event_type="Note"` take them
+    together with every {{< glossary MidiNote >}}.
     See [Foundations](concepts.qmd#foundations).
 
 **SectionBreak**

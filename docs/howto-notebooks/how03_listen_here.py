@@ -139,8 +139,8 @@ field = loader.get_field(MatchClaim)
 # on demand — an ordinary pairwise claim joining two recordings at one grid
 # column, `CHUNK` on both sides (the card names `CHUNK` as each side's event):
 # its anchor holds the two positions in seconds, exactly the numbers the file
-# states, and no event stands behind either. It carries the shared provenance the export recorded (Listen Here!'s
-# chroma-feature DTW). We look at a single claim to see the shape; we do **not**
+# states, and no event stands behind either. It carries the provenance the export recorded for every claim (Listen
+# Here!'s chroma-feature DTW). We look at a single claim to see the shape; we do **not**
 # iterate or materialise the whole field.
 
 # %%

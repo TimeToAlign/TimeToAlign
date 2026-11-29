@@ -126,9 +126,10 @@ measure_at = MeasureRecordMap(measure_map)
 # ## 3. The score timeline
 #
 # The score is a logical {{< glossary Timeline >}} measured in quarters. It holds
-# every note of the `.solo` score, each placed at its absolute quarter position.
-# The Projections the alignment's note claims stand on are not here yet: they
-# are added when the bundle is created (§5). The loader asks for it by its role,
+# every note of the `.solo` score, each a `MidiNote` (the `.solo` file states
+# MIDI pitches) placed at its absolute quarter position. The Projections of
+# the alignment's unlocated note rows are not here yet: they are added when
+# the bundle is created (§5). The loader asks for it by its role,
 # `"score"`; its stored ID is the role followed by a minted one, `score:clt_…`,
 # seeded from the specimen's files.
 
@@ -183,9 +184,10 @@ pitch_field = solo.events.get_field(EnharmonicPitch)
 #
 # ## 4. The performance timelines
 #
-# Each recording is a physical {{< glossary Timeline >}} measured in seconds, one
-# Note per aligned note onset, and it gains no Projection with the bundle (§5).
-# Each is named by its performer key, by which the
+# Each recording is a physical {{< glossary Timeline >}} measured in seconds. It
+# holds no event: the alignment files state no performed note, only the moments
+# at which score positions were played (§5), and its length is the latest of
+# them. Each is named by its performer key, by which the
 # loader also finds it; its stored ID is minted, `perf:cpt_…`. The Ashkenazy
 # recording is `"Chopin_Ashkenazy"`:
 
@@ -216,23 +218,26 @@ bundle = loader.create_bundle()
 bundle
 
 # %% [markdown]
-# A MatchClaim joins two events. An alignment row names its score position by
-# a `measure+offset` label, which may stand for several notes of a chord, so
-# on a note row the score side is a {{< glossary Projection >}}: an event
-# added to the score timeline at the label's position when `create_bundle()`
-# states the claims, naming the performer's Note it stands for
-# (`projection_of`). The score shown in §3 held Notes only and holds these
-# Projections from here on. An unmatched note row is a NOMATCH stated from its
-# score position, so its score side is a Projection of no event, one per
-# position. A bar or beat row has no note on either side: both sides are the
-# sentinel CHUNK, whose coordinates the claim's anchor states, and no
-# Projection is added for them, so the recordings hold none:
+# An alignment row names a score position by a `measure+offset` label and the
+# time it was played. A note-level row is one score position, which may stand
+# for several notes of a chord, and its time is derived: the mean onset of the
+# audio events matched to that position. So every located row, note, bar or
+# beat alike, is an alignment anchor between two positions: a synchronous
+# {{< glossary MatchClaim >}} whose sides are both the sentinel
+# {{< glossary CHUNK >}}, its anchor stating the score quarters and the
+# performed seconds. No event is added for it on either timeline. A note row
+# the aligner did not locate is a {{< glossary NOMATCH >}} stated from its score
+# position: its score side is a {{< glossary Projection >}} standing for no
+# event (`projection_of` empty), added to the score timeline when
+# `create_bundle()` states the claims, one per position. The score shown in §3
+# held notes only and holds these 79 Projections from here on; the recordings
+# hold no event at all:
 
 # %%
 {
-    "score Notes": len(score_tl.get_events(event_type="Note")),
+    "score notes": len(score_tl.get_events(event_type="Note")),
     "score Projections": len(score_tl.get_events(event_type="Projection")),
-    "Ashkenazy Projections": len(ashkenazy.get_events(event_type="Projection")),
+    "Ashkenazy events": len(ashkenazy.get_events()),
 }
 
 # %% [markdown]
@@ -241,7 +246,8 @@ bundle
 # {{< glossary Provenance >}}: the claim's `provenance.note` names the
 # granularity after the tool. Counting the claims for one performer shows the
 # shape of a single recording's alignment. A {{< glossary NOMATCH >}} claim
-# names the score event left unmatched and the sentinel opposite it; it holds
+# names the score Projection of the unlocated position and the sentinel
+# opposite it; it holds
 # no coordinate, so it prints as its two timelines and the `[NOMATCH]` badge:
 
 # %%
@@ -259,9 +265,9 @@ by_granularity = Counter(granularity(c) for c in ashkenazy_claims)
 dict(by_granularity)
 
 # %% [markdown]
-# At the note level, not every score note is found in the recording: where the
-# aligner located no onset, the row is recorded as a {{< glossary NOMATCH >}}
-# rather than discarded, so the unmatched score event is preserved. Splitting
+# At the note level, not every score position is found in the recording: where
+# the aligner located no onset, the row is recorded as a {{< glossary NOMATCH >}}
+# rather than discarded, so the unmatched score position is preserved. Splitting
 # the note-level claims into located and {{< glossary NOMATCH >}} makes the
 # distinction explicit:
 
@@ -275,9 +281,10 @@ note_claims = [c for c in ashkenazy_claims if granularity(c) == "note"]
 }
 
 # %% [markdown]
-# A single bar-level claim links a score quarter to a performed second. This one
-# anchors the downbeat of the first full measure (quarter 0.5) to the moment
-# Ashkenazy played it; neither side has an event, so both are marked `[CHUNK]`:
+# A single bar-level claim links a score quarter to a performed second, as every
+# located note claim does. This one anchors the downbeat of the first full
+# measure (quarter 0.5) to the moment Ashkenazy played it; neither side has an
+# event, so both are marked `[CHUNK]`:
 
 # %%
 ashkenazy_bar_claims = [c for c in ashkenazy_claims if granularity(c) == "bar"]

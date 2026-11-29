@@ -26,7 +26,9 @@
 # **Parse table** (`parses.parquet`) records the parse that made them. The
 # manifest names the registry and the
 # MatchClaim table in its `resources`; the manifest and the files beside it
-# make a **package**.
+# make a **package**. (Several manifests sharing their tables in a
+# `Package` keep each table as a folder of Parquet parts instead of one
+# file: see [How to Write the Registry and Share Tables in a Package](how03_registry_and_packages.ipynb).)
 #
 # This guide states MatchClaims between the events of a score and a
 # recording, gives a side without an event a Projection, records who
@@ -114,7 +116,7 @@ score.add_events(
     [
         {
             "id": note,
-            "event_type": "Note",
+            "event_type": "ScoreNote",
             "start": Fraction(start),
             "duration": Fraction(length),
         }

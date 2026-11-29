@@ -444,11 +444,11 @@ MatchClaimField: |
   indexed or iterated. Built vectorized via from_columns(), it is the scalable
   backing for dense alignment matrices, where the complete pairwise topology
   of a whole work runs to roughly a million claims, and an AlignmentBundle
-  keeps all its claims in one, match_claim_table. Shared provenance is held
-  once at field level; only claims whose provenance differs carry it per row.
-  The table property gives the field as an Arrow table, the shared provenance
-  in its schema metadata under the key timetoshare:provenance, and
-  from_table() reads it back unchanged; to_parquet() and from_parquet() write
+  keeps all its claims in one, match_claim_table. In memory a provenance
+  shared by every claim may be held once at field level; the table property
+  gives the field as an Arrow table stating each claim's provenance in its
+  own row, as every file does, and from_table() reads it back; to_parquet()
+  and from_parquet() write
   and read match_claims.parquet in the package form. An AlignmentBundle's
   to_file() writes its table there, beside the manifest, named in the
   manifest's resources, and from_file() reads it back; writing over an
@@ -566,6 +566,16 @@ MetricMap: |
   MetricMap.from_measure_map() generates the default reading of a MeasureMap's
   time signatures.
 
+MidiNote: |
+  A note given by its MIDI pitch: a Note as a MIDI source states it, its
+  pitch an EnharmonicPitch (a spelling is refused, never inferred), with the
+  source's velocity, channel (0–15) and track (the index of the file's
+  track). The MIDI loaders, SoloLoader and the MIDI-pitch sides of
+  ParangonadaLoader, PerformancePrecisionLoader and MpmLoader write rows of
+  event type MidiNote (minted IDs midinote_…); a MIDI file of a score gives
+  MidiNotes too. get_field(Note) and a filter event_type="Note" take them
+  together with every ScoreNote.
+
 Minimal form: |
   The form in which every to_dict() writes a TimeToShare manifest by default
   (to_dict(minimal=False) writes the complete form): every key holding its
@@ -623,17 +633,23 @@ Package: |
   class writes and opens such a folder: write_bundle(bundle, url) adds a
   bundle as the manifest at url (a new package stages it and to_file(path)
   writes every bundle staged, then package.yaml; a package on disk is
-  written at once). The registry is the file registry.parquet at the root
-  and the Parse table the file tables/parses.parquet; each write adds one
-  file per pre-parsed table type and one of MatchClaims under tables/<Type>/, holding
-  the rows of every bundle it writes, every event type included, and named
-  from its content. from_file(path) opens a package, and
+  written at once). How it writes its Parquet files is its parquet_layout,
+  which governs every table alike: by default Chunks(max_mb=50), each table
+  a folder of parts of at most about 50 MiB (the registry registry/ at the
+  root, its first part part_0000000000000.parquet holding the non-event
+  rows; the Parse table tables/parses/; each pre-parsed table
+  tables/<Type>/; the MatchClaim table tables/MatchClaim/), a write
+  rewriting only the parts whose rows change, each under its own name, and
+  cutting a part grown past the limit; "file", each table one file
+  (registry.parquet, tables/<Type>.parquet); or "per_write", each table a
+  folder to which a write adds one part of the rows it adds. Nothing in the
+  package records the layout. from_file(path) opens a package, and
   bundle(url) reads one of its manifests with every table filtered to the
   timelines its resources list. In a package a timeline ID is held by one
   manifest, an event ID once among the events of every type, and a
   MatchClaim ID once among its MatchClaims; a collision is refused before
   anything is written. A manifest written again replaces the old one: its
-  rows leave the files holding them, and its MatchClaims obey the
+  rows leave the parts holding them, and its MatchClaims obey the
   succession rule. After each write the package is checked whole
   (timetoshare.tables.package_problems), and a problem is raised with every
   file restored.
@@ -645,8 +661,13 @@ PerformancePrecisionLoader: |
   pattern. Resolves every "<measure>+<offset>" label to absolute quarters via
   its MeasureMap, builds one logical score timeline (quarters) and one physical
   performance timeline per recording (seconds), and emits a MatchClaim per
-  alignment row — synchronous for located onsets, NOMATCH for the dangling ones.
-  Returns an AlignmentBundle via create_bundle().
+  alignment row. A located row, note, bar or beat alike, is an alignment
+  anchor: a synchronous claim with CHUNK on both sides, its anchor stating
+  the score quarters and the performed seconds (a note row is one score
+  position, its time the mean onset of the audio events matched there). A
+  dangling row is a NOMATCH from a score Projection standing for no event,
+  one per position. The performance timelines hold no events. Returns an
+  AlignmentBundle via create_bundle().
 
 ParangonadaLoader: |
   Loader for a parangonar parangonada export: per-performance CSV triples (score
@@ -672,18 +693,19 @@ Parse: |
   ID minter's algorithm, length and seed, so that a run again over the same
   file mints the same IDs. Every event names the parse that made it in its
   registry row (parse_id); events made in code name the library's parse. A
-  row of the Parse table (parses.parquet beside a lone manifest,
-  tables/parses.parquet in a package), and a non-event row of the
-  registry. An update of an event is a new parse of its source. In memory a
+  row of the Parse table (parses.parquet beside a lone manifest; in a
+  package the folder tables/parses/, or the file tables/parses.parquet in
+  the "file" layout), and a non-event row of the registry. An update of an event is a new parse of its source. In memory a
   Parse object, which EventData.parses and EventRegistry.parses hold.
 
 Pre-parsed table: |
   A Parquet table holding what is particular to the events of one type,
-  keyed by their IDs and without positions: a Note's name or MIDI pitch, a
+  keyed by their IDs and without positions: a note's name or pitch, a
   Box's shape. An event's ID, type, timeline and position are its registry
   row, whose location names the table holding its content. Beside a lone
-  manifest it is a file (Note.parquet; boxes.parquet for Boxes); in a
-  package it is the folder tables/<Type>/, shared by every manifest. A type
+  manifest it is a file (MidiNote.parquet; boxes.parquet for Boxes); in a
+  package it is the folder tables/<Type>/, shared by every manifest (the
+  file tables/<Type>.parquet in the "file" layout). A type
   whose events hold nothing but their ID and position has no pre-parsed
   table: its events lie in the registry alone, their location empty. So has
   the Projection, whose projection_of is a column of the registry. An event
@@ -786,8 +808,9 @@ Registry: |
   resolves. An event's row states its ID, its type (kind), its timeline, its
   position on the axis of its timeline's root (start and, for a span,
   duration, with the axis's unit and number_type, each number once in the
-  member its number type names), the parse that made it with its locator
-  in the source, the location of the pre-parsed table holding its content
+  member its number type names), the parse that made it with its locator,
+  its place in the source as a list of named steps (row=3; track=1,
+  message=5), the location of the pre-parsed table holding its content
   (empty where the row holds all there is of the event, or where the
   content is only re-parsable from its parse's source file), and for a
   Projection projection_of, the event it stands for. A non-event row names
@@ -795,10 +818,20 @@ Registry: |
   kind and location. The registry holds no names. Beside it, the Parse
   table has one row per parse. A manifest names the registry among its
   resources with the type Registry: beside a lone manifest it is
-  registry.parquet, in a package the one file registry.parquet at the
-  package root, holding every row of every manifest.
-  resolve(target, id) answers what an ID names, through a manifest or a
-  package root, always as a list.
+  registry.parquet; in a package, holding every row of every manifest, it
+  is by default the folder registry/ at the package root, whose first part
+  part_0000000000000.parquet holds the non-event rows (the file
+  registry.parquet in the "file" layout). resolve(target, id) answers what
+  an ID names, through a manifest or a package root, always as a list.
+  Loader.from_registry(registry).update(registry) reads a loader's source
+  files again: a row found again at its locator keeps its ID and takes the
+  new content, a new row is added, and a row no longer found is removed;
+  it returns the IDs removed per timeline, and EventRegistry.removed()
+  lists them. A bundle whose MatchClaim or Projection names an event an
+  update removed is refused when written. An update matches rows by
+  locator alone: where a source states no keys of its own, an event
+  inserted into the file shifts the IDs of the events after it onto other
+  events.
 
 Resource: |
   An entry of a TimeToShare manifest's resources, naming a file, or a folder
@@ -851,10 +884,11 @@ ScoreNote: |
   A note or rest of a score: a Note written on a staff and in a voice. staff
   and voice are the source's numbers (an MEI <staff> and <layer>, a MuseScore
   staff and voice); a performance states neither, so a Note has no staff and
-  no voice. Every other member, the pitch among them, is the Note's. The score
-  loaders write their notes as rows of event type Note; get_field(ScoreNote)
-  on such rows reads them back as ScoreNotes where the table states an
-  integer staff and voice, and get_field(Note) reads the same rows as Notes.
+  no voice. Every other member, the pitch among them, is the Note's. No
+  source states a bare Note, the abstract type of every note: the score
+  loaders write their notes as rows of event type ScoreNote (minted IDs
+  scorenote_…), get_field(ScoreNote) reads them, and get_field(Note) and a
+  filter event_type="Note" take them together with every MidiNote.
 
 SectionBreak: |
   A flow-control element where a section ends (a movement, a section of a

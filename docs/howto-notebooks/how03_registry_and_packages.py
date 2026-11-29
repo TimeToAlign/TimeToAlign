@@ -28,8 +28,8 @@
 #   source file, or of a tool that made events without one (here the
 #   library, since the events are made in code);
 # - one **pre-parsed table** per event type, holding what is particular to
-#   events of that type, keyed by their IDs and without positions (a Note
-#   table holding each note's MIDI pitch); an event type whose events hold
+#   events of that type, keyed by their IDs and without positions (a
+#   MidiNote table holding each note's MIDI pitch); an event type whose events hold
 #   nothing but their ID and position has none, its events lying in the
 #   registry alone, and an event whose content can be read again from its
 #   source file is **re-parsed** instead and has no row there;
@@ -37,17 +37,18 @@
 #
 # The manifest names the registry and the MatchClaim table in its
 # `resources`. Several manifests can share their tables in a **package**: a
-# folder whose `package.yaml` lists the manifests and the tables: the
-# registry one Parquet file holding every row of every manifest, the
-# Parse table one file, and the MatchClaim table and every pre-parsed
-# table a folder `tables/<Type>/` of the rows of every manifest. An ID
-# combined with the location of a manifest, or of the package, resolves to
-# what it names.
+# folder whose `package.yaml` lists the manifests and the tables, each
+# table holding the rows of every manifest, by default as a folder of
+# Parquet parts (`registry/`, `tables/parses/`, `tables/<Type>/`,
+# `tables/MatchClaim/`). An ID combined with the location of a manifest, or
+# of the package, resolves to what it names.
 #
 # This guide writes a bundle with its tables, resolves IDs through its
-# manifest, builds a package of two bundles with `Package`, opens one of its
-# manifests, checks the package with TimeToShare's package check, and
-# writes one bundle into the package again.
+# manifest, builds a package of two bundles with `Package` and chooses how
+# it lays out its Parquet files, opens one of its manifests, checks the
+# package with TimeToShare's package check, writes one bundle into the
+# package again, and updates a loaded timeline from its changed source
+# file.
 
 # %% [markdown]
 # ## Setup
@@ -57,16 +58,23 @@
 # is written to a temporary directory.
 #
 # The helper `piece` builds the bundle of one piece: a score of four notes,
-# each with its MIDI pitch, a recording with an onset for each note but the
-# last, a MatchClaim for each
-# note and onset, and one claim giving the last note a position on the
-# recording, where it gets a Projection. Every ID starts with the piece's
+# each a `MidiNote` (a note stated by its MIDI pitch), a recording with an
+# onset for each note but the last, a MatchClaim for each note and onset,
+# and one claim giving the last note a position on the recording, where it
+# gets a Projection. Every ID starts with the piece's
 # key, so that the IDs of two pieces differ. `files` lists a directory's files
-# and folders, `show` prints one key of a YAML file as the file holds it,
+# and folders, showing a Parquet part's name, which the library mints from
+# the part's content, as `part_…` (the Parse table's part holds the date of
+# each parse, so its name changes from run to run); `show` prints one key of
+# a YAML file as the file holds it,
 # `values_per_file` names the values of one column in each file of a table
-# folder, and `event_rows` reads the event rows of a registry file.
+# folder, `event_rows` reads the event rows of a registry, a file or a
+# folder of parts, and `changes` tells which Parquet files of a folder a
+# step left as they were, rewrote, added or deleted.
 
 # %%
+import hashlib
+import re
 import tempfile
 from fractions import Fraction
 from pathlib import Path
@@ -84,6 +92,8 @@ from timetoalign import (
     Provenance,
     resolve,
 )
+from timetoalign.alignment import Chunks
+from timetoalign.loader.tabular import CsvLoader
 
 FILES = Path(tempfile.mkdtemp())
 EDITOR = "https://example.org/people/editor"
@@ -99,7 +109,7 @@ def piece(key, pitches, onsets):
         [
             {
                 "id": f"{key}_n{number}",
-                "event_type": "Note",
+                "event_type": "MidiNote",
                 "start": Fraction(number - 1),
                 "duration": Fraction(1),
                 "midi_pitch": pitch,
@@ -128,10 +138,16 @@ def piece(key, pitches, onsets):
     return bundle
 
 
+def named(path, directory):
+    """A path under a directory, a part's minted name shown as part_…."""
+    text = str(path.relative_to(directory))
+    return re.sub(r"part_(?!0{13}\.)[0-9a-z]{13}\.parquet", "part_….parquet", text)
+
+
 def files(directory):
     """Every file and folder under a directory, folders ending in '/', sorted."""
     return sorted(
-        str(path.relative_to(directory)) + ("/" if path.is_dir() else "")
+        named(path, directory) + ("/" if path.is_dir() else "")
         for path in directory.rglob("*")
     )
 
@@ -144,7 +160,7 @@ def show(path, key):
 def values_per_file(folder, column):
     """For each Parquet file of a table folder, the values of one column."""
     return {
-        file.name: sorted(
+        named(file, folder): sorted(
             value
             for value in pc.unique(
                 pq.read_table(file, columns=[column])[column]
@@ -156,13 +172,39 @@ def values_per_file(folder, column):
 
 
 def event_rows(path, columns=("id", "kind", "timeline_id", "start", "location")):
-    """The event rows of a registry file: the rows with a position."""
-    table = pq.read_table(path)
+    """The event rows of a registry, a file or a folder of parts: the rows with a position."""
+    parts = sorted(path.glob("*.parquet")) if path.is_dir() else [path]
     return [
         {name: row[name] for name in columns}
-        for row in table.to_pylist()
+        for part in parts
+        for row in pq.read_table(part).to_pylist()
         if row["start"] is not None
     ]
+
+
+def digests(folder):
+    """The SHA-256 digest of every Parquet file under a folder, by its path there."""
+    return {
+        named(path, folder): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(folder.rglob("*.parquet"))
+    }
+
+
+def changes(before, folder):
+    """Which Parquet files under a folder were kept, rewritten, added or deleted."""
+    after = digests(folder)
+    return {
+        path: (
+            "added"
+            if path not in before
+            else (
+                "deleted"
+                if path not in after
+                else "kept" if before[path] == after[path] else "rewritten"
+            )
+        )
+        for path in sorted(before.keys() | after.keys())
+    }
 
 
 # %% [markdown]
@@ -182,7 +224,7 @@ bach
 # `to_file()` always writes the Projections and Boxes the bundle holds,
 # with the MatchClaim table. With `events=True` it also writes every other
 # event type its timelines hold: the registry gets a row for each note and
-# onset, and the notes their pre-parsed table, `Note.parquet`. An onset
+# onset, and the notes their pre-parsed table, `MidiNote.parquet`. An onset
 # holds nothing but its ID and position, which its registry row states, so
 # the onsets have no pre-parsed table, and nor have the Projections. The
 # manifest itself still names no event.
@@ -249,7 +291,7 @@ pq.read_table(single / "parses.parquet").select(
 
 # %%
 {
-    "Note.parquet": pq.read_table(single / "Note.parquet").to_pylist(),
+    "MidiNote.parquet": pq.read_table(single / "MidiNote.parquet").to_pylist(),
     "Projection": [
         {name: row[name] for name in ("id", "timeline_id", "projection_of")}
         for row in pq.read_table(single / "registry.parquet").to_pylist()
@@ -260,7 +302,7 @@ pq.read_table(single / "parses.parquet").select(
 # %% [markdown]
 # `from_file()` reads the manifest and its tables, so the bundle read holds
 # the notes and onsets again, beside the recording's Projection and the
-# MatchClaims; each note's pitch is read from the Note table when its
+# MatchClaims; each note's pitch is read from the MidiNote table when its
 # timeline's events are first read. Written again, without `events=` (a
 # manifest read with notes and onsets is written with them), it gives the
 # same bytes, file by file.
@@ -319,13 +361,14 @@ files(root)
 
 # %% [markdown]
 # A package writes every event type of its bundles, with no `events=`
-# needed. The registry is one file at the root, `registry.parquet`, holding
-# every row: the non-event rows first, then the event rows of both pieces.
-# Every other table has one folder under `tables/` but the Parse table, one
-# file; each write adds one file per pre-parsed type and one of
-# MatchClaims, named from its content, holding the rows of every bundle it
-# writes. `package.yaml` lists the
-# manifests and the tables.
+# needed. Every table is a folder of Parquet **parts**, each holding rows
+# of every manifest: the registry `registry/` at the root, the Parse table
+# `tables/parses/`, each pre-parsed table `tables/<Type>/` and the
+# MatchClaim table `tables/MatchClaim/`. The registry's first part,
+# `part_0000000000000.parquet`, holds its non-event rows, one per element
+# of every manifest, per MatchClaim and per parse; the event rows lie in
+# the parts after it. Every other part is named from its content.
+# `package.yaml` lists the manifests and the tables.
 
 # %%
 print(package_path.read_text(encoding="utf-8"), end="")
@@ -340,17 +383,56 @@ show(root / "bach.tts.yaml", "resources")
 
 # %% [markdown]
 # The registry holds the event rows of the four timelines of both pieces;
-# the one file of notes holds the notes of both scores, and the one file of
+# the one part of notes holds the notes of both scores, and the one part of
 # MatchClaims the claims of both pieces.
 
 # %%
 {
-    "registry": sorted(
-        {row["timeline_id"] for row in event_rows(root / "registry.parquet")}
-    ),
-    "Note": values_per_file(root / "tables" / "Note", "id"),
+    "registry": sorted({row["timeline_id"] for row in event_rows(root / "registry")}),
+    "MidiNote": values_per_file(root / "tables" / "MidiNote", "id"),
     "MatchClaim": values_per_file(root / "tables" / "MatchClaim", "timeline_a_id"),
 }
+
+# %% [markdown]
+# ## Choose how the Parquet files are laid out
+#
+# `parquet_layout` decides how a package writes every Parquet file it
+# holds: the registry, the Parse table, the pre-parsed tables and the
+# MatchClaim table alike. Nothing in a manifest or in `package.yaml`
+# records the choice: a package written one way can be opened with
+# another, and each table a write then changes takes the new layout.
+#
+# - `Chunks(max_mb=50)`, the default: each table a folder of parts of at
+#   most about 50 MiB each, the rows in the table's sort order (the
+#   registry's by timeline and start). A write adds a row to the part whose
+#   range holds it, rewrites that part under its own name, and cuts a part
+#   grown past the limit in pieces; a part no row of the write touches
+#   keeps its bytes. Parts are never merged; one part may exceed the limit
+#   where many rows share one key.
+# - `"file"`: each table one Parquet file, `registry.parquet` at the root
+#   and `tables/<Type>.parquet`, rewritten whole by every write that
+#   changes it.
+# - `"per_write"`: each table a folder, each write adding one part of the
+#   rows it adds and rewriting in place the parts that lose rows.
+#
+# The two pieces, written with `parquet_layout="file"`:
+
+# %%
+as_files = Package(name="Two pieces", parquet_layout="file")
+as_files.write_bundle(bach, "bach.tts.yaml")
+as_files.write_bundle(handel, "handel.tts.yaml")
+files_root = FILES / "pieces_as_files"
+files_root.mkdir()
+as_files.to_file(files_root / "package.yaml")
+{"parquet_layout": as_files.parquet_layout, "files": files(files_root)}
+
+# %% [markdown]
+# `Chunks` gives another limit (`Chunks(max_mb=95)`, say, for a host whose
+# limit is 100 MiB); the limit is counted in mebibytes, as GitHub states
+# its own. The default package's layout:
+
+# %%
+{"default": package.parquet_layout, "limit in bytes": Chunks().max_bytes}
 
 # %% [markdown]
 # ## Open one manifest from the package
@@ -436,24 +518,22 @@ except ValueError as refusal:
 # The editor adds a conceptual claim to the Bach bundle read from the
 # package: the last note, which the detector missed, relates to the third
 # onset. `write_bundle()` on a package lying on disk writes at once and
-# replaces the manifest at that URL. The rows of its timelines leave the
-# files holding them: the registry is rewritten whole with its rows, the
-# pre-parsed and MatchClaim files keep the other manifests' rows alone, and
-# one new file per type holds the bundle's rows. As with a single
-# MatchClaim table, every claim the package held for the manifest must
-# still be in the bundle, and the bundle may add claims.
+# replaces the manifest at that URL. Only the parts whose rows change are
+# rewritten, each under its own name: the MatchClaim part, which gains the
+# claim, and the registry's first part, which gains the claim's non-event
+# row. The parts of notes, of parses and of event rows keep their bytes.
+# As with a single MatchClaim table, every claim the package held for the
+# manifest must still be in the bundle, and the bundle may add claims.
 
 # %%
+before = digests(root)
 from_package.create_match_claims(
     [("bach_n4", "bach_score", "bach_o3", "bach_recording")],
     synchronous=False,
     provenance=STATED,
 )
 opened.write_bundle(from_package, "bach.tts.yaml")
-{
-    "Note": values_per_file(root / "tables" / "Note", "id"),
-    "MatchClaim": values_per_file(root / "tables" / "MatchClaim", "timeline_a_id"),
-}
+changes(before, root)
 
 # %% [markdown]
 # The package still checks clean, and each manifest reads its own claims:
@@ -480,6 +560,190 @@ try:
     from_package.to_file(elsewhere / "bach.tts.yaml")
 except NotImplementedError as refusal:
     print(refusal)
+
+# %% [markdown]
+# ## Update events from a changed source file
+#
+# Events a loader read name the parse that read them and their place in the
+# source file, their **locator**, a list of named steps: a CSV row is
+# `row=<n>`. When the file changes, `Loader.from_registry(registry)` sets a
+# loader up as the registry's parses recorded it, and `update(registry)`
+# reads the file again. A row found again at its locator keeps its ID and
+# takes the new content; a new row is added; a row whose locator is no
+# longer found is removed.
+#
+# Here a CSV of three onsets detected in a Corelli recording, aligned with
+# a score of three notes:
+
+# %%
+onsets_csv = FILES / "corelli_onsets.csv"
+onsets_csv.write_text(
+    "event_type,start\nOnset,0.0\nOnset,1.0\nOnset,2.0\n", encoding="utf-8"
+)
+
+
+def corelli():
+    """The Corelli bundle: a score of three notes, the onsets read, a claim per pair."""
+    score = ContinuousLogicalTimeline(
+        length=Fraction(3), uid="corelli_score", name="Score"
+    )
+    score.add_events(
+        [
+            {
+                "id": f"corelli_n{number}",
+                "event_type": "MidiNote",
+                "start": Fraction(number - 1),
+                "duration": Fraction(1),
+                "midi_pitch": pitch,
+            }
+            for number, pitch in enumerate([62, 64, 66], start=1)
+        ]
+    )
+    detected = CsvLoader().load(onsets_csv).create_timeline(uid="corelli_onsets")
+    bundle = AlignmentBundle(id="corelli", name="Corelli")
+    bundle.add_timeline(score)
+    bundle.add_timeline(detected)
+    onset_ids = detected.events.table.column("id").to_pylist()
+    bundle.create_match_claims(
+        [
+            (f"corelli_n{number}", score.id, onset_id, detected.id)
+            for number, onset_id in enumerate(onset_ids, start=1)
+        ],
+        provenance=STATED,
+    )
+    return bundle
+
+
+def onsets(bundle):
+    """The onsets' IDs, positions in seconds and locators, as the registry holds them."""
+    rows = bundle.get_timeline("corelli_onsets").registry.table
+    return [
+        (
+            row["id"],
+            row["start"]["value"],
+            [(step["name"], step["value"]) for step in row["locator"]],
+        )
+        for row in rows.select(["id", "start", "locator"]).to_pylist()
+    ]
+
+
+corelli_bundle = corelli()
+onsets(corelli_bundle)
+
+# %% [markdown]
+# The detector is run again and finds no third onset. The update returns,
+# for each timeline it updated, the IDs of the events it removed;
+# `registry.removed()` lists them as a table for as long as no timeline
+# holds them again.
+
+# %%
+onsets_csv.write_text("event_type,start\nOnset,0.0\nOnset,1.0\n", encoding="utf-8")
+loader = CsvLoader.from_registry(corelli_bundle.registry)
+{
+    "removed": loader.update(corelli_bundle.registry),
+    "registry.removed()": corelli_bundle.registry.removed().to_pylist(),
+}
+
+# %% [markdown]
+# A MatchClaim is never deleted, so the claim of the third note still names
+# the onset removed. A bundle in that state is not written: `to_file()`
+# (and a package's `write_bundle()`) refuses it, naming the claim, the
+# event and its timeline, and writes nothing.
+
+# %%
+corelli_folder = FILES / "corelli"
+corelli_folder.mkdir()
+try:
+    corelli_bundle.to_file(corelli_folder / "corelli.tts.yaml", events=True)
+except ValueError as refusal:
+    print(refusal)
+files(corelli_folder)
+
+# %% [markdown]
+# When the onset is back in the file, the update finds it at its locator
+# with the content it had, and it takes its ID again: nothing is removed
+# any more, and the bundle is written.
+
+# %%
+onsets_csv.write_text(
+    "event_type,start\nOnset,0.0\nOnset,1.0\nOnset,2.0\n", encoding="utf-8"
+)
+{
+    "removed": CsvLoader.from_registry(corelli_bundle.registry).update(
+        corelli_bundle.registry
+    ),
+    "registry.removed()": corelli_bundle.registry.removed().to_pylist(),
+    "written": corelli_bundle.to_file(
+        corelli_folder / "corelli.tts.yaml", events=True
+    ).name,
+}
+
+# %% [markdown]
+# **A known limitation: an update matches events by locator alone.** In a
+# source that states no keys of its own, a locator is a place (a row
+# number, a message index), so an event inserted into the file shifts the
+# places of the events after it, and with them their IDs. Here a fourth
+# onset is found at half a second. The ID of the onset that was at row 1,
+# one second, now names the inserted onset; the onset at one second has
+# moved to row 2 and takes the ID that was there; the onset at two seconds
+# is new, under an ID minted for it. Nothing is removed, so nothing is
+# refused, but the MatchClaims name other onsets than they were made for.
+
+# %%
+before_insert = onsets(corelli_bundle)
+onsets_csv.write_text(
+    "event_type,start\nOnset,0.0\nOnset,0.5\nOnset,1.0\nOnset,2.0\n", encoding="utf-8"
+)
+{
+    "removed": CsvLoader.from_registry(corelli_bundle.registry).update(
+        corelli_bundle.registry
+    ),
+    "before": before_insert,
+    "after": onsets(corelli_bundle),
+}
+
+# %% [markdown]
+# Each claim still states, in its anchor, the seconds it was made at; the
+# onset its ID names now lies elsewhere for the second and third notes.
+# The update reports nothing and the bundle is written as it is: the shift
+# is silent.
+
+# %%
+now_at = {onset_id: seconds for onset_id, seconds, _ in onsets(corelli_bundle)}
+[
+    {
+        "note": claim.event_a_id,
+        "onset": claim.event_b_id,
+        "claim states": claim.get_coordinate_for("corelli_onsets", format="float"),
+        "onset lies at": now_at[claim.event_b_id],
+    }
+    for claim in sorted(corelli_bundle.get_match_claims(), key=lambda c: c.event_a_id)
+]
+
+# %% [markdown]
+# A source that states its events' IDs does not have this problem: a given
+# ID is kept, whatever its row. A CSV with an `id` column gives each row
+# that ID and a locator naming it (`row=<n>, key=<id>`). Read the
+# same insertion from such a file, and every onset keeps its ID.
+
+# %%
+keyed_csv = FILES / "corelli_onsets_keyed.csv"
+keyed_csv.write_text(
+    "id,event_type,start\nc_o1,Onset,0.0\nc_o2,Onset,1.0\nc_o3,Onset,2.0\n",
+    encoding="utf-8",
+)
+keyed = CsvLoader().load(keyed_csv).create_timeline(uid="corelli_onsets_keyed")
+keyed_csv.write_text(
+    "id,event_type,start\nc_o1,Onset,0.0\nc_o4,Onset,0.5\nc_o2,Onset,1.0\nc_o3,Onset,2.0\n",
+    encoding="utf-8",
+)
+{
+    "removed": CsvLoader.from_registry(keyed.registry).update(keyed.registry),
+    "after": [
+        (row["id"], row["start"]["value"])
+        for row in keyed.registry.table.select(["id", "start"]).to_pylist()
+    ],
+}
 
 # %% [markdown]
 # ## Next

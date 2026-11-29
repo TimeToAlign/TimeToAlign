@@ -39,11 +39,16 @@ parent.add_events(
 child1 = ContinuousPhysicalTimeline(length=20, uid="child1")
 child1.add_events(
     [
-        {"id": "c1a", "temporal_type": "instant", "event_type": "Note", "instant": 0.0},
+        {
+            "id": "c1a",
+            "temporal_type": "instant",
+            "event_type": "MidiNote",
+            "instant": 0.0,
+        },
         {
             "id": "c1b",
             "temporal_type": "instant",
-            "event_type": "Note",
+            "event_type": "MidiNote",
             "instant": 10.0,
         },
     ]
@@ -52,7 +57,12 @@ child1.add_events(
 child2 = ContinuousPhysicalTimeline(length=15, uid="child2")
 child2.add_events(
     [
-        {"id": "c2a", "temporal_type": "instant", "event_type": "Note", "instant": 5.0},
+        {
+            "id": "c2a",
+            "temporal_type": "instant",
+            "event_type": "MidiNote",
+            "instant": 5.0,
+        },
     ]
 )
 
@@ -88,6 +98,10 @@ parent.get_timestamp_table(
 
 # %% [markdown]
 # ## Filtering Events
+#
+# The children's events are `MidiNote`s, notes as a performance states them.
+# `Note` is the type every kind of note derives from, so
+# `event_type="Note"` takes them, and a `ScoreNote` as well.
 
 # %%
 parent.get_events(event_type="Note", include_children=True).to_dataframe()

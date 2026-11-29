@@ -145,17 +145,22 @@ class MeasureMap(_OpenObject):
     built, which every manifest it is written in names. Identity takes no part in equality, nor
     do the keys of each row that the row form does not define, which a map
     read from a manifest keeps by measure and writes back in that measure's
-    row: two maps are equal when their measures are.
+    row: two maps are equal when their measures are and their first measures
+    state the same offset (below).
 
     A map tells a stated offset of 0 from an absent one
     (:meth:`stated_offset`): a measures table stating ``mc_offset`` 0 says
     that the measure begins where its bar begins, an upbeat of a Humdrum,
     MEI or MusicXML file says nothing about where it lies in its bar. Only a
     :class:`MeasureConstituent` carries an offset, so the map holds the ids
-    of its measures stating 0 itself. The row form cannot write them (a row
-    at offset 0 omits ``offset_within_measure``), so they take no part in
-    equality either, and a map read back from its rows states no offset
-    there.
+    of its measures stating 0 itself. A stated 0 changes a reading only on
+    the first measure, where it decides whether floating measures read an
+    anacrusis; on any later measure an absent offset reads as 0 alike. The
+    rows therefore write ``offset_within_measure`` 0 on the first row only,
+    and equality compares the statement there only: a map whose first
+    measure states 0 differs from the same measures stating none there, and
+    survives the round trip through its rows. A row stating 0 is read as
+    stated wherever it stands.
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = ("id", "name", "meta", "rows")
@@ -329,7 +334,7 @@ class MeasureMap(_OpenObject):
         Raises:
             ValueError: If a row uses an unknown key (unless kept), a number in another
                 form, a count that does not increase, an ``ID`` stated twice,
-                a ``next`` naming no row, a non-positive offset, or contradicts
+                a ``next`` naming no row, a negative offset, or contradicts
                 derived signatures.
 
         Warns:
@@ -452,10 +457,10 @@ class MeasureMap(_OpenObject):
             if actual is None:
                 actual = nominal
             offset = _row_quarters(stated, "offset_within_measure")
-            if offset is not None and offset <= 0:
+            if offset is not None and offset < 0:
                 raise ValueError(
                     f"Measure Map offset_within_measure {offset} at count {position} "
-                    "is not positive; a measure at offset 0 omits the key"
+                    "is negative"
                 )
 
             if "number" in stated:
@@ -756,9 +761,17 @@ class MeasureMap(_OpenObject):
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, MeasureMap):
             return NotImplemented
-        return len(self) == len(other) and all(
-            type(left) is type(right) and left == right
-            for left, right in zip(self, other, strict=True)
+        return (
+            len(self) == len(other)
+            and all(
+                type(left) is type(right) and left == right
+                for left, right in zip(self, other, strict=True)
+            )
+            and (
+                not self._measures
+                or (self._measures[0].id in self._zero_offsets)
+                == (other._measures[0].id in other._zero_offsets)
+            )
         )
 
     def __repr__(self) -> str:
@@ -860,10 +873,13 @@ class MeasureMap(_OpenObject):
             >>> MeasureMap(bars, zero_offsets={"1"}).stated_offset("1")
             Fraction(0, 1)
         """
-        measure = self.by_id(measure_id)
+        return self._stated_offset(self.by_id(measure_id))
+
+    def _stated_offset(self, measure: Measure) -> Fraction | None:
+        """Return the offset the source of *measure*, one of the map's, states."""
         if isinstance(measure, MeasureConstituent):
             return measure.offset_within_measure
-        return Fraction(0) if measure_id in self._zero_offsets else None
+        return Fraction(0) if measure.id in self._zero_offsets else None
 
     def get_slice(
         self, start: Fraction | int, end: Fraction | int, *, seed: int | None = None
@@ -1042,8 +1058,10 @@ class MeasureMap(_OpenObject):
         falling back to the count where a measure states none: ``ID`` only when
         it is not ``str(count)``, ``next`` as row IDs (on the last row only when it names
         a successor), ``volta`` when set (a number, or a list where the
-        measure states several), and ``offset_within_measure`` only
-        when it is non-zero; then the keys outside the row form that the
+        measure states several), and ``offset_within_measure`` where the
+        measure lies at an offset above 0, and on the first row also where it
+        states 0 (:meth:`stated_offset`), the one place where a stated 0
+        changes a reading; then the keys outside the row form that the
         measure's row was read with. The first and the last rows are always
         retained, and so is every row read with such keys. Every other row is
         omitted when it equals the default successor of the preceding
@@ -1051,7 +1069,9 @@ class MeasureMap(_OpenObject):
         advances by actual_length, actual_length becomes nominal_length, number
         increments, name becomes that number, signatures and nominal lengths
         persist, repeats clear, ``volta`` and ``offset_within_measure`` are
-        unset, and ``next`` names the following measure.
+        unset, and ``next`` names the following measure. Writing a stated 0
+        on the first row only leaves the rows retained unchanged, since the
+        first row is always retained.
 
         Args:
             compress: Whether to omit default-successor rows.
@@ -1087,7 +1107,6 @@ class MeasureMap(_OpenObject):
             """Return the Measure Map row of the measure at *index*."""
             measure = measures[index]
             number = measure.number if measure.number is not None else measure.count
-            offset = getattr(measure, "offset_within_measure", Fraction(0))
             successors = list(measure.next or ())
             return encoded(
                 {
@@ -1107,7 +1126,11 @@ class MeasureMap(_OpenObject):
                         if isinstance(measure.volta, tuple)
                         else measure.volta
                     ),
-                    "offset_within_measure": offset or None,
+                    "offset_within_measure": (
+                        self._stated_offset(measure)
+                        if index == 0
+                        else getattr(measure, "offset_within_measure", None)
+                    ),
                 }
             )
 

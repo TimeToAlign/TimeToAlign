@@ -8,6 +8,7 @@ table".
 
 from __future__ import annotations
 
+import json
 import warnings
 from fractions import Fraction
 from pathlib import Path
@@ -23,6 +24,7 @@ from timetoalign.core import (
 )
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.maps import FloatingMeasureMap
+from timetoalign.timelines import MeasureMap
 
 MEASURES = (
     "mc\tmn\tquarterbeats\tact_dur\ttimesig\n"
@@ -458,3 +460,82 @@ def test_an_empty_measures_companion_is_passed_over_as_a_missing_one(
         {"value": 6.0, "numerator": 6, "denominator": 1},
         None,
     ]
+
+
+@pytest.mark.parametrize(
+    ("first_offset", "stated", "written", "restored", "readings"),
+    [
+        ("3/4", [3, 0, 0, 0], [3, 1], [3, None, None, None], [0.75, 1, 2, 3]),
+        ("0", [0, 0, 0, 0], [0, 1], [0, None, None, None], [1, 2, 3, 4]),
+        ("", [None, 0, 0, 0], None, [None, None, None, None], [0.75, 1, 2, 3]),
+    ],
+    ids=["upbeat-stating-its-offset", "stated-0", "absent"],
+)
+def test_a_stated_offset_survives_the_rows_where_it_changes_a_reading(
+    tmp_path, first_offset, stated, written, restored, readings
+):
+    text = (
+        "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
+        f"1\t0\t0\t1/4\t{first_offset}\t4/4\n"
+        "2\t1\t1\t1\t0\t4/4\n"
+        "3\t2\t5\t1\t0\t4/4\n"
+        "4\t3\t9\t1\t0\t4/4\n"
+    )
+    measure_map = _load(_measures(tmp_path, text)).create_timeline().measure_map
+    ids = ("1", "2", "3", "4")
+    assert [measure_map.stated_offset(i) for i in ids] == stated
+
+    rows = measure_map.to_rows()
+    first_row = {
+        "count": 1,
+        "qstamp": [0, 1],
+        "number": 0,
+        "name": "0",
+        "time_signature": "4/4",
+        "nominal_length": [4, 1],
+        "actual_length": [1, 1],
+        "start_repeat": False,
+        "end_repeat": False,
+        "next": ["2"],
+        **({} if written is None else {"offset_within_measure": written}),
+    }
+    last_row = {
+        "count": 4,
+        "qstamp": [9, 1],
+        "number": 3,
+        "name": "3",
+        "time_signature": "4/4",
+        "nominal_length": [4, 1],
+        "actual_length": [4, 1],
+        "start_repeat": False,
+        "end_repeat": False,
+    }
+    assert rows == [first_row, last_row]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        read_back = MeasureMap.from_rows(json.loads(json.dumps(rows)))
+    assert [read_back.stated_offset(i) for i in ids] == restored
+    assert read_back == measure_map
+    assert read_back.to_rows() == rows
+    floating = FloatingMeasureMap(read_back)
+    assert [floating(x) for x in (0, 1, 5, 9)] == readings
+
+
+def test_a_first_measure_stating_0_differs_from_one_stating_none(tmp_path):
+    def loaded(first_offset: str) -> MeasureMap:
+        text = (
+            "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
+            f"1\t0\t0\t1/4\t{first_offset}\t4/4\n"
+            "2\t1\t1\t1\t0\t4/4\n"
+        )
+        path = tmp_path / ("stated" if first_offset else "absent") / "p.measures.tsv"
+        path.parent.mkdir()
+        path.write_text(text, encoding="utf-8")
+        return _load(path).create_timeline().measure_map
+
+    stating, absent = loaded("0"), loaded("")
+    assert stating != absent
+    assert MeasureMap.from_rows(stating.to_rows()) != MeasureMap.from_rows(
+        absent.to_rows()
+    )

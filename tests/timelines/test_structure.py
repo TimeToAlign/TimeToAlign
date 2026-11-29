@@ -460,10 +460,41 @@ class TestStatedOffsets:
 
         assert [absent.stated_offset(i) for i in ("1", "2")] == [None, None]
         assert [stated.stated_offset(i) for i in ("1", "2")] == [F(0), None]
-        assert "offset_within_measure" not in stated.to_rows()[0]
-        restored = MeasureMap.from_rows(json.loads(json.dumps(stated.to_rows())))
+        assert stated != absent
+        rows = stated.to_rows()
+        assert [row.get("offset_within_measure") for row in rows] == [
+            [0, 1],
+            None,
+            None,
+        ]
+        assert [row.get("offset_within_measure") for row in absent.to_rows()] == [
+            None,
+            None,
+            None,
+        ]
+        restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
         assert restored == stated
-        assert restored.stated_offset("1") is None
+        assert restored.stated_offset("1") == 0
+        assert restored.to_rows() == rows
+
+    def test_a_later_stated_0_is_read_as_stated_and_written_as_omitted(
+        self,
+    ) -> None:
+        measures = self._measures()
+        later = MeasureMap(measures, zero_offsets={"2"})
+        assert later.stated_offset("2") == 0
+        assert later == measures
+        assert later.to_rows() == measures.to_rows()
+        rows = [
+            {"count": 1, "time_signature": "4/4", "actual_length": 1},
+            {"count": 2, "offset_within_measure": 0},
+            {"count": 3},
+        ]
+        read = MeasureMap.from_rows(rows)
+        assert [read.stated_offset(i) for i in ("1", "2", "3")] == [None, F(0), None]
+        assert read == measures
+        assert read.to_rows() == measures.to_rows()
+        assert "offset_within_measure" not in read.to_rows()[1]
 
     def test_slices_and_standardisation_keep_the_statement(self) -> None:
         stated = MeasureMap(self._measures(), zero_offsets={"1"})
@@ -1723,8 +1754,8 @@ class TestOneClassifier:
                 "A CadenzaMeasure cannot lie at offset 1",
             ),
             (
-                {"number": 1, "time_signature": "4/4", "offset_within_measure": 0},
-                "offset_within_measure 0 at count 1 is not positive",
+                {"number": 1, "time_signature": "4/4", "offset_within_measure": -1},
+                "offset_within_measure -1 at count 1 is negative",
             ),
         ],
     )

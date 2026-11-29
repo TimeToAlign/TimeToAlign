@@ -36,16 +36,27 @@ for the first and `None` for the second, and a `MeasureConstituent`'s offset
 for a measure stating one above 0. The measure classes cannot carry the
 difference (only a `MeasureConstituent` has an offset, and a stated 0 must not
 turn every bar of a DCML table into one), so the map holds the ids of its
-measures stating 0, given to the constructor as `zero_offsets`. The row form
-cannot write them: a row at offset 0 omits `offset_within_measure`, and a row
-stating 0 is refused. They therefore take no part in equality, as the keys a
-row form does not define take none, and a map read back from its rows states
-no offset there. What proves it (`TestStatedOffsets` in `test_structure.py`):
-a 4/4 map of a quarter-long first measure `'1'`, then two bars, built with
-`zero_offsets={"1"}`, answers `stated_offset("1") == 0` and
-`stated_offset("2") is None`, where the same measures built without it answer
-`None` for both; its first row carries no `offset_within_measure`, and the map
-read back from its rows equals it and answers `None` for `'1'`. A slice
+measures stating 0, given to the constructor as `zero_offsets`. A stated 0
+changes a reading only on the first measure, where it decides the anacrusis
+convention of floating measures; on any later measure an absent offset reads
+as 0 alike. So the rows write `offset_within_measure` 0 (the pair `[0, 1]`) on
+the first row only and omit it on every later row, which leaves every
+compressed row list as it is for a source stating no offsets (the first row is
+always retained, and the reference compression below is unchanged), and a row
+stating 0 is read as stated wherever it stands. Equality compares the
+statement on the first measure only, the one a reading sees. What proves it
+(`TestStatedOffsets` in `test_structure.py`): a 4/4 map of a quarter-long
+first measure `'1'`, then two bars, built with `zero_offsets={"1"}`, answers
+`stated_offset("1") == 0` and `stated_offset("2") is None`, where the same
+measures built without it answer `None` for both, and the two maps differ;
+its rows carry `offset_within_measure` `[0, 1]`, `None`, `None` (the map
+without the statement: none on any row), and the map read back from its rows
+through JSON equals it, answers 0 for `'1'` and writes the same rows. A
+statement on the second measure (`zero_offsets={"2"}`) is answered by
+`stated_offset("2") == 0`, yet the map equals and writes the rows of the
+measures without it; rows stating `offset_within_measure` 0 on count 2 read
+it as stated (`None`, 0, `None`), build a map equal to the one stating
+none, and write it back without the key. A slice
 `[0, 5)` keeps the statement (`'1'` uncut answers 0), a slice `[1/2, 5)`,
 which cuts `'1'` into a `MeasureConstituent` at offset 1/2, answers 1/2, and
 `with_anacrusis_offsets()` returns the map itself (the source states the
@@ -113,9 +124,9 @@ and class and returns nothing, instead of writing a row that would read back
 as a different class. Two short rows sharing a
 ``number`` (the standard's ``16a``/``16b`` endings) stay ``IrregularMeasure``:
 a shared number is never read as a split measure. ``to_rows`` writes
-``offset_within_measure`` exactly when it is non-zero and a row stating ``0``
-is refused (the schema's rule), so a constituent and an irregular measure of
-equal lengths produce different rows.
+``offset_within_measure`` when it is non-zero, and a stated ``0`` on the first
+row only (above); a negative offset is refused (the schema's rule), so a
+constituent and an irregular measure of equal lengths produce different rows.
 
 **One reader.** Row numbers are read only by ``number_from_json``: a JSON
 integer, a JSON float (its exact binary expansion, never a guessed ratio), or a

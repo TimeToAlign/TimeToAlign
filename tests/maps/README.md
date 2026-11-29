@@ -828,9 +828,9 @@ doubts (*anacrusis without offset*, below) and
 `MeasureMap.with_anacrusis_offsets()` returns the map that states it. What
 proves the rule lives in the lattice and not in the map: a map built by
 `MeasureMap.from_rows` from rows the test writes, so that no loader takes
-part; the stated 0, which the row form cannot write (a row at offset 0 omits
-the key), is given to the constructor, `MeasureMap(measures,
-zero_offsets={"1"})`. The cases (`TestAnacrusisConvention`):
+part; the stated 0 is given to the constructor, `MeasureMap(measures,
+zero_offsets={"1"})`, the map a first row stating `offset_within_measure` 0
+builds (`TestStatedOffsets` in `tests/timelines/test_structure.py`). The cases (`TestAnacrusisConvention`):
 
 | Rows (4/4 unless said) | First measure kept | Knots | Readings |
 |---|---|---|---|

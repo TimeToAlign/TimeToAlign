@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 from timetoshare import (
     FORMAT_CONTEXT,
+    SCHEMA_VERSION,
     UNITS,
     SchemaValidationError,
     UnsupportedVersionError,
@@ -825,6 +826,69 @@ def test_the_unit_table_is_the_package_s() -> None:
         )
         for unit, entry in UNITS.items()
     }
+
+
+# region A stated offset of 0
+
+
+def _offset_zero_case() -> dict[str, Any]:
+    """Return the manifest of the package's acceptance case of a stated offset 0."""
+    path = (
+        FIXTURE_ROOT.parent
+        / "acceptances"
+        / SCHEMA_VERSION
+        / "measure_map_row_offset_within_measure_zero.yaml"
+    )
+    return loads(path.read_text(encoding="utf-8"))["manifest"]
+
+
+def _offsets(rows: list[dict[str, Any]]) -> list[tuple[int, Any]]:
+    """Return each row's count and its ``offset_within_measure``, None if absent."""
+    return [(row["count"], row.get("offset_within_measure")) for row in rows]
+
+
+def test_a_stated_offset_of_0_is_read_as_stated() -> None:
+    value = _offset_zero_case()
+    rows = value["measure_maps"][0]["rows"]
+    assert _offsets(rows)[:3] == [(1, [3, 1]), (3, 0), (4, None)]
+    for read in (Timeline.from_dict, AlignmentBundle.from_dict):
+        read(value)
+    measure_map = MeasureMap.from_dict(value["measure_maps"][0])
+    assert [measure_map.stated_offset(i) for i in ("1", "3", "4")] == [
+        Fraction(3),
+        Fraction(0),
+        None,
+    ]
+
+    written = AlignmentBundle.from_dict(value).to_dict(minimal=False)
+    validate(written)
+    written_rows = written["measure_maps"][0]["rows"]
+    expected = json.loads(json.dumps(rows))
+    del expected[1]["offset_within_measure"]
+    assert written_rows == expected
+    assert MeasureMap.from_dict(written["measure_maps"][0]) == measure_map
+
+
+def test_a_first_row_stating_0_writes_0() -> None:
+    value = _offset_zero_case()
+    first = value["measure_maps"][0]["rows"][0]
+    first["offset_within_measure"] = 0
+    validate(value)
+    measure_map = MeasureMap.from_dict(value["measure_maps"][0])
+    assert measure_map.stated_offset("1") == 0
+
+    written = AlignmentBundle.from_dict(value).to_dict(minimal=False)
+    validate(written)
+    written_rows = written["measure_maps"][0]["rows"]
+    assert _offsets(written_rows)[:3] == [(1, [0, 1]), (3, None), (4, None)]
+    restored = MeasureMap.from_dict(written["measure_maps"][0])
+    assert restored.stated_offset("1") == 0
+    assert restored == measure_map
+    del first["offset_within_measure"]
+    assert MeasureMap.from_dict(value["measure_maps"][0]) != measure_map
+
+
+# endregion
 
 
 # region The package's tables

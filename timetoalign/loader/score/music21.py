@@ -23,7 +23,7 @@ from timetoalign.loader._sources import (
 )
 from timetoalign.loader.base import LOCATOR, locate
 
-from .base import ScoreLoader
+from .base import ScoreLoader, _label_number
 from .store import ScoreStore
 from .stores import (
     AnnotationEventData,
@@ -44,6 +44,12 @@ class Music21Loader(ScoreLoader):
     - Measures (structure)
     - Controls (dynamics, tempo, etc.)
     - Annotations (text)
+
+    The measure table holds one row per measure of the score, read from
+    the first part (every part, and every staff music21 reads as a part of
+    its own, states the same measures): its label as the source writes it
+    (``mn``; ``mn_int`` where the label is an integer), the time signature
+    in force (``timesig``), its position and its length.
 
     All TTA timelines start at coordinate 0.  When music21 reports negative
     quarter-beat offsets (anacrusis notes preceding the first full measure),
@@ -181,7 +187,13 @@ class Music21Loader(ScoreLoader):
             # ===== Extract flow markers from measures =====
             # First pass: collect barline, volta, and expression markers
             measure_info: list[dict[str, Any]] = []
+            signature: str | None = None
             for i, m in enumerate(measure_list):
+                # A measure states a time signature where it changes; the one
+                # in force carries on to the measures after it.
+                stated_signature = getattr(m, "timeSignature", None)
+                if stated_signature is not None:
+                    signature = stated_signature.ratioString
                 mc = i + 1
                 qb = Fraction(m.offset)
                 dur = Fraction(m.duration.quarterLength)
@@ -222,7 +234,8 @@ class Music21Loader(ScoreLoader):
                         "mc": mc,
                         "qb": qb,
                         "dur": dur,
-                        "mn": str(m.number),
+                        "mn": _measure_label(m),
+                        "timesig": signature,
                         "start_repeat": start_repeat,
                         "end_repeat": end_repeat,
                         "volta": volta,
@@ -230,7 +243,10 @@ class Music21Loader(ScoreLoader):
                 )
 
             # Build measure rows; ScoreLoader.load derives their successors.
-            for i, info in enumerate(measure_info):
+            # Every part (and every staff music21 reads as a part of its own)
+            # states the score's measures, so the first part's are the
+            # measure table: one row per measure.
+            for i, info in enumerate(measure_info if part_idx == 0 else ()):
                 measure_rows.append(
                     {
                         LOCATOR: locate(f"part:{part_idx} measure:{i}", info["mn"]),
@@ -241,7 +257,8 @@ class Music21Loader(ScoreLoader):
                         "duration_qb": rational_to_struct(info["dur"]),
                         "mc": info["mc"],
                         "mn": info["mn"],
-                        "timesig": None,
+                        "mn_int": _label_number(info["mn"]),
+                        "timesig": info["timesig"],
                         # Flow control fields
                         "start_repeat": info["start_repeat"],
                         "end_repeat": info["end_repeat"],
@@ -712,6 +729,24 @@ class Music21Loader(ScoreLoader):
                         expanded.append(synthetic)
 
         return expanded
+
+
+def _measure_label(measure: Any) -> str:
+    """The number *measure*'s source writes, from music21's number and suffix.
+
+    music21 reads a MusicXML ``number`` as a number and a suffix (``"12a"``:
+    12 and ``"a"``), except that it renames an implicit measure ``X<n>``
+    (MuseScore's label of a measure it does not count) to number ``n`` and
+    suffix ``"X"``, or, where ``n`` does not follow the measure before it, to
+    that measure's number and suffix ``"X<n>"``. Both are read back as the
+    source's ``X<n>``.
+    """
+    suffix = getattr(measure, "numberSuffix", None) or ""
+    if suffix == "X":
+        return f"X{measure.number}"
+    if suffix.startswith("X") and suffix[1:].isdigit():
+        return suffix
+    return f"{measure.number}{suffix}"
 
 
 def _stated_id(obj: Any) -> str | None:

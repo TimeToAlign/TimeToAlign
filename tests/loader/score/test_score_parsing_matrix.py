@@ -421,12 +421,19 @@ class TestMeasureMapLoaderValidation:
         )
 
 
-# A MusicXML score of several parts gives Music21Loader and PartituraLoader one
-# measure row per part, which form no measure map: no timeline is created.
-_ONE_MEASURE_ROW_PER_PART = pytest.mark.xfail(
+# music21 positions a tuplet through a float, which no measure holds.
+_MUSIC21_FLOAT_POSITION = pytest.mark.xfail(
     raises=ValueError,
     strict=True,
-    reason="the measure table holds one row per part, which form no measure map",
+    reason="music21's float position of a tuplet lies outside the measures",
+)
+# music21 reads each staff's measures apart: the lower staff of MC 5 runs on
+# with a <forward> to 3 quarters, the upper one, whose measures form the
+# table, ends at 3/2, so the lower staff's last notes lie past the measures.
+_MUSIC21_STAVES_APART = pytest.mark.xfail(
+    raises=ValueError,
+    strict=True,
+    reason="music21's lower staff runs past the measures of its upper staff",
 )
 
 
@@ -478,19 +485,24 @@ class TestMusic21LoaderMusicXML:
         "specimen_name",
         [
             (
-                pytest.param(name, marks=_ONE_MEASURE_ROW_PER_PART)
-                if name in {"polyrhythm_only", "c05n05_musete", "c11n08_Rondeau"}
-                else name
+                pytest.param(name, marks=_MUSIC21_FLOAT_POSITION)
+                if name == "polyrhythm_only"
+                else (
+                    pytest.param(name, marks=_MUSIC21_STAVES_APART)
+                    if name == "c05n05_musete"
+                    else name
+                )
             )
             for name in SPECIMENS
-            if name != "flow_only"
+            if name not in {"flow_only", "c11n08_Rondeau"}
         ],
     )
     def test_music21_musicxml_default_flow(self, specimen_name: str) -> None:
         """Music21Loader's timeline plays the ``default`` flow of ``.flow.csv``.
 
-        ``flow_only`` is pinned in TestDocumentedDeviations: music21 reads no
-        D.S., D.C., segno, coda or Fine.
+        ``flow_only`` and ``c11n08_Rondeau`` are pinned in
+        TestDocumentedDeviations: music21 reads no D.S., D.C., segno, coda or
+        Fine.
         """
         spec = SPECIMENS[specimen_name]
         xml_path = get_specimen_path(spec, "musicxml")
@@ -725,15 +737,7 @@ class TestPartituraLoaderMusicXML:
 
     @pytest.mark.parametrize(
         "specimen_name",
-        [
-            (
-                pytest.param(name, marks=_ONE_MEASURE_ROW_PER_PART)
-                if name == "polyrhythm_only"
-                else name
-            )
-            for name in SPECIMENS
-            if name != "flow_only"
-        ],
+        [name for name in SPECIMENS if name != "flow_only"],
     )
     def test_partitura_musicxml_default_flow(self, specimen_name: str) -> None:
         """PartituraLoader's timeline plays the ``default`` flow of ``.flow.csv``.
@@ -1043,6 +1047,27 @@ class TestDocumentedDeviations:
         assert sorted({row["mc"] for row in rows if row["end_repeat"]}) == ends
         for column in ("markers", "jump_bwd", "jump_fwd", "play_until"):
             assert {row[column] for row in rows} == {None}
+
+    def test_music21_plays_the_rondeau_s_repeats_only(self) -> None:
+        """Document: without its two D.C., the Rondeau plays its repeats alone.
+
+        The flow is the one its ``.mm.json`` file gives, which states the
+        repeats and nothing else (TestMeasureMapLoaderValidation).
+        """
+        from timetoalign.loader.score import Music21Loader
+
+        loader = Music21Loader()
+        loader.load(get_specimen_path(SPECIMENS["c11n08_Rondeau"], "musicxml"))
+        ranges, result = played_ranges(loader.create_timeline())
+
+        assert [(row.start, row.end) for row in ranges] == [
+            (1, 10),
+            (1, 19),
+            (10, 28),
+            (19, 61),
+            (28, 61),
+        ]
+        assert result.findings == ()
 
     def test_flow_only_music21_deviation(self) -> None:
         """Document: music21 states no D.S., D.C., segno, coda or Fine of flow_only.

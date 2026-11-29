@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+from collections.abc import Callable
 from fractions import Fraction
 from numbers import Integral
 from typing import Any
@@ -17,7 +18,7 @@ from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source, on_disk, source_record
 from timetoalign.loader.base import LOCATOR, locate
 
-from .base import ScoreLoader, _coordinate_struct
+from .base import ScoreLoader, _coordinate_struct, _label_number
 from .store import ScoreStore
 from .stores import (
     AnnotationEventData,
@@ -56,6 +57,25 @@ _CONTROL_EVENT_TYPES = (
 )
 
 
+def _signatures_in_force(part: pts.Part) -> Callable[[int], str | None]:
+    """Return the time signature *part* states in force at a division position.
+
+    A signature reads ``"<beats>/<beat type>"``; a position before the first
+    one has none.
+    """
+    signatures = sorted(part.time_sigs, key=lambda signature: signature.start.t)
+    starts = [signature.start.t for signature in signatures]
+
+    def signature_at(position: int) -> str | None:
+        index = bisect.bisect_right(starts, position) - 1
+        if index < 0:
+            return None
+        signature = signatures[index]
+        return f"{signature.beats}/{signature.beat_type}"
+
+    return signature_at
+
+
 class PartituraLoader(ScoreLoader):
     """Load symbolic scores using partitura.
 
@@ -76,6 +96,12 @@ class PartituraLoader(ScoreLoader):
     (as above), a measure's number as the file writes it (MusicXML
     ``number``, MEI ``n``; Partitura's ``Measure.name``), as in
     ``part:0 element:3 key:12a``.
+
+    The measure table holds one row per measure of the score, read from
+    the first part (every part states the same measures): its label as the
+    source writes it (``mn``, Partitura's ``Measure.name``; ``mn_int`` where
+    the label is an integer), the time signature in force (``timesig``),
+    its position and its length.
 
     All TTA timelines start at coordinate 0.  When partitura reports negative
     quarter-beat onsets (anacrusis notes that precede the first full measure),
@@ -530,24 +556,28 @@ class PartituraLoader(ScoreLoader):
                 if 1 <= row_mc <= len(measures):
                     jump_rows[row_mc] = (target, play_until.get(mc))
 
-            # Process Measures
-            for i, m in enumerate(measures):
+            # Process Measures. Every part states the score's measures, so
+            # the first part's are the measure table: one row per measure.
+            signature_at = _signatures_in_force(part)
+            for i, m in enumerate(measures if part_idx == 0 else ()):
                 qb_start = cached_beat_coordinate(m.start.t)
                 qb_end = cached_beat_coordinate(m.end.t)
                 dur = qb_end - qb_start
                 mc = i + 1
+                label = None if m.name is None else str(m.name)
 
                 measure_rows.append(
                     {
                         LOCATOR: locate(places[id(m)], m.name),
-                        "name": str(m.number),
+                        "name": label,
                         "temporal_type": "interval",
                         "event_type": "Measure",
                         "quarterbeats": _coordinate_struct(qb_start),
                         "duration_qb": _coordinate_struct(dur),
                         "mc": mc,
-                        "mn": str(m.number),
-                        "timesig": None,  # Could extract from part
+                        "mn": label,
+                        "mn_int": _label_number(label),
+                        "timesig": signature_at(m.start.t),
                         # Flow control fields
                         "start_repeat": mc in repeat_start_mcs,
                         "end_repeat": mc in repeat_end_mcs,

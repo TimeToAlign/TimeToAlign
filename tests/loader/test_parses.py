@@ -299,7 +299,7 @@ class TestLocatorsOfTheLoaders:
         store = Music21Loader().load(score).store
         assert store.measures.table.column("locator").to_pylist() == [
             "part:0 measure:0 key:1",
-            "part:0 measure:1 key:2",
+            "part:0 measure:1 key:2a",
         ]
         assert store.notes.table.column("locator").to_pylist() == notes
 

@@ -54,6 +54,15 @@ def _struct_coordinate_value(struct: dict[str, Any]) -> Fraction | float:
     return float(struct["value"])
 
 
+def _label_number(label: str | None) -> int | None:
+    """Return the number a measure's label states: the label read as an integer.
+
+    A label holding anything but digits (``"12a"``, ``"X1"``) states no
+    number of its own, and neither does a missing one.
+    """
+    return int(label) if label is not None and label.isdigit() else None
+
+
 _DA_CAPO = frozenset({"start", "firstMeasure"})
 """The values of ``jump_bwd`` that name the beginning instead of a marker."""
 

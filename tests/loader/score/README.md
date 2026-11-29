@@ -48,13 +48,18 @@ finding. This proves a loader end to end, source to signs to flow, against rows 
 computed with this library's rules; it cannot be satisfied by a loader and a test agreeing
 on a wrong reading, since the file is the third party.
 
-- **Music21 MusicXML**: `op18_no4_mov4_flow` plays the target flow. `polyrhythm_only`,
-  `c05n05_musete` and `c11n08_Rondeau` are strict `xfail`s (`ValueError`): a MusicXML score of
-  several parts gives the loader one measure row per part, which form no measure map, so no
-  timeline is created. `flow_only` is pinned below.
+- **Music21 MusicXML**: `op18_no4_mov4_flow` plays the target flow. Both loaders write the
+  measure table from the first part, since every part states the score's measures (see
+  "MusicXML measures through Partitura and music21"). Two scores are strict `xfail`s
+  (`ValueError`): on `polyrhythm_only` music21 positions a tuplet through a float, which lies
+  outside every measure (the open exact-source defect of `Music21Loader`); on `c05n05_musete`
+  music21 reads each staff's measures apart, and the lower staff of MC 5 runs on with a
+  `<forward>` to 3 quarters while the upper staff, whose measures form the table, ends at 3/2
+  (as the ms3 table states), so the lower staff's last notes lie past the measures.
+  `c11n08_Rondeau` and `flow_only` are pinned below.
 - **Partitura MusicXML**: `c05n05_musete` (two D.S. al Fine), `c11n08_Rondeau` (two D.C. that
-  play until the segno) and `op18_no4_mov4_flow` play the target flow and have the target's
-  atomic sections. `polyrhythm_only` is the same strict `xfail`; `flow_only` is pinned below.
+  play until the segno), `op18_no4_mov4_flow` and `polyrhythm_only` play the target flow and
+  have the target's atomic sections. `flow_only` is pinned below.
 - **Music21 MEI against MusicXML**: music21 reads repeat signs and endings and nothing else, so
   the three columns the flow control is written from (`start_repeat`, `end_repeat`, `volta`)
   are compared row by row between the two formats.
@@ -122,6 +127,9 @@ different on `flow_only`: it completes repeat regions by inferring boundaries.
   table states the repeat starts (MCs 17, 32; MCs 10, 19, 28) and repeat ends (MCs 16, 31, 58;
   MCs 9, 18, 27, 60) and leaves `markers`, `jump_bwd`, `jump_fwd` and `play_until` empty in
   every row, so no D.S. and no D.C. can be written.
+- Music21's `c11n08_Rondeau` timeline plays its repeats alone, without the two D.C.:
+  `[(1, 10), (1, 19), (10, 28), (19, 61), (28, 61)]`, the flow of its `.mm.json` file, with no
+  finding.
 - Music21's `flow_only` timeline holds repeats and brackets alone (the manifestations of its
   destinations are `repeat_end` and `volta`). Its flow is `[(1, 4), (1, 6), (4, 5), (6, 7)]`,
   ending at the second of three brackets as the score's own source has it, and its eleven
@@ -461,6 +469,34 @@ The last case states a length the loader cannot read: the cell holds a value, so
 not "without a length", but no number can be read from it. Reading it as anything (`0`, the
 nominal length, the next row's position) would invent the length again, so it is refused
 under its own message, which says the length is unreadable rather than absent.
+
+## MusicXML measures through Partitura and music21
+
+A MusicXML file states its measure structure itself: each `<measure>`'s `number`, the `<time>`
+in force, and, through its content, each measure's length. Partitura and music21 read the same
+file with different libraries, so a measure map built from either must be the one the file
+states, and the two must be equal. What proves it: a MusicXML written in `tmp_path`
+(`test_loaders.py`, `TestMusicXMLMeasureStructure`) of four measures, `number` 1 to 4, a
+quarter-note upbeat in 3/4 numbered 1 (the label Sibelius gives an upbeat), a full 3/4 bar,
+then `<time>` 2/4 and two 2/4 bars, each note written on both staves of one piano part, and the
+same music as two parts of one staff each. For both loaders and both layouts:
+
+| Count | Number, name | Time signature | Actual length | qstamp | Offset | Floating measure at its qstamp |
+|---:|---|---|---:|---:|---:|---:|
+| 1 | 1, `"1"` | 3/4 | 1 | 0 | 2 | 0.666 |
+| 2 | 2, `"2"` | 3/4 | 3 | 1 | 0 | 1.0 |
+| 3 | 3, `"3"` | 2/4 | 2 | 4 | 0 | 2.0 |
+| 4 | 4, `"4"` | 2/4 | 2 | 6 | 0 | 3.0 |
+
+and the end of the piece, 8, reads 4.0. Each value comes from the file: the numbers are its
+`number` attributes, the signatures its two `<time>` elements carried forward, the lengths and
+positions the sums of its note durations, the offset the upbeat's place in its 3/4 bar (see "A
+short first measure is an anacrusis"). A loader writing no time signature leaves every nominal
+length unknown, so no upbeat is found and the upbeat reads 1.0 and every later bar one higher; a
+loader numbering by its own count gives the same numbers here, so the names are also checked on a
+file whose upbeat is numbered 0 (`number` 0 to 3, counts 1 to 4). The measure table holds exactly
+four rows for each layout: a loader writing one set of measures per part or per staff writes
+eight, which no measure map accepts (two measures of one ID).
 
 ## MS3 files that hold no table
 

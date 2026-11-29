@@ -568,6 +568,130 @@ class TestAnacrusisOffset:
         ] == [Fraction(0), Fraction(1, 2)]
 
 
+# The four measures of the MusicXML below: number attribute aside, the time
+# signature each states, and its notes (duration in quarters, MusicXML type).
+_MEASURES = (
+    ("3/4", ((1, "quarter", False),)),
+    (None, ((3, "half", True),)),
+    ("2/4", ((2, "half", False),)),
+    (None, ((2, "half", False),)),
+)
+
+
+def _note(
+    step: str, octave: int, duration: int, kind: str, dot: bool, staff: int | None
+):
+    return (
+        f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>"
+        f"<duration>{duration}</duration><voice>{staff or 1}</voice><type>{kind}</type>"
+        + ("<dot/>" if dot else "")
+        + (f"<staff>{staff}</staff>" if staff else "")
+        + "</note>"
+    )
+
+
+def _part_measures(
+    numbers: tuple[int, ...], staves: tuple[tuple[str, int], ...]
+) -> str:
+    """The measures of one part writing each note on every staff of *staves*."""
+    two_staves = len(staves) == 2
+    measures = []
+    for number, (signature, notes) in zip(numbers, _MEASURES):
+        attributes = "<divisions>1</divisions>" if number == numbers[0] else ""
+        if signature is not None:
+            beats, unit = signature.split("/")
+            attributes += (
+                f"<time><beats>{beats}</beats><beat-type>{unit}</beat-type></time>"
+            )
+        if number == numbers[0] and two_staves:
+            attributes += "<staves>2</staves>"
+        content = f"<attributes>{attributes}</attributes>" if attributes else ""
+        for index, (step, octave) in enumerate(staves, start=1):
+            if index > 1:
+                length = sum(duration for duration, _, _ in notes)
+                content += f"<backup><duration>{length}</duration></backup>"
+            content += "".join(
+                _note(step, octave, *note, index if two_staves else None)
+                for note in notes
+            )
+        measures.append(f'<measure number="{number}">{content}</measure>')
+    return "".join(measures)
+
+
+def _musicxml(path: Path, layout: str, numbers: tuple[int, ...] = (1, 2, 3, 4)) -> Path:
+    """Write the four measures as one part of two staves, or two parts of one."""
+    if layout == "staves":
+        parts = [("P1", _part_measures(numbers, (("C", 5), ("C", 3))))]
+    else:
+        parts = [
+            ("P1", _part_measures(numbers, (("C", 5),))),
+            ("P2", _part_measures(numbers, (("C", 3),))),
+        ]
+    part_list = "".join(
+        f'<score-part id="{part}"><part-name>{part}</part-name></score-part>'
+        for part, _ in parts
+    )
+    body = "".join(f'<part id="{part}">{measures}</part>' for part, measures in parts)
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<score-partwise version="3.1">'
+        f"<part-list>{part_list}</part-list>{body}</score-partwise>",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+class TestMusicXMLMeasureStructure:
+    """Partitura and music21 build the measure map the MusicXML states.
+
+    See README.md, "MusicXML measures through Partitura and music21".
+    """
+
+    @pytest.mark.parametrize("layout", ["staves", "parts"])
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_the_measure_map_is_the_file_s(self, tmp_path, loader_class, layout):
+        from timetoalign.maps.measures import FloatingMeasureMap
+
+        loader = loader_class().load(_musicxml(tmp_path / "score.musicxml", layout))
+        measure_map = loader.create_timeline().measure_map
+
+        assert len(loader.store.measures) == 4
+        assert [
+            (
+                measure.count,
+                measure.number,
+                measure.name,
+                measure.time_signature,
+                measure.actual_length,
+                measure.qstamp,
+                getattr(measure, "offset_within_measure", Fraction(0)),
+            )
+            for measure in measure_map
+        ] == [
+            (1, 1, "1", "3/4", Fraction(1), Fraction(0), Fraction(2)),
+            (2, 2, "2", "3/4", Fraction(3), Fraction(1), Fraction(0)),
+            (3, 3, "3", "2/4", Fraction(2), Fraction(4), Fraction(0)),
+            (4, 4, "4", "2/4", Fraction(2), Fraction(6), Fraction(0)),
+        ]
+        floating = FloatingMeasureMap(measure_map)
+        assert [floating(x) for x in (0, 1, 4, 6, 8)] == [0.666, 1.0, 2.0, 3.0, 4.0]
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_numbers_are_the_file_s_not_the_count(self, tmp_path, loader_class):
+        path = _musicxml(tmp_path / "score.musicxml", "staves", (0, 1, 2, 3))
+
+        measure_map = loader_class().load(path).create_timeline().measure_map
+
+        assert [(m.count, m.number, m.name) for m in measure_map] == [
+            (1, 0, "0"),
+            (2, 1, "1"),
+            (3, 2, "2"),
+            (4, 3, "3"),
+        ]
+        assert measure_map[0].offset_within_measure == Fraction(2)
+
+
 # region Parquet Serialization Tests
 
 

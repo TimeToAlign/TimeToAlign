@@ -168,8 +168,8 @@ prove it, on a small MIDI file the test writes with mido into `tmp_path`
     `iter_all()` index, read in the test from Partitura's own part),
     its first note `part:0 element:<k> key:n1`, the second
     `part:0 element:<k>`; music21's measures `part:0 measure:0 key:1` and
-    `part:0 measure:1 key:2` (music21's measure number, `2a` read as `2`
-    with the suffix kept apart), its notes `part:0 element:<k>`, `k` the
+    `part:0 measure:1 key:2a` (music21 reads `2a` as the number 2 and the
+    suffix `a`, which the loader joins again into the file's `2a`), its notes `part:0 element:<k>`, `k` the
     note's index in music21's flattened part (read in the test from
     music21), without a key: music21 does not read a MusicXML note's `id`.
     The pointer always leads, the stated ID never stands alone.

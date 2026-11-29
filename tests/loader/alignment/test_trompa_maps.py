@@ -186,18 +186,18 @@ def test_one_claim_per_listed_id(
     for n, (claim, (xml_id, quarter, position)) in enumerate(
         zip(claims, expected, strict=True), start=1
     ):
-        anchor = claim.start_anchor
+        start_a, start_b = (node.start for node in claim.nodes)
         assert claim.is_synchronous
-        assert claim.end_anchor is None
-        assert claim.event_a_id == xml_id
-        assert claim.event_b_id == projections[n - 1]
-        assert (claim.timeline_a_id, claim.timeline_b_id) == (score.id, performance.id)
-        assert anchor.coordinate_a.unit == TimeUnit.quarters
-        assert type(anchor.coordinate_a.value) is Fraction
-        assert anchor.coordinate_a.value == quarter
-        assert anchor.coordinate_b.unit == performance.unit
-        assert type(anchor.coordinate_b.value) is type(position)
-        assert anchor.coordinate_b.value == position
+        assert [node.end for node in claim.nodes] == [None, None]
+        assert claim.nodes[0].event_id == xml_id
+        assert claim.nodes[1].event_id == projections[n - 1]
+        assert claim.timelines == (score.id, performance.id)
+        assert start_a.unit == TimeUnit.quarters
+        assert type(start_a.value) is Fraction
+        assert start_a.value == quarter
+        assert start_b.unit == performance.unit
+        assert type(start_b.value) is type(position)
+        assert start_b.value == position
 
 
 @pytest.mark.parametrize("make_performance", [_samples_timeline, _seconds_timeline])
@@ -253,12 +253,9 @@ def test_every_stated_row_gives_its_claims(score: Timeline, stated_path: Path) -
 
     unperformed = claims[0]
     assert unperformed.is_synchronous is False
-    assert (unperformed.start_anchor, unperformed.end_anchor) == (None, None)
-    assert (unperformed.timeline_a_id, unperformed.timeline_b_id) == (
-        score.id,
-        performance.id,
-    )
-    assert (unperformed.event_a_id, unperformed.event_b_id) == ("n4", NOMATCH)
+    assert [(node.start, node.end) for node in unperformed.nodes] == [(None, None)] * 2
+    assert unperformed.timelines == (score.id, performance.id)
+    assert [node.event_id for node in unperformed.nodes] == ["n4", NOMATCH]
 
     aligned = [
         (xml_id, quarter, float(onset))
@@ -273,18 +270,20 @@ def test_every_stated_row_gives_its_claims(score: Timeline, stated_path: Path) -
         zip(claims[1:15], aligned, strict=True), start=1
     ):
         assert claim.is_synchronous
-        assert (claim.event_a_id, claim.event_b_id) == (xml_id, ids[n - 1])
-        assert claim.start_anchor.coordinate_a == Coordinate(quarter, TimeUnit.quarters)
-        assert claim.start_anchor.coordinate_b == Coordinate(seconds, TimeUnit.seconds)
+        assert [node.event_id for node in claim.nodes] == [xml_id, ids[n - 1]]
+        assert [node.start for node in claim.nodes] == [
+            Coordinate(quarter, TimeUnit.quarters),
+            Coordinate(seconds, TimeUnit.seconds),
+        ]
 
     # The file gives both inserted notes one id, so each Projection is minted
     # its own; the file's id is in its locator, not a name of the claim.
     for n, claim in enumerate(claims[15:], start=15):
         assert claim.is_synchronous is False
-        assert (claim.start_anchor, claim.end_anchor) == (None, None)
-        assert (claim.timeline_a_id, claim.timeline_b_id) == (performance.id, score.id)
-        assert (claim.event_a_id, claim.event_b_id) == (ids[n - 1], NOMATCH)
-        assert claim.event_a_name is None
+        assert [(node.start, node.end) for node in claim.nodes] == [(None, None)] * 2
+        assert claim.timelines == (performance.id, score.id)
+        assert [node.event_id for node in claim.nodes] == [ids[n - 1], NOMATCH]
+        assert claim.nodes[0].event_name is None
 
     # One Projection per performed note: 14 of score notes, 2 of none.
     assert len(projections) == 16
@@ -346,7 +345,10 @@ def test_a_single_inserted_note_keeps_its_id(score: Timeline, tmp_path: Path) ->
         _write(tmp_path / "one.json", rows)
     ).create_match_claims(score, performance)
     inserted = claims[-1]
-    assert (inserted.event_a_id, inserted.event_a_name) == (INSERTED, None)
+    assert (inserted.nodes[0].event_id, inserted.nodes[0].event_name) == (
+        INSERTED,
+        None,
+    )
     row = performance.events.table.to_pylist()[-1]
     assert (row["id"], row["projection_of"], row["start"]["numerator"]) == (
         INSERTED,
@@ -367,7 +369,7 @@ def test_a_second_call_reuses_every_projection(
     performance = _samples_timeline()
 
     def stated(claims: list[MatchClaim]) -> list[tuple[Any, ...]]:
-        return [(*_stated(claim), claim.event_b_id) for claim in claims]
+        return [(*_stated(claim), claim.nodes[1].event_id) for claim in claims]
 
     first = loader.create_match_claims(score, performance)
     held = performance.events.table.to_pylist()
@@ -378,7 +380,10 @@ def test_a_second_call_reuses_every_projection(
     assert _located(performance) == located
     assert len(held) == (15 if single else 16)
     if single:
-        assert [first[-1].event_a_id, again[-1].event_a_id] == [INSERTED, INSERTED]
+        assert [first[-1].nodes[0].event_id, again[-1].nodes[0].event_id] == [
+            INSERTED,
+            INSERTED,
+        ]
 
 
 def test_a_second_reading_mints_the_same_ids(
@@ -421,13 +426,11 @@ def test_kinds_are_logged(stated_path: Path, caplog: pytest.LogCaptureFixture) -
 
 def _stated(claim: MatchClaim) -> tuple[Any, ...]:
     """What a claim states, without its generated id."""
-    anchor = claim.start_anchor
     return (
-        claim.timeline_a_id,
-        claim.timeline_b_id,
-        claim.event_a_id,
+        tuple(node.timeline_id for node in claim.nodes),
+        claim.nodes[0].event_id,
         claim.is_synchronous,
-        None if anchor is None else (anchor.coordinate_a, anchor.coordinate_b),
+        tuple(node.start for node in claim.nodes),
     )
 
 
@@ -465,8 +468,8 @@ def test_the_bundle_s_package_is_written_and_read_back(
     loader = MapsLoader.from_file(stated_path)
     bundle = loader.create_bundle(score, performance)
     claims = bundle.get_match_claims()
-    projected = [claim.event_b_id for claim in claims[1:15]] + [
-        claim.event_a_id for claim in claims[15:]
+    projected = [claim.nodes[1].event_id for claim in claims[1:15]] + [
+        claim.nodes[0].event_id for claim in claims[15:]
     ]
     assert len(set(projected)) == 16
     assert own not in projected
@@ -494,7 +497,7 @@ def test_the_bundle_s_package_is_written_and_read_back(
     # Where each of the 17 came from: the 16 of the performance located in
     # the MAPS file, in the order they were added; the score's own made in
     # code, without a locator.
-    inserted = {claim.event_a_id for claim in claims[15:]}
+    inserted = {claim.nodes[0].event_id for claim in claims[15:]}
     assert sorted(
         (
             row["timeline_id"],
@@ -520,11 +523,14 @@ def test_the_bundle_s_package_is_written_and_read_back(
         {own: None}
         | {event_id: None for event_id in inserted}
         | {
-            claim.event_b_id: {"event_id": claim.event_a_id, "timeline_id": score.id}
+            claim.nodes[1].event_id: {
+                "event_id": claim.nodes[0].event_id,
+                "timeline_id": score.id,
+            }
             for claim in claims[1:15]
         }
     )
-    assert {claim.event_b_id for claim in claims[15:]} == {NOMATCH}
+    assert {claim.nodes[1].event_id for claim in claims[15:]} == {NOMATCH}
     assert (
         dict(
             zip(

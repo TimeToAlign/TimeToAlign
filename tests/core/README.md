@@ -2861,6 +2861,15 @@ exactly what the slower one gave:
   that dropped a null row, filled a null nested struct with a dict of
   nulls, lost the slice offset or reordered the keys fails it.
 
+**Looking a unit or number type up once gives the same member.**
+`allowed_number_types` is settled once per unit and `cell_coordinate` looks
+each name of a cell up once: every unit answers the same set it answered
+before (`int` alone for the four discrete units, all three for `number`,
+`float` and `fraction` for the others), two reads of the same cell give equal
+coordinates of the same number type, and a cell naming no unit (`"bars"`)
+or no number type (`"decimal"`) raises `ValueError` on every read, not only
+the first, so a refusal is never remembered as an answer.
+
 ### `test_field_repr_html.py` - Field affordance `_repr_html_`
 
 Validates the rich-HTML affordance card every `DataField` / `SemanticField`

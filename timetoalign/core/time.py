@@ -60,6 +60,7 @@ too for the Id-variants.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import operator
@@ -4873,12 +4874,26 @@ def cell_coordinate(
         return None
     if cell.get("unit") is None or cell.get("number_type") is None:
         raise ValueError(f"The coordinate cell {cell} names no unit or number type")
-    number_type = NumberType(cell["number_type"])
+    number_type = _named(NumberType, cell["number_type"])
     return scalar(
         struct_to_coordinate(cell, number_type),
-        TimeUnit(cell["unit"]),
+        _named(TimeUnit, cell["unit"]),
         number_type=number_type,
     )
+
+
+_NamedT = TypeVar("_NamedT", TimeUnit, NumberType)
+
+
+def _named(enum: type[_NamedT], name: Any) -> _NamedT:
+    """``enum(name)``, a name looked up once (:func:`_named_member`)."""
+    return _named_member(enum, name) if isinstance(name, str) else enum(name)
+
+
+@functools.cache
+def _named_member(enum: type[_NamedT], name: str) -> _NamedT:
+    """The member of *enum* named *name*; a name naming none raises, every time."""
+    return enum(name)
 
 
 # ---------------------------------------------------------------------------

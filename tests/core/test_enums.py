@@ -177,6 +177,22 @@ class TestTimeUnit:
         assert TimeUnit.number.is_discrete is False
         assert NumberType.fraction in TimeUnit.number.allowed_number_types
 
+    def test_every_unit_admits_its_number_types(self) -> None:
+        """Settled once per unit, the same set on every ask."""
+        discrete = {"ticks", "samples", "frames", "pixels"}
+        for unit in TimeUnit:
+            expected = (
+                {NumberType.int}
+                if unit.name in discrete
+                else (
+                    set(NumberType)
+                    if unit is TimeUnit.number
+                    else {NumberType.float, NumberType.fraction}
+                )
+            )
+            assert unit.allowed_number_types == expected, unit
+            assert unit.allowed_number_types == unit.allowed_number_types
+
     def test_timeunit_from_alias(self) -> None:
         """Can create TimeUnit from alias string."""
         assert TimeUnit("q") == TimeUnit.quarters

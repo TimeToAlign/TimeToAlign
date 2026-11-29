@@ -318,6 +318,30 @@ class TestCellCoordinate:
         with pytest.raises(ValueError, match="names no unit or number type"):
             cell_coordinate(cell)
 
+    def test_a_cell_read_twice_reads_the_same(self) -> None:
+        cells = coordinate_cells(COORDINATES).to_pylist()
+        first = [cell_coordinate(cell) for cell in cells]
+        again = [cell_coordinate(cell) for cell in cells]
+        assert again == first == COORDINATES
+        assert [type(c.value) for c in again if c is not None] == [
+            type(c.value) for c in first if c is not None
+        ]
+
+    @pytest.mark.parametrize(
+        ("key", "name", "refusal"),
+        [
+            ("unit", "bars", "'bars' is not a valid TimeUnit"),
+            ("number_type", "decimal", "'decimal' is not a valid NumberType"),
+        ],
+    )
+    def test_an_unknown_name_is_refused_every_time(
+        self, key: str, name: str, refusal: str
+    ) -> None:
+        cell = {**EXPECTED_CELLS[0], key: name}
+        for _ in range(2):
+            with pytest.raises(ValueError, match=refusal):
+                cell_coordinate(cell)
+
 
 PACKAGE_NUMBER_SPELLED_OUT = pa.struct(
     [

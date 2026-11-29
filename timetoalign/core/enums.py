@@ -12,6 +12,7 @@ The FancyStrEnum base class provides:
 
 from __future__ import annotations
 
+import functools
 from collections import defaultdict
 from enum import Enum, StrEnum, auto
 from fractions import Fraction
@@ -338,14 +339,7 @@ class TimeUnit(FancyStrEnum):
         caller choosing whether exactness or speed matters more.
         :attr:`TimeUnit.number` admits all three.
         """
-        if self.is_discrete:
-            return frozenset({NumberType.int})
-        if self is TimeUnit.number:
-            # TODO: ``number`` is the generic escape hatch for values that
-            # are not time at all, so it currently constrains nothing. If a
-            # clearer role emerges for it, tighten this to match.
-            return frozenset(NumberType)
-        return frozenset({NumberType.float, NumberType.fraction})
+        return _allowed_number_types(self)
 
     def resolve_number_type(
         self, requested: NumberType | str | None = None
@@ -374,6 +368,19 @@ class TimeUnit(FancyStrEnum):
                 f"Allowed number types: {permitted}"
             )
         return resolved
+
+
+@functools.cache
+def _allowed_number_types(unit: TimeUnit) -> frozenset[NumberType]:
+    """:attr:`TimeUnit.allowed_number_types`, settled once per unit."""
+    if unit.is_discrete:
+        return frozenset({NumberType.int})
+    if unit is TimeUnit.number:
+        # TODO: ``number`` is the generic escape hatch for values that
+        # are not time at all, so it currently constrains nothing. If a
+        # clearer role emerges for it, tighten this to match.
+        return frozenset(NumberType)
+    return frozenset({NumberType.float, NumberType.fraction})
 
 
 class ClaimType(FancyStrEnum):

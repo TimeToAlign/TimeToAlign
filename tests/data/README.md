@@ -26,7 +26,7 @@ with `TTA_TESTDATA_DIR`.
 
 | Name | Contents |
 |------|----------|
-| `audio` | Audio files used for `AudioLoader`/`BeatGrid` how-tos. |
+| `audio` | Audio files and DJ-software exports used for `AudioLoader`, `RekordboxLoader` and the beat-grid how-tos. |
 | `audiolabs_omr` | AudioLabs OMR JSON exports (Wagner WWV086). |
 | `fixtures` | Synthetic fixtures (corrupt files, ATON minimals, .lab samples). |
 | `hendrix` | TiLiA hierarchy timelines for the *All Along the Watchtower* genesis study. |

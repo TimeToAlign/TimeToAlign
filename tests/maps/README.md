@@ -648,7 +648,7 @@ lookup taking the measure before a boundary fails.
 
 **Validity Rationale:**
 
-These maps implement the metrical coordinate transformations required by BeatGrid:
+These maps implement the metrical coordinate transformations of a regular measure grid:
 - `FloorMap`: quarters -> measure_number (integer division by quarters_per_measure)
 - `RotationMap`: quarters -> beat_in_measure (cyclic modulo)
 

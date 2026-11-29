@@ -14,11 +14,6 @@ Modalities:
 Specialized timelines:
 - SegmentLine: Timeline with contiguous child segments
 
-Beat grids:
-- BeatGrid: Tempo segments generating a labelled lattice of beats
-- BeatGridSegment: One tempo segment of a beat grid
-- GridBeat: One labelled beat of a grid
-
 Statements (what a bundle, a timeline or a region stands for):
 - StatementsMixin: Property–value pairs and their provenance, read side
 - MutableStatementsMixin: The same, changed in place (timeline, bundle)
@@ -77,7 +72,6 @@ Public API:
 - ContinuousLogicalTimeline, DiscreteLogicalTimeline
 - ContinuousPhysicalTimeline, DiscretePhysicalTimeline
 - ContinuousGraphicalTimeline, DiscreteGraphicalTimeline
-- BeatGrid: Tempo segments generating a labelled lattice of beats
 - SegmentLine: Timeline where all children are contiguous
 - Region: Named TimeInterval for partitioning
 - create_timeline: Factory function for creating timelines from bundles/stores
@@ -89,7 +83,6 @@ from __future__ import annotations
 from timetoalign.core import Gap
 
 from .base import Timeline, UnknownLengthError
-from .beatgrid import BeatGrid, BeatGridSegment, GridBeat
 from .factory import create_timeline
 from .flow import (
     AtomicSection,
@@ -171,10 +164,6 @@ __all__ = [
     "DiscreteGraphicalTimeline",
     # Specialized timelines
     "SegmentLine",
-    # Beat grids
-    "BeatGrid",
-    "BeatGridSegment",
-    "GridBeat",
     # Statements
     "LIBRARY_AGENT",
     "MutableStatementsMixin",

@@ -114,6 +114,41 @@ class _Ticks:
             index += 1
 
 
+class _Cursor:
+    """A walk along a layer's ticks for values that never decrease.
+
+    :meth:`last_to` answers what :meth:`_Ticks.last_index_to` does (with
+    *strict*, the last tick before the value instead): the first value by
+    search, every later one by stepping on from the answer before, so that
+    over a stretch each tick is visited once.
+    """
+
+    def __init__(self, ticks: _Ticks, *, strict: bool = False) -> None:
+        self.ticks = ticks
+        self.strict = strict
+        self.index = 0
+        #: The position of the tick of :attr:`index`, once a value was given.
+        self.position = Fraction(0)
+        self._next: Fraction | None = None
+
+    def last_to(self, value: Fraction) -> int:
+        """The index of the last tick at (unless strict) or before *value*."""
+        if self._next is None:
+            ticks = self.ticks
+            self.index = (
+                ticks.first_index_from(value) - 1
+                if self.strict
+                else ticks.last_index_to(value)
+            )
+            self.position = ticks.at(self.index)
+            self._next = ticks.at(self.index + 1)
+        while self._next < value or (not self.strict and self._next == value):
+            self.index += 1
+            self.position = self._next
+            self._next = self.ticks.at(self.index + 1)
+        return self.index
+
+
 def _stack(definition: MetricDefinition) -> list[_Ticks]:
     """The unshifted ticks of every layer of *definition*, its downbeat at 0."""
     first = definition.layers[0].pulse
@@ -433,24 +468,28 @@ class _Engine:
         above = placed.layer(keys[0])
         first = above.ticks.first_index_from(placed.start + above.cut)
         count = max(above.ticks.last_index_to(position + above.cut) - first + 1, 0)
-        start, end = self._unit(placed, above, count)
+        start = (
+            placed.start
+            if count == 0
+            else above.ticks.at(first + count - 1) - above.cut
+        )
         counts: list[tuple[str, int]] = [(keys[0], count)]
         chosen = start
         for depth, key in enumerate(keys[1:]):
             below = placed.layer(key)
             if depth:
-                start, end = chosen, above.ticks.at(
-                    above.ticks.last_index_to(chosen) + 1
-                )
-            inside = list(below.ticks.between(start, end))
-            reached = bisect.bisect_right(inside, position) - 1
-            if reached < 0:
+                start = chosen
+            # The position lies inside the unit, so the last tick of the layer at
+            # or before it is the unit's, unless the unit holds none before it.
+            index = below.ticks.last_index_to(position)
+            chosen = below.ticks.at(index)
+            if chosen < start:
                 raise ValueError(
                     f"position {format_number(position)} lies before the first tick of "
                     f"{key!r} in its unit"
                 )
-            chosen = inside[reached]
-            counts.append((key, self._label(below, above, chosen)))
+            downbeat = above.ticks.at(above.ticks.last_index_to(chosen))
+            counts.append((key, index - below.ticks.first_index_from(downbeat) + 1))
             above = below
         if len(keys) > 1 and chosen != position:
             raise ValueError(
@@ -459,6 +498,55 @@ class _Engine:
                 "reading begins)"
             )
         return MetricAddress(oscillator=placed.oscillator.id, counts=tuple(counts))
+
+    def addresses(
+        self, positions: Sequence[Fraction], placed: _Placed, keys: Sequence[str]
+    ) -> list[MetricAddress]:
+        """The address of each of *positions*, in increasing order, as :meth:`address`
+        gives it, in one walk along the layers: linear over the stretch.
+
+        Raises:
+            ValueError: As :meth:`address`, for the first position it refuses.
+        """
+        if not positions or not keys or positions[0] < placed.start:
+            return [self.address(position, placed, keys) for position in positions]
+        layers = [placed.layer(key) for key in keys]
+        top = layers[0]
+        first = top.ticks.first_index_from(placed.start + top.cut)
+        units = _Cursor(top.ticks)
+        # Per inner layer: its last tick at the position, the last tick of the
+        # layer above at that tick, and its own last tick before that one.
+        inner = [
+            (
+                _Cursor(below.ticks),
+                _Cursor(above.ticks),
+                _Cursor(below.ticks, strict=True),
+            )
+            for above, below in zip(layers, layers[1:])
+        ]
+        oscillator = placed.oscillator.id
+        result: list[MetricAddress] = []
+        for position in positions:
+            count = max(units.last_to(position + top.cut) - first + 1, 0)
+            chosen = (
+                placed.start
+                if count == 0
+                else top.ticks.at(first + count - 1) - top.cut
+            )
+            counts: list[tuple[str, int]] = [(keys[0], count)]
+            refused = False
+            for key, (ticking, above, before) in zip(keys[1:], inner):
+                index = ticking.last_to(position)
+                if ticking.position < chosen:
+                    refused = True
+                    break
+                chosen = ticking.position
+                above.last_to(chosen)
+                counts.append((key, index - before.last_to(above.position)))
+            if refused or (len(keys) > 1 and chosen != position):
+                self.address(position, placed, keys)  # raises, naming the position
+            result.append(MetricAddress(oscillator=oscillator, counts=tuple(counts)))
+        return result
 
     # -- what ticks where --------------------------------------------------
 
@@ -743,9 +831,10 @@ class ResolvedReading:
             ValueError: If a tick is no tick of the last of *layers*.
         """
         placed, ticks = self._ticks(layer, oscillator, start, end)
+        addresses = self._engine.addresses(ticks, placed, layers)
         return [
-            (self._to_axis(tick), self._engine.address(tick, placed, layers))
-            for tick in ticks
+            (self._to_axis(tick), address)
+            for tick, address in zip(ticks, addresses, strict=True)
         ]
 
     def _ticks(
@@ -897,6 +986,9 @@ class _Clock:
         self.end: Fraction | None = None
         self._observed: tuple[list[Fraction], list[Fraction]] | None = None
         self._segments: list[tuple[Fraction, Fraction, Fraction]] = []
+        #: Where each segment starts, as a metric position and in seconds.
+        self._starts: list[Fraction] = []
+        self._start_times: list[Fraction] = []
         if tempo_map.kind == "modelled":
             return
         engine = resolved._engine  # noqa: SLF001 - the reading's own clock
@@ -950,6 +1042,8 @@ class _Clock:
                     f"the entries of tempo map {quote_id(tempo_map.id)} are not in order"
                 )
             self._segments.append((position, time, rate))
+        self._starts = [item[0] for item in self._segments]
+        self._start_times = [item[1] for item in self._segments]
 
     def _refuse_modelled(self) -> None:
         if self.tempo_map.kind == "modelled":
@@ -964,9 +1058,7 @@ class _Clock:
         if self._observed is not None:
             positions, times = self._observed
             return _interpolate(position, positions, times, self.tempo_map.id)
-        index = max(
-            bisect.bisect_right([item[0] for item in self._segments], position) - 1, 0
-        )
+        index = max(bisect.bisect_right(self._starts, position) - 1, 0)
         start, time, rate = self._segments[index]
         return time + (position - start) * rate
 
@@ -976,9 +1068,7 @@ class _Clock:
         if self._observed is not None:
             positions, times = self._observed
             return _interpolate(seconds, times, positions, self.tempo_map.id)
-        index = max(
-            bisect.bisect_right([item[1] for item in self._segments], seconds) - 1, 0
-        )
+        index = max(bisect.bisect_right(self._start_times, seconds) - 1, 0)
         start, time, rate = self._segments[index]
         return start + (seconds - time) / rate
 

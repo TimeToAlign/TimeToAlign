@@ -2947,14 +2947,22 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   package check would find it.
 - **A source is written where the manifest lies** (`TestParseSources`).
   A parse's `source` names its file as the package's folder sees
-  it, never a path of the machine that wrote it: a Note of a parse of
-  `notes 1.csv` lying beside the manifest is written with the source
-  `notes%201.csv` (a URI reference, percent-encoded); of the member
-  `dir/notes.csv` of `archive.zip` lying beside the manifest,
-  `jar:archive.zip!/dir/notes.csv`. Read back, each parse's source is the
-  library's form again (the file's path under the folder, the member's
-  `jar:` URI of the archive's path), equal to the parse the bundle held;
-  its ID unchanged.
+  it, never a path of the machine that wrote it where the file lies in
+  the folder: a Note of a parse of `notes 1.csv` lying beside the
+  manifest is written with the source `notes%201.csv` (a URI reference,
+  percent-encoded); of `notes.csv` lying in another folder, its `file:`
+  URI; of the member `dir/notes.csv` of `archive.zip` lying beside the
+  manifest, `jar:archive.zip!/dir/notes.csv`. Read back, each parse's
+  source is the library's form again (the file's path under the folder, the
+  path of the `file:` URI, the member's `jar:` URI of the archive's path),
+  equal to the parse the bundle held; its ID unchanged. The write of the
+  source lying elsewhere issues exactly one `UserWarning`, the others
+  none (every warning recorded, so a second one or one at the wrong place
+  would show): `The parse source '<path>' lies outside the package's root
+  '<folder>' and is written as its file: URI, a path on the machine
+  writing. To publish the package, name where it is published with
+  published={<the folder or archive holding it>: <its public URL>}.`,
+  attributed to the test's own file (the caller, not the library).
 - **A source outside the folder is written where it is published.** The
   proof that no local path leaks is the Parse table's bytes themselves:
   each row's `source` is compared with the exact public URI, and the
@@ -2974,12 +2982,28 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   (the archive found by the folder rule, its member kept); the same
   bundle written through a `Package` (staged, then `to_file`) gives
   `tables/parses.parquet` the same two sources, read back through the
-  package. A source of the folder `data` lying outside the folder and
-  unmapped (written without `published`) is refused before any file is
-  written (`The parse source '<path>' lies outside the package's root
-  '<root>' ... published= ...`, the source and the argument named), the
-  folder left empty; through an opened package, the refusal leaves every
-  file of the package with its bytes. A mapping to an address without a
+  package.
+- **A source outside the folder that nothing maps is written locally,
+  with a warning.** A `file:` URI names a path on the machine writing,
+  which a published package should not hold, but such a package is still
+  valid and reads back there, so the writer warns and writes as before.
+  The two sources of `data` written without `published`: exactly one
+  `UserWarning` for the write, naming both sources as the library holds
+  them, sorted (`The parse sources '<file's path>', '<member's jar: URI>'
+  lie outside the package's
+  root '<folder>' and are written as their file: URIs, paths on the
+  machine writing. To publish the package, name where each is published
+  with published={...}.`), attributed to the test's file; the Parse table
+  holds `jar:<set.zip's file: URI>!/dir/notes%201.csv` and the file's
+  `file:` URI, and read back the parses are the ones the bundle held,
+  field for field. Through a `Package`: staging the bundle (`write_bundle`
+  on a new package) issues no warning, `to_file` exactly one naming the
+  file, and `tables/parses.parquet` holds its `file:` URI; an opened
+  package's `write_bundle` of the same bundle issues exactly one, adds the
+  manifest, writes the `file:` URI, reads back the parse the bundle held,
+  and the package check finds no problem; writing the package of a
+  source under its root issues none.
+- **A malformed address is refused.** A mapping to an address without a
   scheme (`"raw/0123abc"`) or to a `file:` URL is refused naming it, by
   `AlignmentBundle.to_file` and `Package.write_bundle` alike, nothing
   written.

@@ -206,9 +206,9 @@ prove it, on a small MIDI file the test writes with mido into `tmp_path`
   (in its `note(` and nowhere else) gives the first performed note the ID
   `p0` and the locator `note:0 key:p0`, although Partitura reads it as
   `np0`, and its MatchClaim names `p0`. The
-  bundle written with `to_file(..., events=True)` to `tmp_path` (the
-  corpus folder named by an address, `published={<vienna_1x22>:
-  "https://example.org/vienna_1x22"}`) reads back
+  bundle written with `to_file(..., events=True)` to `tmp_path`, which
+  issues one `UserWarning` naming the match file (a source outside the
+  package's folder, written as its `file:` URI), reads back
   (`AlignmentBundle.from_file`) with the same event IDs and locators per
   timeline (the registry's `(id, locator)` pairs equal before and after).
 * **`update` keeps what it finds and marks what is gone.** A MIDI file

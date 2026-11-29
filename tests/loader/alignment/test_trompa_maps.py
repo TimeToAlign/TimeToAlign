@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import replace
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -473,18 +473,22 @@ def test_the_bundle_s_package_is_written_and_read_back(
 
     (maps,) = loader.parses
     package = tmp_path / "package"
-    address = "https://example.org/maps/stated.json"
-    bundle.to_file(
-        package / "package.yaml",
-        published={stated_path: address},
+    warning = (
+        f"The parse source {maps.source!r} lies outside the package's root "
+        f"'{package.resolve()}'"
     )
+    with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
+        bundle.to_file(package / "package.yaml")
     registry = pq.read_table(package / "registry.parquet")
     rows = registry.filter(pc.equal(registry.column("kind"), "Projection"))
     parses = {
         row["id"]: row for row in pq.read_table(package / "parses.parquet").to_pylist()
     }
     tool = next(row["parse_id"] for row in rows.to_pylist() if row["id"] == own)
-    assert (parses[tool]["source"], parses[maps.id]["source"]) == (None, address)
+    assert (parses[tool]["source"], parses[maps.id]["source"]) == (
+        None,
+        stated_path.as_uri(),
+    )
     assert parses[maps.id]["parser"] == "MapsLoader"
     # Where each of the 17 came from: the 16 of the performance located in
     # the MAPS file, in the order they were added; the score's own made in
@@ -536,7 +540,7 @@ def test_the_bundle_s_package_is_written_and_read_back(
     ]
     read_performance = read.get_timeline(performance.id)
     assert sorted(_located(read_performance)) == sorted(_located(performance))
-    assert read_performance.registry.parses == [replace(maps, source=address)]
+    assert read_performance.registry.parses == [maps]
 
 
 # endregion

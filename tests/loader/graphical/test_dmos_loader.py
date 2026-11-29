@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -793,10 +794,13 @@ class TestPackageRoundTrip:
         volume = DmosLoader.from_file(scan).create_timeline(uid="scan", box_ids="m{n}")
         bundle = AlignmentBundle(id="gallica")
         bundle.add_timeline(volume)
-        path = bundle.to_file(
-            tmp_path / "package" / "gallica.tts.yaml",
-            published={tmp_path: "https://example.org/sources"},
+        (parse,) = volume.registry.parses
+        warning = (
+            f"The parse source {parse.source!r} lies outside the package's root "
+            f"'{(tmp_path / 'package').resolve()}'"
         )
+        with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
+            path = bundle.to_file(tmp_path / "package" / "gallica.tts.yaml")
         assert sorted(entry.name for entry in path.parent.iterdir()) == [
             "boxes.parquet",
             "gallica.tts.yaml",

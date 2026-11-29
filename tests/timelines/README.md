@@ -3655,8 +3655,9 @@ declares (`int` on pixels, `Fraction` on fractions), and so do the Boxes
 read back after (a) the timeline's dict form, `Timeline.from_dict(
 page.to_dict(events=True))`, and (b) the package: an `AlignmentBundle`
 holding the page written with `to_file` into a folder as `boxes.tts.yaml`,
-its source beside the folder named by an address (`published={tmp_path:
-"https://example.org/pages"}`) (the folder then holds exactly `boxes.parquet`, `boxes.tts.yaml`,
+issuing exactly one `UserWarning` naming the page's source where it was
+read from a file (which lies beside the folder, so it is written as its
+`file:` URI) and none for the thirds page made in code (the folder then holds exactly `boxes.parquet`, `boxes.tts.yaml`,
 `parses.parquet` and `registry.parquet`) and read with
 `AlignmentBundle.from_file`. What would show it
 broken: a Box read back unequal to the one added (an ID, a number or its

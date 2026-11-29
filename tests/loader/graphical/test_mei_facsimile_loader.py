@@ -10,6 +10,7 @@ source file by hand.
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 from pathlib import Path
 
@@ -725,10 +726,13 @@ class TestPackageRoundTrip:
         volume = MeiFacsimileLoader.from_file(source).create_timeline(uid="chorale")
         bundle = AlignmentBundle(id="choralbuch")
         bundle.add_timeline(volume)
-        path = bundle.to_file(
-            tmp_path / "package" / "choralbuch.tts.yaml",
-            published={tmp_path: "https://example.org/sources"},
+        (parse,) = volume.registry.parses
+        warning = (
+            f"The parse source {parse.source!r} lies outside the package's root "
+            f"'{(tmp_path / 'package').resolve()}'"
         )
+        with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
+            path = bundle.to_file(tmp_path / "package" / "choralbuch.tts.yaml")
         assert sorted(entry.name for entry in path.parent.iterdir()) == [
             "boxes.parquet",
             "choralbuch.tts.yaml",

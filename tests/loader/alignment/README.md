@@ -570,9 +570,9 @@ stated all the same.
   each came from: the 16 of the performance their locators of the item
   above and the MAPS file's parse, the score's own no locator and the
   parse of events made in code (its row of `parses.parquet` has
-  no `source`; the MAPS parse's row has the address the file is published
-  at, `https://example.org/maps/stated.json`, which `to_file`'s
-  `published` gives the file itself, and parser `MapsLoader`). A Projection holds nothing but its ID, its
+  no `source`; the MAPS parse's row has the file's `file:` URI and
+  parser `MapsLoader`, and the write issues one `UserWarning` naming that
+  file as a source outside the package's folder). A Projection holds nothing but its ID, its
   position and what it stands for, so its event lives in the registry
   alone: the package holds no pre-parsed Projection table (no
   `projections.parquet`), every one of the 17 rows has a null `location`,
@@ -585,7 +585,7 @@ stated all the same.
   same events and anchors.
   Read back, the performance's registry holds the same 16 `(id, locator,
   parse_id)` triples and `registry.parses` the loader's
-  parse, field for field but its source, the published address.
+  parse, field for field.
 * **A second call reuses every Projection.** The loader makes its claims
   through the library's one projection operation, which keeps one Projection
   per score note and position on the performance timeline. Calling

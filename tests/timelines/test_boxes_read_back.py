@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+import warnings
 import xml.etree.ElementTree as ET
 from collections import Counter
 from fractions import Fraction
@@ -367,11 +368,23 @@ class TestRoundTrips:
         bundle.add_timeline(page)
         directory = tmp_path / "package"
         directory.mkdir()
-        # The page's source lies beside the folder, published at an address.
-        bundle.to_file(
-            directory / "boxes.tts.yaml",
-            published={tmp_path: "https://example.org/pages"},
+        # A page read from a file lying beside the folder is written as its
+        # file: URI, with one warning naming it; a page made in code names none.
+        (parse,) = page.registry.parses
+        named = (
+            []
+            if parse.source is None
+            else [
+                f"The parse source {parse.source!r} lies outside the package's "
+                f"root '{directory.resolve()}'"
+            ]
         )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            bundle.to_file(directory / "boxes.tts.yaml")
+        assert [
+            str(warning.message).split(" and is ")[0] for warning in caught
+        ] == named
         assert sorted(path.name for path in directory.iterdir()) == [
             "boxes.parquet",
             "boxes.tts.yaml",

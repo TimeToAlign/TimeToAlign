@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import shutil
+import warnings
 import zipfile
 from dataclasses import replace
 from fractions import Fraction
@@ -1002,6 +1003,39 @@ class TestWritersOfLoneManifests:
         ]
 
 
+def _warnings_of(write: Any) -> list[tuple[str, str]]:
+    """Each warning *write* (called with no argument) issues, as its
+    message and the file of the frame it names."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        write()
+    return [(str(warning.message), warning.filename) for warning in caught]
+
+
+def _local_warning(sources: list[str], root: Path) -> tuple[str, str]:
+    """The warning a write into the folder *root* issues, at this file, for
+    the parse *sources* it writes as their ``file:`` URIs (in order)."""
+    named = ", ".join(repr(source) for source in sources)
+    if len(sources) == 1:
+        found, written, where = (
+            f"The parse source {named} lies",
+            "is written as its file: URI, a path",
+            "it is",
+        )
+    else:
+        found, written, where = (
+            f"The parse sources {named} lie",
+            "are written as their file: URIs, paths",
+            "each is",
+        )
+    return (
+        f"{found} outside the package's root '{root}' and {written} on the "
+        f"machine writing. To publish the package, name where {where} published "
+        f"with published={{<the folder or archive holding it>: <its public URL>}}.",
+        __file__,
+    )
+
+
 #: The public addresses of ``_published_sources``' archive and folder.
 _ARCHIVE_URL = "https://zenodo.org/records/1/files/set.zip"
 _FOLDER_URL = "https://example.org/repo/raw/0123abc"
@@ -1031,16 +1065,21 @@ class TestParseSources:
     manifest lies", "A source outside the folder is written where it is
     published" and "A source is written from the package's root"."""
 
-    @pytest.mark.parametrize("where", ["beside", "member"])
+    @pytest.mark.parametrize("where", ["beside", "elsewhere", "member"])
     def test_a_source_is_written_where_the_manifest_lies(
         self, tmp_path: Path, where: str
     ) -> None:
         folder = (tmp_path / "lone").resolve()
+        (tmp_path / "elsewhere").mkdir()
         folder.mkdir()
         if where == "beside":
             source: Path | zipfile.Path = folder / "notes 1.csv"
             source.write_bytes(b"a\n1\n")
             written = "notes%201.csv"
+        elif where == "elsewhere":
+            source = (tmp_path / "elsewhere" / "notes.csv").resolve()
+            source.write_bytes(b"a\n1\n")
+            written = source.as_uri()
         else:
             with zipfile.ZipFile(folder / "archive.zip", "w") as archive:
                 archive.writestr("dir/notes.csv", b"a\n1\n")
@@ -1050,8 +1089,13 @@ class TestParseSources:
             written = "jar:archive.zip!/dir/notes.csv"
         score, parse = _sourced("score", source)
 
-        _bundle_of(score).to_file(folder / "a.yaml", events=True)
+        caught = _warnings_of(
+            lambda: _bundle_of(score).to_file(folder / "a.yaml", events=True)
+        )
 
+        assert caught == (
+            [_local_warning([parse.source], folder)] if where == "elsewhere" else []
+        )
         (row,) = pq.read_table(folder / "parses.parquet").to_pylist()
         assert (row["id"], row["source"]) == (parse.id, written)
         read = AlignmentBundle.from_file(folder / "a.yaml")
@@ -1142,47 +1186,72 @@ class TestParseSources:
         )
         assert package_problems(path) == []
 
-    def test_an_unmapped_source_outside_is_refused(self, tmp_path: Path) -> None:
-        _, _, (filed, file) = _published_sources(tmp_path)
+    def test_an_unmapped_source_outside_is_written_locally_with_a_warning(
+        self, tmp_path: Path
+    ) -> None:
+        _, (archived, member), (filed, file) = _published_sources(tmp_path)
         folder = (tmp_path / "lone").resolve()
         folder.mkdir()
-        refusal = (
-            f"The parse source {file.source!r} lies outside the package's root "
-            f"'{folder}': written, the package would name a path of the machine "
-            f"writing it. Name where the file is published with "
-            f"published={{<the folder or archive holding it>: <its public URL>}}; "
-            f"nothing is written."
+
+        caught = _warnings_of(
+            lambda: _bundle_of(archived, filed).to_file(folder / "a.yaml", events=True)
         )
 
-        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
-            _bundle_of(filed).to_file(folder / "a.yaml", events=True)
+        assert caught == [_local_warning(sorted([member.source, file.source]), folder)]
+        archive = (tmp_path / "data" / "set.zip").resolve().as_uri()
+        rows = pq.read_table(folder / "parses.parquet").to_pylist()
+        assert sorted((row["id"], row["source"]) for row in rows) == sorted(
+            [
+                (member.id, f"jar:{archive}!/dir/notes%201.csv"),
+                (file.id, Path(file.source).as_uri()),
+            ]
+        )
+        read = AlignmentBundle.from_file(folder / "a.yaml")
+        assert sorted(read.registry.parses, key=lambda parse: parse.id) == sorted(
+            [member, file], key=lambda parse: parse.id
+        )
 
-        assert list(folder.iterdir()) == []
-
-    def test_an_opened_package_refuses_an_unmapped_source(self, tmp_path: Path) -> None:
+    def test_a_package_writes_an_unmapped_source_locally_with_a_warning(
+        self, tmp_path: Path
+    ) -> None:
         _, _, (filed, file) = _published_sources(tmp_path)
+        local = Path(file.source).as_uri()
+        # A new package: staging writes nothing, to_file warns once.
+        staged_root = (tmp_path / "staged").resolve()
+        staged_root.mkdir()
+        staged = Package()
+        assert (
+            _warnings_of(
+                lambda: staged.write_bundle(_bundle_of(filed), "filed.tts.yaml")
+            )
+            == []
+        )
+        caught = _warnings_of(lambda: staged.to_file(staged_root / "package.yaml"))
+        assert caught == [_local_warning([file.source], staged_root)]
+        (row,) = pq.read_table(staged_root / "tables" / "parses.parquet").to_pylist()
+        assert (row["id"], row["source"]) == (file.id, local)
+        assert package_problems(staged_root / "package.yaml") == []
+        # An opened package: write_bundle writes and warns once.
         root = (tmp_path / "package").resolve()
         (root / "sources").mkdir(parents=True)
         (root / "sources" / "notes.csv").write_bytes(b"a\n3\n")
         score, _ = _sourced("score", root / "sources" / "notes.csv")
         package = Package()
         package.write_bundle(_bundle_of(score), "score.tts.yaml")
-        path = package.to_file(root / "package.yaml")
-        before = _files(root)
-        refusal = (
-            f"The parse source {file.source!r} lies outside the package's root "
-            f"'{root}': written, the package would name a path of the machine "
-            f"writing it. Name where the file is published with "
-            f"published={{<the folder or archive holding it>: <its public URL>}}; "
-            f"nothing is written."
+        assert _warnings_of(lambda: package.to_file(root / "package.yaml")) == []
+        opened = Package.from_file(root / "package.yaml")
+
+        caught = _warnings_of(
+            lambda: opened.write_bundle(_bundle_of(filed), "filed.tts.yaml")
         )
 
-        opened = Package.from_file(path)
-        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
-            opened.write_bundle(_bundle_of(filed), "filed.tts.yaml")
-
-        assert _files(root) == before
-        assert opened.manifests == ["score.tts.yaml"]
+        assert caught == [_local_warning([file.source], root)]
+        assert opened.manifests == ["score.tts.yaml", "filed.tts.yaml"]
+        rows = pq.read_table(root / "tables" / "parses.parquet").to_pylist()
+        assert {row["id"]: row["source"] for row in rows}[file.id] == local
+        read = Package.from_file(root / "package.yaml").bundle("filed.tts.yaml")
+        assert read.registry.parses == [file]
+        assert package_problems(root / "package.yaml") == []
 
     @pytest.mark.parametrize("address", ["raw/0123abc", "file:///srv/raw/0123abc"])
     def test_a_local_address_is_refused(self, tmp_path: Path, address: str) -> None:

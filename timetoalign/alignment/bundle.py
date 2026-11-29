@@ -3289,10 +3289,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         package with :meth:`Package.write_bundle
         <timetoalign.alignment.Package.write_bundle>`.
 
-        The Parse table names no path of the machine writing it: a source
-        that *published* maps is written as its public URL, any other lying
-        under the manifest's folder as its path from the folder, and one
-        lying elsewhere is refused.
+        In the Parse table, a source that *published* maps is written as its
+        public URL, any other lying under the manifest's folder as its path
+        from the folder, and one lying elsewhere as its ``file:`` URI, with
+        a warning: a ``file:`` URI names a path on the machine writing,
+        which a package published for others to read should not hold.
 
         Args:
             path: As :meth:`ManifestFileMixin.to_file
@@ -3313,13 +3314,18 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             ValueError: As :meth:`ManifestFileMixin.to_file
                 <timetoalign.timelines.manifest.ManifestFileMixin.to_file>`
                 and :meth:`_write_tables` refuse; if an address *published*
-                gives is no absolute URL (a path, or a ``file:`` URL); if a
-                parse's source lies outside the manifest's folder and
-                *published* maps neither it nor a folder holding it, naming
-                the source, before any file is written.
+                gives is no absolute URL (a path, or a ``file:`` URL),
+                before any file is written.
             NotImplementedError: As :meth:`_write_tables` refuses a table
                 resource naming a folder or a package's table, before any
                 file is written.
+
+        Warns:
+            UserWarning: Once per write, if a parse's source lies outside
+                the manifest's folder and *published* maps neither it nor a
+                folder holding it, naming each such source and the
+                argument: it is written as its ``file:`` URI, a path on the
+                machine writing, which a published package should not hold.
         """
         self._published = package._published_addresses(published)
         try:
@@ -3353,7 +3359,8 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         parse, timeline, exact start and ID); the Parse table,
         each source written as its public URL where :meth:`to_file`'s
         ``published`` maps it, else as its path from the manifest's folder
-        where the file lies under it (one lying elsewhere is refused); one
+        where the file lies under it, else as its ``file:`` URI (with a
+        warning); one
         pre-parsed table
         per kind whose events hold more than their IDs, each event's
         ``location`` naming it (a kind holding nothing but IDs, a Projection
@@ -3401,8 +3408,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 MatchClaim table, or as
                 :func:`~timetoalign.timelines.manifest.event_tables` refuses
                 an event ID held by two timelines, or if a new entry's id is
-                held in the manifest, or a parse's source lies outside the
-                manifest's folder unmapped, before any file is written.
+                held in the manifest, before any file is written.
         """
         return package._write_tables(
             self, path, events=events, published=self._published

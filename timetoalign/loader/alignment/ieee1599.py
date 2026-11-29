@@ -82,7 +82,8 @@ A notehead's ``<pitch>`` is stored as its spelled pitch, ``specific_pitch``
 as written (``F6 sharp``), and the verbatim ``octave`` is kept. A value the
 DTD does not define is refused, naming the element; a ``<pitch>`` without
 ``actual_accidental`` gets its name only, since the sounding alteration is
-not stated.
+not stated, and so does one whose ``octave`` is no integer (``CDATA`` in the
+DTD), its ``octave`` null.
 ``<undefined/>`` accidental placeholders are recorded as the string
 ``"undefined"``, never dropped and never inferred.  Media files are never
 opened: ``file_name`` and ``file_format`` are recorded verbatim even when the
@@ -151,6 +152,7 @@ from timetoalign.core.fields import SemanticField
 from timetoalign.core.ids import CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
+from timetoalign.loader._rows import stated_keys
 from timetoalign.loader._sources import Source
 from timetoalign.loader._xml import element_locator, element_steps
 from timetoalign.loader.base import LOCATOR, PARSE_ID, LoadSourceResult
@@ -294,8 +296,10 @@ def _spelled_pitch_fields(
     accidental adds its deviation as ``cents`` (±50). The verbatim
     ``octave`` is kept. Where the document states no ``actual_accidental``
     the sounding alteration is not stated, so no ``specific_pitch`` is
-    derived; a ``step`` of ``none`` states no pitch at all, so neither a
-    name nor a ``specific_pitch`` is given.
+    derived; the same holds for an ``octave`` that is no integer (the DTD
+    declares it ``CDATA``, so ``"?"`` is valid), whose ``octave`` cell is
+    null. A ``step`` of ``none`` states no pitch at all, so neither a name
+    nor a ``specific_pitch`` is given.
 
     Args:
         pitch: The ``<pitch>`` element.
@@ -307,8 +311,7 @@ def _spelled_pitch_fields(
 
     Raises:
         ValueError: If the element states a ``step`` or an
-            ``actual_accidental`` the DTD does not allow, or an ``octave``
-            that is no integer where a pitch is derived from it.
+            ``actual_accidental`` the DTD does not allow.
     """
     step = pitch.get("step")
     octave_text = pitch.get("octave")
@@ -339,10 +342,7 @@ def _spelled_pitch_fields(
             f"({', '.join(_ACTUAL_ACCIDENTALS)})."
         )
     if octave is None:
-        raise ValueError(
-            f"The <pitch> element {_element_path(place)} states octave "
-            f"{octave_text!r}, which is no integer."
-        )
+        return fields
     accidentals, cents = _ACTUAL_ACCIDENTALS[accidental]
     fields["specific_pitch"] = spelled_pitch(step, accidentals, octave)
     fields["cents"] = cents
@@ -390,9 +390,7 @@ def _prune_columns(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Returns:
         The same rows, restricted to the keys that carry at least one value.
     """
-    if not rows:
-        return rows
-    kept = [key for key in rows[0] if any(row[key] is not None for row in rows)]
+    kept = stated_keys(rows)
     return [{key: row[key] for key in kept} for row in rows]
 
 

@@ -607,6 +607,52 @@ class TestSpelledPitch:
         assert notes.get_field(SpecificPitch)[0] == SpecificPitch(fifths=6, octave=6)
         assert notes.get_field(Note)[0].pitch == SpecificPitch(fifths=6, octave=6)
 
+    def test_actual_accidental_is_what_the_page_prints(
+        self, ieee1599_loader, ieee1599_path
+    ) -> None:
+        root = ElementTree.parse(ieee1599_path("bach")).getroot()
+        key = root.find("./logic/los/staff_list/staff/key_signature/flat_num")
+        assert key is not None and key.get("number") == "1"
+
+        def printed(event_ref: str) -> list[str]:
+            (chord,) = root.findall(f"./logic/los//chord[@event_ref='{event_ref}']")
+            return [
+                accidental.tag
+                for accidental in chord.findall("./notehead/printed_accidentals/*")
+            ]
+
+        flat, natural = "part_1_voice0_measure11_ev0", "part_1_voice0_measure7_ev2"
+        assert printed(flat) == []
+        assert printed(natural) == ["natural"]
+
+        notes = _notes(ieee1599_loader("bach"))
+        assert [
+            (row["name"], row["specific_pitch"])
+            for event_ref in (flat, natural)
+            for row in _rows(notes, event_ref=event_ref)
+        ] == [
+            ("B5 flat", {"fifths": -2, "octave": 5}),
+            ("B5 natural", {"fifths": 5, "octave": 5}),
+        ]
+
+    def test_an_octave_that_is_no_integer_is_valid(self) -> None:
+        loader = Ieee1599Loader().load_string(
+            _chords_document(
+                '<pitch step="C" octave="4" actual_accidental="natural"/>',
+                '<pitch step="B" octave="?" actual_accidental="flat"/>',
+                '<pitch step="D" octave="4" actual_accidental="sharp"/>',
+            )
+        )
+
+        assert [
+            (row["name"], row["specific_pitch"], row["octave"])
+            for row in _notes(loader).to_pylist()
+        ] == [
+            ("C4 natural", {"fifths": 0, "octave": 4}, 4),
+            ("B? flat", None, None),
+            ("D4 sharp", {"fifths": 9, "octave": 4}, 4),
+        ]
+
     def test_every_value_the_dtd_allows(self) -> None:
         loader = Ieee1599Loader().load_string(
             _chords_document(
@@ -657,11 +703,6 @@ class TestSpelledPitch:
                 '<pitch step="H" octave="4" actual_accidental="natural"/>',
                 f"The <pitch> element {FIRST_PITCH} states step 'H', which IEEE "
                 "1599 does not define (A to G, or none).",
-            ),
-            (
-                '<pitch step="C" octave="x" actual_accidental="natural"/>',
-                f"The <pitch> element {FIRST_PITCH} states octave 'x', which is no "
-                "integer.",
             ),
         ],
     )

@@ -11,6 +11,7 @@ from timetoalign.core import IntervalPolicy, NumberType, TimeUnit
 from timetoalign.core.events import EnharmonicPitchField, SpecificPitchField
 from timetoalign.core.fields import SemanticField
 from timetoalign.core.ids import IdMinter
+from timetoalign.loader._rows import stated_keys
 from timetoalign.loader.score.stores.base import ScoreEventData
 from timetoalign.storage.events import EventData
 from timetoalign.storage.schema import make_rational_field
@@ -115,11 +116,10 @@ class NoteEventData(ScoreEventData):
         table = super()._rows_table(
             rows, unit, number_type, interval_policy=interval_policy
         )
-        cents = [row.get(CENTS) for row in rows] if rows else []
-        if any(value is not None for value in cents):
+        if stated_keys(rows, (CENTS,)):
             table = table.append_column(
                 pa.field(CENTS, pa.float64(), nullable=True),
-                pa.array(cents, type=pa.float64()),
+                pa.array([row.get(CENTS) for row in rows], type=pa.float64()),
             )
         return table
 

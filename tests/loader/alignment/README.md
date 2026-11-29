@@ -417,6 +417,16 @@ from the loader:
 * **Read back.** The gymnopédie LOS timeline's `get_field(SpecificPitch)` gives
   `SpecificPitch(fifths=6, octave=6)` for its first note, and `get_field(Note)` reads that
   note's pitch as the same `SpecificPitch`: the pitch reaches the event type.
+* **`actual_accidental` is the sounding alteration, checked against the printed page.** The
+  bach specimen's first staff carries one flat in its key signature (`<flat_num
+  number="1"/>`). The B of the chord with `event_ref="part_1_voice0_measure11_ev0"` states
+  `actual_accidental="flat"` and has no `<printed_accidentals>`: under the key signature it
+  sounds B♭, so its row reads `name` `B5 flat` and `specific_pitch` `{fifths: -2, octave: 5}`.
+  The B of `part_1_voice0_measure7_ev2` states `actual_accidental="natural"` with a printed
+  `<natural/>`, which cancels the key signature: B♮, `name` `B5 natural`, `specific_pitch`
+  `{fifths: 5, octave: 5}`. The test reads the key signature and both noteheads'
+  `<printed_accidentals>` from the file with ElementTree, so the expected pitches rest on
+  what the score prints, not on the attribute the loader reads.
 * **Every value the DTD allows.** The IEEE 1599 DTD's `%accidental;` entity lists `none`,
   `double_flat`, `flat_and_a_half`, `flat`, `demiflat`, `natural`, `demisharp`, `sharp`,
   `sharp_and_a_half`, `double_sharp`; each is an accidental count and, for the half and
@@ -429,9 +439,15 @@ from the loader:
   alteration is not stated, and none is assumed. `step="none"` states no pitch: no name and
   no `specific_pitch`, the `octave` kept. A notehead without `<pitch>` has neither. The
   `cents` of the first note reads back on its `Note` (`get_field(Note)[0].cents == 50.0`).
+* **An octave that is no integer is valid.** The DTD declares `octave CDATA #REQUIRED`, so
+  `octave="?"` or `octave="4.0"` is a valid document. Such a note is read like one without
+  `actual_accidental`: a document written in the test holds `<pitch step="B" octave="?"
+  actual_accidental="flat"/>` between `C4 natural` and `D4 sharp`; it loads, the B's row
+  reads `name` `B? flat` (the spelling as written), `specific_pitch` null and `octave` null,
+  and the other two read `C4 natural` `{0, 4}` 4 and `D4 sharp` `{9, 4}` 4 as without it.
 * **A value the DTD does not define is refused**, the message naming the value and the
-  element's place: `actual_accidental="triple_sharp"`, `step="H"` and, where an accidental
-  is stated, `octave="x"` each raise `ValueError` with the exact text (for the first: `The
+  element's place: `actual_accidental="triple_sharp"` and `step="H"` each raise
+  `ValueError` with the exact text (for the first: `The
   <pitch> element /ieee1599[1]/logic[1]/los[1]/part[1]/measure[1]/voice[1]/chord[1]/
   notehead[1]/pitch[1] states actual_accidental 'triple_sharp', which IEEE 1599 does not
   define (none, natural, sharp, flat, double_sharp, double_flat, demisharp, demiflat,

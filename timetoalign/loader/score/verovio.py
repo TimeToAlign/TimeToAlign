@@ -20,6 +20,7 @@ from timetoalign.core.enums import ExtrapolationPolicy, FlowManifestation
 from timetoalign.core.events import spelled_pitch, spelled_pitch_name
 from timetoalign.core.ids import CMAP_PREFIX
 from timetoalign.core.time import build_number_struct_array, rational_to_struct
+from timetoalign.loader._rows import stated_keys
 from timetoalign.loader._sources import (
     Source,
     describe_source,
@@ -756,7 +757,7 @@ class VerovioLoader(ScoreLoader):
         ]
         note_rows.sort(key=lambda row: row["start"])
         # A note's cents are a column only where a note states a deviation.
-        if all(row.get(CENTS) is None for row in note_rows):
+        if not stated_keys(note_rows, (CENTS,)):
             for row in note_rows:
                 row.pop(CENTS, None)
         tempo_rows = [

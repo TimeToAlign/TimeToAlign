@@ -11,7 +11,7 @@ loaded by `Ms3Loader` is authoritative whenever loaders are compared.
 | `test_score_parsing_matrix.py` | CSV modes, folded counts, loader/format combinations, exact flow-control profiles, each loader's played default flow against the target, cross-loader counts, and pinned parser differences. |
 | `test_flow_gold.py` | The gold flows played from the ms3 measures tables (see "Gold flows"), and the signs a loader writes as flow control (see "Signs written as flow control"). |
 | `test_loaders.py` | MS3 coordinate and duration semantics, pitch schema, Partitura measure/MIDI regressions, shared `mc_onset`, anacrusis offsets, ticks only at a named resolution (see "Ticks only at a stated resolution" below), and parquet round trips. |
-| `test_cross_validation.py` | Exact Chopin note-count, MIDI-pitch and pitch-name agreement across MS3, Partitura, and Music21; measure onsets only where the source states them (see "Cross-loader parity" below). |
+| `test_cross_validation.py` | Exact Chopin note-count, MIDI-pitch and pitch-name agreement across MS3, Partitura, and Music21; measure onsets only where the source states them (see "Cross-loader parity" below); the type each loader gives its notes (see "The type of a note" below). |
 | `test_measuremap_loader.py` | MeasureMap expansion, validation, schema, and comparison with MS3. |
 | `test_flow_csv_validation.py` | Right-open ranges, exact atomic boundaries, and live Partitura boundaries. |
 | `test_partitura_exactness.py` | Exact Partitura coordinate pairs, instant nulls, flattened timelines, and agreement with Partitura's float map. |
@@ -199,6 +199,43 @@ write is a defect of one of them.
   signature) and 5 text annotations, so 547 = 498 + 22 + 22 + 5 and 536 = 498 + 22 + 11 + 5.
   The per-facet counts asserted beside them (`notes` 498, `controls` 22 or 11, `annotations`
   5) are the same stores' rows.
+
+## The type of a note
+
+`Note` is abstract: no score loader writes `event_type` `"Note"`. Each names the type of what its
+source states. A score spells its notes and writes them on a staff, in a voice, so the notes of
+`Ms3Loader`, `PartituraLoader`, `Music21Loader`, `VerovioLoader` and `AudiverisLoader` are
+`ScoreNote`s; a rest keeps its own type, `Rest`. A MIDI file states its notes by their MIDI pitch
+alone; Partitura and music21 read it as a score and spell its notes themselves, but that spelling
+is their estimate, not the file's, so the notes of a `.mid` or `.midi` source are `MidiNote`s
+whichever of the two reads it. The type is decided by the source, never by the loader class.
+
+What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
+
+- **Every row of a notes store has a concrete type, counted exactly.** The tally of the
+  `event_type` column of each store is the whole statement, so a row typed `"Note"`, or a rest
+  written as a note, changes it. Chopin Op. 10 No. 3 (`vienna_1x22`): the ms3 notes TSV, the
+  MusicXML through Partitura and through Music21 each give `{"ScoreNote": 498}` (none of the three
+  writes a rest row here). `AudiverisLoader` on the Sérénade op. 29 book
+  (`ensure_data("audiveris")`) gives `{"ScoreNote": 1193}`. A MIDI file the test writes (one
+  track, C4, E4, G4, a quarter each, saved as `triad.midi`) gives `{"MidiNote": 3}` through both
+  `PartituraLoader` and `Music21Loader`, the MIDI pitches 60, 64, 67 in order; and
+  `beethoven_op18.mid` (`ensure_data("midi")`, slow) gives `{"MidiNote": 4186}` through
+  `PartituraLoader`. Music21 is not run on that file: its MIDI reader gives positions as doubles
+  whose exact ratios do not fit the fraction struct, so the load is refused before any note is
+  typed. `VerovioLoader`'s tally stands in
+  `test_verovio_loader.py`: the Eroica variation's events are exactly `{"ScoreNote": 297, "Rest":
+  36, "tempo indication": 2}`.
+- **`Note` still reaches them through the hierarchy.** `filter(event_type="Note")` on each store
+  keeps exactly the rows counted under `ScoreNote` (or `MidiNote`), and no `Rest`, so code that
+  asks for notes in general is not broken by the concrete types.
+- **Minted ids carry the type.** A note a source states no id for is minted under the prefix of
+  its type: `test_loader_ids.py::test_ms3_notes_are_the_minters_first_ids` expects every id of
+  WoO71's ms3 notes to be a `scorenote` id of `IdMinter(0)`, in order.
+
+The tests that select notes from a raw table (`event_type == "ScoreNote"`, here, in
+`test_verovio_loader.py`, `test_audiveris.py` and `tests/core/test_real_data_score.py`) name the
+concrete type, since a table compared by its column has no hierarchy.
 
 ## Loader-specific assertions
 

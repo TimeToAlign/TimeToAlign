@@ -544,7 +544,7 @@ class VerovioLoader(ScoreLoader):
       with the standard library's XML parser.
     * **MIDI pitch** comes from ``getMIDIValuesForElement``.
 
-    Events: one interval event per note (``event_type`` ``"Note"``) and per
+    Events: one interval event per note (``event_type`` ``"ScoreNote"``) and per
     rest (``"Rest"``) from onset to offset, and one instant event per
     ``<tempo>`` and pass (``"tempo indication"``, its ``text`` verbatim).
     ``mc``, ``mn`` name the printed measure; ``mc_onset`` is the position in

@@ -87,6 +87,7 @@ from timetoalign.loader.format.audiveris import (
 from timetoalign.storage.schema import make_rational_field
 
 from .base import ScoreLoader
+from .events import ScoreEventType
 from .store import ScoreStore
 from .stores import AnnotationEventData, ControlEventData, MeasureData, NoteEventData
 
@@ -689,7 +690,7 @@ class AudiverisLoader(ScoreLoader):
                         {
                             "name": str(pitch),
                             "temporal_type": "instant",
-                            "event_type": "Note",
+                            "event_type": ScoreEventType.NOTE,
                             "onset": offset * 4,
                             "specific_pitch": {
                                 "step": pitch.step,

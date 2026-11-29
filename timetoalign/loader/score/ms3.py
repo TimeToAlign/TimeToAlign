@@ -31,6 +31,7 @@ from timetoalign.loader._sources import (
 from timetoalign.loader.base import row_locators
 
 from .base import ScoreLoader
+from .events import ScoreEventType
 from .store import ScoreStore
 from .stores import (
     AnnotationEventData,
@@ -698,7 +699,9 @@ class Ms3Loader(ScoreLoader):
                     "temporal_type": (
                         "interval" if (dur_qb is not None and dur_qb > 0) else "instant"
                     ),
-                    "event_type": "Note" if midi is not None else "Rest",
+                    "event_type": (
+                        ScoreEventType.NOTE if midi is not None else ScoreEventType.REST
+                    ),
                     # Temporal - core coordinates use coordinate_to_struct
                     # (value/numerator/denominator format for EventData)
                     "quarterbeats": (

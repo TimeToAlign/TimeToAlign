@@ -479,7 +479,7 @@ def _fixture_ids(path: Path, tag: str) -> set[str]:
 
 
 def _generated_id(events: dict[str, dict], mei: dict[str, Path]) -> str:
-    notes = {i for i, row in events.items() if row["event_type"] == "Note"}
+    notes = {i for i, row in events.items() if row["event_type"] == "ScoreNote"}
     (generated,) = notes - _fixture_ids(mei["basic"], "note")
     return generated
 
@@ -500,7 +500,7 @@ class TestTimeline:
 
     def test_event_types(self, events: dict[str, dict]) -> None:
         assert Counter(row["event_type"] for row in events.values()) == {
-            "Note": 10,
+            "ScoreNote": 10,
             "Rest": 2,
             "tempo indication": 1,
         }
@@ -629,7 +629,7 @@ class TestIdsAndOnsets:
     def test_note_ids_verbatim(
         self, events: dict[str, dict], mei: dict[str, Path]
     ) -> None:
-        notes = {i for i, row in events.items() if row["event_type"] == "Note"}
+        notes = {i for i, row in events.items() if row["event_type"] == "ScoreNote"}
         assert notes == _fixture_ids(mei["basic"], "note") | {
             _generated_id(events, mei)
         }
@@ -685,7 +685,9 @@ class TestIdsAndOnsets:
 class TestTies:
     def test_tie_marks(self, events: dict[str, dict]) -> None:
         marks = {
-            i: row["tie"] for i, row in events.items() if row["event_type"] == "Note"
+            i: row["tie"]
+            for i, row in events.items()
+            if row["event_type"] == "ScoreNote"
         }
         assert {i: mark for i, mark in marks.items() if mark} == {
             "t1": "i",
@@ -776,7 +778,7 @@ class TestStaffAndPitch:
         assert (sharp["name"], sharp["midi"]) == ("F♯3", 54)
 
     def test_midi_matches_spelling(self, events: dict[str, dict]) -> None:
-        notes = [row for row in events.values() if row["event_type"] == "Note"]
+        notes = [row for row in events.values() if row["event_type"] == "ScoreNote"]
         for row in notes:
             pitch = row["specific_pitch"]
             spelled = 12 * (pitch["octave"] + 1) + _STEP_SEMITONES[pitch["step"]]
@@ -885,7 +887,7 @@ class TestMeasureSpaces:
     ) -> None:
         at, onsets, _ = _SPACE_CASES[name]
         rows = VerovioLoader.from_file(mei[name]).create_timeline().get_events()
-        assert {row["event_type"] for row in rows} == {"Note"}
+        assert {row["event_type"] for row in rows} == {"ScoreNote"}
         assert {row["id"]: _q(row["start"]) for row in rows} == dict(
             zip(("x1", "x2", "y1", "z1", "w1", "w2"), map(Fraction, onsets))
         )
@@ -951,7 +953,7 @@ class TestMeasureSpaceRepeated:
             "m1n-rend2": Fraction(4),
             "m3n": Fraction(8),
         }
-        assert {row["event_type"] for row in timeline.get_events()} == {"Note"}
+        assert {row["event_type"] for row in timeline.get_events()} == {"ScoreNote"}
         assert repeat.store.metadata["omitted_measures"] == []
 
     def test_printed_table(self, repeat: VerovioLoader) -> None:
@@ -1333,7 +1335,7 @@ class TestMovements:
         assert len(list(root.get_events(include_children=False))) == 0
         assert Counter(
             row["event_type"] for row in inner.get_events(include_children=False)
-        ) == {"Note": 297, "Rest": 36, "tempo indication": 2}
+        ) == {"ScoreNote": 297, "Rest": 36, "tempo indication": 2}
         assert len(root.measure_map.measures) == 33
 
 
@@ -1581,14 +1583,14 @@ def test_music21_parity() -> None:
         for row in VerovioLoader.from_file(path)
         .create_timeline()
         .get_events(include_children=True)
-        if row["event_type"] == "Note"
+        if row["event_type"] == "ScoreNote"
     ]
     reference = [
         row
         for row in Music21Loader.from_file(path)
         .create_timeline()
         .get_events(include_children=True)
-        if row["event_type"] == "Note"
+        if row["event_type"] == "ScoreNote"
     ]
     assert sum(1 for row in rows if row["grace"]) == 4
     assert sum(1 for row in reference if row["end"] is None) == 4

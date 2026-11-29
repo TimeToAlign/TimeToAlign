@@ -58,7 +58,7 @@ def extract_notes_df(store: ScoreStore, loader_name: str) -> pd.DataFrame:
     df = store.notes.to_dataframe()
 
     # Filter to Notes only (exclude Rests for fair comparison)
-    df = df[df["event_type"] == "Note"].reset_index(drop=True)
+    df = df[df["event_type"] == "ScoreNote"].reset_index(drop=True)
 
     # Flatten rational structs to floats for comparison
     for col in ["quarterbeats", "duration_qb", "mc_onset", "mn_onset"]:
@@ -209,7 +209,7 @@ class TestPitchNameParity:
 
         def distinct_pairs(store: ScoreStore) -> set:
             df = store.notes.to_dataframe()
-            df = df[df["event_type"] == "Note"]
+            df = df[df["event_type"] == "ScoreNote"]
             return set(zip(df["midi"], df["name"]))
 
         verovio = distinct_pairs(
@@ -222,6 +222,64 @@ class TestPitchNameParity:
         assert (len(verovio), len(ms3)) == (64, 65)
         assert verovio <= ms3
         assert ms3 - verovio == {(42, "F♯2")}
+
+
+def _types(store: ScoreStore) -> Counter:
+    """The tally of the event types of *store*'s notes."""
+    return Counter(store.notes.table.column("event_type").to_pylist())
+
+
+def _kept_as_notes(store: ScoreStore) -> Counter:
+    """The tally of the rows ``filter(event_type="Note")`` keeps."""
+    kept = store.notes.filter(event_type="Note").table
+    return Counter(kept.column("event_type").to_pylist())
+
+
+class TestNoteTypes:
+    """Every note names the type its source states (README "The type of a note")."""
+
+    @pytest.mark.parametrize(
+        ("loader_class", "source"),
+        [
+            (Ms3Loader, CHOPIN_TSV),
+            (PartituraLoader, CHOPIN_XML),
+            (Music21Loader, CHOPIN_XML),
+        ],
+    )
+    def test_a_score_states_score_notes(self, loader_class, source):
+        store = loader_class().load(source).store
+        assert _types(store) == {"ScoreNote": 498}
+        assert _kept_as_notes(store) == {"ScoreNote": 498}
+
+    def test_an_omr_book_states_score_notes(self):
+        from timetoalign.loader.score import AudiverisLoader
+
+        store = AudiverisLoader.from_file(
+            ensure_data("audiveris") / "IMSLP226462.omr"
+        ).store
+        assert _types(store) == {"ScoreNote": 1193}
+        assert _kept_as_notes(store) == {"ScoreNote": 1193}
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_a_midi_file_states_midi_notes(self, loader_class, tmp_path):
+        mido = pytest.importorskip("mido")
+        track = mido.MidiTrack()
+        for pitch in (60, 64, 67):
+            track.append(mido.Message("note_on", note=pitch, velocity=64, time=0))
+            track.append(mido.Message("note_off", note=pitch, velocity=0, time=480))
+        source = tmp_path / "triad.midi"
+        mido.MidiFile(ticks_per_beat=480, tracks=[track]).save(source)
+        store = loader_class().load(source).store
+        assert _types(store) == {"MidiNote": 3}
+        assert _kept_as_notes(store) == {"MidiNote": 3}
+        assert store.notes.table.column("midi").to_pylist() == [60, 64, 67]
+
+    @pytest.mark.slow
+    def test_a_midi_score_states_midi_notes(self):
+        source = ensure_data("midi") / "score" / "beethoven_op18.mid"
+        store = PartituraLoader().load(source).store
+        assert _types(store) == {"MidiNote": 4186}
+        assert _kept_as_notes(store) == {"MidiNote": 4186}
 
 
 class TestMeasureOnsets:

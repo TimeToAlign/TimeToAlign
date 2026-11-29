@@ -105,7 +105,7 @@ def test_every_load_call_seeds_a_new_minter(tmp_path: Path, csv: Path) -> None:
 def test_ms3_notes_are_the_minters_first_ids() -> None:
     loader = Ms3Loader.from_file(WOO71_NOTES, seed=0)
     ids = _ids(loader)
-    assert ids == minted(0, *["note"] * len(ids))
+    assert ids == minted(0, *["scorenote"] * len(ids))
 
 
 def test_the_seed_is_the_bytes_not_the_path(csv: Path, tmp_path: Path) -> None:

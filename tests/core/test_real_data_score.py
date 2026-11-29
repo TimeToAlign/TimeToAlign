@@ -61,7 +61,7 @@ class TestChopinEnharmonicPitchFieldFromTSV:
     def test_note_count_exact(self, chopin_store) -> None:
         notes = chopin_store.notes
         df = notes.to_dataframe()
-        note_rows = df[df["event_type"] == "Note"]
+        note_rows = df[df["event_type"] == "ScoreNote"]
         assert len(note_rows) == 498, f"Expected 498 notes, got {len(note_rows)}"
 
     def test_first_note_midi_number(self, chopin_store) -> None:
@@ -70,7 +70,7 @@ class TestChopinEnharmonicPitchFieldFromTSV:
         # Represent-once: no redundant midi_pitch struct column.
         assert "midi_pitch" not in notes.table.column_names
         df = notes.to_dataframe()
-        note_rows = df[df["event_type"] == "Note"].reset_index(drop=True)
+        note_rows = df[df["event_type"] == "ScoreNote"].reset_index(drop=True)
         first_midi = note_rows.iloc[0]["midi"]
         assert int(first_midi) == 59, f"Expected midi=59 (B3), got {first_midi}"
 
@@ -275,11 +275,11 @@ class TestCrossLoaderPitchConsistency:
 
         tsv_loader = Ms3Loader().load(CHOPIN_NOTES_TSV)
         tsv_df = tsv_loader.store.notes.to_dataframe()
-        tsv_notes = tsv_df[tsv_df["event_type"] == "Note"].reset_index(drop=True)
+        tsv_notes = tsv_df[tsv_df["event_type"] == "ScoreNote"].reset_index(drop=True)
 
         m21_loader = Music21Loader().load(CHOPIN_XML)
         m21_df = m21_loader.store.notes.to_dataframe()
-        m21_notes = m21_df[m21_df["event_type"] == "Note"].reset_index(drop=True)
+        m21_notes = m21_df[m21_df["event_type"] == "ScoreNote"].reset_index(drop=True)
 
         assert len(tsv_notes) == 498
         assert len(m21_notes) == 498

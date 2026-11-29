@@ -24,6 +24,7 @@ from timetoalign.loader._sources import (
 from timetoalign.loader.base import LOCATOR, locate
 
 from .base import ScoreLoader, _label_number
+from .events import ScoreEventType
 from .store import ScoreStore
 from .stores import (
     AnnotationEventData,
@@ -50,6 +51,10 @@ class Music21Loader(ScoreLoader):
     its own, states the same measures): its label as the source writes it
     (``mn``; ``mn_int`` where the label is an integer), the time signature
     in force (``timesig``), its position and its length.
+
+    A note is a ``ScoreNote``. The notes of a MIDI file (``.mid``,
+    ``.midi``) are ``MidiNote`` s: the file states their MIDI pitches, and
+    the spelling music21 gives them is its own estimate.
 
     All TTA timelines start at coordinate 0.  When music21 reports negative
     quarter-beat offsets (anacrusis notes preceding the first full measure),
@@ -120,6 +125,8 @@ class Music21Loader(ScoreLoader):
         # 2. Volta (ending) detection: <ending> elements containing volta measures
         #    are not translated to RepeatBracket spanners by music21.
         is_mei = source.suffix.lower() == ".mei"
+        # A MIDI file states MIDI pitches; music21's spelling is its estimate.
+        note_type = ScoreEventType.note_for(source.suffix)
         mei_measure_info: dict[int, dict[str, Any]] = (
             self._parse_mei_measure_info(source) if is_mei else {}
         )  # mc -> {number, volta, start_repeat, end_repeat}
@@ -299,7 +306,14 @@ class Music21Loader(ScoreLoader):
                     elif isinstance(obj, m21.note.Note):
                         note_rows.append(
                             self._make_note_row(
-                                obj, qb, dur_qb, mc, mn, mc_onset, part_id
+                                obj,
+                                qb,
+                                dur_qb,
+                                mc,
+                                mn,
+                                mc_onset,
+                                part_id,
+                                note_type=note_type,
                             )
                         )
                         note_rows[-1][LOCATOR] = locate(place, _stated_id(obj))
@@ -315,6 +329,7 @@ class Music21Loader(ScoreLoader):
                                     mc_onset,
                                     part_id,
                                     chord_id=str(id(obj)),
+                                    note_type=note_type,
                                 )
                             )
                             note_rows[-1][LOCATOR] = locate(
@@ -457,8 +472,10 @@ class Music21Loader(ScoreLoader):
         part_id: str,
         is_rest: bool = False,
         chord_id: str | None = None,
+        *,
+        note_type: str,
     ) -> dict[str, Any]:
-        """Create note row dict."""
+        """Create note row dict, typed *note_type* unless *is_rest*."""
         midi = None
         specific_pitch = None
         octave = None
@@ -497,10 +514,10 @@ class Music21Loader(ScoreLoader):
             note_name = f"MIDI {midi}"
 
         return {
-            # ID auto-generated from event_type (Note or Rest)
+            # ID auto-generated from event_type (the note type or Rest)
             "name": note_name,
             "temporal_type": "interval" if dur_qb > 0 else "instant",
-            "event_type": "Rest" if is_rest else "Note",
+            "event_type": ScoreEventType.REST if is_rest else note_type,
             "quarterbeats": rational_to_struct(qb),
             "duration_qb": rational_to_struct(dur_qb),
             "mc": mc,

@@ -296,7 +296,7 @@ class TestExportOracle:
         for row in notes:
             ours[row["mc"]][(_number(row["mc_onset"]), row["midi"])] += 1
         for row in exported:
-            if row["event_type"] == "Note":
+            if row["event_type"] == "ScoreNote":
                 theirs[row["mc"]][(_number(row["mc_onset"]), row["midi"])] += 1
         assert sorted(theirs) == list(range(1, 112))
         assert sum(sum(counts.values()) for counts in theirs.values()) == 1193

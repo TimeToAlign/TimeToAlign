@@ -19,6 +19,7 @@ from timetoalign.loader._sources import Source, on_disk, source_record
 from timetoalign.loader.base import LOCATOR, locate
 
 from .base import ScoreLoader, _coordinate_struct, _label_number
+from .events import ScoreEventType
 from .store import ScoreStore
 from .stores import (
     AnnotationEventData,
@@ -81,6 +82,10 @@ class PartituraLoader(ScoreLoader):
 
     Supports MusicXML (fully typed) and MIDI (quantized).
     Returns ScoreStore with category-specific data.
+
+    A note is a ``ScoreNote``, a rest a ``Rest``. The notes of a MIDI file
+    (``.mid``, ``.midi``) are ``MidiNote`` s: the file states their MIDI
+    pitches, and the spelling Partitura gives them is its own estimate.
 
     A note keeps the ID its file states (MusicXML ``id``, MEI ``xml:id``, a
     match file's score-note ID); a note without one, and every note of a
@@ -163,6 +168,8 @@ class PartituraLoader(ScoreLoader):
             # leaves the other notes without one.
             score = pt.load_score(str(path), force_note_ids=False)
         stated_ids = source.suffix.lower() in _STATED_NOTE_ID_SUFFIXES
+        # A MIDI file states MIDI pitches; Partitura's spelling is its estimate.
+        note_type = ScoreEventType.note_for(source.suffix)
 
         # Flatten parts
         parts = []
@@ -670,7 +677,7 @@ class PartituraLoader(ScoreLoader):
                         "id": stated,
                         "name": note_name,
                         "temporal_type": "interval" if dur_qb > 0 else "instant",
-                        "event_type": "Rest" if is_rest else "Note",
+                        "event_type": ScoreEventType.REST if is_rest else note_type,
                         "quarterbeats": _coordinate_struct(qb_start),
                         "duration_qb": _coordinate_struct(dur_qb),
                         "mc": mc,

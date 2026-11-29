@@ -1419,7 +1419,7 @@ class TestAddMatchClaims:
         with pytest.raises(
             ValueError,
             match=(
-                rf"Row 1 start_anchor\.coordinate_b is in {stated} \(fraction\), but "
+                rf"Row 1 nodes\[1\]\.start is in {stated} \(fraction\), but "
                 r"timeline 'audio' counts in seconds \(float\)"
             ),
         ):
@@ -1451,7 +1451,7 @@ class TestCreateMatchClaims:
         audio_tl.add_events([{"id": "o1", "event_type": "Note", "instant": 5.0}])
 
         def named(claims: list[MatchClaim]) -> list[tuple]:
-            return [(c.id, c.event_a_id, c.event_b_id) for c in claims]
+            return [(c.id, c.nodes[0].event_id, c.nodes[1].event_id) for c in claims]
 
         first = bundle.create_match_claims(self._pairs(score_tl.id, audio_tl.id))
         counts = (len(audio_tl.events), len(score_tl.events))
@@ -1524,7 +1524,7 @@ class TestCreateMatchClaims:
                 maps.id,
             ),
             (
-                claim.event_b_id,
+                claim.nodes[1].event_id,
                 [{"name": "row", "value": "3"}, {"name": "key", "value": "o1"}],
                 maps.id,
             ),
@@ -1533,7 +1533,7 @@ class TestCreateMatchClaims:
         (again,) = bundle.create_match_claims(
             located([{"name": "row", "value": "4"}, {"name": "key", "value": "o1"}])
         )
-        assert again.event_b_id == claim.event_b_id
+        assert again.nodes[1].event_id == claim.nodes[1].event_id
         assert registry() == [
             (
                 "s1",
@@ -1541,7 +1541,7 @@ class TestCreateMatchClaims:
                 maps.id,
             ),
             (
-                claim.event_b_id,
+                claim.nodes[1].event_id,
                 [{"name": "row", "value": "3"}, {"name": "key", "value": "o1"}],
                 maps.id,
             ),
@@ -1605,8 +1605,8 @@ class TestCreateMatchClaims:
     def test_an_event_of_a_descendant_is_found(self) -> None:
         bundle, *_ = self._nested()
         (claim,) = bundle.create_match_claims([("n3", "score", "o1", "audio")])
-        assert (claim.event_a_id, claim.event_b_id) == ("n3", "o1")
-        assert claim.start_anchor.coordinate_a == Coordinate(6, TimeUnit.quarters)
+        assert (claim.nodes[0].event_id, claim.nodes[1].event_id) == ("n3", "o1")
+        assert claim.anchors()[0].coordinate_a == Coordinate(6, TimeUnit.quarters)
 
     def test_two_descendants_never_hold_one_id(self) -> None:
         """Event IDs are unique among a root and its descendants: an ID names one event."""
@@ -1622,9 +1622,12 @@ class TestCreateMatchClaims:
         on_score, on_c = bundle.create_match_claims(
             [("n1", "score", "o1", "audio"), ("n1", "c", "o1", "audio")]
         )
-        assert on_score.start_anchor.coordinate_a == Coordinate(1, TimeUnit.quarters)
-        assert on_c.start_anchor.coordinate_a == Coordinate(1, TimeUnit.quarters)
-        assert (on_score.timeline_a_id, on_c.timeline_a_id) == ("score", "c")
+        assert on_score.anchors()[0].coordinate_a == Coordinate(1, TimeUnit.quarters)
+        assert on_c.anchors()[0].coordinate_a == Coordinate(1, TimeUnit.quarters)
+        assert (on_score.nodes[0].timeline_id, on_c.nodes[0].timeline_id) == (
+            "score",
+            "c",
+        )
 
     def test_the_timelines_own_event_answers_for_its_id(self) -> None:
         bundle, score, *_ = self._nested()
@@ -1636,10 +1639,10 @@ class TestCreateMatchClaims:
                 ("n3", "score", "o1", "audio"),
             ]
         )
-        assert own.start_anchor.coordinate_a == Coordinate(3, TimeUnit.quarters)
-        assert d_n3.start_anchor.coordinate_a == Coordinate(2, TimeUnit.quarters)
-        assert score_n3.start_anchor.coordinate_a == Coordinate(6, TimeUnit.quarters)
-        assert [claim.event_a_id for claim in (own, d_n3, score_n3)] == [
+        assert own.anchors()[0].coordinate_a == Coordinate(3, TimeUnit.quarters)
+        assert d_n3.anchors()[0].coordinate_a == Coordinate(2, TimeUnit.quarters)
+        assert score_n3.anchors()[0].coordinate_a == Coordinate(6, TimeUnit.quarters)
+        assert [claim.nodes[0].event_id for claim in (own, d_n3, score_n3)] == [
             "s1",
             "n3",
             "n3",
@@ -1668,10 +1671,10 @@ class TestCreateMatchClaims:
         own, of_g = bundle.create_match_claims(
             [("n1", "score", "o1", "audio"), ("x9", "score", "o1", "audio")]
         )
-        assert (own.timeline_a_id, own.event_a_id) == ("score", "n1")
-        assert own.start_anchor.coordinate_a == Coordinate(7, TimeUnit.quarters)
+        assert (own.nodes[0].timeline_id, own.nodes[0].event_id) == ("score", "n1")
+        assert own.anchors()[0].coordinate_a == Coordinate(7, TimeUnit.quarters)
         # g's event at 1 lies at 1 + 1 + 2 on score.
-        assert of_g.start_anchor.coordinate_a == Coordinate(4, TimeUnit.quarters)
+        assert of_g.anchors()[0].coordinate_a == Coordinate(4, TimeUnit.quarters)
 
     def test_a_child_and_its_descendant_never_hold_one_id(self) -> None:
         bundle, score, c, g, audio = self._deep()
@@ -1772,14 +1775,14 @@ class TestCreateMatchClaims:
             ]
         )
 
-        assert claim.event_a_id == "o1"
-        assert claim.start_anchor.coordinate_a == Coordinate(2.5, TimeUnit.seconds)
-        assert claim.start_anchor.coordinate_b == Coordinate(88200, TimeUnit.samples)
-        assert type(claim.start_anchor.coordinate_b.value) is int
+        assert claim.nodes[0].event_id == "o1"
+        assert claim.anchors()[0].coordinate_a == Coordinate(2.5, TimeUnit.seconds)
+        assert claim.anchors()[0].coordinate_b == Coordinate(88200, TimeUnit.samples)
+        assert type(claim.anchors()[0].coordinate_b.value) is int
         (held,) = bundle.get_match_claims()
         assert held == claim
-        assert held.start_anchor.coordinate_b == Coordinate(88200, TimeUnit.samples)
-        projection = audio.get_event(claim.event_b_id)
+        assert held.anchors()[0].coordinate_b == Coordinate(88200, TimeUnit.samples)
+        projection = audio.get_event(claim.nodes[1].event_id)
         assert projection["event_type"] == "Projection"
         assert projection["projection_of"] == {
             "timeline_id": "performance",

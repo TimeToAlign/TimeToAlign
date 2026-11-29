@@ -42,6 +42,7 @@ from typing import Any
 
 from timetoalign.core import Coordinate, NumberType, TimeUnit
 from timetoalign.core.provenance import Provenance
+from timetoalign.timelines.flowcontrol import _provenance_entries
 from timetoalign.timelines.metric import (
     UNKNOWN_PULSE,
     DefinitionReference,
@@ -180,7 +181,7 @@ def metric_map_from_beats(
         meters=meters,
         readings=(
             Reading(
-                provenance=provenance,
+                provenance=_provenance_entries(provenance, "the reading"),
                 oscillators=tuple(oscillators),
             ),
         ),

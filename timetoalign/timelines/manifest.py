@@ -1207,11 +1207,39 @@ def joined_parts(
             type holds both of exactly, naming the column, both holders
             and both types.
     """
+    schema = joined_schema(
+        [(holder, part.schema) for holder, part in parts], kind, declared
+    )
+    return pa.concat_tables(
+        [
+            pa.Table.from_arrays(
+                [joined_column(part, field) for field in schema], schema=schema
+            )
+            for _, part in parts
+        ]
+    )
+
+
+def joined_schema(
+    parts: Sequence[tuple[str, pa.Schema]],
+    kind: str,
+    declared: pa.Schema | None = None,
+) -> pa.Schema:
+    """The schema :func:`joined_parts` joins parts of these schemas into.
+
+    Args:
+        parts: Each part's schema with its holder as a message names it.
+        kind: The table's kind, as a message names it.
+        declared: The declared columns.
+
+    Raises:
+        ValueError: As :func:`joined_parts`.
+    """
     fields: dict[str, tuple[pa.Field, str | None]] = {}
     if declared is not None:
         fields.update((column.name, (column, None)) for column in declared)
     for holder, part in parts:
-        for column in part.schema:
+        for column in part:
             held = fields.get(column.name)
             if held is None:
                 fields[column.name] = (column, holder)
@@ -1230,25 +1258,17 @@ def joined_parts(
                 )
             if joined != held[0].type:
                 fields[column.name] = (held[0].with_type(joined), held[1])
-    source = declared if declared is not None else parts[0][1].schema
+    source = declared if declared is not None else parts[0][1]
     metadata: dict[bytes | str, bytes | str] = dict((source.metadata or {}).items())
-    schema = pa.schema([column for column, _ in fields.values()], metadata=metadata)
-    return pa.concat_tables(
-        [
-            pa.Table.from_arrays(
-                [
-                    (
-                        part.column(field.name).cast(field.type)
-                        if field.name in part.column_names
-                        else _null_column(part.num_rows, field.type)
-                    )
-                    for field in schema
-                ],
-                schema=schema,
-            )
-            for _, part in parts
-        ]
-    )
+    return pa.schema([column for column, _ in fields.values()], metadata=metadata)
+
+
+def joined_column(part: pa.Table, field: pa.Field) -> pa.ChunkedArray | pa.Array:
+    """The column *field* of *part* as :func:`joined_parts` joins it: cast
+    to the field's type, or null where the part lacks it."""
+    if field.name in part.column_names:
+        return part.column(field.name).cast(field.type)
+    return _null_column(part.num_rows, field.type)
 
 
 def _refuse_repeated_locators(rows: pa.Table) -> None:

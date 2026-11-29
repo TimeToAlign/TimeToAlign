@@ -15,6 +15,8 @@ import math
 import os
 import posixpath
 import shutil
+import tempfile
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -80,7 +82,9 @@ from timetoalign.timelines.manifest import (
     content_in_memory,
     distinct_strings,
     event_tables,
+    joined_column,
     joined_parts,
+    joined_schema,
     non_event_table,
     pre_parsed_file_name,
     pre_parsed_schema,
@@ -1254,12 +1258,61 @@ class _Move:
     copy: _Copy
 
 
+class _Held:
+    """A table a bundle adds to a package, as the package holds it until it
+    is written: in memory, or, once spilled, in a compressed Arrow IPC file
+    of the package's staging folder, read back column by column.
+
+    Attributes:
+        schema: The table's schema.
+        num_rows: Its number of rows.
+        path: Its file, None while it is held in memory.
+    """
+
+    def __init__(self, table: pa.Table) -> None:
+        self.schema = table.schema
+        self.num_rows = table.num_rows
+        self.path: Path | None = None
+        self._table: pa.Table | None = table
+
+    def spill(self, path: Path) -> None:
+        """Write the table into the file *path* and hold it there alone."""
+        assert self._table is not None
+        options = pa.ipc.IpcWriteOptions(compression="zstd")
+        with pa.ipc.new_file(str(path), self.schema, options=options) as writer:
+            writer.write_table(self._table)
+        self.path = path
+        self._table = None
+
+    def discard(self) -> None:
+        """Remove its file, where it has one."""
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+
+    def read(self, columns: Sequence[str]) -> pa.Table:
+        """Its columns *columns* (those it holds), with its number of rows."""
+        names = [name for name in columns if name in self.schema.names]
+        if not names:
+            return pa.table({"": pa.nulls(self.num_rows)}).drop_columns([""])
+        if self._table is not None:
+            return self._table.select(names)
+        assert self.path is not None
+        options = pa.ipc.IpcReadOptions(
+            included_fields=[self.schema.get_field_index(name) for name in names]
+        )
+        with pa.OSFile(str(self.path), mode="r") as source:
+            return pa.ipc.open_file(source, options=options).read_all()
+
+
 @dataclass(frozen=True)
 class _Written:
     """A bundle as :meth:`Package.write_bundle` prepares it: what
     :meth:`Package.to_file` writes for it.
 
     Attributes:
+        bundle: The bundle, as long as its caller holds it: the package
+            states the manifest's resources in it once written, and keeps
+            it alive no longer than its caller does.
         rows: Its registry's event rows, each pre-parsed row's location the
             URL of its kind's pre-parsed table (:meth:`Package._url`).
         contents: Its pre-parsed table of each kind.
@@ -1276,19 +1329,25 @@ class _Written:
     """
 
     url: str
-    bundle: AlignmentBundle
+    bundle: Callable[[], AlignmentBundle | None]
     text: str
     media_type: str
-    rows: pa.Table
-    contents: dict[str, pa.Table]
+    rows: _Held
+    contents: dict[str, _Held]
     parses: tuple[Parse, ...]
-    claims: pa.Table | None
+    claims: _Held | None
     resources: list[Resource]
     timelines: frozenset[str]
     removed: frozenset[str]
     carried: dict[str, _Copy]
     moved: tuple[_Move, ...] = ()
     published: _Addresses = ()
+
+    @property
+    def tables(self) -> list[_Held]:
+        """Every table it adds: its rows, its content, its MatchClaims."""
+        claims = [] if self.claims is None else [self.claims]
+        return [self.rows, *self.contents.values(), *claims]
 
 
 def _collision(
@@ -1309,13 +1368,42 @@ def _id_columns(written: _Written, claims: bool) -> tuple[pa.Array, pa.Array]:
     if claims:
         if written.claims is None:
             return pa.array([], pa.string()), pa.array([], pa.string())
-        table, column = written.claims, "timeline_a_id"
+        held, column = written.claims, "timeline_a_id"
     else:
-        table, column = written.rows, "timeline_id"
+        held, column = written.rows, "timeline_id"
+    table = held.read(["id", column])
     return (
         table.column("id").combine_chunks(),
         table.column(column).combine_chunks(),
     )
+
+
+def _fixed_width(ids: pa.Array) -> np.ndarray:
+    """*ids* (strings, none null) as a NumPy array of their UTF-8 bytes, of
+    one width: each ID in as many bytes as the longest needs, where
+    sorting and comparing follow code point order, as Arrow's and Python's
+    do (an ID holds no control character, so no ``NUL`` is lost)."""
+    # Joined anew: its offsets start at the first of its buffers.
+    strings = pa.concat_arrays([_flat(ids).cast(pa.string())])
+    n = len(strings)
+    _, offset_buffer, data_buffer = strings.buffers()
+    if offset_buffer is None or data_buffer is None:
+        return np.zeros(n, dtype="S1")
+    offsets = (
+        pa.Array.from_buffers(pa.int32(), n + 1, [None, offset_buffer])
+        .to_numpy()
+        .astype(np.int64)
+    )
+    lengths = np.diff(offsets)
+    width = max(int(lengths.max(initial=0)), 1)
+    data = pa.Array.from_buffers(
+        pa.uint8(), data_buffer.size, [None, data_buffer]
+    ).to_numpy()
+    out = np.zeros((n, width), dtype=np.uint8)
+    for at in range(width):
+        rows = np.flatnonzero(lengths > at)
+        out[rows, at] = data[offsets[rows] + at]
+    return out.view(f"S{width}").reshape(n)
 
 
 @dataclass(frozen=True)
@@ -1324,24 +1412,21 @@ class _Level:
 
     Attributes:
         ids: The IDs, sorted (code point order, Arrow's and Python's alike),
-            as a NumPy array of strings for binary search.
-        timelines: Row for row, the timeline each lies on.
+            as fixed-width bytes (:func:`_fixed_width`) for binary search.
+        timelines: Row for row, the index of the timeline each lies on
+            (``_Ids._timelines``).
         place: Row for row, the index of its holder's place.
     """
 
     ids: np.ndarray
-    timelines: pa.Array
+    timelines: np.ndarray
     place: np.ndarray
 
     @classmethod
-    def of(cls, ids: pa.Array, timelines: pa.Array, place: pa.Array) -> _Level:
+    def of(cls, ids: np.ndarray, timelines: np.ndarray, place: np.ndarray) -> _Level:
         """The level of *ids* (with their timelines and places), sorted."""
-        order = pc.sort_indices(ids)
-        return cls(
-            np.asarray(ids.take(order).to_numpy(zero_copy_only=False), dtype=object),
-            timelines.take(order),
-            np.asarray(place.take(order).to_numpy(zero_copy_only=False)),
-        )
+        order = np.argsort(ids, kind="stable")
+        return cls(ids[order], timelines[order], place[order])
 
     def __len__(self) -> int:
         return len(self.ids)
@@ -1357,13 +1442,17 @@ class _Ids:
     levels while one is at most twice the size of the next, so each ID is
     sorted again a logarithmic number of times, and refusing a bundle's IDs
     searches each level once (a binary search per ID), whatever the number
-    of holders. Removing a holder filters every level.
+    of holders. Removing a holder filters every level. An ID takes the
+    bytes of the longest ID of its level, and its timeline and place four
+    bytes each.
     """
 
     def __init__(self) -> None:
         self._levels: list[_Level] = []
         self._places: list[str] = []
         self._place_of: dict[str, int] = {}
+        self._timelines: list[str | None] = [None]
+        self._timeline_of: dict[str, int] = {}
 
     @classmethod
     def of(cls, parts: list[tuple[pa.Table, str]], column: str) -> _Ids:
@@ -1372,19 +1461,24 @@ class _Ids:
         held = cls()
         if not parts:
             return held
-        places = [
-            pa.repeat(pa.scalar(held._place(where), pa.int64()), table.num_rows)
-            for table, where in parts
-        ]
         held._push(
             _Level.of(
-                pa.concat_arrays(
-                    [table.column("id").combine_chunks() for table, _ in parts]
+                _fixed_width(
+                    pa.concat_arrays(
+                        [table.column("id").combine_chunks() for table, _ in parts]
+                    )
                 ),
-                pa.concat_arrays(
-                    [table.column(column).combine_chunks() for table, _ in parts]
+                held._codes(
+                    pa.concat_arrays(
+                        [table.column(column).combine_chunks() for table, _ in parts]
+                    )
                 ),
-                pa.concat_arrays(places),
+                np.concatenate(
+                    [
+                        np.full(table.num_rows, held._place(where), dtype=np.int32)
+                        for table, where in parts
+                    ]
+                ),
             )
         )
         return held
@@ -1395,6 +1489,22 @@ class _Ids:
             self._place_of[where] = len(self._places)
             self._places.append(where)
         return self._place_of[where]
+
+    def _codes(self, timelines: pa.Array) -> np.ndarray:
+        """Row for row, the index of each of *timelines* (0 for a null), each
+        timeline held from now on."""
+        encoded = _flat(timelines).cast(pa.string()).dictionary_encode()
+        values = [t for t in encoded.dictionary.to_pylist() if isinstance(t, str)]
+        for timeline in values:
+            if timeline not in self._timeline_of:
+                self._timeline_of[timeline] = len(self._timelines)
+                self._timelines.append(timeline)
+        known = np.array([self._timeline_of[t] for t in values] or [0], dtype=np.int32)
+        indices = encoded.indices.fill_null(0).to_numpy(zero_copy_only=False)
+        codes = known[indices]
+        if encoded.indices.null_count:
+            codes[np.asarray(encoded.indices.is_null())] = 0
+        return codes
 
     def _push(self, level: _Level) -> None:
         """Hold *level*, joining the last levels while one is not more than
@@ -1408,16 +1518,23 @@ class _Ids:
             last, before = self._levels.pop(), self._levels.pop()
             self._levels.append(
                 _Level.of(
-                    pa.array(np.concatenate([before.ids, last.ids]), pa.string()),
-                    pa.concat_arrays([before.timelines, last.timelines]),
-                    pa.array(np.concatenate([before.place, last.place]), pa.int64()),
+                    np.concatenate([before.ids, last.ids]),
+                    np.concatenate([before.timelines, last.timelines]),
+                    np.concatenate([before.place, last.place]),
                 )
             )
 
     def add(self, ids: pa.Array, timelines: pa.Array, where: str) -> None:
         """Hold *ids*, each on the timeline of *timelines*, held at *where*."""
-        place = pa.repeat(pa.scalar(self._place(where), pa.int64()), len(ids))
-        self._push(_Level.of(ids, timelines, place))
+        if not len(ids):
+            return
+        self._push(
+            _Level.of(
+                _fixed_width(ids),
+                self._codes(timelines),
+                np.full(len(ids), self._place(where), dtype=np.int32),
+            )
+        )
 
     def remove(self, where: str) -> None:
         """Hold none of the IDs held at *where* any more."""
@@ -1432,11 +1549,7 @@ class _Ids:
                 self._levels.append(level)
             elif kept.any():
                 self._levels.append(
-                    _Level(
-                        level.ids[kept],
-                        level.timelines.filter(pa.array(kept)),
-                        level.place[kept],
-                    )
+                    _Level(level.ids[kept], level.timelines[kept], level.place[kept])
                 )
 
     def refuse(
@@ -1472,7 +1585,7 @@ class _Ids:
                 )
         if not self._levels or not len(ids):
             return
-        own = np.asarray(ids.to_numpy(zero_copy_only=False), dtype=object)
+        own = _fixed_width(ids)
         itself = self._place_of.get(f"the manifest {url!r}")
         found: tuple[int, _Level, int] | None = None
         for level in self._levels:
@@ -1492,7 +1605,7 @@ class _Ids:
             ids[first].as_py(),
             timelines[first].as_py(),
             url,
-            level.timelines[holder].as_py(),
+            str(self._timelines[int(level.timelines[holder])]),
             self._places[int(level.place[holder])],
         )
 
@@ -1819,6 +1932,76 @@ class _Part:
         return bool(self.removed.any()) or self.relocated
 
 
+class _Added:
+    """The rows a write adds to a table of *kind*: each bundle's, with its
+    holder as a message names it, joined as :func:`joined_parts` joins them
+    (the type of the table stated alone) when read, column by column, so
+    that no more than the table and one column of its parts are held at
+    once.
+
+    Attributes:
+        kind: The table's type.
+        parts: Each bundle's rows, with its holder.
+        schema: The schema they are joined into (*empty*'s where there are
+            none).
+    """
+
+    def __init__(
+        self, kind: str, parts: list[tuple[str, _Held]], empty: pa.Schema
+    ) -> None:
+        self.kind = kind
+        self.parts = parts
+        schema = (
+            joined_schema([(holder, held.schema) for holder, held in parts], kind)
+            if parts
+            else empty
+        )
+        self.schema = schema.with_metadata({TYPE_METADATA_KEY: kind})
+        self._index: pa.Table | None = None
+
+    @property
+    def num_rows(self) -> int:
+        """The number of rows added."""
+        return sum(held.num_rows for _, held in self.parts)
+
+    def index(self) -> pa.Table:
+        """The rows' index columns (:data:`_INDEX_COLUMNS`), read once, until
+        :meth:`forget_index`."""
+        if self._index is None:
+            self._index = self.table(_INDEX_COLUMNS.get(self.kind, ("id",)))
+        return self._index
+
+    def forget_index(self) -> None:
+        """Hold the index columns no more."""
+        self._index = None
+
+    def table(
+        self, columns: Sequence[str] | None = None, order: Any = None
+    ) -> pa.Table:
+        """The rows, of the columns *columns* (those the table holds; all
+        where None), in the order *order* (the indices of the rows joined in
+        the parts' order; their own order where None)."""
+        fields = [
+            field for field in self.schema if columns is None or field.name in columns
+        ]
+        if not self.parts:
+            return self.schema.empty_table().select([field.name for field in fields])
+        arrays = []
+        for field in fields:
+            chunks: list[pa.Array] = []
+            for _, held in self.parts:
+                joined = joined_column(held.read([field.name]), field)
+                chunks.extend(
+                    joined.chunks if isinstance(joined, pa.ChunkedArray) else [joined]
+                )
+            column = pa.chunked_array(chunks, field.type)
+            arrays.append(column if order is None else column.take(order))
+        metadata: dict[bytes | str, bytes | str] = dict(
+            (self.schema.metadata or {}).items()
+        )
+        return pa.Table.from_arrays(arrays, schema=pa.schema(fields, metadata))
+
+
 @dataclass
 class _Change:
     """One table of a package as a write changes it.
@@ -1830,7 +2013,8 @@ class _Change:
             none.
         parts: Its parts as the package holds them, in file-name order.
         added: The rows the write adds.
-        added_rank: Row for row, the rank of their keys among the table's.
+        added_rank: Row for row of the rows added in the order of a part
+            (:func:`_ordering`), the rank of their keys among the table's.
         relocations: In the registry, each location naming a table the
             write moves, with the URL it lies at once written.
     """
@@ -1839,9 +2023,10 @@ class _Change:
     url: str
     held: str | None
     parts: list[_Part]
-    added: pa.Table
+    added: _Added
     added_rank: np.ndarray = dataclass_field(default_factory=lambda: np.zeros(0))
     relocations: dict[str, str] = dataclass_field(default_factory=dict)
+    _order: np.ndarray | None = None
 
     @property
     def converted(self) -> bool:
@@ -1856,7 +2041,9 @@ class _Change:
         flagged where a row of it names a table the write moves."""
         held, new = positions if positions is not None else (None, None)
         keys = [_keys(self.kind, part.index, held) for part in self.parts]
-        added = _keys(self.kind, self.added, new)
+        index = self.added.index()
+        self.added.forget_index()
+        added = _keys(self.kind, index, new)
         ranks = _dense_ranks([key for key, _ in keys] + [added[0]])
         for part, (_, keyed), rank in zip(self.parts, keys, ranks[:-1], strict=True):
             part.keyed = keyed
@@ -1873,7 +2060,14 @@ class _Change:
                         )
                     ).as_py()
                 )
-        self.added_rank = np.where(added[1], ranks[-1], -1)
+        rank = np.where(added[1], ranks[-1], -1)
+        self._order = _ordering(self.kind, index, rank).to_numpy()
+        self.added_rank = rank[self._order]
+
+    def rows(self) -> pa.Table:
+        """The rows the write adds, every column, in the order of a part, as
+        :attr:`added_rank` ranks them."""
+        return self.added.table(order=self._order)
 
 
 def _relocated(table: pa.Table, relocations: Mapping[str, str]) -> pa.Table:
@@ -2027,6 +2221,20 @@ def _write_part(kind: str, table: pa.Table, path: Path) -> None:
         _write_package_file(table, path, _sorted_by(kind))
 
 
+def _in_order(table: pa.Table, order: np.ndarray) -> bool:
+    """Whether *table* lies in the order *order* already, each column in one
+    chunk, as taking it in that order would give it."""
+    return all(column.num_chunks == 1 for column in table.columns) and bool(
+        np.array_equal(order, np.arange(len(order)))
+    )
+
+
+def _where(table: pa.Table, mask: np.ndarray) -> pa.Table:
+    """The rows of *table* where *mask* holds (*table* itself where it holds
+    throughout)."""
+    return table if mask.all() else table.filter(pa.array(mask))
+
+
 def _cuts(rank: np.ndarray, size: int, limit: int, overhead: int) -> list[int]:
     """Where to cut the rows of a part of *size* bytes, ranked *rank* (in
     order), into parts under *limit*, *overhead* the bytes every part takes
@@ -2108,8 +2316,9 @@ def _written_parts(
     Returns:
         Each hidden file written with the part it becomes once renamed.
     """
-    order = _ordering(kind, table, rank)
-    table, rank = table.take(order), rank[order.to_numpy()]
+    order = _ordering(kind, table, rank).to_numpy()
+    if not _in_order(table, order):
+        table, rank = table.take(order), rank[order]
     if final is None:
         final = folder / _file_name(kind, table, folder, taken)
     hidden = final.with_name(f".{final.name}")
@@ -2196,7 +2405,7 @@ def _apply(
         undo.keep(part.path)
         part.path.unlink()
 
-    added = ("the manifests written", change.added, change.added_rank)
+    added = ("the manifests written", change.rows(), change.added_rank)
     if not change.converted and not any(part.relocated for part in parts):
         removed = [
             (
@@ -2217,7 +2426,7 @@ def _apply(
                 # rows the write gives back.
                 pass
             else:
-                if _same_rows(kind, rows, rank, change.added, change.added_rank):
+                if _same_rows(kind, rows, rank, added[1], added[2]):
                     return []
     if change.converted:
         # Every row held joins the rows added, in the new layout.
@@ -2245,14 +2454,14 @@ def _apply(
             kind,
             [
                 *(kept(part) for part in parts if part.path == first),
-                (added[0], added[1].filter(pa.array(loose)), added[2][loose]),
+                (added[0], _where(added[1], loose), added[2][loose]),
             ],
         )
         written.extend(
             _written_parts(kind, rows, rank, first, folder, None, taken, undo)
         )
         parts = [part for part in parts if part.path != first]
-        added = (added[0], added[1].filter(pa.array(~loose)), added[2][~loose])
+        added = (added[0], _where(added[1], ~loose), added[2][~loose])
     limit = layout.max_bytes if isinstance(layout, Chunks) else None
     taking = np.full(len(added[2]), -1)
     if limit is not None:
@@ -2265,7 +2474,7 @@ def _apply(
             kind,
             [
                 kept(part),
-                (added[0], added[1].filter(pa.array(mine)), added[2][mine]),
+                (added[0], _where(added[1], mine), added[2][mine]),
             ],
         )
         if not rows.num_rows:
@@ -2276,8 +2485,9 @@ def _apply(
             )
     rest = taking < 0
     if rest.any():
-        rows = added[1].filter(pa.array(rest))
-        rows, rank = _composed(kind, [(added[0], rows, added[2][rest])])
+        rows, rank = _composed(
+            kind, [(added[0], _where(added[1], rest), added[2][rest])]
+        )
         written.extend(
             _written_parts(kind, rows, rank, None, folder, limit, taken, undo)
         )
@@ -2486,6 +2696,9 @@ class Package:
         self._staged = _Staged()
         self._on_disk: dict[str, frozenset[str]] = {}
         self._indices: dict[Path, pa.Table] | None = None
+        self._staging: Path | None = None
+        self._remove_staging: weakref.finalize | None = None
+        self._spilled = 0
 
     @classmethod
     def from_file(
@@ -2542,6 +2755,9 @@ class Package:
         package._staged = _Staged()
         package._on_disk = {}
         package._indices = None
+        package._staging = None
+        package._remove_staging = None
+        package._spilled = 0
         return package
 
     def __repr__(self) -> str:
@@ -2707,7 +2923,15 @@ class Package:
         the ID and both holders; nothing is renamed. A new package (not
         written yet) stages the bundle, which :meth:`to_file` writes: the
         bundle's own IDs are checked against an index of the IDs staged, so
-        staging N bundles costs in the number of their rows. A package lying
+        staging N bundles costs in the number of their rows. A bundle staged
+        is not kept: the manifest's text is, and the tables it adds (its
+        registry rows, its content of each kind, its MatchClaims) wait,
+        compressed, in a folder of the temporary directory
+        (:func:`tempfile.mkdtemp`, under ``TMPDIR``) until :meth:`to_file`
+        reads them back, one table at a time, and removes the folder; so
+        what a package holds in memory while bundles are staged is their
+        IDs alone, and writing it takes one table of the package at a time.
+        A package lying
         on disk (:meth:`from_file`, or written by :meth:`to_file`) is
         written at once, ``package.yaml`` with it, and each call reads the
         whole package, however little it changes: the index columns of
@@ -2723,7 +2947,8 @@ class Package:
         built new, staging every bundle and writing them with one
         :meth:`to_file`. Once written, the bundle's :attr:`resources
         <timetoalign.alignment.AlignmentBundle.resources>` are the
-        manifest's, and the tables it carries the package's copies.
+        manifest's, and the tables it carries the package's copies (where
+        its caller still holds it).
 
         A refusal leaves the package as it was, on disk and in memory: what
         can be checked in memory is checked before any file is written (the
@@ -2787,19 +3012,25 @@ class Package:
             self._pending[url] = written
             if not listed:
                 entries.append({"url": url, "media_type": written.media_type})
-            if self._path is None:
-                return
             try:
-                self._write()
+                if self._path is None:
+                    self._stage(written)
+                else:
+                    self._write()
             except BaseException:
                 self._staged.remove(url)
                 del self._pending[url]
+                for held in written.tables:
+                    held.discard()
                 if previous is not None:
                     self._staged.add(previous)
                     self._pending[url] = previous
                 if not listed:
                     entries.pop()
                 raise
+            if previous is not None:
+                for held in previous.tables:
+                    held.discard()
         finally:
             self._indices = None
 
@@ -2866,6 +3097,28 @@ class Package:
             )
         self._write()
         return self._path
+
+    # Staging a bundle.
+
+    def _stage(self, written: _Written) -> None:
+        """Move the tables *written* adds into the package's staging folder
+        (a folder of the temporary directory, made with the first bundle
+        staged), so that a package not written yet holds none of them in
+        memory; :meth:`to_file` reads them back, table by table."""
+        if self._staging is None:
+            self._staging = Path(tempfile.mkdtemp(prefix="timetoalign-package-"))
+            self._remove_staging = weakref.finalize(
+                self, shutil.rmtree, self._staging, ignore_errors=True
+            )
+        for held in written.tables:
+            self._spilled += 1
+            held.spill(self._staging / f"{self._spilled}.arrow")
+
+    def _unstage(self) -> None:
+        """Remove the staging folder, every bundle staged being written."""
+        if self._remove_staging is not None:
+            self._remove_staging()
+        self._staging = self._remove_staging = None
 
     # Preparing a bundle.
 
@@ -2959,17 +3212,19 @@ class Package:
         before = self._disk_manifest_timelines(url)
         written = _Written(
             url=url,
-            bundle=bundle,
+            bundle=weakref.ref(bundle),
             text=text,
             media_type=(
                 "application/yaml"
                 if form.serialization == "yaml"
                 else "application/json"
             ),
-            rows=tables.located({kind: self._url(kind) for kind in tables.contents}),
-            contents=dict(tables.contents),
+            rows=_Held(
+                tables.located({kind: self._url(kind) for kind in tables.contents})
+            ),
+            contents={kind: _Held(table) for kind, table in tables.contents.items()},
             parses=tables.parses,
-            claims=claim_table,
+            claims=None if claim_table is None else _Held(claim_table),
             resources=resources,
             timelines=timelines,
             removed=timelines | before if self._path is not None else frozenset(),
@@ -3469,18 +3724,22 @@ class Package:
         self._document = document
         for written in pending:
             self._on_disk[written.url] = written.timelines
-            written.bundle.resources = list(written.resources)
-            written.bundle._shared_tables = frozenset(
+            bundle = written.bundle()
+            if bundle is None:
+                continue
+            bundle.resources = list(written.resources)
+            bundle._shared_tables = frozenset(
                 resource.id
                 for resource in written.resources
                 if resource.type in _READ_TYPES and resource.id not in written.carried
             )
-            written.bundle._carried_tables = {
+            bundle._carried_tables = {
                 resource_id: root / carried.entry_path
                 for resource_id, carried in written.carried.items()
             }
         self._pending.clear()
         self._staged = _Staged()
+        self._unstage()
 
     def _held(self, kind: str, root: Path) -> tuple[str | None, list[_Part]]:
         """The URL of the package's local table of *kind* as ``package.yaml``
@@ -3542,21 +3801,18 @@ class Package:
             )
         gone = [part.index.filter(pa.array(part.removed)) for part in registry_parts]
         removed_ids = _joined([_strings_of(rows, "id") for rows in gone], pa.string())
-        rows = [
-            (f"the manifest {written.url!r}", written.rows, np.zeros(0))
-            for written in pending
-            if written.rows.num_rows
-        ]
-        added = (
-            _composed("Registry", rows)[0]
-            if rows
-            else REGISTRY_SCHEMA.empty_table().replace_schema_metadata(
-                {TYPE_METADATA_KEY: "Registry"}
-            )
+        added = _Added(
+            "Registry",
+            [
+                (f"the manifest {written.url!r}", written.rows)
+                for written in pending
+                if written.rows.num_rows
+            ],
+            REGISTRY_SCHEMA,
         )
         positions = (
             _Positions.of([part.index for part in registry_parts]),
-            _Positions.of([added]),
+            _Positions.of([added.index()]),
         )
         # The pre-parsed tables concerned: the bundles' kinds, then those the
         # rows removed locate.
@@ -3605,7 +3861,17 @@ class Package:
         parse_url, parse_parts = self._held("Parse", root)
         if parse_url is not None or parses.num_rows:
             changes.append(
-                _Change("Parse", self._url("Parse"), parse_url, parse_parts, parses)
+                _Change(
+                    "Parse",
+                    self._url("Parse"),
+                    parse_url,
+                    parse_parts,
+                    _Added(
+                        "Parse",
+                        [("the manifests written", _Held(parses))],
+                        PARSE_SCHEMA,
+                    ),
+                )
             )
         for kind in kinds:
             url, parts = self._held(kind, root)
@@ -3622,18 +3888,13 @@ class Package:
                 for written in pending
                 if kind in written.contents
             ]
-            content = (
-                joined_parts(contents, kind)
-                if contents
-                else pre_parsed_schema(kind).empty_table()
-            )
             changes.append(
                 _Change(
                     kind,
                     self._url(kind),
                     url,
                     parts,
-                    content.replace_schema_metadata({TYPE_METADATA_KEY: kind}),
+                    _Added(kind, contents, pre_parsed_schema(kind)),
                 )
             )
         claim_url, claim_parts = self._held("MatchClaim", root)
@@ -3650,18 +3911,13 @@ class Package:
             if written.claims is not None
         ]
         if claims or any(part.removed.any() for part in claim_parts):
-            table = (
-                joined_parts(claims, "MatchClaim")
-                if claims
-                else MATCH_CLAIM_SCHEMA.empty_table()
-            )
             changes.append(
                 _Change(
                     "MatchClaim",
                     self._url("MatchClaim"),
                     claim_url,
                     claim_parts,
-                    table.replace_schema_metadata({TYPE_METADATA_KEY: "MatchClaim"}),
+                    _Added("MatchClaim", claims, MATCH_CLAIM_SCHEMA),
                 )
             )
         for change in changes:

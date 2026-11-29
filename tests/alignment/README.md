@@ -3680,6 +3680,65 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
 
 ---
 
+## A Package's Memory While It Is Built (`test_package_memory.py`)
+
+### What We're Validating
+
+A package of many manifests is built new: every bundle staged with
+`write_bundle`, all written by one `to_file`. What a staged bundle leaves
+in memory must not grow with its events: the package keeps neither the
+bundle nor its tables (the registry rows, the pre-parsed content, the
+MatchClaims), which wait in a staging folder on disk until `to_file`
+writes them, table after table. And moving the tables to disk must change
+nothing a reader can see: **the files written are byte for byte those the
+writer wrote while it held everything in memory.**
+
+What would show it broken: a staged bundle still reachable from the
+package after its caller dropped it; Arrow memory held after staging (a
+table kept beside its file on disk); a part written with other bytes or
+another name than before, which a reordering, a lost or re-chunked column,
+a type widened differently, or a part name minted from other bytes would
+give; a staging folder left behind after the package is written, or the
+files of a bundle replaced at its URL left in it.
+
+### Fixtures
+
+The bundles `x`, `y` and `z` of the Parquet layouts above (two roots of
+300 Notes each, with the incompressible `label`), each given 300
+MatchClaims pairing `<m>_t0_n<i>` with `<m>_t1_n<i>` (created by
+`create_match_claims`, provenance `method="imported"` with a note of
+about 200 characters naming the bundle, so that the MatchClaim table, like
+the registry and the Note table, is cut under the limit).
+
+### What proves it
+
+- **The files are those written before.** `x`, `y`, `z` staged and
+  written in `Chunks(max_mb=0.01)` (10,485 bytes), in `"per_write"` and in
+  `"file"`: the SHA-256 of every file of the package, by its path, equal
+  to the digests pinned literally. The digests were read once from the
+  writer as it stood before the staging folder existed (it held every
+  bundle and table in memory) and are compared, never recomputed, so any
+  change of a byte, of a part's name or of the cuts fails. The Parse
+  table's parts are left out: their rows state the date they were
+  written. The chunked package then opened and `y` read through it and
+  written back with a third root `y_t2` of 100 Notes `y_t2_n<i>` at `7 i`
+  (`midi` 50; a package on disk writes at once, through the same part
+  writer, rewriting the parts its rows join): again every digest pinned.
+- **The package keeps no staged bundle.** A bundle staged and dropped by
+  its caller is collected (`weakref.ref(bundle)()` is None after
+  `gc.collect()`), while the package still writes it: the files after
+  `to_file` are the pinned ones.
+- **The package keeps no staged table in memory.** `pa.total_allocated_bytes()`
+  read before the three bundles are built and again after they are staged
+  and dropped (`gc.collect()`): the two are equal, exactly.
+- **The staging folder goes with the write.** While bundles are staged,
+  the staging folder holds one file per staged table of each bundle (for
+  `x`: its registry rows, its Note content, its MatchClaims, so 3); `x`
+  staged again at its URL leaves 3, not 6; after `to_file` the folder no
+  longer exists.
+
+---
+
 ## A Merge Keeps Its Sources' Resources (`test_from_bundles_resources.py`)
 
 ### What We're Validating

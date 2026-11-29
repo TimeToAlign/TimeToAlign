@@ -267,3 +267,34 @@ class TestNothingStagedStaysInMemory:
 
         package.to_file(tmp_path / "package.yaml")
         assert not folder.exists()
+
+    def test_a_package_dropped_unwritten_takes_its_folder(self) -> None:
+        package = Package(parquet_layout=_LIMIT)
+        package.write_bundle(_claimed("x"), "x.tts.yaml")
+        folder = package._staging
+        assert folder is not None
+        assert len(list(folder.iterdir())) == 3
+
+        del package
+        gc.collect()
+
+        assert not folder.exists()
+
+    def test_a_failed_write_keeps_what_was_staged(self, tmp_path: Path) -> None:
+        package = _staged(_LIMIT)
+        folder = package._staging
+        assert folder is not None
+        (tmp_path / "blocker").write_text("")
+
+        with pytest.raises(NotADirectoryError) as refused:
+            package.to_file(tmp_path / "blocker" / "package.yaml")
+
+        assert refused.value.filename == str(tmp_path / "blocker" / "registry")
+        assert sorted(path.name for path in folder.iterdir()) == [
+            f"{k}.arrow" for k in range(1, 10)
+        ]
+        assert package.path is None
+        written = package.to_file(tmp_path / "good" / "package.yaml")
+        assert written == tmp_path / "good" / "package.yaml"
+        assert _digests(tmp_path / "good") == _PINNED["chunks"]
+        assert not folder.exists()

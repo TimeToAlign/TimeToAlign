@@ -267,6 +267,21 @@ class TestContentMinter:
         second = content_minter("region", 0, 4).mint("region")
         assert [first, second] == _rule_ids("region", seed_from("region", 0, 4), 13, 2)
 
+    def test_a_minter_held_across_a_reset_counts_on_alone(self) -> None:
+        held = content_minter("region", 0, 4)
+        before = held.mint("region")
+        reset_content_minters()
+        fresh = content_minter("region", 0, 4)
+        minted = [
+            held.mint("region"),
+            fresh.mint("region"),
+            held.mint("region"),
+            fresh.mint("region"),
+        ]
+        first, second, third = _rule_ids("region", seed_from("region", 0, 4), 13, 3)
+        assert fresh is not held
+        assert (before, minted) == (first, [second, first, third, second])
+
     def test_a_claim_minting_its_id_leaves_no_minter(self) -> None:
         gc.collect()
         before = _live_minters()

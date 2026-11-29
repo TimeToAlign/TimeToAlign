@@ -2213,6 +2213,14 @@ given id obeys, and the resolution of an id pattern.
    distinct contents have minted, counted over `gc.get_objects()` before
    and after), and the same content asked for after its minter was
    collected goes on counting (its second id is the rule's second id).
+   A minter held across `reset_content_minters()` counts on alone: held,
+   it mints the rule's 1st id; after the reset it mints the 2nd and 3rd,
+   while the minter asked for after the reset (another object) mints the
+   1st and 2nd, interleaved with the held one's, so neither moves the
+   other's counter. Before the reset a held minter shares the process's
+   counter; the reset is the one place where the two part, and a held
+   minter that restarted, or one that kept moving the new counter, would
+   mint ids another object of the same content already holds.
    A MatchClaim minting its id from its content leaves no minter alive
    either (1,000 claims built, the count of live `IdMinter` objects
    unchanged).

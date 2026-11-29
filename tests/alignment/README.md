@@ -3736,6 +3736,22 @@ the registry and the Note table, is cut under the limit).
   `x`: its registry rows, its Note content, its MatchClaims, so 3); `x`
   staged again at its URL leaves 3, not 6; after `to_file` the folder no
   longer exists.
+- **A package dropped unwritten takes its staging folder with it.** `x`
+  staged in a package that is then dropped (`del`, `gc.collect()`): the
+  staging folder, which held 3 files, no longer exists. A folder left
+  behind would fill the temporary directory with every build that stops
+  before writing.
+- **A write that fails keeps what was staged.** `x`, `y`, `z` staged, then
+  `to_file` aimed at `<tmp>/blocker/package.yaml`, where `blocker` is a
+  file, so the first folder of a part (`blocker/registry`) cannot be made:
+  `NotADirectoryError` is raised from inside the write, after the staged
+  tables were read back, not by the checks made up front. The staging
+  folder then still holds its 9 files (`1.arrow` … `9.arrow`, three per
+  bundle), the package is still unwritten, and a retry at
+  `<tmp>/good/package.yaml` writes every file with the digests pinned for
+  the chunked package, after which the folder no longer exists. A write
+  that consumed or removed the staged tables when it failed would lose the
+  bundles: the retry would write fewer files or other bytes.
 
 ---
 

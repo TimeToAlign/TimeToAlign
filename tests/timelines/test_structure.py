@@ -27,7 +27,7 @@ from timetoalign.core import (
     Tempo,
     TimeUnit,
 )
-from timetoalign.core.time import number_to_json
+from timetoalign.core.time import number_from_json, number_to_json
 from timetoalign.loader.score import MeasureMapLoader, Ms3Loader
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines import (
@@ -243,8 +243,8 @@ def test_compression_matches_the_reference_implementation() -> None:
     expected_counts = {
         "c05n05_musete": [1, 5, 6, 16, 17, 31, 32, 58],
         "c11n08_Rondeau": [1, 9, 10, 18, 19, 27, 28, 60],
-        "Bruckner_WAB.105_3a_Scherzo.measures": [1, 382],
-        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff.measures": [
+        "Bruckner_WAB.105_3a_Scherzo": [1, 382],
+        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff": [
             1,
             8,
             337,
@@ -252,16 +252,21 @@ def test_compression_matches_the_reference_implementation() -> None:
         ],
     }
     assert pinned_rachmaninoff_counts == str(
-        expected_counts[
-            "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff.measures"
+        expected_counts["Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff"]
+    )
+    specimen_rows = [
+        [
+            {
+                key: value
+                for key, value in row.items()
+                if not (key == "offset_within_measure" and number_from_json(value) == 0)
+            }
+            for row in MeasureMap.from_measure_data(
+                Ms3Loader.from_file(path).store.measures
+            ).to_rows(compress=False)
         ]
-    )
-    specimen_rows = list(
-        MeasureMap.from_measure_data(Ms3Loader.from_file(path).store.measures).to_rows(
-            compress=False
-        )
         for path in _score_measure_paths()
-    )
+    ]
     for rows in specimen_rows:
         library_rows = MeasureMap.from_rows(rows).to_rows()
         oracle_rows = _oracle_rows(rows)
@@ -277,19 +282,32 @@ def test_compression_matches_the_reference_implementation() -> None:
                 )
                 for key in oracle
             } == oracle
-    for path in _score_measure_paths():
-        name = path.name.removesuffix(".tsv")
-        if name in expected_counts:
-            rows = MeasureMap.from_measure_data(
+    stated_counts = {
+        path.name.removesuffix(".measures.tsv"): [row["count"] for row in rows]
+        for path, rows in zip(_score_measure_paths(), specimen_rows, strict=True)
+        for rows in [MeasureMap.from_rows(rows).to_rows()]
+    }
+    assert {name: stated_counts[name] for name in expected_counts} == expected_counts
+    assert len(stated_counts["WoO71"]) == 52
+    loaded_counts = {
+        path.name.removesuffix(".measures.tsv"): [
+            row["count"]
+            for row in MeasureMap.from_measure_data(
                 Ms3Loader.from_file(path).store.measures
             ).to_rows()
-            assert [row["count"] for row in rows] == expected_counts[name]
-    woo_rows = next(
-        MeasureMap.from_measure_data(Ms3Loader.from_file(path).store.measures).to_rows()
+        ]
         for path in _score_measure_paths()
-        if path.name == "WoO71.measures.tsv"
+    }
+    assert {name: len(counts) for name, counts in loaded_counts.items()} == {
+        "Bruckner_WAB.105_3a_Scherzo": 382,
+        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff": 374,
+        "WoO71": 397,
+        "c05n05_musete": 58,
+        "c11n08_Rondeau": 60,
+    }
+    assert all(
+        counts == list(range(1, len(counts) + 1)) for counts in loaded_counts.values()
     )
-    assert len(woo_rows) == 52
 
 
 def test_standard_example_expands_and_compresses() -> None:
@@ -385,24 +403,30 @@ class TestStatedOffsets:
         assert restored.stated_offset("1") == 0
         assert restored.to_rows() == rows
 
-    def test_a_later_stated_0_is_read_as_stated_and_written_as_omitted(
-        self,
-    ) -> None:
+    def test_a_later_stated_0_is_kept_through_the_rows(self) -> None:
         measures = self._measures()
         later = MeasureMap(measures, zero_offsets={"2"})
         assert later.stated_offset("2") == 0
-        assert later == measures
-        assert later.to_rows() == measures.to_rows()
-        rows = [
+        assert later != measures
+        rows = later.to_rows()
+        assert [(row["count"], row.get("offset_within_measure")) for row in rows] == [
+            (1, None),
+            (2, [0, 1]),
+            (3, None),
+        ]
+        restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
+        assert restored == later
+        assert restored.to_rows() == rows
+        document_rows = [
             {"count": 1, "time_signature": "4/4", "actual_length": 1},
             {"count": 2, "offset_within_measure": 0},
             {"count": 3},
         ]
-        read = MeasureMap.from_rows(rows)
+        read = MeasureMap.from_rows(document_rows)
         assert [read.stated_offset(i) for i in ("1", "2", "3")] == [None, F(0), None]
-        assert read == measures
-        assert read.to_rows() == measures.to_rows()
-        assert "offset_within_measure" not in read.to_rows()[1]
+        assert read == later
+        assert read != measures
+        assert read.to_rows()[1]["offset_within_measure"] == [0, 1]
 
     def test_slices_and_standardisation_keep_the_statement(self) -> None:
         stated = MeasureMap(self._measures(), zero_offsets={"1"})
@@ -1052,6 +1076,18 @@ class TestRowRules:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             MeasureMap.from_rows(rows)
+
+    def test_an_unnumbered_row_is_read_as_unnumbered(self) -> None:
+        measure_map = MeasureMap.from_rows(
+            [
+                {"count": 1, "time_signature": "4/4", "number": None},
+                {"count": 2, "number": 1},
+                {"count": 3, "number": None, "name": "X1"},
+            ]
+        )
+        assert [measure.number for measure in measure_map] == [None, 1, None]
+        assert [measure.name for measure in measure_map] == [None, "1", "X1"]
+        assert [measure.actual_length for measure in measure_map] == [4, 4, 4]
 
     def test_a_count_jump_expands_to_default_successors(self) -> None:
         measure_map = MeasureMap.from_rows(

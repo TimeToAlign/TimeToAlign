@@ -739,9 +739,10 @@ def _lattice_doubts(
     * **short**: a run that ends short of its bar, is neither the first run
       (an anacrusis) nor the last, and is not completed by every record its
       last record leads to (its ``next``, by default the following record):
-      a successor completes it as a record completes the bar it joins
-      (:func:`_completes`), as the second part of a split bar does when
-      the first part ends a first ending. A bar that ends a repeat leads
+      a successor completes it exactly where a record would join the bar
+      (under no different volta bracket and completing it, :func:`_completes`),
+      as the second part of a split bar does when the first part ends a
+      first ending. A bar that ends a repeat leads
       both back and on, and each pass must add up.
     """
     records = [record for run in compounds for record in run]
@@ -789,7 +790,8 @@ def _lattice_doubts(
             failing = [
                 successor
                 for successor in successors
-                if not _completes(measure_map, successor, nominal, end)
+                if _different_voltas(last, successor)
+                or not _completes(measure_map, successor, nominal, end)
             ]
             if successors and not failing:
                 continue

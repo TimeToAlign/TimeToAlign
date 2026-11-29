@@ -993,7 +993,7 @@ def test_a_stated_offset_of_0_is_read_as_stated() -> None:
     validate(written)
     written_rows = written["measure_maps"][0]["rows"]
     expected = json.loads(json.dumps(rows))
-    del expected[1]["offset_within_measure"]
+    expected[1]["offset_within_measure"] = [0, 1]
     assert written_rows == expected
     assert MeasureMap.from_dict(written["measure_maps"][0]) == measure_map
 
@@ -1009,9 +1009,9 @@ def test_a_first_row_stating_0_writes_0() -> None:
     written = AlignmentBundle.from_dict(value).to_dict(minimal=False)
     validate(written)
     written_rows = written["measure_maps"][0]["rows"]
-    assert _offsets(written_rows)[:3] == [(1, [0, 1]), (3, None), (4, None)]
+    assert _offsets(written_rows)[:3] == [(1, [0, 1]), (3, [0, 1]), (4, None)]
     restored = MeasureMap.from_dict(written["measure_maps"][0])
-    assert restored.stated_offset("1") == 0
+    assert [restored.stated_offset(i) for i in ("1", "3", "4")] == [0, 0, None]
     assert restored == measure_map
     del first["offset_within_measure"]
     assert MeasureMap.from_dict(value["measure_maps"][0]) != measure_map

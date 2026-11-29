@@ -129,22 +129,25 @@ class MeasureMap(_OpenObject):
     built, which every manifest it is written in names. Identity takes no part in equality, nor
     do the keys of each row that the row form does not define, which a map
     read from a manifest keeps by measure and writes back in that measure's
-    row: two maps are equal when their measures are and their first measures
-    state the same offset (below).
+    row: two maps are equal when their measures are and each measure states
+    the same offset (below).
 
     A map tells a stated offset of 0 from an absent one
     (:meth:`stated_offset`): a measures table stating ``mc_offset`` 0 says
     that the measure begins where its bar begins, an upbeat of a Humdrum,
     MEI or MusicXML file says nothing about where it lies in its bar. Only a
     :class:`MeasureConstituent` carries an offset, so the map holds the ids
-    of its measures stating 0 itself. A stated 0 changes a reading only on
-    the first measure, where it decides whether floating measures read an
-    anacrusis; on any later measure an absent offset reads as 0 alike. The
-    rows therefore write ``offset_within_measure`` 0 on the first row only,
-    and equality compares the statement there only: a map whose first
-    measure states 0 differs from the same measures stating none there, and
-    survives the round trip through its rows. A row stating 0 is read as
-    stated wherever it stands.
+    of its measures stating 0 itself. A stated 0 is kept as stated wherever
+    it stands, because it can change a reading anywhere: on the first
+    measure it decides whether floating measures read an anacrusis, and on
+    a later one it keeps a measure that completes the bar before it apart
+    from that bar, where a measure stating no offset joins it (see
+    :meth:`QuartersToFloatingMeasures.from_measure_map
+    <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+    The rows therefore write ``offset_within_measure`` 0 on every row whose
+    measure states it, and equality compares the statement of every
+    measure: a map whose measures state 0 differs from the same measures
+    stating none, and survives the round trip through its rows.
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = ("id", "name", "meta", "rows")
@@ -383,7 +386,9 @@ class MeasureMap(_OpenObject):
         Returns:
             Full rows with exact quarter-note values, ``ID`` strings and
             ``next`` as row counts (``[]`` for the last row by default);
-            ``offset_within_measure`` is ``None`` where a row states none.
+            ``offset_within_measure`` is ``None`` where a row states none,
+            ``number`` and ``name`` ``None`` where a row states ``number``
+            ``None`` (an unnumbered measure) and no name.
 
         Raises:
             ValueError: If a row uses an unknown key (unless kept), a number in another
@@ -512,7 +517,7 @@ class MeasureMap(_OpenObject):
                 )
 
             if "number" in stated:
-                number = int(stated["number"])
+                number = None if stated["number"] is None else int(stated["number"])
             elif (
                 fill_key == "count"
                 and position == 1
@@ -532,7 +537,11 @@ class MeasureMap(_OpenObject):
                     stated.get("ID", str(position)),
                 ),
                 "number": number,
-                "name": str(stated.get("name", number)),
+                "name": (
+                    str(stated["name"])
+                    if stated.get("name") is not None
+                    else None if number is None else str(number)
+                ),
                 "time_signature": signature,
                 "nominal_length": nominal,
                 "actual_length": actual,
@@ -809,10 +818,9 @@ class MeasureMap(_OpenObject):
                 type(left) is type(right) and left == right
                 for left, right in zip(self, other, strict=True)
             )
-            and (
-                not self._measures
-                or (self._measures[0].id in self._zero_offsets)
-                == (other._measures[0].id in other._zero_offsets)
+            and all(
+                (left.id in self._zero_offsets) == (right.id in other._zero_offsets)
+                for left, right in zip(self, other, strict=True)
             )
         )
 
@@ -1101,9 +1109,8 @@ class MeasureMap(_OpenObject):
         it is not ``str(count)``, ``next`` as row IDs (on the last row only when it names
         a successor), ``volta`` when set (a number, or a list where the
         measure states several), and ``offset_within_measure`` where the
-        measure lies at an offset above 0, and on the first row also where it
-        states 0 (:meth:`stated_offset`), the one place where a stated 0
-        changes a reading; then the keys outside the row form that the
+        measure states an offset, 0 included (:meth:`stated_offset`); then
+        the keys outside the row form that the
         measure's row was read with. The first and the last rows are always
         retained, and so is every row read with such keys. Every other row is
         omitted when it equals the default successor of the preceding
@@ -1111,9 +1118,9 @@ class MeasureMap(_OpenObject):
         advances by actual_length, actual_length becomes nominal_length, number
         increments, name becomes that number, signatures and nominal lengths
         persist, repeats clear, ``volta`` and ``offset_within_measure`` are
-        unset, and ``next`` names the following measure. Writing a stated 0
-        on the first row only leaves the rows retained unchanged, since the
-        first row is always retained.
+        unset, and ``next`` names the following measure. A row stating an
+        offset, 0 included, therefore never equals a default successor and
+        is always retained.
 
         Args:
             compress: Whether to omit default-successor rows.
@@ -1168,11 +1175,7 @@ class MeasureMap(_OpenObject):
                         if isinstance(measure.volta, tuple)
                         else measure.volta
                     ),
-                    "offset_within_measure": (
-                        self._stated_offset(measure)
-                        if index == 0
-                        else getattr(measure, "offset_within_measure", None)
-                    ),
+                    "offset_within_measure": self._stated_offset(measure),
                 }
             )
 

@@ -120,14 +120,15 @@ holds a MeasureMap whose first row states `offset_within_measure` `[3, 1]`,
 whose second (count 3) states `0` and whose third (count 4) states none.
 The library reads it without refusal and reads the statements as stated:
 `stated_offset` answers 3, 0 and `None` for the measures `'1'`, `'3'` and
-`'4'`. A stated 0 changes a reading only on a map's first measure (the
-anacrusis convention of floating measures), so the library writes it on the
-first row only: the rows written back from the case are the case's rows with
-the key removed from count 3 and nothing else changed, they validate, and
-the map they build equals the one read (equality compares the statement on
-the first measure only). The same case with the first row's offset replaced
-by `0` writes `[0, 1]` there, the library's Fraction pair of 0, and reads it
-back as 0; a reader or writer dropping that 0 makes the map read back unequal.
+`'4'`. A stated value, 0 included, is kept as stated, so the library writes
+it on every row that states it: the rows written back from the case are the
+case's rows with count 3's `0` written as `[0, 1]`, the library's Fraction
+pair of 0 (a reader accepts either spelling and compares by value), and
+nothing else changed; they validate, and the map they build equals the one
+read (equality compares the statement of every measure). The same case with
+the first row's offset replaced by `0` writes `[0, 1]` on counts 1 and 3 and
+reads both back as 0; a reader or writer dropping either 0 makes the map read
+back unequal.
 
 **The package's tables, both ways.** `package_fixture_path("acceptances")`
 lists the package's acceptance packages (the shared package with one change

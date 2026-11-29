@@ -6,6 +6,7 @@ section "test_floating_measures.py".
 
 from __future__ import annotations
 
+import json
 import re
 import warnings
 from fractions import Fraction
@@ -244,7 +245,7 @@ def _two_records_at_one_downbeat(
     second_number: int | None,
     *,
     second_time_signature: str = "2/4",
-    second_offset: Fraction = Fraction(1, 2),
+    second_offset: Fraction | None = Fraction(1, 2),
     second_actual: Fraction = Fraction(3, 2),
     voltas: tuple[int | None, int | None] = (None, None),
     leading_bar: bool = False,
@@ -254,7 +255,8 @@ def _two_records_at_one_downbeat(
     ``b`` is a 2/4 bar (``nominal_length`` 2) unless *second_time_signature*
     says 3/4 (``nominal_length`` 3), and sounds *second_actual* (3/2, the
     rest of the bar). With *second_offset* 0, ``b``'s downbeat is its
-    sounding start ``1/2``. With *leading_bar*, a full 2/4 bar ``m``
+    sounding start ``1/2``; with None, ``b`` is a plain measure stating no
+    offset. With *leading_bar*, a full 2/4 bar ``m``
     numbered 4 comes first and both downbeats are 2: a first ``a`` that does
     not join ``b`` is an opening shorter than its bar, which floating
     measures read as an anacrusis, so a case about ``a`` and ``b`` alone
@@ -285,14 +287,25 @@ def _two_records_at_one_downbeat(
                 actual_length=Fraction(1, 2),
                 volta=voltas[0],
             ),
-            MeasureConstituent(
-                id="b",
-                number=second_number,
-                time_signature=second_time_signature,
-                nominal_length=second_nominal,
-                actual_length=second_actual,
-                offset_within_measure=second_offset,
-                volta=voltas[1],
+            (
+                Measure(
+                    id="b",
+                    number=second_number,
+                    time_signature=second_time_signature,
+                    nominal_length=second_nominal,
+                    actual_length=second_actual,
+                    volta=voltas[1],
+                )
+                if second_offset is None
+                else MeasureConstituent(
+                    id="b",
+                    number=second_number,
+                    time_signature=second_time_signature,
+                    nominal_length=second_nominal,
+                    actual_length=second_actual,
+                    offset_within_measure=second_offset,
+                    volta=voltas[1],
+                )
             ),
         ),
     )
@@ -1204,18 +1217,21 @@ class TestSplitBarNumberedAsTwo:
         assert [cmap(0), cmap(1), cmap(2)] == [1.0, 1.5, 2.0]
 
     @pytest.mark.parametrize(
+        "offset", [Fraction(1, 2), None], ids=["offset-1/2", "no-offset"]
+    )
+    @pytest.mark.parametrize(
         ("first", "second"),
         [(None, None), (5, None), (None, 6)],
         ids=["none-none", "5-none", "none-6"],
     )
     def test_records_completing_one_bar_join_whatever_their_numbers(
-        self, first: int | None, second: int | None
+        self, first: int | None, second: int | None, offset: Fraction | None
     ) -> None:
-        """b at offset 1/2 sounding 3/2 completes a's 2/4 bar, numbers or none."""
+        """b sounding 3/2 completes a's 2/4 bar, numbers or none, offset 1/2 or none."""
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             cmap = QuartersToFloatingMeasures.from_measure_map(
-                _two_records_at_one_downbeat(first, second)
+                _two_records_at_one_downbeat(first, second, second_offset=offset)
             )
 
         assert cmap.x_values.tolist() == [0.0, 2.0]
@@ -1347,11 +1363,14 @@ class TestABarCompletedByARecordStatingNoOffset:
     def test_a_record_under_a_different_volta_stays_apart(self) -> None:
         """m77 under volta 1, u2 under volta 2: two floating measures.
 
-        u2 completes m77's bar as its successor, so m77 is not short.
+        Different brackets never complete one bar, so the warning lists m77
+        as short too: the short line uses the joining condition.
         """
         with _warns_exactly(
+            "short: measure 'm77' (number 77) ends 1 quarter into a bar of 3/2, and "
+            "measure 'u2' (number 0), which it leads to, does not complete the bar",
             "short: measure 'u2' (number 0) ends 1/2 quarters into a bar of 3/2, and "
-            "measure 'r1' (number 1), which it leads to, does not complete the bar"
+            "measure 'r1' (number 1), which it leads to, does not complete the bar",
         ):
             cmap = QuartersToFloatingMeasures.from_measure_map(
                 _repeat_played_out(voltas=(1, 2))
@@ -1394,6 +1413,64 @@ class TestMeasuresThatDoNotAddUp:
         assert cmap.x_values.tolist() == knots
         assert cmap.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
         assert [cmap(q) for q in (Fraction(9, 4), Fraction(5, 2), 4)] == readings
+
+    def test_a_stated_0_keeps_a_doubtful_split_through_the_manifest(self) -> None:
+        """5 and 6 both state 0 in 4/4: apart in memory and after to_dict/from_dict.
+
+        6 would complete 5's bar from 1, but its stated 0 keeps it apart. The
+        same rows stating no offset, or 0 on the first row only, join them.
+        """
+        rows: list[dict[str, object]] = [
+            {
+                "number": 5,
+                "time_signature": "4/4",
+                "actual_length": 1,
+                "offset_within_measure": 0,
+            },
+            {"number": 6, "actual_length": 3, "offset_within_measure": 0},
+            {"number": 7},
+        ]
+        doubt = (
+            "doubtful split, not joined: measure '1' (number 5) and measure '2' "
+            "(number 6) together fill a bar of 4 quarters, but '2' states offset 0, "
+            "not 1 where '1' ends"
+        )
+        measure_map = MeasureMap.from_rows(rows)
+        written = json.loads(json.dumps(measure_map.to_dict()))
+        assert [row.get("offset_within_measure") for row in written["rows"]] == [
+            [0, 1],
+            [0, 1],
+            None,
+        ]
+        restored = MeasureMap.from_dict(written)
+        assert restored == measure_map
+        assert [restored.stated_offset(i) for i in ("1", "2", "3")] == [0, 0, None]
+        for stated in (measure_map, restored):
+            with _warns_exactly(doubt):
+                cmap = QuartersToFloatingMeasures.from_measure_map(stated)
+            assert cmap.x_values.tolist() == [0.0, 1.0, 4.0, 8.0]
+            assert cmap.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
+            assert [cmap(q) for q in (0, 1, 2, 4, 8)] == [1.0, 2.0, 2.333, 3.0, 4.0]
+
+        first_only = [
+            rows[0],
+            *(
+                {k: v for k, v in row.items() if k != "offset_within_measure"}
+                for row in rows[1:]
+            ),
+        ]
+        none_stated = [
+            {k: v for k, v in row.items() if k != "offset_within_measure"}
+            for row in rows
+        ]
+        for joined_rows in (none_stated, first_only):
+            joined = MeasureMap.from_rows(joined_rows)
+            assert joined != measure_map
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                cmap = QuartersToFloatingMeasures.from_measure_map(joined)
+            assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
+            assert [cmap(q) for q in (0, 1, 2, 4, 8)] == [1.0, 1.25, 1.5, 2.0, 3.0]
 
     def test_an_overlength_compound_warns(self) -> None:
         """Op. 106/IV: bars 1 and 2 run past their 4/4 bar, bar 3 fills its own."""

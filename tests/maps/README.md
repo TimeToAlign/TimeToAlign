@@ -915,9 +915,9 @@ listed only by `doubts`:
   neither the first compound (an anacrusis) nor the last (whose rest the
   anacrusis supplies), and which is not completed by EVERY record its last
   record leads to. Its successors are its `next`, by default the following
-  record; a successor completes it as B completes the bar it joins by fit:
-  the bar's nominal length, an actual length making up the rest, and an
-  offset `end` or none stated.
+  record; a successor completes it exactly as B completes the bar it joins
+  by fit: under no different volta bracket, the bar's nominal length, an
+  actual length making up the rest, and an offset `end` or none stated.
   This exemption is what a first ending looks like: a 3/4-of-a-bar first
   ending whose `next` names only the jump back to the start of the repeat,
   where a pickup at offset 3/4 carries the missing quarter, adds up across
@@ -1053,6 +1053,11 @@ numbered `5` and `6`, `b` a 2/4 bar at offset `1/2`: `a` ends `0 + 1/2 =
 The same `a` and `b` complete one bar whatever their numbers: without
 numbers, or with only one of them (`5` and none, none and `6`), the same
 knots and readings, `fm(0) = 1.0`, `fm(1) = 1.5`, `fm(2) = 2.0`, no warning.
+Each of the three pairs reads the same with `b` stating no offset (a plain
+2/4 `Measure` sounding `3/2`): it completes the bar from `1/2`, where `a`
+ends, so it is read as the bar's closing part. Knots `[0, 2]`, the same three
+readings, no warning. This case proves the clause "states no offset"; the
+pairs with `b` at offset `1/2` prove "whatever the number" only.
 
 *A repeat played out: a short bar and the repeated upbeat* — a K. 280/iii
 shape in 3/8 (`nominal_length 3/2`), every record without a volta: `u1`
@@ -1075,9 +1080,13 @@ no number (K. 280's `X1`), the same again. Kept apart:
   77.5`, `fm(231/2) = 78.0`; one warning lists `m77` short (`u2` does not
   complete it) and `u2` short (`r1` does not complete it);
 - `m77` under volta 1 and `u2` under volta 2: different brackets never
-  join. Knots `229/2 → 77`, `231/2 → 78`, `116 → 79`; `u2` completes
-  `m77`'s bar as its successor (nominal length, `1 + 1/2 = 3/2`, no
-  offset), so `m77` is not short; `u2` is (`r1` does not complete it).
+  join. Knots `229/2 → 77`, `231/2 → 78`, `116 → 79`. The short line uses
+  the joining condition, so `u2` does not complete `m77`'s bar as its
+  successor either, although its length would (`1 + 1/2 = 3/2`, no
+  offset): one warning lists `m77` short (`u2` does not complete it) and
+  `u2` short (`r1` does not complete it). A warning that let `u2` complete
+  the bar would say the bar adds up where the lattice reads two floating
+  measures.
 
 *Refusals* — after the full 2/4 bar `m` (an `a` opening the map would be
 an anacrusis by the convention above, at its own downbeat `-3/2`), `a` and
@@ -1292,6 +1301,26 @@ the offset is missing. The same pair with `b` at offset `1/4` reports
 `states offset 1/4, not 1/2`; `b`'s knot `5/2 - 1/4 = 9/4` follows `a`'s,
 knots `0 → 1`, `2 → 2`, `9/4 → 3`, `4 → 4`, so `fm(9/4) = 3.0`, `fm(5/2) = 3 +
 (1/4)/(7/4) = 3 + 1/7 → 3.142`, `fm(4) = 4.0`.
+
+*A stated 0 survives the manifest* — the doubtful split of a stated 0
+depends on that 0 reaching a reader, so it is pinned through
+`MeasureMap.to_dict` / `from_dict` (through JSON). Rows, 4/4: `5` (number
+5, `actual 1`, offset 0), `6` (number 6, `actual 3`, offset 0), `7` (number
+7, a full bar). `5` states 0, so the opening is thetic (ordinal 1); `6`
+would complete the bar from `1`, but states 0: not joined. Knots `0 → 1`,
+`1 → 2`, `4 → 3`, `8 → 4`, so `fm(0) = 1.0`, `fm(1) = 2.0`, `fm(2) = 2 +
+1/3 → 2.333`, `fm(4) = 3.0`, `fm(8) = 4.0`, and one warning:
+`doubtful split, not joined: measure '1' (number 5) and measure '2' (number
+6) together fill a bar of 4 quarters, but '2' states offset 0, not 1 where
+'1' ends`. The rows written carry `offset_within_measure` `[0, 1]` on counts
+1 and 2 and none on count 3; the map read back equals the original, answers
+`stated_offset` 0, 0, `None`, and gives the same knots, readings and warning.
+Two maps it must differ from: the same rows stating no offset at all join
+`5` and `6` (thetic, since the first compound is two records: knots `0 → 1`,
+`4 → 2`, `8 → 3`, `fm(1) = 1.25`, `fm(2) = 1.5`, no warning), and the rows
+with the 0 on count 1 only (what a writer keeping the first row's 0 alone
+emits) join them alike; both are unequal to the original. A writer or an
+equality dropping a later 0 fails here.
 
 *Overlength* — the Op. 106/IV opening above: bar 1 is records `1` and `2`
 (number 1), `0 + 23/4 + 3 = 35/4 > 4`; bar 2 is records `3`, `4`, `5`

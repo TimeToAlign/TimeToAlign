@@ -487,16 +487,16 @@ def test_an_empty_measures_companion_is_passed_over_as_a_missing_one(
 
 
 @pytest.mark.parametrize(
-    ("first_offset", "stated", "written", "restored", "readings"),
+    ("first_offset", "stated", "written", "readings"),
     [
-        ("3/4", [3, 0, 0, 0], [3, 1], [3, None, None, None], [0.75, 1, 2, 3]),
-        ("0", [0, 0, 0, 0], [0, 1], [0, None, None, None], [1, 2, 3, 4]),
-        ("", [None, 0, 0, 0], None, [None, None, None, None], [0.75, 1, 2, 3]),
+        ("3/4", [3, 0, 0, 0], [3, 1], [0.75, 1, 2, 3]),
+        ("0", [0, 0, 0, 0], [0, 1], [1, 2, 3, 4]),
+        ("", [None, 0, 0, 0], None, [0.75, 1, 2, 3]),
     ],
     ids=["upbeat-stating-its-offset", "stated-0", "absent"],
 )
-def test_a_stated_offset_survives_the_rows_where_it_changes_a_reading(
-    tmp_path, first_offset, stated, written, restored, readings
+def test_a_stated_offset_survives_the_rows(
+    tmp_path, first_offset, stated, written, readings
 ):
     text = (
         "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
@@ -523,23 +523,28 @@ def test_a_stated_offset_survives_the_rows_where_it_changes_a_reading(
         "next": ["2"],
         **({} if written is None else {"offset_within_measure": written}),
     }
-    last_row = {
-        "count": 4,
-        "qstamp": [9, 1],
-        "number": 3,
-        "name": "3",
-        "time_signature": "4/4",
-        "nominal_length": [4, 1],
-        "actual_length": [4, 1],
-        "start_repeat": False,
-        "end_repeat": False,
-    }
-    assert rows == [first_row, last_row]
+
+    def bar(count: int, qstamp: int) -> dict[str, object]:
+        return {
+            "count": count,
+            "qstamp": [qstamp, 1],
+            "number": count - 1,
+            "name": str(count - 1),
+            "time_signature": "4/4",
+            "nominal_length": [4, 1],
+            "actual_length": [4, 1],
+            "start_repeat": False,
+            "end_repeat": False,
+            **({"next": [str(count + 1)]} if count < 4 else {}),
+            "offset_within_measure": [0, 1],
+        }
+
+    assert rows == [first_row, bar(2, 1), bar(3, 5), bar(4, 9)]
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         read_back = MeasureMap.from_rows(json.loads(json.dumps(rows)))
-    assert [read_back.stated_offset(i) for i in ids] == restored
+    assert [read_back.stated_offset(i) for i in ids] == stated
     assert read_back == measure_map
     assert read_back.to_rows() == rows
     floating = FloatingMeasureMap(read_back)

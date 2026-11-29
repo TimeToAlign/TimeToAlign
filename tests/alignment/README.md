@@ -62,6 +62,53 @@ Every id is minted when its object is constructed: random, `{prefix}_` + 13 base
 
 ---
 
+## MatchClaims as Sets of Nodes (`test_claim_nodes.py`)
+
+### What We're Validating
+
+A MatchClaim relates two or more nodes, each naming a timeline, an event or
+a sentinel there, and its coordinates where it states them; two nodes may
+lie on one timeline. The tests prove that the node form adds nothing to,
+and loses nothing from, what pairs of nodes state, and that the MatchClaim
+table carries every node exactly.
+
+1. **A claim of three nodes is its three pairs.** A synchronous claim with
+   nodes on `score`, `take_1` and `take_2` gives, for each pair of
+   timelines, exactly the anchors of the two-node claim made of those two
+   nodes. If the anchors were derived from node order or from the first
+   two nodes only, a pair would come back empty or swapped.
+2. **A repeat on one timeline.** A claim with two nodes on `take_1` (the
+   passage played twice) answers both of its positions there through the
+   plural getter, in node order; its anchors to `score` are one per
+   `take_1` node. Whether two nodes on one timeline give an anchor between
+   them is open and asserted neither way.
+3. **Each refusal with its exact message**, from the scalar and from the
+   table reader (the same rule read twice must refuse twice): fewer than
+   two nodes, NOMATCH on a synchronous claim, NOMATCH on every node, two
+   NOMATCH nodes on one timeline, a name or coordinate on a NOMATCH node,
+   an end without a start, a synchronous node without a start, an end on
+   some nodes of a synchronous claim only, two identical nodes, one
+   timeline on two axes, a coordinate no cell holds. The messages are
+   compared whole, so a refusal that fires for another reason fails.
+4. **Exact round trips.** A field holding a three-node claim with Fraction
+   coordinates (`1/3`, and `2/4` read as `1/2`) and a float axis goes
+   through `table`/`from_table`, `package_table`/`from_package_table`,
+   `to_dict`/`from_dict`, `from_claims` and a Parquet file, and comes back
+   equal, its Fraction cells still Fractions of the same value (never a
+   float, never a rounded ratio). The package form's `nodes` type is
+   TimeToShare's.
+5. **A claim that is not synchronous may hold coordinates.**
+   `MatchClaim.from_events(..., is_synchronous=False)` records the
+   coordinates its event dicts give and none where they give none; such a
+   claim survives every round trip of item 4 with its coordinates, and
+   gives no anchors.
+6. **`from_node_columns` equals `from_claims`.** The claims built from one
+   entry per node equal the claims built one by one, row numbers given out
+   of order coming back in ascending order.
+
+Rules still open (CHUNK on a claim that is not synchronous; which
+manifests a claim belongs to) are asserted neither way.
+
 ## TimelineGroup Architecture
 
 ### What a group is

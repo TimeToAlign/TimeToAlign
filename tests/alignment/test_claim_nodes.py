@@ -1,0 +1,370 @@
+"""MatchClaims as sets of nodes: pairs, repeats, refusals and exact round trips.
+
+Strategy: ``tests/alignment/README.md``, "MatchClaims as Sets of Nodes".
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from pathlib import Path
+
+import pyarrow as pa
+import pytest
+from timetoshare.tables import MATCH_CLAIM_SCHEMA
+
+from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
+from timetoalign.core import Coordinate
+from timetoalign.core.ids import CHUNK, NOMATCH
+
+AXES = {
+    "score": ("quarters", "fraction"),
+    "take_1": ("seconds", "float"),
+    "take_2": ("seconds", "float"),
+}
+
+
+def node(timeline_id: str, event_id: str, start=None, end=None, **kwargs) -> ClaimNode:
+    """A node, its coordinates in its timeline's unit."""
+    unit = AXES[timeline_id][0]
+    return ClaimNode(
+        timeline_id=timeline_id,
+        event_id=event_id,
+        start=None if start is None else Coordinate(start, unit),
+        end=None if end is None else Coordinate(end, unit),
+        **kwargs,
+    )
+
+
+def claim(*nodes: ClaimNode, **kwargs) -> MatchClaim:
+    """A claim of the given nodes, seeded so its id does not hang on its content."""
+    return MatchClaim(nodes=nodes, **kwargs)
+
+
+def anchor_values(anchors) -> list[tuple]:
+    """Each anchor as its two timelines and two exact values."""
+    return [
+        (
+            a.timeline_a_id,
+            a.coordinate_a.value,
+            a.timeline_b_id,
+            a.coordinate_b.value,
+        )
+        for a in anchors
+    ]
+
+
+SCORE = node("score", "m1", Fraction(1, 3))
+TAKE_1 = node("take_1", CHUNK, 1.5)
+TAKE_2 = node("take_2", CHUNK, 2.0)
+
+
+class TestThreeNodesArePairs:
+    """A claim of three nodes gives the anchors of its three two-node claims."""
+
+    @pytest.mark.parametrize(
+        ("x", "y", "pair"),
+        [
+            ("score", "take_1", (SCORE, TAKE_1)),
+            ("score", "take_2", (SCORE, TAKE_2)),
+            ("take_1", "take_2", (TAKE_1, TAKE_2)),
+            ("take_2", "score", (TAKE_2, SCORE)),
+        ],
+    )
+    def test_pair(self, x: str, y: str, pair: tuple[ClaimNode, ClaimNode]) -> None:
+        three = claim(SCORE, TAKE_1, TAKE_2)
+        two = claim(*pair)
+        assert anchor_values(three.anchors(x, y)) == anchor_values(two.anchors(x, y))
+        assert len(three.anchors(x, y)) == 1
+
+    def test_all_anchors(self) -> None:
+        assert anchor_values(claim(SCORE, TAKE_1, TAKE_2).anchors()) == [
+            ("score", Fraction(1, 3), "take_1", 1.5),
+            ("score", Fraction(1, 3), "take_2", 2.0),
+            ("take_1", 1.5, "take_2", 2.0),
+        ]
+
+
+class TestRepeat:
+    """Two nodes on one timeline: both positions, one anchor to the score each."""
+
+    def test_positions_and_anchors(self) -> None:
+        repeat = claim(SCORE, node("take_1", CHUNK, 1.5), node("take_1", CHUNK, 61.5))
+        values = repeat.get_coordinates_for(["take_1"], format="coordinate")
+        assert [c.value for c in values] == [1.5, 61.5]
+        assert anchor_values(repeat.anchors("score", "take_1")) == [
+            ("score", Fraction(1, 3), "take_1", 1.5),
+            ("score", Fraction(1, 3), "take_1", 61.5),
+        ]
+
+
+def table_of(*claims: MatchClaim) -> pa.Table:
+    """The package table of the claims, for the reader's refusals."""
+    return MatchClaimField.from_claims(list(claims)).table
+
+
+def with_nodes(table: pa.Table, rows: list[list[dict | None] | None]) -> pa.Table:
+    """*table* with its ``nodes`` column replaced, coordinates as memory cells."""
+    from timetoalign.core.time import coordinate_cells
+
+    node_type = table.schema.field("nodes").type.value_type
+    built = []
+    for row in rows:
+        if row is None:
+            built.append(None)
+            continue
+        items = []
+        for item in row:
+            if item is None:
+                items.append(None)
+                continue
+            filled = {name: None for name in node_type.names}
+            filled.update(item)
+            for name in ("start", "end"):
+                if filled[name] is not None:
+                    filled[name] = coordinate_cells([filled[name]]).to_pylist()[0]
+            items.append(filled)
+        built.append(items)
+    column = pa.array(built, type=table.schema.field("nodes").type)
+    return table.set_column(
+        table.schema.get_field_index("nodes"), table.schema.field("nodes"), column
+    )
+
+
+def q(value) -> Coordinate:
+    return Coordinate(value, "quarters")
+
+
+def s(value) -> Coordinate:
+    return Coordinate(value, "seconds")
+
+
+class TestRefusals:
+    """Each rule refused with its exact message, by the scalar and the reader."""
+
+    @pytest.mark.parametrize(
+        ("nodes", "synchronous", "message"),
+        [
+            (
+                [{"timeline_id": "score", "event_id": "m1", "start": q(1)}],
+                True,
+                "MatchClaim table row 0 holds fewer than two nodes; a MatchClaim "
+                "has at least two.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1", "start": q(1)},
+                    {"timeline_id": "take_1", "event_id": NOMATCH},
+                ],
+                True,
+                f"MatchClaim table row 0 is synchronous and node 1 names {NOMATCH}, "
+                f"which stands only on a MatchClaim that is not synchronous.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": NOMATCH},
+                    {"timeline_id": "take_1", "event_id": NOMATCH},
+                ],
+                False,
+                f"MatchClaim table row 0 names {NOMATCH} on every node; a NOMATCH "
+                f"MatchClaim names an event on at least one node.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1"},
+                    {"timeline_id": "take_1", "event_id": NOMATCH, "event_name": "x"},
+                ],
+                False,
+                f"MatchClaim table row 0 node 1 is {NOMATCH} and has a name; a "
+                f"NOMATCH node has no name.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1"},
+                    {"timeline_id": "take_1", "event_id": NOMATCH, "start": s(1.0)},
+                ],
+                False,
+                f"MatchClaim table row 0 node 1 is {NOMATCH} and holds a "
+                f"coordinate; a NOMATCH node holds none.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1", "end": q(2)},
+                    {"timeline_id": "take_1", "event_id": "t1"},
+                ],
+                False,
+                "MatchClaim table row 0 node 0 has an end but no start.",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1", "start": q(1)},
+                    {"timeline_id": "take_1", "event_id": CHUNK},
+                ],
+                True,
+                "MatchClaim table row 0 is synchronous and node 1 holds no start.",
+            ),
+            (
+                [
+                    {
+                        "timeline_id": "score",
+                        "event_id": "m1",
+                        "start": q(1),
+                        "end": q(2),
+                    },
+                    {"timeline_id": "take_1", "event_id": CHUNK, "start": s(1.0)},
+                ],
+                True,
+                "MatchClaim table row 0 is synchronous and holds an end on some of "
+                "its nodes only; every node has an end, or none (an interval or an "
+                "instant as a whole).",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1", "start": q(1)},
+                    {"timeline_id": "take_1", "event_id": CHUNK, "start": s(1.0)},
+                    {"timeline_id": "take_1", "event_id": CHUNK, "start": s(1.0)},
+                ],
+                True,
+                "MatchClaim table row 0 holds two identical nodes on timeline "
+                "'take_1' (same event, start and end).",
+            ),
+            (
+                [
+                    {"timeline_id": "score", "event_id": "m1", "start": q(1)},
+                    {"timeline_id": "score", "event_id": "m2", "start": s(1.0)},
+                ],
+                True,
+                "The MatchClaim table holds coordinates of timeline 'score' in "
+                "quarters (fraction) and seconds (float): the coordinates of one "
+                "timeline are on its one axis.",
+            ),
+        ],
+    )
+    def test_reader_refuses(self, nodes, synchronous, message) -> None:
+        base = table_of(claim(SCORE, TAKE_1, id="claim_a"))
+        table = with_nodes(base, [nodes]).set_column(
+            1, base.schema.field("is_synchronous"), pa.array([synchronous])
+        )
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_table(table)
+        assert str(caught.value) == message
+
+    def test_reader_refuses_two_nomatch_on_one_timeline(self) -> None:
+        base = table_of(claim(SCORE, TAKE_1, id="claim_a"))
+        table = with_nodes(
+            base,
+            [
+                [
+                    {"timeline_id": "score", "event_id": "m1"},
+                    {"timeline_id": "take_1", "event_id": NOMATCH},
+                    {"timeline_id": "take_1", "event_id": NOMATCH},
+                ]
+            ],
+        ).set_column(1, base.schema.field("is_synchronous"), pa.array([False]))
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_table(table)
+        assert str(caught.value) == (
+            f"MatchClaim table row 0 names {NOMATCH} twice on timeline 'take_1'; "
+            f"at most one NOMATCH node per timeline."
+        )
+
+    def test_scalar_refuses_identical_nodes(self) -> None:
+        with pytest.raises(ValueError, match="Nodes 1 and 2 of the MatchClaim"):
+            claim(SCORE, TAKE_1, node("take_1", CHUNK, 1.5))
+
+    def test_unwritable_coordinate(self) -> None:
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_node_columns(
+                [0, 0],
+                ["score", "take_1"],
+                ["m1", CHUNK],
+                [1, float("nan")],
+                timelines=AXES,
+            )
+        assert str(caught.value) == (
+            "MatchClaim table row 0 nodes[1].start: the coordinate is null."
+        )
+
+
+def round_trips(field: MatchClaimField, tmp_path: Path) -> list[MatchClaimField]:
+    """Every reading of *field*'s written forms."""
+    return [
+        MatchClaimField.from_table(field.table),
+        MatchClaimField.from_package_table(field.package_table),
+        MatchClaimField.from_dict(field.to_dict()),
+        MatchClaimField.from_claims(list(field)),
+        MatchClaimField.from_parquet(
+            field.to_parquet(tmp_path / "match_claims.parquet")
+        ),
+    ]
+
+
+class TestRoundTrips:
+    """Every written form reads back equal, Fractions as Fractions."""
+
+    def test_three_nodes_exact(self, tmp_path: Path) -> None:
+        field = MatchClaimField.from_claims(
+            [
+                claim(SCORE, TAKE_1, TAKE_2, id="claim_a"),
+                claim(
+                    node("score", "m2", Fraction(2, 4)),
+                    node("take_1", "o2", 3.0),
+                    id="claim_b",
+                ),
+            ]
+        )
+        assert field.package_table.schema.field("nodes").type == (
+            MATCH_CLAIM_SCHEMA.field("nodes").type
+        )
+        for read in round_trips(field, tmp_path):
+            assert read == field
+            starts = [n.start.value for c in read for n in c.nodes]
+            assert starts == [Fraction(1, 3), 1.5, 2.0, Fraction(1, 2), 3.0]
+            assert type(starts[0]) is Fraction and type(starts[3]) is Fraction
+
+    def test_unsynchronous_with_coordinates(self, tmp_path: Path) -> None:
+        from timetoalign.timelines.types import (
+            ContinuousLogicalTimeline,
+            ContinuousPhysicalTimeline,
+        )
+
+        score = ContinuousLogicalTimeline(length=16, uid="score")
+        take = ContinuousPhysicalTimeline(length=60.0, uid="take_1")
+        made = MatchClaim.from_events(
+            {"id": "m1", "start": Fraction(1, 3)},
+            score,
+            {"id": "o1"},
+            take,
+            is_synchronous=False,
+            id="claim_c",
+        )
+        assert [n.start for n in made.nodes] == [
+            Coordinate(Fraction(1, 3), "quarters"),
+            None,
+        ]
+        assert made.anchors() == []
+        field = MatchClaimField.from_claims([made])
+        for read in round_trips(field, tmp_path):
+            assert list(read) == [made]
+
+
+class TestFromNodeColumns:
+    """One entry per node builds the claims from_claims builds."""
+
+    def test_equals_from_claims(self) -> None:
+        field = MatchClaimField.from_node_columns(
+            [7, 3, 7, 7, 3],
+            ["score", "score", "take_1", "take_2", "take_1"],
+            ["m1", "m2", CHUNK, CHUNK, "o2"],
+            [Fraction(1, 3), Fraction(2, 4), 1.5, 2.0, 3.0],
+            timelines=AXES,
+            seed=0,
+        )
+        expected = [
+            claim(
+                node("score", "m2", Fraction(1, 2)),
+                node("take_1", "o2", 3.0),
+                id=field[0].id,
+            ),
+            claim(SCORE, TAKE_1, TAKE_2, id=field[1].id),
+        ]
+        assert list(field) == expected

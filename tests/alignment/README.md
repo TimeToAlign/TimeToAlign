@@ -3110,6 +3110,18 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   reads exactly its rows (as above); the same manifest read alone
   (`AlignmentBundle.from_file` of a copy of it outside the package) refuses
   the other manifest's rows, the registry check's `unknown_timeline`.
+- **A bundle reads the registry filtered, never whole.** A package's
+  registry holds every manifest's rows (RUBATO's 1.83 million), so a bundle
+  read must ask the reader for its own rows, which the Parquet reader then
+  finds through the row groups' statistics. Asserted on what the reads
+  return, not on timing: with `read_table` recorded while `Package.bundle`
+  reads `bach.tts.yaml` of the fixture, the registry is read exactly twice,
+  first by the timelines its registry resource lists (`clt_1`, `dpt_1`),
+  giving the 8 rows on them of the file's 33 (counted in the file by the
+  test), then by the IDs of the parses those rows name (`parse_1`,
+  `parse_3`), in the three columns that locate them alone (`id`, `kind`,
+  `location`), giving their 2 rows; no read is unfiltered, and the parse
+  lookup no longer reads every column of the rows it keeps.
 - **A Projection's projected timeline is a timeline of the package.** A
   Projection's `projection_of` may name a timeline of another manifest of
   the package than the one read (the manifests sharing the Projection's

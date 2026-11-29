@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 import timetoshare
@@ -1705,6 +1706,41 @@ class TestPackage:
         with pytest.raises(TableError) as refused:
             AlignmentBundle.from_file(alone / "bach.tts.yaml")
         assert refused.value.problem.code == "unknown_timeline"
+
+    def test_a_bundle_reads_the_registry_filtered(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads: list[tuple[dict[str, Any], pa.Table]] = []
+        read_table = package_module.read_table
+
+        def recorded(path: Any, **given: Any) -> pa.Table:
+            table = read_table(path, **given)
+            reads.append((given, table))
+            return table
+
+        monkeypatch.setattr(package_module, "read_table", recorded)
+        bundle = Package.from_file(_SHARED / "package.yaml").bundle("bach.tts.yaml")
+        whole = pq.read_table(_SHARED / "registry.parquet")
+        (registry,) = [r for r in bundle.resources if r.type == "Registry"]
+        # Every read of the registry is filtered: by its timelines, then by
+        # the IDs of the parses its rows name.
+        (by_timeline, events), (by_id, parses) = [
+            (given, table) for given, table in reads if given["type"] == "Registry"
+        ]
+        assert sorted(by_timeline) == ["timelines", "type"]
+        assert sorted(by_id) == ["columns", "ids", "type"]
+        # The event rows: exactly the rows of the manifest's timelines.
+        assert by_timeline["timelines"] == registry.timelines
+        on_its_timelines = pc.is_in(
+            whole.column("timeline_id"), pa.array(list(registry.timelines))
+        )
+        assert events.num_rows == pc.sum(on_its_timelines).as_py() == 8
+        assert whole.num_rows == 33
+        # The parses named: their three locating columns, their rows alone.
+        assert sorted(by_id["ids"]) == ["parse_1", "parse_3"]
+        assert parses.column_names == ["id", "kind", "location"]
+        of_the_parses = pc.is_in(whole.column("id"), pa.array(list(by_id["ids"])))
+        assert parses.num_rows == pc.sum(of_the_parses).as_py() == 2
 
     def test_a_projection_of_another_manifest_s_timeline_is_read(self) -> None:
         directory = package_fixture_path("acceptances", "timeline_in_two_manifests")

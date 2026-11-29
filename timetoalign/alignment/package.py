@@ -466,6 +466,11 @@ def _parse_read(parse: Parse, root: Path) -> Parse:
     return parse if source == parse.source else replace(parse, source=source)
 
 
+_LOCATING_COLUMNS = ("id", "kind", "location")
+"""The registry's columns that locate a row's content: its ID, its kind and
+the table its ``location`` names."""
+
+
 def _read_parses(
     registries: Sequence[Path], root: Path, named: Sequence[str], what: str
 ) -> dict[str, Parse]:
@@ -480,8 +485,12 @@ def _read_parses(
     """
     if not named:
         return {}
+    # The rows of the parses named, in the three columns that locate them.
     located = pa.concat_tables(
-        [read_table(path, ids=named, type="Registry") for path in registries],
+        [
+            read_table(path, ids=named, columns=_LOCATING_COLUMNS, type="Registry")
+            for path in registries
+        ],
         promote_options="default",
     )
     located = located.filter(

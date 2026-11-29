@@ -1524,10 +1524,10 @@ What would prove CHUNK works and is not a renamed Projection:
   `MatchClaim` validator and by the table reader, each with its message
   asserted whole.
 - **The reader refuses what no MatchClaim can be**, row and reason named
-  exactly: a null event ID, `CHUNK` on a row that is not synchronous,
-  `NOMATCH` on a synchronous row, `NOMATCH` on both sides, a name on a
-  NOMATCH side (a name on a CHUNK side is read). `from_columns` refuses a null event ID input, and
-  `from_events` a dict without `id` on a conceptual claim.
+  exactly: a null event ID, `NOMATCH` on a synchronous row, `NOMATCH` on
+  every node, a name on a NOMATCH node (a name on a CHUNK node is read).
+  `from_columns` refuses a null event ID input. Whether `CHUNK` may stand
+  on a claim that is not synchronous is open, and no test asserts it.
 - **The queries read the strings**: `filter(nomatch_only=True)` keeps the
   NOMATCH row alone (never a CHUNK row), `filter(synchronous_only=True)` the
   three synchronous rows, CHUNK rows included.

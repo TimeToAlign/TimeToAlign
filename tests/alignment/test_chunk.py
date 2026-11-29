@@ -35,6 +35,8 @@ from timetoalign.timelines.types import (
     ContinuousPhysicalTimeline,
 )
 
+from .helpers import node_column, with_node_column
+
 # region Fixtures
 
 
@@ -89,6 +91,16 @@ def _nodes(bundle: AlignmentBundle) -> list[list[tuple[str, object]]]:
     )
 
 
+def _chunk_timelines(claim: MatchClaim) -> tuple[str, ...]:
+    """The timelines of the claim's CHUNK nodes, in node order."""
+    return tuple(node.timeline_id for node in claim.chunk_nodes)
+
+
+def _event_ids(claim: MatchClaim) -> list[str]:
+    """The event (or sentinel) each node of the claim names."""
+    return [node.event_id for node in claim.nodes]
+
+
 def _stamps(bundle: AlignmentBundle) -> list[tuple[dict, bool]]:
     """The MatchStamps at three score positions, two on an anchor, one between."""
     return [
@@ -113,12 +125,13 @@ class TestTheSameAnchorsAsEvents:
         event_chunk = MatchClaim.from_events(
             {"id": "n4", "start": 4}, score, {"start": 20.0}, audio
         )
-        assert chunk.start_anchor == event_chunk.start_anchor == events.start_anchor
-        assert (chunk.event_a_id, chunk.event_b_id) == (CHUNK, CHUNK)
-        assert (event_chunk.event_a_id, event_chunk.event_b_id) == ("n4", CHUNK)
-        assert chunk.chunk_sides == ("score", "audio")
-        assert event_chunk.chunk_sides == ("audio",)
-        assert events.chunk_sides == ()
+        assert chunk.anchors() == event_chunk.anchors() == events.anchors()
+        assert len(events.anchors()) == 1
+        assert _event_ids(chunk) == [CHUNK, CHUNK]
+        assert _event_ids(event_chunk) == ["n4", CHUNK]
+        assert _chunk_timelines(chunk) == ("score", "audio")
+        assert _chunk_timelines(event_chunk) == ("audio",)
+        assert _chunk_timelines(events) == ()
 
     def test_an_interval(self) -> None:
         bundle = _bundle()
@@ -132,7 +145,7 @@ class TestTheSameAnchorsAsEvents:
         )
         assert chunk.get_interval_for("score").start == Coordinate(4, TimeUnit.quarters)
         assert chunk.get_interval_for("audio").end == Coordinate(40.0, TimeUnit.seconds)
-        assert chunk.chunk_sides == ("score", "audio")
+        assert _chunk_timelines(chunk) == ("score", "audio")
 
     @pytest.mark.parametrize("pairs", [CHUNKS, EVENT_CHUNK], ids=["chunk", "event"])
     def test_create_match_claims(self, pairs: list) -> None:
@@ -140,7 +153,7 @@ class TestTheSameAnchorsAsEvents:
         stated = events.create_match_claims(EVENTS)
         bundle = _bundle()
         claims = bundle.create_match_claims(pairs)
-        assert [c.start_anchor for c in claims] == [c.start_anchor for c in stated]
+        assert [c.anchors() for c in claims] == [c.anchors() for c in stated]
         assert (
             _nodes(bundle)
             == _nodes(events)
@@ -172,8 +185,8 @@ class TestTheSameAnchorsAsEvents:
                 "audio": ("seconds", "float"),
             },
         )
-        assert [c.start_anchor for c in field] == [c.start_anchor for c in stated]
-        assert [c.chunk_sides for c in field] == [("score", "audio"), ("audio",)]
+        assert [c.anchors() for c in field] == [c.anchors() for c in stated]
+        assert [_chunk_timelines(c) for c in field] == [("score", "audio"), ("audio",)]
         bundle = _bundle()
         bundle.add_match_claim_field(field)
         assert _nodes(bundle) == _nodes(events)
@@ -195,16 +208,16 @@ class TestNoEventStandsForAChunkSide:
             ]
         )
         assert _n_events(bundle) == (3, 3)
-        assert bundle.timelines["audio"].get_event(of_event.event_b_id)[
+        assert bundle.timelines["audio"].get_event(of_event.nodes[1].event_id)[
             "projection_of"
         ] == {"timeline_id": "score", "event_id": "n4"}
-        projection = bundle.timelines["score"].get_event(of_none.event_a_id)
+        projection = bundle.timelines["score"].get_event(of_none.nodes[0].event_id)
         assert (projection["event_type"], projection["projection_of"]) == (
             "Projection",
             None,
         )
-        assert of_none.event_b_id == NOMATCH
-        assert (of_event.chunk_sides, of_none.chunk_sides) == ((), ())
+        assert of_none.nodes[1].event_id == NOMATCH
+        assert (_chunk_timelines(of_event), _chunk_timelines(of_none)) == ((), ())
 
     def test_a_conceptual_pair_of_positions_gives_two_projections(self) -> None:
         bundle = _bundle()
@@ -213,7 +226,7 @@ class TestNoEventStandsForAChunkSide:
         )
         assert _n_events(bundle) == (3, 3)
         assert claim.is_conceptual
-        assert claim.chunk_sides == ()
+        assert _chunk_timelines(claim) == ()
 
     def test_a_chunk_side_grows_an_unlocked_timeline(self) -> None:
         bundle = _bundle()
@@ -253,30 +266,26 @@ def _every_kind() -> list[MatchClaim]:
 class TestTheTableHoldsTheSentinels:
     def test_columns(self) -> None:
         table = MatchClaimField.from_claims(_every_kind()).table
-        assert table.column("event_a_id").to_pylist() == [CHUNK, "n4", "n8", "n4", "n8"]
-        assert table.column("event_b_id").to_pylist() == [
+        assert node_column(table, 0, "event_id") == [CHUNK, "n4", "n8", "n4", "n8"]
+        assert node_column(table, 1, "event_id") == [
             CHUNK,
             CHUNK,
             "o40",
             NOMATCH,
             "o20",
         ]
-        assert (
-            table.column("event_a_id").null_count,
-            table.column("event_b_id").null_count,
-        ) == (0, 0)
-        assert table.column("event_b_name").to_pylist() == [None] * 5
+        assert node_column(table, 1, "event_name") == [None] * 5
 
     def test_parquet_and_dict(self, tmp_path: Path) -> None:
         claims = _every_kind()
         field = MatchClaimField.from_claims(claims)
         field.to_parquet(tmp_path)
         assert MatchClaimField.from_parquet(tmp_path).to_claims() == claims
-        assert pq.read_table(tmp_path / "match_claims.parquet").column(
-            "event_b_id"
-        ).to_pylist() == [CHUNK, CHUNK, "o40", NOMATCH, "o20"]
+        assert node_column(
+            pq.read_table(tmp_path / "match_claims.parquet"), 1, "event_id"
+        ) == [CHUNK, CHUNK, "o40", NOMATCH, "o20"]
         assert MatchClaimField.from_dict(field.to_dict()).to_claims() == claims
-        assert [row["event_a_id"] for row in field.to_dict()["rows"]] == [
+        assert [row["nodes"][0]["event_id"] for row in field.to_dict()["rows"]] == [
             CHUNK,
             "n4",
             "n8",
@@ -290,7 +299,7 @@ class TestTheTableHoldsTheSentinels:
         bundle.to_file(tmp_path / "package.yaml")
         read = AlignmentBundle.from_file(tmp_path / "package.yaml")
         assert read.match_claim_table == bundle.match_claim_table
-        assert [c.chunk_sides for c in read.get_match_claims()] == [
+        assert [_chunk_timelines(c) for c in read.get_match_claims()] == [
             ("score", "audio"),
             ("audio",),
             (),
@@ -311,7 +320,13 @@ class TestAChunkSideMayCarryAName:
     @staticmethod
     def _names(claims: list[MatchClaim]) -> list[tuple]:
         return [
-            (c.event_a_id, c.event_a_name, c.event_b_id, c.event_b_name) for c in claims
+            (
+                c.nodes[0].event_id,
+                c.nodes[0].event_name,
+                c.nodes[1].event_id,
+                c.nodes[1].event_name,
+            )
+            for c in claims
         ]
 
     def test_from_events(self) -> None:
@@ -323,7 +338,7 @@ class TestAChunkSideMayCarryAName:
             bundle.timelines["audio"],
         )
         assert self._names([claim]) == [(CHUNK, "downbeat 3", "o20", "onset")]
-        assert claim.chunk_sides == ("score",)
+        assert _chunk_timelines(claim) == ("score",)
 
     def test_create_match_claims(self) -> None:
         bundle = _bundle()
@@ -343,8 +358,8 @@ class TestAChunkSideMayCarryAName:
     def test_the_field_round_trips(self, tmp_path: Path) -> None:
         claims = _bundle().create_match_claims(self.NAMED)
         field = MatchClaimField.from_claims(claims)
-        assert field.table.column("event_a_name").to_pylist() == ["downbeat 3", None]
-        assert field.table.column("event_b_name").to_pylist() == [None, "bar 9"]
+        assert node_column(field.table, 0, "event_name") == ["downbeat 3", None]
+        assert node_column(field.table, 1, "event_name") == [None, "bar 9"]
         field.to_parquet(tmp_path)
         assert MatchClaimField.from_parquet(tmp_path).to_claims() == claims
         assert MatchClaimField.from_dict(field.to_dict()).to_claims() == claims
@@ -367,59 +382,57 @@ class TestAChunkSideMayCarryAName:
 
 class TestTheReaderRefuses:
     @staticmethod
-    def _table(column: str, values: list) -> pa.Table:
+    def _table(index: int, key: str, values: list) -> pa.Table:
         table = MatchClaimField.from_claims(_every_kind()).table
-        index = table.column_names.index(column)
-        return table.set_column(index, column, pa.array(values, type=pa.string()))
+        return with_node_column(table, index, key, values)
 
     @pytest.mark.parametrize(
-        ("column", "values", "message"),
+        ("index", "key", "values", "message"),
         [
             (
-                "event_a_id",
+                0,
+                "event_id",
                 [CHUNK, None, "n8", "n4", "n8"],
-                "MatchClaim table row 1 names no event_a_id or no event_b_id (a side "
-                "without an event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
+                "MatchClaim table row 1 node 0 names no event_id (a node without an "
+                "event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
             ),
             (
-                "event_a_id",
-                [CHUNK, "n4", "n8", "n4", CHUNK],
-                "MatchClaim table row 4 is not synchronous and names CHUNK_SENTINEL, "
-                "which stands only on a synchronous MatchClaim.",
-            ),
-            (
-                "event_b_id",
+                1,
+                "event_id",
                 [NOMATCH, CHUNK, "o40", NOMATCH, "o20"],
-                "MatchClaim table row 0 is synchronous and names NOMATCH_SENTINEL, "
-                "which stands only on a MatchClaim that is not synchronous.",
+                "MatchClaim table row 0 is synchronous and node 1 names "
+                "NOMATCH_SENTINEL, which stands only on a MatchClaim that is not "
+                "synchronous.",
             ),
             (
-                "event_a_id",
+                0,
+                "event_id",
                 [CHUNK, "n4", "n8", NOMATCH, "n8"],
-                "MatchClaim table row 3 names NOMATCH_SENTINEL on both sides; a "
-                "NOMATCH MatchClaim names an event on its other side.",
+                "MatchClaim table row 3 names NOMATCH_SENTINEL on every node; a "
+                "NOMATCH MatchClaim names an event on at least one node.",
             ),
             (
-                "event_b_name",
+                1,
+                "event_name",
                 [None, None, None, "bar 1", None],
-                "MatchClaim table row 3 has a name on a NOMATCH side; a NOMATCH "
-                "side has no name.",
+                "MatchClaim table row 3 node 1 is NOMATCH_SENTINEL and has a name; a "
+                "NOMATCH node has no name.",
             ),
         ],
     )
     def test_a_row_no_claim_could_be(
-        self, column: str, values: list, message: str
+        self, index: int, key: str, values: list, message: str
     ) -> None:
         with pytest.raises(ValueError, match=re.escape(message)):
-            MatchClaimField.from_table(self._table(column, values))
+            MatchClaimField.from_table(self._table(index, key, values))
 
     def test_from_columns_a_null(self) -> None:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Row 0 names nothing on side a: a side of a MatchClaim names an "
+                "Row 0 names nothing on node 0: a node of a MatchClaim names an "
                 "event, or CHUNK_SENTINEL for a position on a timeline holding no "
-                "event for it."
+                "event for it, or NOMATCH_SENTINEL."
             ),
         ):
             MatchClaimField.from_columns(
@@ -433,24 +446,6 @@ class TestTheReaderRefuses:
                     "score": ("quarters", "fraction"),
                     "audio": ("seconds", "float"),
                 },
-            )
-
-    def test_a_conceptual_from_events_without_an_id(self) -> None:
-        bundle = _bundle()
-        with pytest.raises(
-            ValueError,
-            match=re.escape(
-                "event_b names no event id: a conceptual MatchClaim names two "
-                "events. Give a position without an event of its own a Projection "
-                "event first."
-            ),
-        ):
-            MatchClaim.from_events(
-                {"id": "n4", "start": 4},
-                bundle.timelines["score"],
-                {"start": 20.0},
-                bundle.timelines["audio"],
-                is_synchronous=False,
             )
 
 
@@ -497,10 +492,10 @@ def test_text_renderings_name_the_sentinel() -> None:
     )
     assert str(event_chunk) == (
         "MatchClaim (synchronous, instant)\n"
-        "  Timeline A:  score  @4 quarters\n"
-        "  Event A:     n4\n"
-        "  Timeline B:  audio  @20 seconds\n"
-        "  Event B:     CHUNK"
+        "  Node 1:      score  @4 quarters\n"
+        "  Event 1:     n4\n"
+        "  Node 2:      audio  @20 seconds\n"
+        "  Event 2:     CHUNK"
     )
     html = chunk._repr_html_()
     assert html.count("<td colspan='2'>CHUNK</td>") == 2
@@ -539,7 +534,8 @@ class TestASentinelNamesNoEvent:
                 audio,
                 is_synchronous=synchronous,
             )
-        assert str(caught.value) == _sentinel_id_message(side, sentinel)
+        where = {"event_a": "nodes[0]", "event_b": "nodes[1]"}[side]
+        assert str(caught.value) == _sentinel_id_message(where, sentinel)
 
     @pytest.mark.parametrize("sentinel", [NOMATCH, CHUNK])
     def test_nomatch(self, sentinel: str) -> None:

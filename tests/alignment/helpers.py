@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 from timetoalign.alignment import MatchClaim
 from timetoalign.alignment.claims import ClaimNode
 from timetoalign.alignment.graph import MatchStamp
-from timetoalign.core import Coordinate, Provenance, TimeUnit
+from timetoalign.core import NOMATCH, Coordinate, Provenance, TimeUnit
 
 
 def make_match_stamp(
@@ -104,6 +104,72 @@ def match_claim(
         provenance=provenance,
         certainty=certainty,
     )
+
+
+def nomatch_claim(
+    timeline_id: str, event: str, *other_timeline_ids: str, **kwargs: Any
+) -> MatchClaim:
+    """A NOMATCH claim: *event* on *timeline_id* has no counterpart on the others.
+
+    Its first node names *event*, each further node :data:`NOMATCH` on one
+    of *other_timeline_ids*; no node holds a coordinate.
+
+    Args:
+        timeline_id: The event's timeline.
+        event: The event's id.
+        *other_timeline_ids: The timelines holding nothing for it, at least one.
+        **kwargs: Remaining MatchClaim fields (``id``, ``certainty``, ``provenance``).
+    """
+    return MatchClaim(
+        nodes=(
+            ClaimNode(timeline_id=timeline_id, event_id=event),
+            *(
+                ClaimNode(timeline_id=other, event_id=NOMATCH)
+                for other in other_timeline_ids
+            ),
+        ),
+        is_synchronous=False,
+        **kwargs,
+    )
+
+
+def conceptual_claim(
+    timeline_a: str, event_a: str, timeline_b: str, event_b: str, **kwargs: Any
+) -> MatchClaim:
+    """A conceptual claim: two events correspond, without stating synchrony.
+
+    Args:
+        timeline_a: The first node's timeline.
+        event_a: The event it names.
+        timeline_b: The second node's timeline.
+        event_b: The event it names.
+        **kwargs: Remaining MatchClaim fields (``id``, ``certainty``, ``provenance``).
+    """
+    return MatchClaim(
+        nodes=(
+            ClaimNode(timeline_id=timeline_a, event_id=event_a),
+            ClaimNode(timeline_id=timeline_b, event_id=event_b),
+        ),
+        is_synchronous=False,
+        **kwargs,
+    )
+
+
+def node_column(table: pa.Table, index: int, key: str) -> list[Any]:
+    """The *key* of node *index* in each row of a MatchClaim table."""
+    return [nodes[index][key] for nodes in table.column("nodes").to_pylist()]
+
+
+def with_node_column(
+    table: pa.Table, index: int, key: str, values: list[Any]
+) -> pa.Table:
+    """*table* with the *key* of node *index* replaced, row by row, by *values*."""
+    rows = table.column("nodes").to_pylist()
+    for nodes, value in zip(rows, values, strict=True):
+        nodes[index][key] = value
+    at = table.schema.get_field_index("nodes")
+    field = table.schema.field(at)
+    return table.set_column(at, field, pa.array(rows, type=field.type))
 
 
 def rows_by_id(table: pa.Table) -> list[dict[str, Any]]:

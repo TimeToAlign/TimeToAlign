@@ -1,14 +1,16 @@
-"""AlignmentAnchor and MatchClaim scalars and the paired MatchClaimField.
+"""ClaimNode and MatchClaim scalars and the paired MatchClaimField.
 
 This module implements the atomic and low-level alignment claims from the
 multi-level alignment hierarchy:
 
-- AlignmentAnchor: A coordinate pair, one coordinate on each of two timelines.
-- MatchClaim: A claim that two events on different timelines correspond, or
-  that one event has no counterpart on the other (NOMATCH), with its
-  provenance (:class:`~timetoalign.core.provenance.Provenance`) and certainty.
-  A synchronous MatchClaim may state a position on a side whose timeline
-  holds no event for it: that side is the sentinel CHUNK.
+- ClaimNode: One node of a MatchClaim: an event, or a sentinel, on one
+  timeline, with its coordinates where it states them.
+- MatchClaim: A claim relating two or more nodes (a hyperedge): their
+  events correspond, or an event has no counterpart on other timelines
+  (NOMATCH), with its provenance
+  (:class:`~timetoalign.core.provenance.Provenance`) and certainty. A
+  synchronous MatchClaim may state a position on a timeline holding no
+  event for it: that node is the sentinel CHUNK.
 - MatchClaimField: The MatchClaim table, a ``SemanticField[MatchClaim]``
   holding every kind of MatchClaim as columns, read from and written to
   ``match_claims.parquet``.
@@ -17,15 +19,14 @@ The hierarchy is:
     AlignmentAnchor -> MatchClaim -> MatchGraph -> MatchStamp -> MatchLine
 
 Design:
-    AlignmentAnchor and MatchClaim are frozen pydantic v2 ``BaseModel``
-    scalars. A MatchClaim always knows its two timelines via top-level
-    fields and names an event or a sentinel on each side: two events, one
-    event and :data:`NOMATCH` (the event has no counterpart), or, on a
-    synchronous claim, :data:`CHUNK` on a side whose position only the
-    anchor states. Only synchronous MatchClaims produce AlignmentAnchors, and every coordinate a claim holds is on its
-    timeline's own axis, in the timeline's unit and declared number type
+    ClaimNode and MatchClaim are frozen pydantic v2 ``BaseModel`` scalars.
+    A MatchClaim holds its nodes, at least two; two or more may lie on one
+    timeline. Every coordinate a node holds is on its timeline's own axis,
+    in the timeline's unit and declared number type
     (:meth:`MatchClaim.check_on_timelines`); a position given in another
     unit is converted through the timeline's C-Map before the claim exists.
+    An :class:`~timetoalign.alignment.anchors.AlignmentAnchor` is a pair of
+    a synchronous claim's nodes' coordinates, derived, never stored.
 
     ``MatchClaim`` is paired with ``MatchClaimField``, the MatchClaim table:
     one row per claim, one column per ``MatchClaim`` property. A provenance
@@ -38,7 +39,7 @@ Design:
 from __future__ import annotations
 
 import copy
-import functools
+import itertools
 import logging
 import os
 import re
@@ -136,6 +137,7 @@ from timetoalign.core.fields import (
     _struct_array_rows,
     _struct_child,
     _valid_struct_cell,
+    register_value_projector,
 )
 from timetoalign.core.ids import (
     CHUNK,
@@ -165,6 +167,7 @@ from timetoalign.core.time import (
     cell_coordinate,
     cells_from_package,
     compare_number_column,
+    coordinate_cell_projector,
     package_cells,
 )
 from timetoalign.core.timestamp import _format_coordinate
@@ -235,69 +238,205 @@ def _provenance_lines(provenance: Provenance | None) -> list[tuple[str, str]]:
 # region MatchClaim
 
 
-_ANCHOR_KEYS: tuple[str, ...] = ("coordinate_a", "coordinate_b")
-"""The keys of an anchor in a MatchClaim's dictionary and in a row of the
-MatchClaim table: its two coordinates. Its timelines are the claim's own
-(``timeline_a_id``, ``timeline_b_id``), stated once."""
+def _node_text(node: "ClaimNode") -> str:
+    """A node as the one-line rendering shows it: timeline, position, CHUNK mark."""
+    chunk = " [CHUNK]" if node.event_id == CHUNK else ""
+    if node.start is None:
+        return f"{node.timeline_id}{chunk}"
+    if node.end is None:
+        return f"{node.timeline_id}@{_format_coordinate(node.start)}{chunk}"
+    return (
+        f"{node.timeline_id}["
+        f"{_format_coordinate(node.start)}-{_format_coordinate(node.end)}]{chunk}"
+    )
 
 
-@functools.cache
-def _claim_coordinate_paths() -> tuple[tuple[str, ...], ...]:
-    """The path of every coordinate cell in a MatchClaim row, found once."""
-    return tuple(_coordinate_paths(MatchClaimField.struct_schema()))
+def _node_position(node: "ClaimNode", *, separator: str = "--") -> str:
+    """A node's position for the multi-line renderings (empty without one)."""
+    if node.start is None:
+        return ""
+    if node.end is None:
+        return f"@{_format_coordinate(node.start)}"
+    return (
+        f"[{_format_coordinate(node.start)} {separator} "
+        f"{_format_coordinate(node.end)}]"
+    )
+
+
+def _refuse_chunk_unsynchronous(nodes: Sequence["ClaimNode"]) -> None:
+    """Refuse :data:`CHUNK` on a MatchClaim that is not synchronous.
+
+    The one place of this rule: a CHUNK node states a position its timeline
+    holds no event for, which only a synchronous claim states.
+
+    Raises:
+        ValueError: Naming the first CHUNK node.
+    """
+    for index, node in enumerate(nodes):
+        if node.event_id == CHUNK:
+            raise ValueError(
+                f"Node {index} of the MatchClaim is {CHUNK}, which stands only "
+                f"on a synchronous MatchClaim."
+            )
+
+
+class ClaimNode(BaseModel):
+    """One node of a :class:`MatchClaim`: an event, or a sentinel, on one timeline.
+
+    A node names its timeline and, there, the ID of an event or a sentinel,
+    a reserved string no element takes as its ID: :data:`CHUNK` (a position
+    the node states where its timeline holds no event for it) or
+    :data:`NOMATCH` (its timeline holds nothing for the claim's other
+    nodes). Its ``start`` and ``end`` are coordinates on its timeline's own
+    axis (:meth:`MatchClaim.check_on_timelines`).
+
+    Attributes:
+        timeline_id: The node's timeline.
+        event_id: The ID of an event on the timeline, :data:`CHUNK` or
+            :data:`NOMATCH`.
+        event_name: The event's name, or the name of the position a CHUNK
+            node states (``None`` where not known, and on a NOMATCH node).
+        start: The node's position, or ``None``.
+        end: Its end, for an interval claim, or ``None``.
+        parse_id: The parse of the file the node was read from (``None``
+            for a node made by hand).
+
+    Examples:
+        >>> node = ClaimNode(
+        ...     timeline_id="score", event_id="e001", start=Coordinate(8, "quarters")
+        ... )
+        >>> node
+        ClaimNode(score@8 quarters: e001)
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    timeline_id: str
+    event_id: str
+    event_name: str | None = None
+    start: Coordinate | None = None
+    end: Coordinate | None = None
+    parse_id: str | None = None
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _parse_coordinate(cls, value: Any) -> Any:
+        """Accept the serialized coordinate dict as well as a Coordinate."""
+        if isinstance(value, dict) and "unit" in value:
+            return _coordinate_from_dict(value)
+        if isinstance(value, IdCoordinate):
+            return value.to_coordinate()
+        return value
+
+    @model_validator(mode="after")
+    def _validate_node(self) -> "ClaimNode":
+        """Refuse an end without a start, and a NOMATCH node holding more than its timeline.
+
+        Raises:
+            ValueError: If the node has an end but no start, or is
+                :data:`NOMATCH` and holds a name or a coordinate.
+        """
+        if self.end is not None and self.start is None:
+            raise ValueError(
+                f"A node on timeline {quote_id(self.timeline_id)} has an end but "
+                f"no start."
+            )
+        if self.event_id == NOMATCH:
+            if self.event_name is not None:
+                raise ValueError(
+                    f"The node on timeline {quote_id(self.timeline_id)} is "
+                    f"{NOMATCH} and names {self.event_name!r}: a NOMATCH node has "
+                    f"no name."
+                )
+            if self.start is not None:
+                raise ValueError(
+                    f"The node on timeline {quote_id(self.timeline_id)} is "
+                    f"{NOMATCH} and holds a coordinate: a NOMATCH node holds none."
+                )
+        return self
+
+    @property
+    def is_chunk(self) -> bool:
+        """Whether the node is :data:`CHUNK`, a position without an event."""
+        return self.event_id == CHUNK
+
+    @property
+    def is_nomatch(self) -> bool:
+        """Whether the node is :data:`NOMATCH`."""
+        return self.event_id == NOMATCH
+
+    @property
+    def is_event(self) -> bool:
+        """Whether the node names an event (no sentinel)."""
+        return self.event_id not in (CHUNK, NOMATCH)
+
+    @field_serializer("start", "end")
+    def _serialize_coordinate(
+        self, coordinate: Coordinate | None
+    ) -> dict[str, Any] | None:
+        """Emit a coordinate through the shared JSON representation."""
+        return None if coordinate is None else _coordinate_to_dict(coordinate)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize to a dictionary, its coordinates as coordinate dicts."""
+        return self.model_dump(mode="json")
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ClaimNode":
+        """Deserialize from a dictionary (inverse of :meth:`to_dict`).
+
+        Raises:
+            ValueError: If a key is missing or unknown, or a value invalid.
+        """
+        return cls.model_validate(dict(data))
+
+    def __repr__(self) -> str:
+        position = _node_position(self).replace(" -- ", "-")
+        return f"ClaimNode({self.timeline_id}{position}: {_side_text(self.event_id)})"
+
+    def __str__(self) -> str:
+        """The node with exact, unit-bearing coordinates."""
+        return repr(self)
+
+
+# A node's coordinates name their axes: a node's timeline is its own.
+register_value_projector(ClaimNode, "start", coordinate_cell_projector)
+register_value_projector(ClaimNode, "end", coordinate_cell_projector)
 
 
 class MatchClaim(BaseModel):
-    """A claim that two events on different timelines correspond.
+    """A claim that events, or positions, on timelines correspond: a hyperedge.
 
-    A MatchClaim always knows which two timelines it connects via top-level
-    ``timeline_a_id`` and ``timeline_b_id`` fields, and it names on each
-    side an event or a sentinel, a reserved string no element takes as its
-    ID:
+    A MatchClaim relates its :attr:`nodes`, at least two, each a
+    :class:`ClaimNode` naming a timeline and, there, an event or a sentinel
+    (:data:`CHUNK`, :data:`NOMATCH`). Two or more nodes may lie on one
+    timeline (a repeat); two identical nodes (same timeline, event, start
+    and end) are refused. The nodes are kept in the order given, which
+    carries no meaning.
 
-    - a synchronous claim names an event or :data:`CHUNK` on each side. A
-      CHUNK side is a position the anchor states on a timeline holding no
-      event for it: not an event and not a Projection, its coordinate the
-      anchor's on that side;
-    - a claim that is not synchronous names two events (conceptual), or one
-      event and :data:`NOMATCH` on the other side (the event has no
-      counterpart there).
+    - A synchronous claim states where its nodes coincide: every node has a
+      ``start``, and either every node or none an ``end`` (the claim is an
+      instant or an interval as a whole); each node is an event or
+      :data:`CHUNK`, never :data:`NOMATCH`.
+    - A claim that is not synchronous is conceptual (every node an event)
+      or states absence: one or more NOMATCH nodes, at most one per
+      timeline, each without a coordinate, and at least one node naming an
+      event. Its event nodes may hold coordinates. CHUNK stands only on a
+      synchronous claim.
 
-    A CHUNK side may carry a name, naming the stated position; a NOMATCH
-    side has none. Anchors are only present for synchronous
-    claims, and each of their coordinates is on its timeline's own axis
-    (:meth:`check_on_timelines`).
-
-    Two factories:
-        (a) ``from_events``: Two sides on different timelines correspond
-            (synchronous, with anchors, each side an event or CHUNK; or
-            conceptual, between two events, without).
-        (b) ``nomatch``: An event has no equivalent on the other timeline.
-
-    A MatchClaim is always stated: the correspondences a
+    Every coordinate is on its node's timeline's own axis, in the
+    timeline's unit and declared number type (:meth:`check_on_timelines`).
+    An alignment anchor is a pair of nodes' ``start`` (or ``end``)
+    coordinates of a synchronous claim (:meth:`anchors`); nothing stores
+    anchors. A MatchClaim is always stated: the correspondences a
     :class:`~timetoalign.alignment.graph.MatchGraph` infers through groups
     are the graph's own inferred edges, never MatchClaims.
 
+    Two factories:
+        (a) ``from_events``: Events (or positions) on timelines correspond.
+        (b) ``nomatch``: An event has no equivalent on other timelines.
+
     Attributes:
-        timeline_a_id: First timeline's unique identifier.
-        timeline_b_id: Second timeline's unique identifier.
-        start_anchor: AlignmentAnchor for event starts (None for non-synchronous).
-        end_anchor: AlignmentAnchor for event ends (None for instants or
-            non-synchronous claims).
-        is_synchronous: True if temporally synchronous matches.
-        provenance: How the claim was made and who believes it
-            (:class:`~timetoalign.core.provenance.Provenance`).
-        certainty: How certain the claim is, in [0, 1] (1.0, certain;
-            ``None``, not stated).
-        event_a_id: ID of the event on timeline A, or a sentinel
-            (:data:`NOMATCH`, :data:`CHUNK`).
-        event_a_name: Name/label of the event on timeline A, or of the
-            position a CHUNK side states (if known; ``None`` on a NOMATCH
-            side).
-        event_b_id: ID of the event on timeline B, or a sentinel.
-        event_b_name: Name/label of the event on timeline B, or of the
-            position a CHUNK side states (if known; ``None`` on a NOMATCH
-            side).
         id: The claim's identifier, which alone addresses it: unique in
             the :class:`MatchClaimField` or ``AlignmentBundle`` holding the
             claim. It never changes: a table or bundle already holding it
@@ -306,6 +445,13 @@ class MatchClaim(BaseModel):
             :meth:`from_events` or :meth:`nomatch` is given ``seed=``, else
             from the content minter of its other properties (:meth:`to_dict`
             without ``id``).
+        is_synchronous: True if the nodes are temporally synchronous.
+        nodes: The claim's nodes, at least two.
+        certainty: How certain the claim is, in [0, 1] (1.0, certain;
+            ``None``, not stated).
+        provenance: How the claim was made and who believes it
+            (:class:`~timetoalign.core.provenance.Provenance`), once for the
+            whole claim.
 
     Examples:
         >>> from timetoalign.timelines.types import (
@@ -320,37 +466,30 @@ class MatchClaim(BaseModel):
         ...     {"id": "e042", "name": "Note C4", "start": 45.5},
         ...     recording,
         ... )
-        >>> claim.event_a_id, claim.start_anchor.coordinate_a
+        >>> claim.nodes[0].event_id, claim.get_coordinate_for("score", format="coordinate")
         ('e001', Coordinate(Fraction(8, 1), quarters))
 
         >>> claim = MatchClaim.nomatch({"id": "orphan", "start": 12}, score, recording)
-        >>> claim.start_anchor is None, claim.claim_type.name, claim.event_b_id
-        (True, 'nomatch', 'NOMATCH_SENTINEL')
+        >>> claim.anchors(), claim.claim_type.name, claim.nodes[1].event_id
+        ([], 'nomatch', 'NOMATCH_SENTINEL')
 
         Two positions where neither timeline holds an event, CHUNK on both
-        sides:
+        nodes:
 
         >>> claim = MatchClaim.from_events({"start": 4}, score, {"start": 30.0}, recording)
-        >>> claim.chunk_sides, claim.claim_type.name
-        (('score', 'recording'), 'event_match')
+        >>> [node.timeline_id for node in claim.chunk_nodes], claim.claim_type.name
+        (['score', 'recording'], 'event_match')
         >>> claim
         MatchClaim(instant: score@4 quarters [CHUNK] <-> recording@30 seconds [CHUNK])
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    timeline_a_id: str
-    timeline_b_id: str
-    start_anchor: AlignmentAnchor | None = None
-    end_anchor: AlignmentAnchor | None = None
-    is_synchronous: bool = True
-    provenance: Provenance | None = None
-    certainty: float | None = 1.0
-    event_a_id: str
-    event_a_name: str | None = None
-    event_b_id: str
-    event_b_name: str | None = None
     id: str | None = None  # noqa: A003 — minted at construction where not given
+    is_synchronous: bool = True
+    nodes: tuple[ClaimNode, ...]
+    certainty: float | None = 1.0
+    provenance: Provenance | None = None
 
     # Runtime association with the owning bundle. A private attr takes no
     # part in the derived Arrow schema or the repr, and ``__eq__`` excludes it.
@@ -366,67 +505,67 @@ class MatchClaim(BaseModel):
 
     @model_validator(mode="after")
     def _validate_claim(self) -> "MatchClaim":
-        """Validate the ID, and the timelines, anchors and events against the kind.
+        """Validate the ID, and the nodes against the claim's kind.
 
         A claim without an ID is minted one from the content minter of its
         other properties.
         """
         if self.id is not None:
             validate_id(self.id)
-        if self.timeline_a_id == self.timeline_b_id:
+        nodes = self.nodes
+        if len(nodes) < 2:
             raise ValueError(
-                f"A MatchClaim connects two timelines; both sides are "
-                f"{quote_id(self.timeline_a_id)}."
+                f"A MatchClaim has at least two nodes; this one has {len(nodes)}."
             )
-
-        # Validate anchor presence based on synchrony
+        seen: dict[tuple[Any, ...], int] = {}
+        for index, node in enumerate(nodes):
+            key = (node.timeline_id, node.event_id, node.start, node.end)
+            if key in seen:
+                raise ValueError(
+                    f"Nodes {seen[key]} and {index} of the MatchClaim are identical "
+                    f"(timeline {quote_id(node.timeline_id)}, event "
+                    f"{_side_text(node.event_id)}, same start and end)."
+                )
+            seen[key] = index
         if self.is_synchronous:
-            if self.start_anchor is None:
-                raise ValueError(
-                    "Synchronous MatchClaims require a start_anchor. "
-                    "Use is_synchronous=False for conceptual and NOMATCH claims."
-                )
-            # Anchors connect the claim's timelines, in the claim's order
-            for anchor in (self.start_anchor, self.end_anchor):
-                if anchor is not None and anchor.timelines != self.timelines:
+            for index, node in enumerate(nodes):
+                if node.event_id == NOMATCH:
                     raise ValueError(
-                        f"An anchor of a MatchClaim joins its timeline A and "
-                        f"its timeline B in that order: the claim joins "
-                        f"{quote_id(self.timeline_a_id)} and "
-                        f"{quote_id(self.timeline_b_id)}, the anchor "
-                        f"{quote_id(anchor.timeline_a_id)} and "
-                        f"{quote_id(anchor.timeline_b_id)}."
+                        f"Node {index} of the MatchClaim is {NOMATCH}, which stands "
+                        f"only on a MatchClaim that is not synchronous: each node of "
+                        f"a synchronous MatchClaim is an event or {CHUNK}."
                     )
-        else:
-            if self.start_anchor is not None or self.end_anchor is not None:
+                if node.start is None:
+                    raise ValueError(
+                        f"Node {index} of the synchronous MatchClaim (timeline "
+                        f"{quote_id(node.timeline_id)}) has no start: every node of "
+                        f"a synchronous MatchClaim has one. Use is_synchronous=False "
+                        f"for conceptual and NOMATCH claims."
+                    )
+            with_end = [node.end is not None for node in nodes]
+            if any(with_end) and not all(with_end):
                 raise ValueError(
-                    "Non-synchronous MatchClaims must not have anchors. "
-                    "Set start_anchor=None and end_anchor=None, or use "
-                    "is_synchronous=True."
+                    f"Node {with_end.index(not with_end[0])} of the synchronous "
+                    f"MatchClaim {'has no' if with_end[0] else 'has an'} end, node 0 "
+                    f"{'has one' if with_end[0] else 'none'}: every node has an end, "
+                    f"or none (an interval or an instant as a whole)."
                 )
-
-        # Each side names an event or the sentinel its kind admits.
-        sides = (self.event_a_id, self.event_b_id)
-        if self.is_synchronous and NOMATCH in sides:
-            raise ValueError(
-                f"{NOMATCH} stands only on a MatchClaim that is not synchronous: "
-                f"a synchronous MatchClaim names an event or {CHUNK} on each side."
-            )
-        if not self.is_synchronous and CHUNK in sides:
-            raise ValueError(
-                f"{CHUNK} stands only on a synchronous MatchClaim, whose anchor "
-                f"holds its coordinate."
-            )
-        if sides == (NOMATCH, NOMATCH):
-            raise ValueError("A NOMATCH MatchClaim names an event on its other side.")
-        for side, (event_id, name) in (
-            ("a", (self.event_a_id, self.event_a_name)),
-            ("b", (self.event_b_id, self.event_b_name)),
-        ):
-            if event_id == NOMATCH and name is not None:
+        else:
+            _refuse_chunk_unsynchronous(nodes)
+            nomatch_timelines: set[str] = set()
+            for index, node in enumerate(nodes):
+                if node.event_id != NOMATCH:
+                    continue
+                if node.timeline_id in nomatch_timelines:
+                    raise ValueError(
+                        f"Node {index} of the MatchClaim is a second {NOMATCH} node "
+                        f"on timeline {quote_id(node.timeline_id)}: at most one per "
+                        f"timeline."
+                    )
+                nomatch_timelines.add(node.timeline_id)
+            if all(node.event_id == NOMATCH for node in nodes):
                 raise ValueError(
-                    f"event_{side}_name is {name!r}, but side {side.upper()} is "
-                    f"{NOMATCH}: a NOMATCH side has no name."
+                    "A NOMATCH MatchClaim names an event on at least one node."
                 )
         if self.id is None:
             content = {
@@ -478,16 +617,16 @@ class MatchClaim(BaseModel):
 
     @property
     def is_interval(self) -> bool:
-        """Whether this is an interval match (has end anchor)."""
-        return self.end_anchor is not None
+        """Whether this is a synchronous interval claim (its nodes have ends)."""
+        return self.is_synchronous and self.nodes[0].end is not None
 
     @property
     def claim_type(self) -> ClaimType:
         """The semantic kind of this claim, derived from its structure.
 
-        The classification reads only ``is_synchronous`` and whether
-        ``event_a_id`` / ``event_b_id`` is :data:`NOMATCH` — no stored field
-        records the kind, so it always reflects the claim's current shape.
+        The classification reads only ``is_synchronous`` and whether a node
+        is :data:`NOMATCH` — no stored field records the kind, so it always
+        reflects the claim's current shape.
 
         Returns:
             The :class:`~timetoalign.core.enums.ClaimType` for this claim.
@@ -496,31 +635,24 @@ class MatchClaim(BaseModel):
 
         | Condition                                   | Result          |
         |---------------------------------------------|-----------------|
-        | synchronous (each side an event or CHUNK)   | ``event_match`` |
-        | non-synchronous, one side NOMATCH           | ``nomatch``     |
-        | non-synchronous, an event on each side      | ``conceptual``  |
+        | synchronous (each node an event or CHUNK)   | ``event_match`` |
+        | non-synchronous, a NOMATCH node             | ``nomatch``     |
+        | non-synchronous, every node an event        | ``conceptual``  |
         """
         if self.is_synchronous:
             return ClaimType.event_match
-        if NOMATCH in (self.event_a_id, self.event_b_id):
+        if any(node.event_id == NOMATCH for node in self.nodes):
             return ClaimType.nomatch
         return ClaimType.conceptual
 
     @property
-    def chunk_sides(self) -> tuple[str, ...]:
-        """The timeline IDs of the sides that are :data:`CHUNK`, in the claim's order.
+    def chunk_nodes(self) -> tuple[ClaimNode, ...]:
+        """The nodes that are :data:`CHUNK`, in the claim's order.
 
-        Empty for a claim naming an event on each side, a NOMATCH or a
+        Empty for a claim naming an event on each node, a NOMATCH or a
         conceptual claim.
         """
-        return tuple(
-            timeline_id
-            for timeline_id, event_id in (
-                (self.timeline_a_id, self.event_a_id),
-                (self.timeline_b_id, self.event_b_id),
-            )
-            if event_id == CHUNK
-        )
+        return tuple(node for node in self.nodes if node.event_id == CHUNK)
 
     @property
     def is_nomatch(self) -> bool:
@@ -551,73 +683,85 @@ class MatchClaim(BaseModel):
         self._bundle = bundle
 
     @property
-    def timelines(self) -> tuple[str, str]:
-        """Return tuple of timeline IDs."""
-        return (self.timeline_a_id, self.timeline_b_id)
+    def timelines(self) -> tuple[str, ...]:
+        """The distinct timeline IDs of the nodes, in node order."""
+        return tuple(dict.fromkeys(node.timeline_id for node in self.nodes))
 
-    def check_on_timelines(self, timeline_a: Any, timeline_b: Any) -> "MatchClaim":
-        """Refuse this claim unless every coordinate is on its timeline's axis.
-
-        Every coordinate the claim holds (both coordinates of each anchor)
-        must be in its timeline's unit and declared number type. Every
-        factory that receives the timelines runs this check.
+    def nodes_on(self, timeline_id: str) -> tuple[ClaimNode, ...]:
+        """The claim's nodes on one timeline, in node order.
 
         Args:
-            timeline_a: Timeline A, or its ``(unit, number_type)`` pair. A
-                timeline must be the one ``timeline_a_id`` names.
-            timeline_b: Timeline B, likewise. Either may be ``None`` where
-                the claim holds no coordinate (a claim without anchors).
+            timeline_id: The timeline.
+
+        Returns:
+            One node, or several for a repeat.
+
+        Raises:
+            KeyError: If no node lies on the timeline.
+        """
+        found = tuple(node for node in self.nodes if node.timeline_id == timeline_id)
+        if not found:
+            raise KeyError(
+                f"Timeline {timeline_id!r} holds no node of this MatchClaim. "
+                f"Available timelines: {list(self.timelines)}"
+            )
+        return found
+
+    def _node_on(self, timeline_id: str, plural: str) -> ClaimNode:
+        """The one node on *timeline_id*, refusing a repeat in favour of *plural*.
+
+        Raises:
+            KeyError: If no node lies on the timeline.
+            ValueError: If several do.
+        """
+        found = self.nodes_on(timeline_id)
+        if len(found) > 1:
+            raise ValueError(
+                f"The MatchClaim has {len(found)} nodes on timeline "
+                f"{quote_id(timeline_id)}; {plural} returns all of them."
+            )
+        return found[0]
+
+    def check_on_timelines(
+        self, timelines: Iterable[Any] | Mapping[str, Any]
+    ) -> "MatchClaim":
+        """Refuse this claim unless every coordinate is on its timeline's axis.
+
+        Every coordinate the claim holds (each node's ``start`` and ``end``)
+        must be in its node's timeline's unit and declared number type.
+        Every factory that receives the timelines runs this check.
+
+        Args:
+            timelines: The timelines of the nodes holding coordinates:
+                timelines, or a mapping from a timeline id to a timeline or
+                its ``(unit, number_type)`` pair. Further timelines are not
+                read.
 
         Returns:
             This claim.
 
         Raises:
-            ValueError: If a timeline is not the one the claim names, or a
-                coordinate is not on its timeline's axis.
+            ValueError: If a node holds a coordinate on a timeline whose axis
+                is not given, or a coordinate is not on its timeline's axis.
         """
-        axes: dict[str, _Axis] = {}
-        for claim_id, timeline, side in (
-            (self.timeline_a_id, timeline_a, "a"),
-            (self.timeline_b_id, timeline_b, "b"),
-        ):
-            if timeline is None:
-                continue
-            if not isinstance(timeline, tuple) and timeline.id != claim_id:
-                raise ValueError(
-                    f"timeline_{side} is {quote_id(timeline.id)}, but the "
-                    f"MatchClaim names {quote_id(claim_id)}"
-                )
-            axes[claim_id] = _axis_of(timeline)
-
-        def refuse(coordinate: Coordinate, timeline_id: str, where: str) -> None:
-            """Refuse *coordinate* unless its timeline's axis is given and admits it.
-
-            Raises:
-                ValueError: If the axis of *timeline_id* is not given, or the
-                    coordinate's unit or number type is off that axis.
-            """
-            if timeline_id not in axes:
-                raise ValueError(
-                    f"{where} is on timeline {quote_id(timeline_id)}, whose "
-                    f"axis is not given"
-                )
-            _refuse_off_axis(
-                coordinate.unit,
-                coordinate.number_type,
-                axes[timeline_id],
-                timeline_id=timeline_id,
-                where=where,
-            )
-
-        for anchor_name in ("start_anchor", "end_anchor"):
-            anchor = getattr(self, anchor_name)
-            if anchor is None:
-                continue
-            for side in ("a", "b"):
-                refuse(
-                    getattr(anchor, f"coordinate_{side}"),
-                    getattr(anchor, f"timeline_{side}_id"),
-                    f"{anchor_name}.coordinate_{side}",
+        axes = _axes(timelines)
+        for index, node in enumerate(self.nodes):
+            for name in ("start", "end"):
+                coordinate = getattr(node, name)
+                if coordinate is None:
+                    continue
+                where = f"nodes[{index}].{name}"
+                if node.timeline_id not in axes:
+                    raise ValueError(
+                        f"{where} is on timeline {quote_id(node.timeline_id)}, "
+                        f"whose axis is not given"
+                    )
+                _refuse_off_axis(
+                    coordinate.unit,
+                    coordinate.number_type,
+                    axes[node.timeline_id],
+                    timeline_id=node.timeline_id,
+                    where=where,
                 )
         return self
 
@@ -655,10 +799,10 @@ class MatchClaim(BaseModel):
         format: CoordinateFormat = "id_coordinate",
         rounding: Rounding = "round",
     ) -> CoordinateResult | pd.Series:
-        """Return the start anchor coordinate for one member timeline.
+        """Return the start coordinate of the claim's node on one timeline.
 
         Args:
-            timeline_id: The timeline to get coordinates for.
+            timeline_id: The timeline to get the coordinate for.
             format: Requested coordinate output format.
             rounding: Integral projection mode.
 
@@ -666,17 +810,33 @@ class MatchClaim(BaseModel):
             The requested start-coordinate projection.
 
         Raises:
-            ValueError: If the claim is non-synchronous.
-            KeyError: If the timeline is not in this claim.
+            KeyError: If no node lies on the timeline.
+            ValueError: If several nodes lie on it (:meth:`get_coordinates_for`
+                returns all), or the node holds no coordinate.
         """
-        if self.start_anchor is None:
-            raise ValueError(
-                f"Claim has no anchors (non-synchronous). "
-                f"Cannot get a coordinate for '{timeline_id}'."
-            )
-        return self.start_anchor.get_coordinate_for(
-            timeline_id, format=format, rounding=rounding
+        node = self._node_on(timeline_id, "get_coordinates_for")
+        return format_coordinates(
+            [self._start_of(node)],
+            format=format,
+            rounding=rounding,
+            scalar=True,
+            index=pd.Index([timeline_id]),
+            series_name="coordinate",
         )
+
+    @staticmethod
+    def _start_of(node: ClaimNode) -> IdCoordinate:
+        """The start of *node* on its timeline.
+
+        Raises:
+            ValueError: If the node holds no coordinate.
+        """
+        if node.start is None:
+            raise ValueError(
+                f"The node on timeline {quote_id(node.timeline_id)} (event "
+                f"{_side_text(node.event_id)}) holds no coordinate."
+            )
+        return IdCoordinate.from_coordinate(node.start, node.timeline_id)
 
     def get_coordinates_for(
         self,
@@ -685,26 +845,33 @@ class MatchClaim(BaseModel):
         format: CoordinateFormat = "id_coordinate",
         rounding: Rounding = "round",
     ) -> list[CoordinateResult] | pd.Series:
-        """Return start-anchor coordinates for timeline identities.
+        """Return the start coordinates of the nodes on the given timelines.
+
+        Every node on each timeline gives its coordinate, in node order, so
+        a timeline holding two nodes (a repeat) gives two.
 
         Args:
-            timeline_ids: Member timeline IDs in retrieval order.
+            timeline_ids: Timeline IDs in retrieval order.
             format: Requested coordinate output format.
             rounding: Integral projection mode.
 
         Returns:
-            A list of projections or canonical-value Series.
+            A list of projections or canonical-value Series (indexed by
+            timeline ID, an ID repeated for each of its nodes).
+
+        Raises:
+            KeyError: If no node lies on a timeline.
+            ValueError: If a node holds no coordinate.
         """
         keys, index = validate_key_collection(timeline_ids)
         results: list[IdCoordinate] = []
+        labels: list[str] = []
         for key in keys:
-            result = self.get_coordinate_for(
-                key, format="id_coordinate", rounding=rounding
-            )
-            assert isinstance(result, IdCoordinate)
-            results.append(result)
-        if format == "series" and index is None:
-            index = pd.Index(keys)
+            for node in self.nodes_on(key):
+                results.append(self._start_of(node))
+                labels.append(key)
+        if format == "series" and (index is None or len(labels) != len(keys)):
+            index = pd.Index(labels)
         return format_coordinates(
             results,
             format=format,
@@ -715,26 +882,57 @@ class MatchClaim(BaseModel):
         )
 
     def get_interval_for(self, timeline_id: str) -> Interval:
-        """Return the asserted interval for one member timeline.
+        """Return the asserted interval of the claim's node on one timeline.
 
         Args:
-            timeline_id: Member timeline ID.
+            timeline_id: The timeline.
 
         Returns:
             The typed asserted interval.
 
         Raises:
-            ValueError: If the claim is non-synchronous or instantaneous.
-            KeyError: If the timeline is not in the claim.
+            KeyError: If no node lies on the timeline.
+            ValueError: If several nodes lie on it (:meth:`get_intervals_for`
+                returns all), or the node holds no start and end.
         """
-        if self.start_anchor is None:
-            raise ValueError("Non-synchronous claims contain no coordinate assertion")
-        if self.end_anchor is None:
-            raise ValueError("Instant claims contain no interval assertion")
-        start = self.start_anchor.get_coordinate_for(timeline_id, format="coordinate")
-        end = self.end_anchor.get_coordinate_for(timeline_id, format="coordinate")
-        assert isinstance(start, Coordinate) and isinstance(end, Coordinate)
-        return Interval(start=start, end=end)
+        return self._interval_of(self._node_on(timeline_id, "get_intervals_for"))
+
+    def get_intervals_for(self, timeline_ids: KeyCollection) -> list[Interval]:
+        """Return the asserted intervals of the nodes on the given timelines.
+
+        Every node on each timeline gives its interval, in node order.
+
+        Args:
+            timeline_ids: Timeline IDs in retrieval order.
+
+        Returns:
+            The typed asserted intervals.
+
+        Raises:
+            KeyError: If no node lies on a timeline.
+            ValueError: If a node holds no start and end.
+        """
+        keys, _index = validate_key_collection(timeline_ids)
+        return [self._interval_of(node) for key in keys for node in self.nodes_on(key)]
+
+    @staticmethod
+    def _interval_of(node: ClaimNode) -> Interval:
+        """The interval *node* asserts.
+
+        Raises:
+            ValueError: If the node holds no start, or no end.
+        """
+        if node.start is None:
+            raise ValueError(
+                f"The node on timeline {quote_id(node.timeline_id)} holds no "
+                f"coordinate assertion."
+            )
+        if node.end is None:
+            raise ValueError(
+                f"The node on timeline {quote_id(node.timeline_id)} holds an "
+                f"instant, no interval assertion."
+            )
+        return Interval(start=node.start, end=node.end)
 
     def get_coordinate(
         self,
@@ -747,7 +945,7 @@ class MatchClaim(BaseModel):
         """Dispatch a singular or plural timeline-key claim query.
 
         Args:
-            at: One member timeline ID or a collection of member IDs.
+            at: One timeline ID or a collection of timeline IDs.
             timeline_id: Must be ``None`` because ``at`` carries the keys.
             format: Requested coordinate output format.
             rounding: Integral projection mode.
@@ -766,7 +964,7 @@ class MatchClaim(BaseModel):
         raise TypeError("MatchClaim.get_coordinate accepts timeline keys only")
 
     def connects(self, timeline_id: str) -> bool:
-        """Check if this claim connects to a specific timeline.
+        """Whether a node of this claim lies on a timeline.
 
         Args:
             timeline_id: The timeline to check.
@@ -774,34 +972,78 @@ class MatchClaim(BaseModel):
         Returns:
             True if the claim involves this timeline.
         """
-        return timeline_id in (self.timeline_a_id, self.timeline_b_id)
+        return any(node.timeline_id == timeline_id for node in self.nodes)
 
     def connects_both(self, timeline_a_id: str, timeline_b_id: str) -> bool:
-        """Check if this claim connects two specific timelines.
+        """Whether this claim joins two timelines: a node on each.
 
         Args:
             timeline_a_id: First timeline.
             timeline_b_id: Second timeline.
 
         Returns:
-            True if the claim connects exactly these two timelines.
+            True if a pair of the claim's nodes lies on these two timelines
+            (one node on each; two nodes on the timeline when both are one).
         """
-        return {self.timeline_a_id, self.timeline_b_id} == {
-            timeline_a_id,
-            timeline_b_id,
-        }
+        if timeline_a_id == timeline_b_id:
+            return sum(node.timeline_id == timeline_a_id for node in self.nodes) > 1
+        return self.connects(timeline_a_id) and self.connects(timeline_b_id)
 
-    @property
-    def anchors(self) -> list[AlignmentAnchor]:
-        """Get all anchors in this claim (0, 1, or 2).
+    def anchors(
+        self, timeline_x: str | None = None, timeline_y: str | None = None
+    ) -> list[AlignmentAnchor]:
+        """The alignment anchors of a synchronous claim: pairs of its nodes.
 
-        Non-synchronous claims return an empty list.
+        Each pair of nodes (in node order) gives the anchor of their starts
+        and, on an interval claim, the anchor of their ends. Given
+        *timeline_x*, only the pairs with a node on it, that node first;
+        given *timeline_y* too, only those whose other node lies on it. A
+        claim that is not synchronous states no synchrony and gives none.
+
+        Args:
+            timeline_x: Where given, the timeline of each anchor's first
+                coordinate.
+            timeline_y: Where given (with *timeline_x*), the timeline of each
+                anchor's second coordinate.
+
+        Returns:
+            The anchors, per pair the start's before the end's.
+
+        Raises:
+            TypeError: If *timeline_y* is given without *timeline_x*.
         """
-        if self.start_anchor is None:
+        if timeline_y is not None and timeline_x is None:
+            raise TypeError("anchors() takes timeline_y only with timeline_x")
+        if not self.is_synchronous:
             return []
-        if self.end_anchor is not None:
-            return [self.start_anchor, self.end_anchor]
-        return [self.start_anchor]
+        found: list[AlignmentAnchor] = []
+        for first, second in itertools.combinations(self.nodes, 2):
+            pair = (first, second)
+            if timeline_x is not None:
+                if first.timeline_id == timeline_x and (
+                    timeline_y is None or second.timeline_id == timeline_y
+                ):
+                    pass
+                elif second.timeline_id == timeline_x and (
+                    timeline_y is None or first.timeline_id == timeline_y
+                ):
+                    pair = (second, first)
+                else:
+                    continue
+            for name in ("start", "end"):
+                coordinate_a = getattr(pair[0], name)
+                coordinate_b = getattr(pair[1], name)
+                if coordinate_a is None or coordinate_b is None:
+                    continue
+                found.append(
+                    AlignmentAnchor(
+                        timeline_a_id=pair[0].timeline_id,
+                        coordinate_a=coordinate_a,
+                        timeline_b_id=pair[1].timeline_id,
+                        coordinate_b=coordinate_b,
+                    )
+                )
+        return found
 
     def get_matchstamp(
         self,
@@ -810,15 +1052,15 @@ class MatchClaim(BaseModel):
         from_graph: bool = True,
         conversion_maps: "ConversionMapsSpec" = False,
     ) -> "MatchStamp | None":
-        """Return a MatchStamp for this claim's start anchor.
+        """Return a MatchStamp at this claim's start.
 
         With ``from_graph=True`` (the default), the method builds or retrieves
-        the full MatchGraph for this claim's coordinate from the bundle's
-        cache and returns the FULL MatchStamp combining timestamps from ALL
-        groups connected at this coordinate.
+        the full MatchGraph for the coordinate of the claim's first node from
+        the bundle's cache and returns the FULL MatchStamp combining
+        timestamps from ALL groups connected at this coordinate.
 
         With ``from_graph=False``, constructs a **reduced** MatchStamp from
-        only the two timelines in this claim (no graph construction needed).
+        only the timelines of this claim (no graph construction needed).
 
         Args:
             bundle: The ``AlignmentBundle`` containing this claim. Required
@@ -826,18 +1068,20 @@ class MatchClaim(BaseModel):
                 MatchGraph cache.
             from_graph: If True (default), build/retrieve the full
                 MatchGraph and return the FULL MatchStamp across ALL
-                connected groups. If False, return a reduced 2-timeline
-                MatchStamp.
+                connected groups. If False, return a reduced MatchStamp of
+                the claim's timelines.
             conversion_maps: C-map conversions available through unit lookup.
                 Opt-in: defaults to ``False``.
 
         Returns:
             MatchStamp with coordinates, or None if this claim is
-            non-synchronous (NOMATCH).
+            non-synchronous.
 
         Raises:
             ValueError: If ``from_graph=True`` but no bundle is available
-                (neither passed nor set via ``set_bundle()``).
+                (neither passed nor set via ``set_bundle()``), or, for the
+                reduced stamp, two nodes lie on one timeline (a stamp holds
+                one coordinate per timeline).
 
         Examples:
             A score and two performances, each in its own group, each
@@ -874,13 +1118,14 @@ class MatchClaim(BaseModel):
             >>> stamp.get_coordinate_for("perf_1", format="float")
             20.0
 
-            The reduced stamp holds the claim's two timelines only:
+            The reduced stamp holds the claim's timelines only:
 
             >>> claim.get_matchstamp(from_graph=False).n_timelines
             2
         """
-        if not self.is_synchronous or self.start_anchor is None:
+        if not self.is_synchronous:
             return None
+        first = self.nodes[0]
 
         if from_graph:
             # Use provided bundle, or fall back to the claim's bundle
@@ -890,32 +1135,33 @@ class MatchClaim(BaseModel):
                     "bundle is required for from_graph=True. Either pass the "
                     "AlignmentBundle or ensure this claim was added to a bundle."
                 )
-            # Delegate to the bundle's cached MatchGraph mechanism
             # The query is the claim's coordinate on its timeline's axis.
             return effective_bundle.get_matchstamp_at(
-                self.start_anchor.get_coordinate_for(self.timeline_a_id),
-                conversion_maps=conversion_maps,
+                self._start_of(first), conversion_maps=conversion_maps
             )
-        else:
-            # Reduced stamp: just the two coordinates from this claim
-            from timetoalign.alignment.graph import MatchStamp
+        # Reduced stamp: one coordinate per timeline of this claim.
+        from timetoalign.alignment.graph import MatchStamp
 
-            coords = {
-                timeline_id: self.start_anchor.get_coordinate_for(
-                    timeline_id, format="coordinate"
-                )
-                for timeline_id in (self.timeline_a_id, self.timeline_b_id)
-            }
-            effective_bundle = bundle if bundle is not None else self._bundle
-            return MatchStamp(
-                coordinates=coords,
-                source_id=self.timeline_a_id,
-                stated_pairs=[(self.timeline_a_id, self.timeline_b_id)],
-                inferred_pairs=[],
-                source=effective_bundle,
-                is_interpolated=False,
-                conversion_maps=conversion_maps,
+        timelines = self.timelines
+        if len(timelines) < len(self.nodes):
+            raise ValueError(
+                "The MatchClaim has two nodes on one timeline; a MatchStamp holds "
+                "one coordinate per timeline. Use from_graph=True."
             )
+        coords: dict[str, Coordinate] = {}
+        for node in self.nodes:
+            assert node.start is not None  # every synchronous node has one
+            coords[node.timeline_id] = node.start
+        effective_bundle = bundle if bundle is not None else self._bundle
+        return MatchStamp(
+            coordinates=coords,
+            source_id=first.timeline_id,
+            stated_pairs=list(itertools.combinations(timelines, 2)),
+            inferred_pairs=[],
+            source=effective_bundle,
+            is_interpolated=False,
+            conversion_maps=conversion_maps,
+        )
 
     def with_belief(
         self, belief: Belief, *, context: Mapping[str, Any] | None = None
@@ -948,11 +1194,7 @@ class MatchClaim(BaseModel):
     @classmethod
     def from_events(
         cls,
-        event_a: dict[str, Any],
-        timeline_a: Any,
-        event_b: dict[str, Any],
-        timeline_b: Any,
-        *,
+        *nodes: Any,
         coord_key: str = "start",
         end_coord_key: str | None = None,
         is_synchronous: bool = True,
@@ -961,15 +1203,19 @@ class MatchClaim(BaseModel):
         id: str | None = None,  # noqa: A002 — the claim's id
         seed: int | None = None,
     ) -> "MatchClaim":
-        """Case (a): Two sides on different timelines correspond.
+        """Case (a): Events, or positions, on timelines correspond.
 
-        On a synchronous claim each side is an event or :data:`CHUNK`: an
+        *nodes* alternates an event dict and its timeline, one pair per
+        node, at least two: ``from_events(event_a, timeline_a, event_b,
+        timeline_b, ...)``. Two or more nodes may lie on one timeline.
+
+        On a synchronous claim each node is an event or :data:`CHUNK`: an
         event dict without ``id`` states a position where its timeline holds
-        no event, and the claim names CHUNK there, the anchor holding the
-        position. A claim that is not synchronous (conceptual) names two
-        events.
+        no event, and the node names CHUNK there. A claim that is not
+        synchronous (conceptual) names an event on every node and holds no
+        coordinate.
 
-        Each side's coordinate is placed on its timeline's axis: a number is
+        Each node's coordinate is placed on its timeline's axis: a number is
         a position on the timeline, in its unit and declared number type; a
         :class:`Coordinate` in another unit is converted through the
         timeline's C-Map; a coordinate in the timeline's unit but another
@@ -977,129 +1223,141 @@ class MatchClaim(BaseModel):
         the claim made).
 
         Args:
-            event_a: Event dict from timeline A; holds ``coord_key`` (and
-                ``end_coord_key`` for an interval match) and the event's
-                ``id`` (without one, side A is CHUNK, which only a
-                synchronous claim names), may hold ``name`` (the event's,
-                or on a CHUNK side the stated position's).
-            timeline_a: Timeline A.
-            event_b: Event dict from timeline B, likewise.
-            timeline_b: Timeline B.
+            *nodes: Per node an event dict, then its timeline. An event dict
+                holds ``coord_key`` (and ``end_coord_key`` for an interval
+                match) on a synchronous claim, and the event's ``id``
+                (without one, the node is CHUNK, which only a synchronous
+                claim names); it may hold ``name`` (the event's, or on a
+                CHUNK node the stated position's) and ``parse_id`` (the
+                parse of the file the event was read from).
             coord_key: Key for the start coordinate in event dicts.
             end_coord_key: Key for the end coordinate (creates an interval
                 match).
             is_synchronous: Whether the events are temporally synchronous; a
-                non-synchronous (conceptual) claim holds no anchors.
+                non-synchronous (conceptual) claim holds no coordinates.
             certainty: How certain the claim is, in [0, 1].
             provenance: How the claim was made and who believes it.
             id: The claim's id; without one, it is minted (:class:`MatchClaim`).
             seed: The seed of the minter of a missing id.
 
         Returns:
-            A MatchClaim naming both sides, with 1 or 2 anchors when
-            synchronous.
+            A MatchClaim with one node per pair given.
 
         Raises:
+            TypeError: If *nodes* is not pairs of an event dict and a
+                timeline, or names fewer than two nodes.
             ValueError: If an event dict's ``id`` is :data:`NOMATCH` or
                 :data:`CHUNK` (a sentinel is no event), an event dict names
                 no id on a claim that is not synchronous, or a coordinate
                 cannot be placed on its timeline's axis.
         """
-        event_a_id = _side_id(event_a, "event_a", synchronous=is_synchronous)
-        event_b_id = _side_id(event_b, "event_b", synchronous=is_synchronous)
-        anchors: dict[str, AlignmentAnchor | None] = {
-            "start_anchor": None,
-            "end_anchor": None,
-        }
-        if is_synchronous:
-            for anchor_name, key in (
-                ("start_anchor", coord_key),
-                ("end_anchor", end_coord_key),
-            ):
-                if key is None:
-                    continue
-                anchors[anchor_name] = AlignmentAnchor(
-                    timeline_a_id=timeline_a.id,
-                    coordinate_a=_on_timeline(
-                        _event_coordinate(event_a[key]),
-                        timeline_a,
-                        f"{anchor_name}.coordinate_a",
-                    ),
-                    timeline_b_id=timeline_b.id,
-                    coordinate_b=_on_timeline(
-                        _event_coordinate(event_b[key]),
-                        timeline_b,
-                        f"{anchor_name}.coordinate_b",
-                    ),
+        if len(nodes) % 2 or len(nodes) < 4:
+            raise TypeError(
+                "MatchClaim.from_events takes an event dict and its timeline per "
+                f"node, at least two nodes; got {len(nodes)} positional argument(s)."
+            )
+        pairs = [(nodes[i], nodes[i + 1]) for i in range(0, len(nodes), 2)]
+        made: list[ClaimNode] = []
+        for index, (event, timeline) in enumerate(pairs):
+            if not isinstance(event, Mapping):
+                raise TypeError(
+                    f"Node {index} of MatchClaim.from_events is "
+                    f"{type(event).__name__}, not an event dict."
                 )
-
+            where = f"nodes[{index}]"
+            coordinates: dict[str, Coordinate | None] = {"start": None, "end": None}
+            if is_synchronous:
+                for name, key in (("start", coord_key), ("end", end_coord_key)):
+                    if key is not None:
+                        coordinates[name] = _on_timeline(
+                            _event_coordinate(event[key]), timeline, f"{where}.{name}"
+                        )
+            parse_id = event.get("parse_id")
+            made.append(
+                ClaimNode(
+                    timeline_id=timeline.id,
+                    event_id=_side_id(dict(event), where, synchronous=is_synchronous),
+                    event_name=_event_name(dict(event)),
+                    parse_id=None if parse_id is None else str(parse_id),
+                    **coordinates,
+                )
+            )
         claim = cls(
-            timeline_a_id=timeline_a.id,
-            timeline_b_id=timeline_b.id,
-            **anchors,
+            id=_given_or_seeded_claim_id(id, seed),
             is_synchronous=is_synchronous,
+            nodes=tuple(made),
             certainty=certainty,
             provenance=provenance,
-            event_a_id=event_a_id,
-            event_a_name=_event_name(event_a),
-            event_b_id=event_b_id,
-            event_b_name=_event_name(event_b),
-            id=_given_or_seeded_claim_id(id, seed),
         )
-        return claim.check_on_timelines(timeline_a, timeline_b)
+        return claim.check_on_timelines([timeline for _event, timeline in pairs])
 
     @classmethod
     def nomatch(
         cls,
         event: dict[str, Any],
         timeline: Any,
-        other_timeline: Any,
-        *,
+        *other_timelines: Any,
         certainty: float = 1.0,
         provenance: Provenance | None = None,
         id: str | None = None,  # noqa: A002 — the claim's id
         seed: int | None = None,
     ) -> "MatchClaim":
-        """Case (b): An event has no equivalent on the other timeline.
+        """Case (b): An event has no equivalent on other timelines.
 
-        Creates a non-synchronous claim with no anchors, naming the event on
-        side A and the NOMATCH sentinel (:data:`NOMATCH`) on side B.
+        Creates a non-synchronous claim without coordinates: its first node
+        names the event, and each other timeline gets a node naming the
+        NOMATCH sentinel (:data:`NOMATCH`).
 
         Args:
             event: Event dict from *timeline*; must hold ``id``, may hold
-                ``name``.
+                ``name`` and ``parse_id``.
             timeline: The event's timeline.
-            other_timeline: The timeline on which the event has no
-                counterpart (a timeline, or its id).
+            *other_timelines: The timelines on which the event has no
+                counterpart (timelines, or their ids), at least one, each
+                once.
             certainty: How certain the claim is, in [0, 1].
             provenance: How the claim was made and who believes it.
             id: The claim's id; without one, it is minted (:class:`MatchClaim`).
             seed: The seed of the minter of a missing id.
 
         Returns:
-            A non-synchronous MatchClaim with no anchors.
+            A non-synchronous MatchClaim without coordinates.
 
         Raises:
+            TypeError: If no other timeline is given.
             ValueError: If the event names no id, or names :data:`NOMATCH`
-                or :data:`CHUNK` (a sentinel is no event).
+                or :data:`CHUNK` (a sentinel is no event), or an other
+                timeline is given twice.
         """
-        other_id = (
-            other_timeline if isinstance(other_timeline, str) else other_timeline.id
-        )
+        if not other_timelines:
+            raise TypeError(
+                "MatchClaim.nomatch takes at least one timeline without a "
+                "counterpart."
+            )
+        parse_id = event.get("parse_id")
+        nodes = [
+            ClaimNode(
+                timeline_id=timeline.id,
+                event_id=_event_id(event, "event"),
+                event_name=_event_name(event),
+                parse_id=None if parse_id is None else str(parse_id),
+            )
+        ]
+        for other in other_timelines:
+            nodes.append(
+                ClaimNode(
+                    timeline_id=other if isinstance(other, str) else other.id,
+                    event_id=NOMATCH,
+                )
+            )
         claim = cls(
-            timeline_a_id=timeline.id,
-            timeline_b_id=other_id,
+            id=_given_or_seeded_claim_id(id, seed),
             is_synchronous=False,
+            nodes=tuple(nodes),
             certainty=certainty,
             provenance=provenance,
-            event_a_id=_event_id(event, "event"),
-            event_a_name=_event_name(event),
-            event_b_id=NOMATCH,
-            id=_given_or_seeded_claim_id(id, seed),
         )
-        return claim.check_on_timelines(
-            timeline, None if isinstance(other_timeline, str) else other_timeline
-        )
+        return claim.check_on_timelines([timeline])
 
     # endregion
 
@@ -1115,51 +1373,34 @@ class MatchClaim(BaseModel):
 
         The keys are the columns of the MatchClaim table, in its order
         (:attr:`MatchClaimField.table`), and the values those of a row of
-        its dictionary (:meth:`MatchClaimField.to_dict`): an anchor holds
-        its two coordinates (coordinate dicts), its timelines being the
-        claim's ``timeline_a_id`` and ``timeline_b_id``.
+        its dictionary (:meth:`MatchClaimField.to_dict`): ``nodes`` a list
+        of node dicts (:meth:`ClaimNode.to_dict`), their coordinates
+        coordinate dicts.
         """
-        dumped = self.model_dump(mode="json")
-        for slot in ("start_anchor", "end_anchor"):
-            if dumped[slot] is not None:
-                dumped[slot] = {key: dumped[slot][key] for key in _ANCHOR_KEYS}
-        return dumped
+        return self.model_dump(mode="json")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "MatchClaim":
         """Deserialize from dictionary (inverse of :meth:`to_dict`).
 
-        An anchor is a mapping holding ``coordinate_a`` and ``coordinate_b``
-        (coordinate dicts or coordinates), rebuilt as an
-        :class:`AlignmentAnchor` on the claim's ``timeline_a_id`` and
-        ``timeline_b_id``; an :class:`AlignmentAnchor` is taken as it is. A
-        missing or null ``id`` is minted (:class:`MatchClaim`).
+        ``nodes`` is a list of node mappings (:meth:`ClaimNode.from_dict`)
+        or :class:`ClaimNode` objects. A missing or null ``id`` is minted
+        (:class:`MatchClaim`).
 
         Raises:
-            ValueError: If the timeline IDs are missing, or an anchor mapping
-                holds other keys than its two coordinates.
+            ValueError: If the nodes are missing, or a node mapping holds a
+                key no node has.
         """
         payload = dict(data)
-        for slot in ("start_anchor", "end_anchor", "provenance"):
-            if not payload.get(slot):
-                payload[slot] = None
-        if payload.get("timeline_a_id") is None or payload.get("timeline_b_id") is None:
-            raise ValueError("Cannot deserialize MatchClaim: missing timeline IDs.")
-        for slot in ("start_anchor", "end_anchor"):
-            anchor = payload[slot]
-            if not isinstance(anchor, dict):
-                continue
-            if sorted(anchor) != sorted(_ANCHOR_KEYS):
-                raise ValueError(
-                    f"A MatchClaim's {slot} holds the keys {list(_ANCHOR_KEYS)}, "
-                    f"not {sorted(anchor)}: its timelines are the claim's "
-                    f"timeline_a_id and timeline_b_id."
-                )
-            payload[slot] = AlignmentAnchor(
-                timeline_a_id=payload["timeline_a_id"],
-                timeline_b_id=payload["timeline_b_id"],
-                **anchor,
-            )
+        if not payload.get("provenance"):
+            payload["provenance"] = None
+        nodes = payload.get("nodes")
+        if nodes is None:
+            raise ValueError("Cannot deserialize MatchClaim: missing nodes.")
+        payload["nodes"] = tuple(
+            node if isinstance(node, ClaimNode) else ClaimNode.from_dict(node)
+            for node in nodes
+        )
         return cls.model_validate(payload)
 
     @classmethod
@@ -1168,10 +1409,9 @@ class MatchClaim(BaseModel):
 
         This is the entry point ``SemanticField.__getitem__`` uses to
         materialise a scalar from the backing struct array. Every coordinate
-        cell (both coordinates of each anchor) is read as the coordinate it
-        stores, in its unit and number type; the rest of the row is the
-        shape :meth:`from_dict` accepts, each anchor rebuilt on the row's
-        ``timeline_a_id`` and ``timeline_b_id``.
+        cell (each node's ``start`` and ``end``) is read as the coordinate
+        it stores, in its unit and number type; the rest of the row is the
+        shape :meth:`from_dict` accepts.
 
         Args:
             row: The ``.as_py()`` dict of one struct-column element.
@@ -1186,14 +1426,13 @@ class MatchClaim(BaseModel):
         """:meth:`from_row` on a row dict handed over to it, such as one of
         a ``to_pylist()`` made for it: its coordinate cells are replaced in
         place by their coordinates, so the caller keeps no use of it."""
-        for path in _claim_coordinate_paths():
-            holder = _holder(payload, path)
-            if holder is not None and holder[path[-1]] is not None:
-                holder[path[-1]] = cell_coordinate(holder[path[-1]])
+        for node in payload.get("nodes") or ():
+            for name in ("start", "end"):
+                if node.get(name) is not None:
+                    node[name] = cell_coordinate(node[name])
         return cls.from_dict(payload)
 
     def __repr__(self) -> str:
-        match_type = "interval" if self.is_interval else "instant"
         # The badge is the claim kind, shown for every kind except a plain
         # event_match (which keeps the clean, badge-free form).
         claim_type = self.claim_type
@@ -1202,46 +1441,18 @@ class MatchClaim(BaseModel):
             if claim_type is ClaimType.event_match
             else f" [{claim_type.name.upper()}]"
         )
-
         if not self.is_synchronous:
-            return f"MatchClaim({self.timeline_a_id} <-> {self.timeline_b_id}{badge})"
-
-        # A CHUNK side is marked after its coordinate.
-        chunk_a = " [CHUNK]" if self.event_a_id == CHUNK else ""
-        chunk_b = " [CHUNK]" if self.event_b_id == CHUNK else ""
-        if self.is_interval:
-            interval_a = self.get_interval_for(self.timeline_a_id)
-            interval_b = self.get_interval_for(self.timeline_b_id)
-            start_a, end_a = interval_a.start, interval_a.end
-            start_b, end_b = interval_b.start, interval_b.end
-            return (
-                f"MatchClaim({match_type}: "
-                f"{self.timeline_a_id}["
-                f"{_format_coordinate(start_a)}-{_format_coordinate(end_a)}]"
-                f"{chunk_a} <-> "
-                f"{self.timeline_b_id}["
-                f"{_format_coordinate(start_b)}-{_format_coordinate(end_b)}]"
-                f"{chunk_b}{badge})"
-            )
-        else:
-            # The validator gives every synchronous claim a start anchor.
-            anchor = self.start_anchor
-            assert anchor is not None
-            return (
-                f"MatchClaim({match_type}: "
-                f"{self.timeline_a_id}@"
-                f"{_format_coordinate(anchor.coordinate_a)}{chunk_a}"
-                f" <-> "
-                f"{self.timeline_b_id}@"
-                f"{_format_coordinate(anchor.coordinate_b)}{chunk_b}"
-                f"{badge})"
-            )
+            joined = " <-> ".join(node.timeline_id for node in self.nodes)
+            return f"MatchClaim({joined}{badge})"
+        match_type = "interval" if self.is_interval else "instant"
+        joined = " <-> ".join(_node_text(node) for node in self.nodes)
+        return f"MatchClaim({match_type}: {joined}{badge})"
 
     def __str__(self) -> str:
         """Readable multi-line display showing claim details.
 
-        Shows claim type, timelines with coordinates, events, certainty
-        (where below 1), provenance and beliefs.
+        Shows claim type, each node's timeline with its coordinates and its
+        event, certainty (where below 1), provenance and beliefs.
 
         Examples:
             >>> from timetoalign.core.provenance import Belief
@@ -1264,21 +1475,14 @@ class MatchClaim(BaseModel):
             ... )
             >>> print(claim)
             MatchClaim (synchronous, interval)
-              Timeline A:  score:clt_1  [0 quarters -- 1/2 quarters]
-              Event A:     e001 "Intro"
-              Timeline B:  perf:dlt_1  [0 ticks -- 261 ticks]
-              Event B:     e042 "Intro"
+              Node 1:      score:clt_1  [0 quarters -- 1/2 quarters]
+              Event 1:     e001 "Intro"
+              Node 2:      perf:dlt_1  [0 ticks -- 261 ticks]
+              Event 2:     e042 "Intro"
               Certainty:   0.9
               Provenance:  method=imported, service=https://example.org/partitura
               Beliefs:     ana true (2026-11-21)
         """
-
-        def _event_str(ev_id: str, ev_name: str | None) -> str:
-            """Format event info as 'id "name"', a sentinel by its name."""
-            if ev_name:
-                return f'{_side_text(ev_id)} "{ev_name}"'
-            return _side_text(ev_id)
-
         # Header: synchronous claims report their instant/interval shape;
         # non-synchronous ones report their derived kind (NOMATCH vs CONCEPTUAL).
         if not self.is_synchronous:
@@ -1289,42 +1493,18 @@ class MatchClaim(BaseModel):
             header = "MatchClaim (synchronous, instant)"
 
         lines = [header]
-
-        # Timeline A and Event A
-        if self.is_synchronous and self.start_anchor is not None:
-            if self.is_interval and self.end_anchor is not None:
-                lines.append(
-                    f"  Timeline A:  {self.timeline_a_id}  "
-                    f"[{_format_coordinate(self.start_anchor.coordinate_a)} -- "
-                    f"{_format_coordinate(self.end_anchor.coordinate_a)}]"
-                )
-            else:
-                lines.append(
-                    f"  Timeline A:  {self.timeline_a_id}  "
-                    f"@{_format_coordinate(self.start_anchor.coordinate_a)}"
-                )
-        else:
-            lines.append(f"  Timeline A:  {self.timeline_a_id}")
-
-        lines.append(f"  Event A:     {_event_str(self.event_a_id, self.event_a_name)}")
-
-        # Timeline B and Event B
-        if self.is_synchronous and self.start_anchor is not None:
-            if self.is_interval and self.end_anchor is not None:
-                lines.append(
-                    f"  Timeline B:  {self.timeline_b_id}  "
-                    f"[{_format_coordinate(self.start_anchor.coordinate_b)} -- "
-                    f"{_format_coordinate(self.end_anchor.coordinate_b)}]"
-                )
-            else:
-                lines.append(
-                    f"  Timeline B:  {self.timeline_b_id}  "
-                    f"@{_format_coordinate(self.start_anchor.coordinate_b)}"
-                )
-        else:
-            lines.append(f"  Timeline B:  {self.timeline_b_id}")
-
-        lines.append(f"  Event B:     {_event_str(self.event_b_id, self.event_b_name)}")
+        for number, node in enumerate(self.nodes, start=1):
+            position = _node_position(node)
+            lines.append(
+                f"  {f'Node {number}:':<12} {node.timeline_id}"
+                + (f"  {position}" if position else "")
+            )
+            event = _side_text(node.event_id)
+            if node.event_name:
+                event = f'{event} "{node.event_name}"'
+            lines.append(f"  {f'Event {number}:':<12} {event}")
+            if node.parse_id is not None:
+                lines.append(f"  {f'Parse {number}:':<12} {node.parse_id}")
 
         if self.certainty is not None and self.certainty < 1.0:
             lines.append(f"  Certainty:   {self.certainty}")
@@ -1336,7 +1516,8 @@ class MatchClaim(BaseModel):
     def _repr_html_(self) -> str:
         """Return HTML representation for Jupyter notebooks.
 
-        Displays the MatchClaim as a compact HTML block with claim details.
+        Displays the MatchClaim as a compact HTML block with claim details,
+        one row per node and one for its event.
         """
         import html as html_mod
 
@@ -1361,69 +1542,33 @@ class MatchClaim(BaseModel):
             f"border-radius: 3px; font-size: 0.8em;'>{badge_text}</span>"
         )
 
-        def _event_html(ev_id: str, ev_name: str | None, label: str) -> str:
-            """Format event info as an HTML row, a sentinel by its name."""
-            shown = html_mod.escape(_side_text(ev_id))
-            if ev_name:
-                return (
-                    f"<tr style='color: #555; font-size: 0.9em;'><td>{label}</td>"
-                    f"<td>{shown}</td>"
-                    f'<td>"{html_mod.escape(ev_name)}"</td></tr>'
-                )
-            return (
-                f"<tr style='color: #555; font-size: 0.9em;'><td>{label}</td>"
-                f"<td colspan='2'>{shown}</td></tr>"
-            )
-
         rows = []
-
-        # Timeline A row
-        if self.is_synchronous and self.start_anchor is not None:
-            if self.is_interval and self.end_anchor is not None:
-                coord_a = (
-                    f"[{_format_coordinate(self.start_anchor.coordinate_a)} &ndash; "
-                    f"{_format_coordinate(self.end_anchor.coordinate_a)}]"
+        for number, node in enumerate(self.nodes, start=1):
+            position = _node_position(node, separator="&ndash;")
+            timeline = html_mod.escape(node.timeline_id)
+            if position:
+                timeline = f"<strong>{timeline}</strong>"
+            rows.append(
+                f"<tr><td>Node {number}</td><td>{timeline}</td>"
+                f"<td>{position}</td></tr>"
+            )
+            shown = html_mod.escape(_side_text(node.event_id))
+            if node.event_name:
+                rows.append(
+                    f"<tr style='color: #555; font-size: 0.9em;'>"
+                    f"<td>Event {number}</td><td>{shown}</td>"
+                    f'<td>"{html_mod.escape(node.event_name)}"</td></tr>'
                 )
             else:
-                coord_a = f"@{_format_coordinate(self.start_anchor.coordinate_a)}"
-
-            rows.append(
-                f"<tr><td>Timeline A</td>"
-                f"<td><strong>{html_mod.escape(self.timeline_a_id)}</strong></td>"
-                f"<td>{coord_a}</td></tr>"
-            )
-        else:
-            rows.append(
-                f"<tr><td>Timeline A</td>"
-                f"<td>{html_mod.escape(self.timeline_a_id)}</td>"
-                f"<td></td></tr>"
-            )
-
-        rows.append(_event_html(self.event_a_id, self.event_a_name, "Event A"))
-
-        # Timeline B row
-        if self.is_synchronous and self.start_anchor is not None:
-            if self.is_interval and self.end_anchor is not None:
-                coord_b = (
-                    f"[{_format_coordinate(self.start_anchor.coordinate_b)} &ndash; "
-                    f"{_format_coordinate(self.end_anchor.coordinate_b)}]"
+                rows.append(
+                    f"<tr style='color: #555; font-size: 0.9em;'>"
+                    f"<td>Event {number}</td><td colspan='2'>{shown}</td></tr>"
                 )
-            else:
-                coord_b = f"@{_format_coordinate(self.start_anchor.coordinate_b)}"
-
-            rows.append(
-                f"<tr><td>Timeline B</td>"
-                f"<td><strong>{html_mod.escape(self.timeline_b_id)}</strong></td>"
-                f"<td>{coord_b}</td></tr>"
-            )
-        else:
-            rows.append(
-                f"<tr><td>Timeline B</td>"
-                f"<td>{html_mod.escape(self.timeline_b_id)}</td>"
-                f"<td></td></tr>"
-            )
-
-        rows.append(_event_html(self.event_b_id, self.event_b_name, "Event B"))
+            if node.parse_id is not None:
+                rows.append(
+                    f"<tr style='color: #666;'><td>Parse {number}</td>"
+                    f"<td colspan='2'>{html_mod.escape(node.parse_id)}</td></tr>"
+                )
 
         # Certainty and provenance rows
         described = _provenance_lines(self.provenance)

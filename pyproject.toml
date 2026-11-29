@@ -49,7 +49,7 @@ partitura = [
     "partitura>=1.5",
     "setuptools<82" # due to partitura's using pkg_resources
 ]                                             # Score parsing via partitura (PartituraLoader, ScoreMidiLoader)
-music21 = ["music21>=9.0"]                    # Score parsing via music21 (Music21Loader)
+music21 = ["music21>=9.0", "mido>=1.3"]       # Score parsing via music21 (Music21Loader); mido reads a MIDI file's messages
 ms3 = ["ms3>=2.6.0"]                          # DCML TSV score parsing (Ms3Loader)
 verovio = ["verovio>=4.4"]                    # Engraved-score loading via Verovio (VerovioLoader)
 audio = ["soundfile>=0.12", "mutagen>=1.47"]  # Audio file loading + MP3/M4A metadata

@@ -1685,6 +1685,13 @@ class _Undo:
         else:
             self._new.append(path)
 
+    def created(self, paths: Iterable[Path]) -> None:
+        """Record *paths* as new where another writer created them, in their
+        name order."""
+        for path in sorted(paths):
+            if path not in self._kept and path not in self._new:
+                self._new.append(path)
+
     def folder(self, path: Path) -> None:
         """Create the folder *path*, recording every folder created."""
         missing: list[Path] = []
@@ -2379,42 +2386,6 @@ def _apply(
     return written
 
 
-def _split_non_event_parts(
-    folder: Path, limit: int, undo: _Undo
-) -> list[tuple[Path, Path]]:
-    """Split each part of the registry folder *folder* holding non-event
-    rows that is larger than *limit* (as
-    ``timetoshare.tables.write_non_event_rows`` leaves it): its rows
-    streamed, in their order, into parts closed at the limit
-    (:class:`_Parts`), the first keeping the part's name, so that the first
-    part (:data:`_FIRST_PART`) goes on taking every new non-event row. A
-    non-event row stays in its part from then on, and a manifest whose
-    MatchClaims change rewrites every part holding one of their rows.
-
-    Returns:
-        Each hidden file written with the part it becomes.
-    """
-    written: list[tuple[Path, Path]] = []
-    taken: set[str] = set()
-    for file in table_files(folder):
-        if file.stat().st_size <= limit:
-            continue
-        part = _Part.of(file, pq.read_table(file, columns=["kind"]))
-        if not part.loose:
-            continue
-        out = _Parts(
-            "Registry", pq.read_schema(file), folder, limit, undo, taken, first=file
-        )
-        source = _Source("", out.schema, lambda part=part: part.kept({}))
-        pieces = _streamed([source], out.schema, out)
-        if len(pieces) == 1:
-            # No cut shrinks it: the part stays as it lies.
-            pieces[0][0].unlink()
-            continue
-        written.extend(pieces)
-    return written
-
-
 class Package:
     """A TimeToShare package: a folder of manifests sharing their tables.
 
@@ -2451,10 +2422,10 @@ class Package:
       adds. A registry folder's first part, ``part_0000000000000.parquet``,
       holds non-event rows and never an event row; the non-event rows are
       written last, into the parts holding them, a new one into that first
-      part (``timetoshare.tables.write_non_event_rows``), and a part of
-      them grown past the limit is split the same way, the first piece
-      keeping its name, so that a non-event change never rewrites an event
-      part. A MatchClaim's ID is minted, so the non-event rows of one
+      part (``timetoshare.tables.write_non_event_rows``), each part they
+      rewrite rolling over at the limit as it is written, the first piece
+      keeping its name and each further one named from its bytes, so that a
+      non-event change never rewrites an event part. A MatchClaim's ID is minted, so the non-event rows of one
       manifest's MatchClaims lie in no particular part.
 
     In every layout the rows are written in the order the bundles were
@@ -3451,9 +3422,9 @@ class Package:
         (:meth:`_listed`); the tables the bundles carry are copied in and
         listed; the manifests and ``package.yaml`` are written; the
         non-event rows are written from them
-        (``timetoshare.tables.write_non_event_rows``), and in
-        :class:`Chunks` a registry part holding non-event rows that is then
-        larger than the limit is split (:func:`_split_non_event_parts`); the
+        (``timetoshare.tables.write_non_event_rows``), in :class:`Chunks`
+        each registry part rewritten rolling over at the limit as it is
+        written, every further part it leaves recorded as new; the
         package is checked. Where a step raises, every file changed gets its bytes
         back, every file and folder created is removed, and the package's
         document is as it was; the bundles stay staged. Once written, a
@@ -3549,12 +3520,21 @@ class Package:
                         undo.keep(file)
             else:
                 undo.keep(folder)
-            write_non_event_rows(root)
-            if folder.is_dir() and isinstance(self._layout, Chunks):
-                for hidden, final in _split_non_event_parts(
-                    folder, self._layout.max_bytes, undo
-                ):
-                    os.replace(hidden, final)
+            # The parts it rolls over into are named from their bytes and
+            # renamed straight into place: every file it leaves is new.
+            before = set(folder.iterdir()) if folder.is_dir() else set()
+            try:
+                write_non_event_rows(
+                    root,
+                    max_bytes=(
+                        self._layout.max_bytes
+                        if isinstance(self._layout, Chunks)
+                        else None
+                    ),
+                )
+            finally:
+                if folder.is_dir():
+                    undo.created(set(folder.iterdir()) - before)
             problems = package_problems(self._path)
             if problems:
                 problem = problems[0]

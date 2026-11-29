@@ -86,7 +86,7 @@ _PINNED: dict[str, dict[str, str]] = {
         "registry/part_0000000000000.parquet": (
             "6b4cd20cef86d10fe0794addd51868b7e666821705aa1ecd76a2701a9a1c1c02"
         ),
-        "registry/part_0210loeepzzmo.parquet": (
+        "registry/part_1pxj7l2zj5sa5.parquet": (
             "4505d6e8ce04c6e3c120ae93959f33fa131d118056acf21180a828b59e8d9f59"
         ),
         "registry/part_07je64kor6e4e.parquet": (
@@ -179,7 +179,7 @@ _PINNED: dict[str, dict[str, str]] = {
         "registry/part_0000000000000.parquet": (
             "5e97dc5b66fd1bda3ba459611dee73bbc1e92d2438d3b6243851f0d17f4e07cf"
         ),
-        "registry/part_0210loeepzzmo.parquet": (
+        "registry/part_1pxj7l2zj5sa5.parquet": (
             "4505d6e8ce04c6e3c120ae93959f33fa131d118056acf21180a828b59e8d9f59"
         ),
         "registry/part_07je64kor6e4e.parquet": (
@@ -188,7 +188,7 @@ _PINNED: dict[str, dict[str, str]] = {
         "registry/part_16znme59laxfq.parquet": (
             "8576e2a123d60482b88946c573d722ff2a25813c4a8e6ceb5d9bec9db6144fdd"
         ),
-        "registry/part_1bredurof8q30.parquet": (
+        "registry/part_3ii6ih89ustw6.parquet": (
             "8cfd7cff21330828429ed6ae569e01f9419fc196f85c5e234c12dbf3ad41014a"
         ),
         "registry/part_342co337xxe88.parquet": (

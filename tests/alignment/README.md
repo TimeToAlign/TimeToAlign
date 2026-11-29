@@ -3668,14 +3668,21 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   300>`: every registry and Note part holding event rows keeps its bytes,
   as do the Parse part and `y`'s and `z`'s manifests; the registry's 619
   non-event rows (the 18, `x`'s new MatchClaim table entry and the 600
-  MatchClaims) grow its first part past the limit, which is split into
-  non-event parts closed at the first row group reaching the limit,
-  rolled in their order, the first keeping its name: two parts, of 600
-  (the first, 12,393 bytes) and 19 rows, no event row among them; the
+  MatchClaims) are written into its first part, which rolls over into a
+  further part once a flushed row group reaches the limit, as it is
+  written and never written whole to be cut: the first keeping its name,
+  the further one named from its bytes, two parts, of 600 (the first,
+  12,393 bytes) and 19 rows, no event row among them; the
   MatchClaim table is two new parts, of 300 rows each (13,044 and 13,059
   bytes); the
   changed files are exactly those, `package.yaml` and `x`'s manifest; the
   package check reports nothing; written back again, nothing changes.
+- **A part the non-event rows roll over into is undone with the write.**
+  The same write of `x` with its 600 MatchClaims, refused by the package
+  check, which runs after the non-event rows are written: the further part
+  they rolled over into, named from its bytes and renamed straight into
+  place, is removed with every other file the write created, and the
+  package's files, every one, are again those before, byte for byte.
 - **A column's type is never lost to a rewrite.** In each layout, `v`
   written with `velocity` of one type and written again with another:
   `int` → `float`, `float` → `int`, `str` → `int`; read back through a

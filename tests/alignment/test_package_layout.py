@@ -18,11 +18,13 @@ import pytest
 import timetoshare
 from timetoshare.tables import (
     NON_EVENT_KINDS,
+    PackageProblem,
     package_problems,
     read_table,
 )
 
 from timetoalign.alignment import AlignmentBundle, Chunks, Package, ParquetLayout
+from timetoalign.alignment import package as package_module
 from timetoalign.alignment.bundle import Resource
 from timetoalign.timelines.manifest import event_tables
 from timetoalign.timelines.types import DiscreteLogicalTimeline
@@ -687,6 +689,45 @@ class TestNonEventRows:
         opened.write_bundle(opened.bundle("x.tts.yaml"), "x.tts.yaml")
 
         assert _files(tmp_path) == before
+
+    def test_a_part_the_non_event_rows_roll_into_is_undone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = _written(tmp_path, _LIMIT, {f"{m}.tts.yaml": _piece(m) for m in "xyz"})
+        before = _files(tmp_path)
+        x = _piece("x")
+        x.create_match_claims(
+            [
+                (f"x_t0_n{i}", "x_t0", f"x_t1_n{(i + shift) % 300}", "x_t1")
+                for shift in (0, 1)
+                for i in range(300)
+            ]
+        )
+        opened = Package.from_file(path, parquet_layout=_LIMIT)
+        rolled: list[list[str]] = []
+
+        def refused(at: Path) -> list[PackageProblem]:
+            rolled.append(sorted(set(_files(tmp_path)) - set(before)))
+            return [PackageProblem("duplicate_id", "x.tts.yaml", 0, (), "induced")]
+
+        monkeypatch.setattr(package_module, "package_problems", refused)
+        with pytest.raises(ValueError):
+            opened.write_bundle(x, "x.tts.yaml")
+
+        # The registry part rolled over into and the two MatchClaim parts.
+        assert rolled == [
+            [
+                "registry/part_2pg2ls9zq2x4h.parquet",
+                "tables/MatchClaim/part_2knuky99r7yae.parquet",
+                "tables/MatchClaim/part_2wet5ncp0xag5.parquet",
+            ]
+        ]
+        assert _files(tmp_path) == before
+        assert sorted(
+            p.relative_to(tmp_path).as_posix()
+            for p in tmp_path.rglob("*")
+            if p.is_file()
+        ) == sorted(before)
 
 
 class TestColumnTypes:

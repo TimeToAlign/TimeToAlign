@@ -29,7 +29,7 @@ from timetoalign.core import (
     Projection,
     TimeUnit,
 )
-from timetoalign.core.fields import _filled
+from timetoalign.core.fields import _filled, _joined_strings
 from timetoalign.core.ids import CHUNK, NOMATCH, SENTINELS, quote_id
 from timetoalign.core.provenance import Belief, Provenance
 from timetoalign.core.retrieval import coordinate_from_dict
@@ -156,6 +156,122 @@ def _held_events(timeline: Any, ids: list[str]) -> list[dict[str, Any] | None]:
         row if valid else None
         for row, valid in zip(found, pc.is_valid(positions).to_pylist(), strict=True)
     ]
+
+
+_KEY_SEPARATOR = "\x00"
+
+
+def refuse_unheld_events(bundle: AlignmentBundle) -> None:
+    """Refuse *bundle* if a MatchClaim or a Projection names an event an update removed.
+
+    An update (:meth:`Loader.update <timetoalign.loader.base.Loader.update>`,
+    :meth:`EventRegistry.update <timetoalign.storage.EventRegistry.update>`)
+    removes the events a parser's new run no longer gives and leaves the
+    MatchClaims and Projections naming them as they were. A MatchClaim's
+    side naming an event (no sentinel), or a Projection's ``projection_of``,
+    is refused where the event is one an update removed from the timeline
+    it names, or from a descendant of it (:meth:`EventRegistry.removed
+    <timetoalign.storage.EventRegistry.removed>`), and that tree holds no
+    event of that ID: it would name an event that is gone, as
+    :meth:`AlignmentBundle.create_match_claims
+    <timetoalign.alignment.AlignmentBundle.create_match_claims>` refuses
+    one when the claim is made. An event the bundle never held (one of a
+    registry outside the package, which a package may name) is no event
+    removed and is written as read. A bundle's write calls this before
+    anything is written. Column-wise: the removed events keyed by event and
+    by each timeline whose tree held them, then one set lookup per side.
+
+    Raises:
+        ValueError: Naming every offending MatchClaim (by ID and side) and
+            Projection, each in the words :meth:`create_match_claims
+            <timetoalign.alignment.AlignmentBundle.create_match_claims>`
+            refuses an ID with; nothing is written then.
+    """
+    removed = bundle.registry.removed()
+    if not removed.num_rows:
+        return
+    registry = bundle.registry.table
+    claims = bundle.match_claim_table
+    sides: list[tuple[str, pa.Array, pa.Array, pa.Array]] = []
+    if len(claims):
+        rows = claims._struct_array()
+        for side in ("a", "b"):
+            sides.append(
+                (
+                    f"event_{side}_id",
+                    rows.field("id"),
+                    rows.field(f"event_{side}_id"),
+                    rows.field(f"timeline_{side}_id"),
+                )
+            )
+    projected = registry.filter(pc.is_valid(registry.column("projection_of")))
+    if projected.num_rows:
+        source = projected.column("projection_of").combine_chunks()
+        sides.append(
+            (
+                "projection_of",
+                projected.column("id").combine_chunks(),
+                pc.struct_field(source, "event_id"),
+                pc.struct_field(source, "timeline_id"),
+            )
+        )
+    gone = _tree_keys(bundle, removed)
+    found: list[str] = []
+    for where, holders, events, timelines in sides:
+        keys = _joined_strings(events, timelines, _KEY_SEPARATOR)
+        missing = _filled(pc.is_in(keys, value_set=gone), pa.scalar(False))
+        if not pc.any(missing).as_py():
+            continue
+        what = "Projection" if where == "projection_of" else "MatchClaim"
+        for holder, event_id, timeline_id in zip(
+            holders.filter(missing).to_pylist(),
+            events.filter(missing).to_pylist(),
+            timelines.filter(missing).to_pylist(),
+            strict=True,
+        ):
+            found.append(
+                f"{what} {quote_id(str(holder))} ({where}): no event with id "
+                f"{quote_id(str(event_id))} on timeline {quote_id(str(timeline_id))} "
+                f"or its children"
+            )
+    if found:
+        raise ValueError(
+            "the bundle names events an update removed: "
+            + "; ".join(found)
+            + "; nothing is written"
+        )
+
+
+def _tree_keys(bundle: AlignmentBundle, rows: pa.Table) -> pa.Array:
+    """Each row's event ID joined to its timeline's ID and to each ancestor's.
+
+    A row of timeline *R* (columns ``id`` and ``timeline_id``) gives one key
+    per timeline of *R*'s chain up to its root, *R* first, so that an event
+    of a descendant counts as one of each ancestor, as :func:`_held_events`
+    reads it; no key for a row whose event the tree holds again.
+    """
+    ids = rows.column("id").combine_chunks()
+    timelines = rows.column("timeline_id").combine_chunks()
+    held = pc.unique(timelines)
+    known = bundle._known_timelines()
+    chains: list[list[str]] = []
+    for timeline_id in held.to_pylist():
+        chain = [str(timeline_id)]
+        timeline = known.get(str(timeline_id))
+        parent = getattr(timeline, "_parent", None)
+        while parent is not None:
+            chain.append(str(parent.id))
+            parent = getattr(parent, "_parent", None)
+        chains.append(chain)
+    at = pc.index_in(timelines, value_set=held)
+    keys: list[pa.Array] = []
+    for level in range(max((len(chain) for chain in chains), default=0)):
+        ancestors = pa.array(
+            [chain[level] if level < len(chain) else None for chain in chains],
+            pa.string(),
+        ).take(at)
+        keys.append(pc.drop_null(_joined_strings(ids, ancestors, _KEY_SEPARATOR)))
+    return pa.concat_arrays(keys) if keys else pa.array([], pa.string())
 
 
 def _event_position(raw: Any, timeline: Any) -> Any:

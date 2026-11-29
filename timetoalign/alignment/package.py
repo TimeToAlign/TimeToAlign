@@ -1965,6 +1965,9 @@ class Package:
 
     def _prepared(self, bundle: AlignmentBundle, url: str) -> _Written:
         """What writing *bundle* at *url* writes, every ID checked."""
+        from timetoalign.alignment.claim_events import refuse_unheld_events
+
+        refuse_unheld_events(bundle)
         tables = event_tables(bundle.registry, events=True)
         claims = bundle.match_claim_table
         claim_table = _claim_file_table(claims) if len(claims) else None

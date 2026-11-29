@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import os
+import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -478,6 +479,11 @@ def _refuse_other_keys(
             )
 
 
+#: The schema metadata key under which an earlier format stated one
+#: provenance for all the rows of a MatchClaim table; it is not read.
+_OLD_PROVENANCE_KEY = b"timetoshare:provenance"
+
+
 def _from_table(
     cls: type[MatchClaimField],
     table: pa.Table,
@@ -487,6 +493,15 @@ def _from_table(
 ) -> "MatchClaimField":
     """Implement :meth:`MatchClaimField.from_table`."""
     given = given_minter(seed, minter)
+    if _OLD_PROVENANCE_KEY in (table.schema.metadata or {}):
+        warnings.warn(
+            f"The MatchClaim table states a provenance for all its rows in its "
+            f"schema metadata ({_OLD_PROVENANCE_KEY.decode()!r}), as an earlier "
+            f"format did; it is not read: each row's provenance is its own "
+            f"'provenance' cell.",
+            UserWarning,
+            stacklevel=4,
+        )
     columns = cls.struct_schema().names
     missing = [name for name in columns if name not in table.column_names]
     if missing:

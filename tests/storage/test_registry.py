@@ -606,12 +606,21 @@ class TestViews:
             {"timeline_id": "clt_g", "count": 1},
             {"timeline_id": "clt_root", "count": 1},
         ]
-        with pytest.raises(KeyError) as refusal:
-            registry.counts("start")
-        assert refusal.value.args[0] == (
-            "No registry column 'start' to count by. Available columns: ['id', "
-            "'kind', 'location', 'timeline_id', 'unit', 'number_type', "
+        counted_by = (
+            "['id', 'kind', 'location', 'timeline_id', 'unit', 'number_type', "
             "'parse_id']"
+        )
+        for column in ("start", "locator"):
+            with pytest.raises(KeyError) as refusal:
+                registry.counts(column)
+            assert refusal.value.args[0] == (
+                f"The registry column '{column}' cannot be counted by: it holds "
+                f"no string per row. Columns counted by: {counted_by}"
+            )
+        with pytest.raises(KeyError) as refusal:
+            registry.counts("pitch")
+        assert refusal.value.args[0] == (
+            f"No registry column 'pitch' to count by. Columns counted by: {counted_by}"
         )
 
     def test_concat_keeps_each_row_once(self) -> None:
@@ -820,7 +829,9 @@ class TestUpdate:
             ],
         )
         second = Parse(**{**second.__dict__, "id": "parse_second"})
-        timeline.registry.update(again, second, timeline_id="clt_u")
+        assert timeline.registry.update(again, second, timeline_id="clt_u") == {
+            "clt_u": ["n2"]
+        }
 
         table = timeline.registry.table
         assert _ids(table) == ["n1", "n3", "k1", "x3"]
@@ -856,23 +867,23 @@ class TestUpdate:
             ],
         )
 
-        timeline.registry.update(again, second, timeline_id="clt_u")
+        assert timeline.registry.update(again, second, timeline_id="clt_u") == {
+            "clt_u": ["n1", "n2", "n0"]
+        }
 
         table = timeline.registry.table
-        assert _ids(table) == ["n3", "n0", "x0", "x1"]
+        assert _ids(table) == ["n3", "x0", "x1"]
         assert table.column("locator").to_pylist() == [
             steps("measure=2"),
-            None,
             steps("bar=0"),
             steps("measure=1, beat=0"),
         ]
         assert table.column("parse_id").to_pylist() == [
             "parse_second",
-            "parse_first",
             "parse_second",
             "parse_second",
         ]
-        assert timeline.events.table.column("pitch").to_pylist() == [65, 59, 61, 63]
+        assert timeline.events.table.column("pitch").to_pylist() == [65, 61, 63]
 
     def test_the_order_of_steps_tells_locators_apart(self, tmp_path: Path) -> None:
         timeline = _quarters("clt_u", 8)
@@ -942,6 +953,65 @@ class TestUpdate:
         timeline._registry.add("clt_u", data, parse=first)
         return timeline, first
 
+    def test_a_run_giving_a_timeline_no_rows(self, tmp_path: Path) -> None:
+        timeline, first = self._first(tmp_path)
+        timeline.add_events([{"id": "k1", "event_type": "Beat", "start": 5}])
+        source = self._source(tmp_path).as_posix()
+        other = tmp_path / "other.txt"
+        other.write_bytes(b"xyz")
+        assert timeline.registry.timelines_of_source(source) == ["clt_u"]
+        assert timeline.registry.timelines_of_source(other.as_posix()) == []
+        second, _ = self._second(tmp_path, [])
+        before = timeline.registry.table
+        with pytest.raises(ValueError) as refusal:
+            timeline.registry.update(None, second)
+        assert str(refusal.value) == (
+            "an update from a run giving no rows names the timeline it updates "
+            "(timeline_id)"
+        )
+        with pytest.raises(ValueError) as refusal:
+            timeline.registry.update(None, second, timeline_id="clt_x")
+        assert str(refusal.value) == (
+            "the registry holds no timeline 'clt_x'; nothing is updated"
+        )
+        assert timeline.registry.table.equals(before)
+
+        assert timeline.registry.update(None, second, timeline_id="clt_u") == {
+            "clt_u": ["n1", "n2", "n3"]
+        }
+
+        assert _ids(timeline.registry.table) == ["k1"]
+        assert timeline.registry.timelines_of_source(source) == []
+        assert timeline.registry.removed().to_pylist() == [
+            {"timeline_id": "clt_u", "id": "n1"},
+            {"timeline_id": "clt_u", "id": "n2"},
+            {"timeline_id": "clt_u", "id": "n3"},
+        ]
+        timeline.add_events([{"id": "n2", "event_type": "Beat", "start": 6}])
+        assert timeline.registry.removed().to_pylist() == [
+            {"timeline_id": "clt_u", "id": "n1"},
+            {"timeline_id": "clt_u", "id": "n3"},
+        ]
+
+    def test_rows_without_locators_fall_back_on_their_source(
+        self, tmp_path: Path
+    ) -> None:
+        path = self._source(tmp_path)
+        first, data = self._run(
+            path, [("n0", None, 0, 60), ("n1", None, 1, 62), ("n2", None, 2, 64)]
+        )
+        first = Parse(**{**first.__dict__, "id": "parse_first"})
+        timeline = _quarters("clt_u", 8)
+        timeline._registry.add("clt_u", data, parse=first)
+        second, again = self._second(
+            tmp_path, [("x0", None, 0, 61), ("x1", None, 1, 63)]
+        )
+
+        assert timeline.registry.update(again, second) == {"clt_u": ["n0", "n1", "n2"]}
+
+        assert _ids(timeline.registry.table) == ["x0", "x1"]
+        assert timeline.events.table.column("pitch").to_pylist() == [61, 63]
+
     def test_a_locator_given_twice_in_a_run_is_refused(self, tmp_path: Path) -> None:
         timeline, first = self._first(tmp_path)
         before = timeline.registry.table
@@ -1008,7 +1078,7 @@ class TestUpdate:
         return root, timeline, first
 
     def _second(
-        self, tmp_path: Path, rows: list[tuple[str, str, Any, int]]
+        self, tmp_path: Path, rows: list[tuple[str, str | None, Any, int]]
     ) -> tuple[Parse, EventData]:
         second, again = self._run(self._source(tmp_path), rows)
         return Parse(**{**second.__dict__, "id": "parse_second"}), again
@@ -1027,7 +1097,7 @@ class TestUpdate:
 
         assert root.registry.update_target(again, second) == "clt_u"
         assert root.registry.table.equals(before)
-        assert root.registry.update(again, second) == "clt_u"
+        assert root.registry.update(again, second) == {"clt_u": ["n2"]}
 
         assert _ids(timeline.registry.table) == ["n1", "n3", "x3"]
         assert timeline.events.table.column("pitch").to_pylist() == [61, 64, 65]
@@ -1059,7 +1129,7 @@ class TestUpdate:
             ],
         )
 
-        assert root.registry.update(again, second) == "clt_v"
+        assert root.registry.update(again, second) == {"clt_v": []}
 
         assert _ids(v.registry.table) == ["v0", "v1", "x2"]
         assert _ids(u.registry.table) == ["u2"]
@@ -1080,7 +1150,7 @@ class TestUpdate:
         )
         assert root.registry.table.equals(before)
 
-        assert root.registry.update(again, parse, timeline_id="clt_u") == "clt_u"
+        assert root.registry.update(again, parse, timeline_id="clt_u") == {"clt_u": []}
 
         assert _ids(timeline.registry.table) == ["n1", "n2", "n3", "z0"]
         assert timeline.registry.table.column("parse_id").to_pylist() == [

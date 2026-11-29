@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -1440,7 +1441,17 @@ class TestTableRoundTrip:
         table = field.table.replace_schema_metadata(
             {b"timetoshare:provenance": json.dumps(SOFTWARE.to_dict())}
         )
-        restored = MatchClaimField.from_table(table)
+        with pytest.warns(UserWarning) as warned:
+            restored = MatchClaimField.from_table(table)
+        assert [str(warning.message) for warning in warned] == [
+            "The MatchClaim table states a provenance for all its rows in its "
+            "schema metadata ('timetoshare:provenance'), as an earlier format "
+            "did; it is not read: each row's provenance is its own 'provenance' "
+            "cell."
+        ]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            MatchClaimField.from_table(field.table)
         assert restored.provenance is None
         assert [claim.provenance for claim in restored] == [
             None,

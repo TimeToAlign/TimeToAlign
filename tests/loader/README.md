@@ -166,6 +166,22 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
   `track=1, message=5`, its type the registry's
   `list<struct<name: string, value: string>>`. A key that repeats leaves
   the locators unique, because the steps before it differ.
+* **One text for a value, whichever way it is given.** A float that is a
+  whole number is written as that integer and a boolean as `true` or
+  `false`, by `locate` and by `locators` alike, as an array or as a
+  sequence: `locate(("p", 1), key=7.0)` is `p=1, key=7`, `locate(("p",
+  True))` `p=true`, `locate(("p", 1), key=False)` `p=1, key=false`;
+  `locators([("row", [0, 1, 2])], keys)` gives `row=0, key=7`, `row=1,
+  key=2.5`, `row=2` for `keys` the array `[7.0, 2.5, NaN]` and for the
+  list `[7.0, 2.5, float("nan")]`, and `row=0, key=true`, `row=1,
+  key=false` for the array and the list `[True, False]`. A list of keys
+  of another length than the steps is refused like an array (`a locator
+  step holds 1 values for 3 events`), and so is a step's list. A locator
+  given as text to a loader's stamping (`Loader._stamps`,
+  `Loader._stamp_rows`) is refused with the registry's words (`a locator
+  is a list of steps, each a {name, value} struct of strings (...), not
+  str`), and a list of locators of another length than the rows (`1
+  locators are given for 2 rows`).
 * **A CSV row states its key in its `id` column.** `CsvLoader` (whose
   `id_column` is `id`) over `id,start,end` rows `n1`, `n7`, `n2` gives
   `row=0, key=n1`, `row=1, key=n7`, `row=2, key=n2`: the data row leads, in
@@ -207,7 +223,8 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
   `(parse_id, locator)` pairs of the bundle are unique (454 + 451).
   A performed note keeps the ID it states unless a score note holds it:
   `n0`, held by no score note, is the first performed note's ID; the
-  performed `n2`, which the score's `n2` holds, is a minted `event_…` ID,
+  performed `n2`, which the score's `n2` holds, is a minted `midinote_…` ID
+  (a performed note is a `MidiNote`),
   and its stated `n2` stays in its locator `note=1, key=n2`; no event ID
   repeats across the bundle's timelines. A second performance
   (`…_p02.match`) loaded after the first mints every performed note whose
@@ -233,14 +250,35 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
   the removed note's row is gone from the registry and its event from the
   timeline: the locators left are exactly those the test reads off the
   rewritten file, the registry one row shorter; the registry then lists
-  the new parse alone, no row naming the first one any more. A note added in the file is added with a new ID.
-  Updating from an unchanged file changes no ID and removes nothing.
+  the new parse alone, no row naming the first one any more. The update
+  returns the timelines it updated (the notes' and the program
+  change's), the notes' with the ID of the note removed, the one at
+  `track=1, message=5` before, the other with none. A note added in the file is added with a new ID.
+  Updating from an unchanged file changes no ID and removes nothing
+  (each timeline updated mapped to `[]`).
+* **A timeline the new run gives no rows loses its rows of the source.**
+  `PerformanceMidiLoader` over a file of a program change and three notes
+  builds the notes on one timeline and the program change on another;
+  with the notes removed from the file, the update returns both
+  timelines, the program change's with nothing removed and the notes'
+  with its three note IDs, in that order; the registry holds the program
+  change's row alone, under its ID, and `registry.parses` lists the new
+  parse alone.
+* **Rows the source gives no place are read again.**
+  `ScoreMidiLoader(assign_note_ids=False)` gives its notes no locator. A
+  file of three notes read so, then rewritten with the second note's
+  pitch changed (64 to 65): the update removes the three rows of the first
+  run (the IDs returned) and adds the rows of the new run under the IDs
+  they are minted at every load, the IDs and pitches a fresh load of the
+  rewritten file gives (60, 65, 67); `registry.parses` lists the new parse
+  alone. From an unchanged file the IDs are minted as before, so
+  nothing is removed (`{<timeline>: []}`) and the rows are equal.
 * **`update` updates every timeline of a bundle, or nothing.** The
   `MatchfileLoader` bundle of `Chopin_op10_no3_p01.match` (vienna_1x22),
   updated through its own registry from the unchanged file, updates its
-  two timelines, score then performance (the IDs returned are the
-  bundle's `timeline_ids`), and its registry rows are equal before and
-  after. A MIDI file's timeline updated by a loader of another MIDI file
+  two timelines, score then performance (the timelines returned are the
+  bundle's `timeline_ids`, each with nothing removed), and its registry
+  rows are equal before and after; every performed note is a `MidiNote`. A MIDI file's timeline updated by a loader of another MIDI file
   (whose rows no locator of the registry names and whose timelines'
   IDs it does not hold) is refused with "match no timeline of the
   registry", naming the other file, and its registry rows are equal

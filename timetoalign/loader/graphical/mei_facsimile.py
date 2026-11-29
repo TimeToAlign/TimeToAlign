@@ -49,7 +49,7 @@ from typing import Any, ClassVar
 from timetoalign.core import Shape, TimeUnit
 from timetoalign.loader._sources import Source, describe_source, readable
 from timetoalign.loader._xml import XML_ID, element_locator, element_steps
-from timetoalign.loader.base import Loader, Locator
+from timetoalign.loader.base import Loader, LocatorSteps, locator_steps
 from timetoalign.loader.graphical._located import located
 from timetoalign.loader.graphical._pages import (
     Ids,
@@ -85,13 +85,14 @@ class _MeiZone:
     """One zone with coordinates: its ``xml:id`` and ``@type`` (if any), its shape.
 
     ``locator`` is its place in the file: its elements' steps, then its
-    ``xml:id`` (:func:`~timetoalign.loader._xml.element_locator`).
+    ``xml:id`` (:func:`~timetoalign.loader._xml.element_locator`), as
+    ``(name, value)`` pairs (:func:`~timetoalign.loader.base.locator_steps`).
     """
 
     id: str | None
     type: str | None
     shape: Shape
-    locator: Locator
+    locator: LocatorSteps
 
 
 @dataclass(frozen=True)
@@ -208,7 +209,7 @@ def _surface(
                 id=zone_id,
                 type=zone.get("type"),
                 shape=shape,
-                locator=element_locator(places[zone], zone),
+                locator=locator_steps(element_locator(places[zone], zone)),
             )
         )
     return _MeiSurface(

@@ -1746,7 +1746,10 @@ class MatchClaimField(SemanticField[MatchClaim]):
         queries carry them row for row. Each row's provenance is its
         ``provenance`` cell, null where the row states none; the field read
         holds no field-level provenance, and the table's schema metadata is
-        not read. Every row is kept as stored; a row without an id is
+        not read: a table stating one provenance for all its rows there
+        (the key ``timetoshare:provenance`` of an earlier format) is read
+        with a warning naming the key, its rows' provenance their own
+        cells. Every row is kept as stored; a row without an id is
         minted one (:class:`MatchClaimField`).
 
         Args:

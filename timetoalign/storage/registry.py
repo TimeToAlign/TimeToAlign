@@ -57,17 +57,15 @@ from urllib.parse import quote
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-from timetoshare.tables import LOCATOR_TYPE
+from timetoshare.tables import LOCATOR_TYPE, locator_keys, locator_text
 
 from timetoalign.core import NumberType, TimeUnit, resolve_coordinate_spec
 from timetoalign.core.events import EventReferenceField
 from timetoalign.core.fields import (
     _filled,
     _if_else,
-    _joined_strings,
     _null_column,
     _struct_array,
-    _struct_child,
 )
 from timetoalign.core.ids import ID_LENGTH, ID_MINTER, IdMinter, quote_id, seed_from
 from timetoalign.core.time import (
@@ -101,7 +99,6 @@ __all__ = [
     "RegistryFamily",
     "RegistryHost",
     "WrittenEvents",
-    "locator_text",
     "parse_table",
     "member_uri",
 ]
@@ -524,17 +521,47 @@ def _strings(table: pa.Table, name: str) -> pa.Array:
 def _locators(table: pa.Table) -> pa.Array:
     """The ``locator`` column of *table* as one array of :data:`LOCATOR_TYPE`.
 
-    Nulls where the table holds no such column, or one holding nulls
-    alone, whatever its type. A list naming its items otherwise
-    (``element``, as a Parquet file may) is read as one.
+    Nulls where the table holds no such column; else :func:`_locator_column`'s.
 
     Raises:
-        ValueError: If the column holds a value and is not a list of
-            ``{name, value}`` steps.
+        ValueError: As :func:`_locator_column`.
     """
     if "locator" not in table.column_names:
         return _null_column(table.num_rows, LOCATOR_TYPE)
-    column = table.column("locator").combine_chunks()
+    return _locator_column(table.column("locator"))
+
+
+def _locator_column(
+    locators: pa.Array | pa.ChunkedArray | np.ndarray | Sequence[object],
+) -> pa.Array:
+    """*locators*, an array or a sequence of locators, as one array of :data:`LOCATOR_TYPE`.
+
+    Nulls where they hold nulls alone, whatever their type. A list naming
+    its items otherwise (``element``, as a Parquet file may) is read as one;
+    a sequence of lists of ``{name, value}`` mappings as their steps.
+
+    Raises:
+        ValueError: If a locator is given and they are no lists of
+            ``{name, value}`` steps (a locator of text, ``"row=3"``).
+    """
+    column: pa.Array
+    if isinstance(locators, pa.ChunkedArray):
+        column = locators.combine_chunks()
+    elif isinstance(locators, pa.Array):
+        column = locators
+    else:
+        items: list[Any] = list(locators)
+        try:
+            column = pa.array(items, LOCATOR_TYPE)
+        except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
+            try:
+                column = pa.array(items)
+            except (pa.ArrowInvalid, pa.ArrowTypeError) as error:
+                raise ValueError(
+                    f"a locator is a list of steps, each a {{name, value}} struct "
+                    f"of strings ({LOCATOR_TYPE}), not "
+                    f"{type(next(i for i in items if i is not None)).__name__}"
+                ) from error
     if column.type == LOCATOR_TYPE:
         return column
     if column.null_count == len(column):
@@ -546,80 +573,6 @@ def _locators(table: pa.Table) -> pa.Array:
             f"a locator is a list of steps, each a {{name, value}} struct of "
             f"strings ({LOCATOR_TYPE}), not {column.type}"
         ) from error
-
-
-_NULL_TEXT = pa.scalar("-")
-_NULL_STEP = pa.scalar("~")
-
-
-def _strings_of(array: object) -> pa.StringArray:
-    """*array*, a string array, as one.
-
-    Raises:
-        TypeError: If it is no string array.
-    """
-    if not isinstance(array, pa.StringArray):
-        raise TypeError(
-            f"a locator's steps are spelled as strings, not {type(array).__name__}"
-        )
-    return array
-
-
-def _spelled(values: pa.StringArray) -> pa.StringArray:
-    """Each string with its length before it (``5:track``), a null ``-``, so
-    that spellings written one after another are told apart."""
-    lengths = pc.cast(pc.utf8_length(values), pa.string())
-    return _filled(_joined_strings(lengths, values, ":"), _NULL_TEXT)
-
-
-def _locator_keys(locators: pa.Array | pa.ChunkedArray) -> pa.Array:
-    """One string per locator, equal for two locators exactly when their
-    steps are, name and value, in order; null for a null locator.
-
-    Each step is its name and its value, each spelled with its length
-    before it, so that no two lists of steps share a key (an empty list's
-    key is the empty string). Column-wise: the steps are spelled once and
-    joined per list, never a scan per row.
-    """
-    flat = _flat(locators)
-    if pa.types.is_null(flat.type):
-        return pa.nulls(len(flat), pa.string())
-    lists = flat.cast(LOCATOR_TYPE)
-    if not isinstance(lists, pa.ListArray):
-        raise TypeError(f"a locator is a list of steps, not {lists.type}")
-    offsets = lists.offsets
-    first = offsets[0].as_py()
-    steps = _struct_array(lists.values.slice(first, offsets[-1].as_py() - first))
-    spelled = _if_else(
-        steps.is_valid(),
-        _joined_strings(
-            _spelled(_strings_of(_struct_child(steps, "name"))),
-            _spelled(_strings_of(_struct_child(steps, "value"))),
-            "",
-        ),
-        _strings_of(pa.repeat(_NULL_STEP, len(steps))),
-    )
-    per_list = pa.ListArray.from_arrays(pc.subtract(offsets, offsets[0]), spelled)
-    return _if_else(
-        lists.is_valid(),
-        _strings_of(pc.binary_join(per_list, "")),
-        pa.nulls(len(lists), pa.string()),
-    )
-
-
-def locator_text(locator: Sequence[Mapping[str, Any]] | None) -> str:
-    """A locator as a message writes it: each step ``name=value``, the steps
-    joined by ``, `` (``track=1, message=4``); a null step ``-``.
-
-    Examples:
-        >>> locator_text([{"name": "row", "value": "3"}, {"name": "key", "value": "n12"}])
-        'row=3, key=n12'
-    """
-    if locator is None:
-        return "-"
-    return ", ".join(
-        "-" if step is None else f"{step['name']}={step['value']}" for step in locator
-    )
 
 
 def number_cells(column: pa.Array | pa.ChunkedArray) -> pa.StructArray:
@@ -794,11 +747,11 @@ def _refuse_repeated_locators(rows: pa.Table, held: pa.Table | None = None) -> N
     pairs = pa.table(
         {
             "parse_id": _flat(joining.column("parse_id")),
-            "key": _locator_keys(joining.column("locator")),
+            "key": locator_keys(joining.column("locator")),
         }
     )
     if held is not None and held.num_rows:
-        held_keys = _locator_keys(held.column("locator"))
+        held_keys = locator_keys(held.column("locator"))
         near = pc.and_(
             pc.is_in(held.column("parse_id"), value_set=pairs.column("parse_id")),
             pc.is_in(held_keys, value_set=pairs.column("key")),
@@ -898,6 +851,9 @@ class _Family:
         # Per timeline: the events that copy another event of the family (a
         # child cut from a region), by ID, to the ID of the event copied.
         self.copies: dict[str, dict[str, str]] = {}
+        # Per timeline: the IDs of the events an update removed (a parser's
+        # new run no longer gave them), in the order removed.
+        self.removed: dict[str, list[str]] = {}
         # The timelines holding their events here, by ID, where one was given.
         self.hosts: dict[str, RegistryHost] = (
             {} if host is None else {timeline_id: host}
@@ -1362,6 +1318,8 @@ class _Family:
             self.contents.setdefault(kind, []).extend(contents)
         for timeline_id, copies in other.copies.items():
             self.copies.setdefault(timeline_id, {}).update(copies)
+        for timeline_id, removed in other.removed.items():
+            self.removed.setdefault(timeline_id, []).extend(removed)
         self.hosts.update(other.hosts)
         other.merged_into = self
         other.parts, other.rows, other.paths, other.hosts = {}, {}, {}, {}
@@ -1400,6 +1358,7 @@ class _Family:
         self._set_part(new_id, self.parts[new_id])
         self.paths = renamed(self.paths)
         self.copies = renamed(self.copies)
+        self.removed = renamed(self.removed)
         self.hosts = renamed(self.hosts)
         rows = renamed(self.rows)
         moved = rows[new_id]
@@ -1429,6 +1388,7 @@ class _Family:
             {kind: list(entries) for kind, entries in self.contents.items()},
             self.registered,
             {timeline_id: dict(copies) for timeline_id, copies in self.copies.items()},
+            {timeline_id: list(ids) for timeline_id, ids in self.removed.items()},
         )
 
     def restore(self, state: tuple[Any, ...]) -> None:
@@ -1442,6 +1402,7 @@ class _Family:
             self.contents,
             self.registered,
             self.copies,
+            self.removed,
         ) = state
         self._changed()
 
@@ -1777,16 +1738,24 @@ class _Family:
             self._set_part(timeline_id, part._derived(joined.take(order)))
             first = last
 
-    def update(self, timeline_id: str, data: EventData, parse: Parse) -> None:
+    def update(self, timeline_id: str, data: EventData, parse: Parse) -> list[str]:
         """Update *timeline_id*'s rows from *data*, a parser's new run.
 
         Rows are matched by ``locator`` among the rows of parses of the
         same source as *parse*, two locators matching where their steps
         are, name and value, in order: a matched row keeps its ID and takes
-        the new row's content and *parse*; a new row matching none is
-        added; an old row of that source whose locator no new row matches
-        is removed, its registry row and its content. Rows without a
-        locator are left as they are.
+        the new row's content and *parse*; a new row matching none (one
+        without a locator among them) is added; an old row of that source
+        that no new row matches, one without a locator among them, is
+        removed, its registry row and its content (where *parse* names no
+        source, a tool's run, only an old row with a locator is). Rows of no
+        parse of that source (a tool's, a Segment) are left as they are.
+
+        Returns:
+            The IDs of the events removed, in the order the timeline held
+            them (an old row removed whose ID a new row takes again, one
+            naming no locator minted from the same content, is none); the
+            family remembers them (:attr:`removed`).
         """
         if "locator" not in data.table.column_names:
             raise ValueError(
@@ -1824,10 +1793,10 @@ class _Family:
             ),
             pa.scalar(False),
         )
-        new_keys = _locator_keys(new_locators)
+        new_keys = locator_keys(new_locators)
         old_keys = _if_else(
             of_source,
-            _locator_keys(held.column("locator")),
+            locator_keys(held.column("locator")),
             pa.nulls(held.num_rows, pa.string()),
         )
         # For each new row the old row it updates, for each old row the new.
@@ -1846,9 +1815,15 @@ class _Family:
             new = new.drop_columns(["parse_id"])
         n_old = part.table.num_rows
         # Old rows in their places (an updated one by its new row), an old
-        # row of the source no new row matches left out, then the new rows
-        # matching none.
-        gone = pc.and_(old_keys.is_valid(), pc.invert(found.is_valid()))
+        # row of the source no new row matches (one naming no locator among
+        # them) left out, then the new rows matching none.
+        # A tool's run (no source) matches by locator alone, as ever.
+        unmatched = pc.and_(of_source, pc.invert(found.is_valid()))
+        gone = (
+            unmatched
+            if parse.source is not None
+            else pc.and_(unmatched, old_keys.is_valid())
+        )
         order = pc.if_else(
             found.is_valid(),
             pc.add(pc.cast(found, pa.int64()), pa.scalar(n_old, pa.int64())),
@@ -1868,15 +1843,38 @@ class _Family:
         self._record([parse])
         self._set_part(timeline_id, part._derived(joined))
         self.rows[timeline_id] = registry
+        # An old row removed and added again under its ID (a row naming no
+        # locator, its ID minted from the same content) is no event removed.
+        added_ids = ids.filter(pc.invert(matched_new))
+        removed = [
+            str(event_id)
+            for event_id in old_ids.filter(gone)
+            .filter(pc.invert(pc.is_in(old_ids.filter(gone), value_set=added_ids)))
+            .to_pylist()
+        ]
+        if removed:
+            self.removed.setdefault(timeline_id, []).extend(removed)
         copies = self.copies.get(timeline_id)
-        if copies and pc.any(gone).as_py():
-            removed = set(old_ids.filter(gone).to_pylist())
+        if copies and removed:
+            dropped = set(removed)
             self.copies[timeline_id] = {
-                copy: origin for copy, origin in copies.items() if copy not in removed
+                copy: origin for copy, origin in copies.items() if copy not in dropped
             }
         self._changed()
+        return removed
 
     # endregion
+
+
+def _most_rows(rows: pa.Table) -> str:
+    """The ``timeline_id`` most of *rows* name (ties: the one met first)."""
+    counted = (
+        rows.select(["timeline_id"])
+        .group_by("timeline_id", use_threads=False)
+        .aggregate([("timeline_id", "count")])
+        .sort_by([("timeline_id_count", "descending")])
+    )
+    return str(counted.column("timeline_id")[0].as_py())
 
 
 def _refusal_for(timeline_id: str) -> Callable[[str, pa.DataType, pa.DataType], str]:
@@ -2261,17 +2259,30 @@ class EventRegistry:
     def counts(self, by: str = "kind") -> pa.Table:
         """The number of rows per value of the column *by*, sorted by value.
 
+        *by* is a registry column holding one string per row: ``id``,
+        ``kind``, ``location``, ``timeline_id``, ``unit``, ``number_type``
+        or ``parse_id``. The other registry columns are not counted by:
+        ``start`` and ``duration`` hold numbers (a count per position is a
+        query of positions), ``locator`` a list of steps and
+        ``projection_of`` a struct.
+
         Returns:
             A table of two columns, *by* and ``count``, one row per value
             (null last); the total is ``len(registry)``.
 
         Raises:
-            KeyError: If *by* is no registry column.
+            KeyError: If *by* is no registry column, or one that is not
+                counted by.
         """
         countable = [name for name in _REGISTRY_COLUMNS if name not in _UNCOUNTED]
+        if by in _UNCOUNTED:
+            raise KeyError(
+                f"The registry column {by!r} cannot be counted by: it holds no "
+                f"string per row. Columns counted by: {countable}"
+            )
         if by not in countable:
             raise KeyError(
-                f"No registry column {by!r} to count by. Available columns: {countable}"
+                f"No registry column {by!r} to count by. Columns counted by: {countable}"
             )
         counted = (
             self.table.select([by])
@@ -2558,8 +2569,10 @@ class EventRegistry:
         locators name among the rows made by parses of the same source
         file as *parse* (ties: the timeline met first); where they name
         none, the timeline *timeline_id* (else the one *data* is a table of)
-        if a family of this registry holds it. Read column-wise: one table
-        of each held parse's ID and source, and set lookups.
+        if a family of this registry holds it; else the timeline holding
+        most of the rows made by parses of that source file (a source whose
+        rows name no locator). Read column-wise: one table of each held
+        parse's ID and source, and set lookups.
 
         Raises:
             ValueError: If *data* gives no locators (a column ``locator``).
@@ -2581,65 +2594,105 @@ class EventRegistry:
             if parse.source is not None
             else sources.column("source").is_null()
         )
-        keys = pc.drop_null(_locator_keys(_locators(data.table)))
+        keys = pc.drop_null(locator_keys(_locators(data.table)))
         candidates = held.filter(
             _filled(
                 pc.and_(
                     pc.is_in(held.column("parse_id"), value_set=same_source),
-                    pc.is_in(_locator_keys(held.column("locator")), value_set=keys),
+                    pc.is_in(locator_keys(held.column("locator")), value_set=keys),
                 ),
                 pa.scalar(False),
             )
         )
         if candidates.num_rows:
-            counted = (
-                candidates.select(["timeline_id"])
-                .group_by("timeline_id", use_threads=False)
-                .aggregate([("timeline_id", "count")])
-                .sort_by([("timeline_id_count", "descending")])
-            )
-            return str(counted.column("timeline_id")[0].as_py())
+            return _most_rows(candidates)
         fallback = data._timeline_id if timeline_id is None else timeline_id
         if fallback is not None and any(
             fallback in family.parts for family, _ in self._families()
         ):
             return fallback
+        if parse.source is not None:
+            of_source = held.filter(
+                _filled(
+                    pc.is_in(held.column("parse_id"), value_set=same_source),
+                    pa.scalar(False),
+                )
+            )
+            if of_source.num_rows:
+                return _most_rows(of_source)
         return None
 
     def update(
         self,
-        data: EventData,
+        data: EventData | None,
         parse: Parse,
         *,
         timeline_id: str | None = None,
-    ) -> str:
+    ) -> dict[str, list[str]]:
         """Update the rows of a timeline of this registry from *data*, a parser's new run.
 
         *data* holds the rows of one parse, local to the timeline they
-        were read for, each with its ``locator`` (a column). The timeline
-        updated is :meth:`update_target`'s. Its rows are matched by the full
+        were read for, each with its ``locator`` (a column; null for a row
+        the source gives no place); ``None`` where the run gives the
+        timeline *timeline_id* no rows, so that its every row of that
+        source is removed. The timeline updated is :meth:`update_target`'s. Its rows are matched by the full
         ``locator``, step for step, among the rows made by parses of the
         same source as *parse*: a matched row keeps its ID and takes the new
-        row's content, position and *parse*; a new row matching none is
-        added; an old row of that source whose locator no new row matches is
-        removed from the registry, its content with it. Rows without a
-        locator are left as they are. A view (a timeline's, a group's, a
+        row's content, position and *parse*; a new row matching none, or
+        naming no locator, is added; an old row of that source that no new
+        row matches, or naming no locator, is removed from the registry, its
+        content with it. Rows of no parse of that source (a tool's, a
+        Segment) are left as they are. A view (a timeline's, a group's, a
         bundle's) updates the family holding the timeline.
 
+        A MatchClaim or a Projection naming a removed event is not changed:
+        the IDs returned say which events are gone, and a bundle that still
+        names one refuses to be written.
+
         Args:
-            data: The rows read again, with their locators.
+            data: The rows read again, with their locators; ``None`` for
+                none.
             parse: The run that read them.
-            timeline_id: The timeline updated where no locator matches.
+            timeline_id: The timeline updated where no locator matches
+                (the one updated where *data* is ``None``).
 
         Returns:
-            The ID of the timeline updated.
+            The timeline updated, mapped to the IDs of the events removed
+            from it, in the order it held them (one entry, as
+            :meth:`Loader.update <timetoalign.loader.base.Loader.update>`
+            returns one per timeline).
 
         Raises:
             ValueError: If *data* gives no locators or one locator twice,
                 matches no timeline of this registry (by locator or by ID),
-                lies on another axis, or an added row's ID is held; nothing
-                changes then.
+                lies on another axis, or an added row's ID is held, or
+                *data* is ``None`` and *timeline_id* names no timeline of
+                this registry; nothing changes then.
         """
+        if data is None:
+            if timeline_id is None:
+                raise ValueError(
+                    "an update from a run giving no rows names the timeline it "
+                    "updates (timeline_id)"
+                )
+            held = next(
+                (f for f, _ in self._families() if timeline_id in f.parts), None
+            )
+            if held is None:
+                raise ValueError(
+                    f"the registry holds no timeline {quote_id(timeline_id)}; "
+                    "nothing is updated"
+                )
+            data = EventData(
+                pa.table(
+                    {
+                        "id": pa.array([], pa.string()),
+                        "locator": pa.array([], LOCATOR_TYPE),
+                    }
+                ),
+                held.unit,
+                held.number_type,
+            )
         target = self.update_target(data, parse, timeline_id=timeline_id)
         if target is None:
             named = data._timeline_id if timeline_id is None else timeline_id
@@ -2651,8 +2704,81 @@ class EventRegistry:
         family = next(
             family for family, _ in self._families() if target in family.parts
         )
-        family.update(target, data, parse)
-        return target
+        return {target: family.update(target, data, parse)}
+
+    def removed(self) -> pa.Table:
+        """The events an update removed from this registry's timelines, by timeline.
+
+        Columns ``timeline_id`` and ``id``, a row per event an update
+        (:meth:`update`) removed whose ID no timeline of its family holds
+        again, in the order of the timelines and of their removal. A
+        MatchClaim or a Projection still naming one names an event that is
+        gone: an :class:`~timetoalign.alignment.AlignmentBundle` naming one
+        refuses to be written.
+        """
+        pieces: list[pa.Table] = []
+        for family, _ in self._families():
+            timelines: list[str] = []
+            ids: list[str] = []
+            for timeline_id, removed in family.removed.items():
+                if timeline_id in family.parts:
+                    timelines.extend([timeline_id] * len(removed))
+                    ids.extend(removed)
+            if not ids:
+                continue
+            gone = pa.table(
+                {
+                    "timeline_id": pa.array(timelines, pa.string()),
+                    "id": pa.array(ids, pa.string()),
+                }
+            )
+            held = family.held_ids()
+            if held is not None:
+                gone = gone.filter(
+                    pc.invert(
+                        pc.is_in(gone.column("id"), value_set=held.combine_chunks())
+                    )
+                )
+            pieces.append(gone)
+        if not pieces:
+            return pa.table(
+                {
+                    "timeline_id": pa.array([], pa.string()),
+                    "id": pa.array([], pa.string()),
+                }
+            )
+        return pa.concat_tables(pieces)
+
+    def timelines_of_source(self, source: str | None) -> list[str]:
+        """The timelines of this registry holding rows made by a parse of *source*.
+
+        In the order of the registry's rows; ``None`` names the tool's runs
+        (no source file). Column-wise: the parses of *source*, then one set
+        lookup over the rows' ``parse_id``.
+        """
+        sources = self._parse_sources()
+        named = _filled(
+            (
+                pc.equal(sources.column("source"), pa.scalar(source, pa.string()))
+                if source is not None
+                else sources.column("source").is_null()
+            ),
+            pa.scalar(False),
+        )
+        held = self.table
+        rows = _filled(
+            pc.is_in(
+                held.column("parse_id"),
+                value_set=sources.column("id").filter(named),
+            ),
+            pa.scalar(False),
+        )
+        return [
+            str(timeline_id)
+            for timeline_id in pc.unique(
+                held.column("timeline_id").filter(rows)
+            ).to_pylist()
+        ]
 
     def _parse_sources(self) -> pa.Table:
         """Every parse the families of this registry hold: ``id`` and ``source``.

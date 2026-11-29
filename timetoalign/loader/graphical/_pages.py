@@ -158,7 +158,7 @@ from timetoalign.timelines import DiscreteGraphicalTimeline, SegmentLine, Timeli
 
 if TYPE_CHECKING:
     from timetoalign.loader._sources import Source
-    from timetoalign.loader.base import Loader, Locator
+    from timetoalign.loader.base import Loader, LocatorSteps
 
 #: The axis of every timeline built here.
 _UNIT = TimeUnit.pixels
@@ -191,13 +191,14 @@ class PageBox:
         source_id: The id the source gives the area (an MEI zone's
             ``xml:id``); it becomes the Box's id unless ``box_ids`` is given.
         locator: Where the source file states the area, by the loader's
-            rule: the Box's ``locator``, its steps
-            (:func:`~timetoalign.loader.base.locate`).
+            rule: the steps of the Box's ``locator`` as ``(name, value)``
+            pairs (:func:`~timetoalign.loader.base.locator_steps`), the
+            list built when the Box is stamped.
     """
 
     shape: Shape
     source_id: str | None = None
-    locator: Locator | None = None
+    locator: LocatorSteps | None = None
 
 
 @dataclass(frozen=True)

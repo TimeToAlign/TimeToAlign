@@ -3403,7 +3403,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 folder, or the registry's or the MatchClaim table's entry
                 names a table the bundle shares with the other manifests of
                 a package, naming the entry, before any file is written.
-            ValueError: If the registry's entry names a folder (a bundle
+            ValueError: If a MatchClaim or a Projection names an event its
+                timeline does not hold (an update removed it), naming each,
+                before any file is written; if the registry's entry names a
+                folder (a bundle
                 writes a registry as one file), before any file is written; as
                 :meth:`MatchClaimField.to_parquet` refuses the
                 MatchClaim table, or as
@@ -3411,6 +3414,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 an event ID held by two timelines, or if a new entry's id is
                 held in the manifest, before any file is written.
         """
+        claim_events.refuse_unheld_events(self)
         return package._write_tables(
             self, path, events=events, published=self._published
         )

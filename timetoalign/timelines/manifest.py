@@ -58,6 +58,7 @@ import json
 import math
 import os
 import re
+import warnings
 from collections.abc import (
     Callable,
     Collection,
@@ -87,6 +88,8 @@ from timetoshare.tables import (
     TYPE_METADATA_KEY,
     VERSION_METADATA_KEY,
     is_table_resource,
+    locator_keys,
+    locator_text,
 )
 
 from timetoalign.core import Box, Coordinate, Event, NumberType, TimeUnit
@@ -119,11 +122,7 @@ from timetoalign.storage.events import (
     _DECLARED_EXTRA_FIELDS,
     _build_extra_field_schema,
 )
-from timetoalign.storage.registry import (
-    Parse,
-    _locator_keys,
-    locator_text,
-)
+from timetoalign.storage.registry import Parse
 
 from .statements import (
     STATE_KEYS,
@@ -1276,7 +1275,7 @@ def _refuse_repeated_locators(rows: pa.Table) -> None:
     pairs = pa.table(
         {
             "parse_id": located.column("parse_id").combine_chunks(),
-            "key": _locator_keys(located.column("locator")),
+            "key": locator_keys(located.column("locator")),
             "at": pa.array(np.arange(located.num_rows), pa.int64()),
         }
     )
@@ -1545,6 +1544,11 @@ def _from_package(array: Any, number_types: pa.Array, where: str) -> pa.Array:
     return pa.StructArray.from_arrays(members, names=names, mask=array.is_null())
 
 
+#: The registry column by which an earlier format flagged the rows an update
+#: no longer found; it is not read.
+_OLD_VANISHED_COLUMN = "vanished_in"
+
+
 def registry_rows_in_memory(rows: pa.Table, what: str) -> pa.Table:
     """Event rows of a package's registry as the library holds them.
 
@@ -1554,12 +1558,21 @@ def registry_rows_in_memory(rows: pa.Table, what: str) -> pa.Table:
     the event a Projection stands for; ``locator`` as its list of
     ``{name, value}`` steps; every other Registry column as a
     string column (a column a file lacks null). *what* names the registry
-    in a message.
+    in a message. A column ``vanished_in``, by which an earlier format
+    flagged a row an update no longer found, is not read, with a warning
+    naming it: every row is read as an event.
 
     Raises:
         ValueError: If a number does not hold its value as its row's number
             type says, naming the registry, the column and the row.
     """
+    if _OLD_VANISHED_COLUMN in rows.column_names:
+        warnings.warn(
+            f"The column {_OLD_VANISHED_COLUMN!r} of an earlier format in {what} "
+            f"is not read: the rows it flags are read as events.",
+            UserWarning,
+            stacklevel=2,
+        )
     number_types = rows.column("number_type").combine_chunks()
     columns: dict[str, pa.Array] = {}
     for column_field in REGISTRY_SCHEMA:
@@ -2432,17 +2445,13 @@ class FileForm(timetoshare.FileForm):
         """Infer the form, styling, serialization and table keys of a manifest file.
 
         The form, the styling and the serialization are the ones
-        ``timetoshare.file_form`` reads off *text*, here read off *data*,
-        the value ``timetoshare.loads`` read from it, by the same rule (the
-        canonical YAML of its minimal form equals its own; a top-level
-        ``graphical``; ``serialization_of`` the text), so that the text is
-        read once; ``events`` and
-        ``external_references`` are each written when a timeline object of
-        the manifest, at any depth, holds the key, ``events`` also when a
-        virtual timeline's entry holds it, and where
-        *events* says the registry read with the manifest held events of a
-        kind other than Projection and Box, so a bundle read with them
-        writes them again.
+        ``timetoshare.file_form`` reads off *text*, given *data* so that
+        the text is read once; ``events`` and ``external_references`` are
+        each written when a timeline object of the manifest, at any depth,
+        holds the key, ``events`` also when a virtual timeline's entry
+        holds it, and where *events* says the registry read with the
+        manifest held events of a kind other than Projection and Box, so a
+        bundle read with them writes them again.
 
         Args:
             text: The file's text.
@@ -2455,11 +2464,11 @@ class FileForm(timetoshare.FileForm):
             for holder in (*_timeline_objects(data), *_virtual_entries(data))
             for key in holder
         }
+        form = timetoshare.file_form(text, data)
         return cls(
-            minimal=timetoshare.dumps(timetoshare.minimal(data))
-            == timetoshare.dumps(data),
-            styling=isinstance(data, dict) and "graphical" in data,
-            serialization=timetoshare.serialization_of(text),
+            minimal=form.minimal,
+            styling=form.styling,
+            serialization=form.serialization,
             events="events" in keys or events,
             external_references="external_references" in keys,
         )

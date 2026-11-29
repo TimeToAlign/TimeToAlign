@@ -691,9 +691,9 @@ class TestASourcesLocatorAndParse:
         with pytest.raises(KeyError) as refused:
             timeline.registry.counts("projection_of")
         assert refused.value.args[0] == (
-            "No registry column 'projection_of' to count by. Available columns: "
-            "['id', 'kind', 'location', 'timeline_id', 'unit', 'number_type', "
-            "'parse_id']"
+            "The registry column 'projection_of' cannot be counted by: it holds "
+            "no string per row. Columns counted by: ['id', 'kind', 'location', "
+            "'timeline_id', 'unit', 'number_type', 'parse_id']"
         )
 
     def test_one_locator_for_two_projections_is_refused(self) -> None:

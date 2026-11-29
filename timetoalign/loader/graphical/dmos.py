@@ -51,7 +51,7 @@ from typing import Any, ClassVar
 
 from timetoalign.core import Quadrilateral, TimeUnit
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import Loader, Locator, locate
+from timetoalign.loader.base import Loader, LocatorSteps, locate, locator_steps
 from timetoalign.loader.graphical._located import located
 from timetoalign.loader.graphical._pages import (
     Ids,
@@ -75,16 +75,19 @@ MEASURE_CORNER_ORDER = ("top_left", "top_right", "bottom_left", "bottom_right")
 SYSTEM_CORNER_ORDER = ("top_left", "bottom_left", "top_right", "bottom_right")
 
 
-def _measure_locator(page: int, system: int, measure: int) -> Locator:
+def _measure_locator(page: int, system: int, measure: int) -> LocatorSteps:
     """The locator of a measure at ``/pages/<page>/systems/<system>/measures/<measure>``:
-    each token of its JSON Pointer a step, a member's name or an array's index."""
-    return locate(
-        ("member", "pages"),
-        ("index", page),
-        ("member", "systems"),
-        ("index", system),
-        ("member", "measures"),
-        ("index", measure),
+    each token of its JSON Pointer a step, a member's name or an array's index
+    (:func:`~timetoalign.loader.base.locator_steps`)."""
+    return locator_steps(
+        locate(
+            ("member", "pages"),
+            ("index", page),
+            ("member", "systems"),
+            ("index", system),
+            ("member", "measures"),
+            ("index", measure),
+        )
     )
 
 
@@ -106,7 +109,7 @@ class _DmosSystem:
     name: str
     area: Quadrilateral
     measures: tuple[Quadrilateral, ...]
-    locators: tuple[Locator, ...]
+    locators: tuple[LocatorSteps, ...]
 
     @property
     def has_x_extent(self) -> bool:

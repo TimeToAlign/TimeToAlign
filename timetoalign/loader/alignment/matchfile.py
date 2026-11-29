@@ -34,6 +34,7 @@ with suppressed_backend_warnings():
 
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import Provenance, TimeUnit, resolve_id
+from timetoalign.core.events import MidiNote
 from timetoalign.core.ids import CLAIM_PREFIX, CMAP_PREFIX
 from timetoalign.loader._ids import give_event_ids
 from timetoalign.loader._sources import Source, describe_source, on_disk
@@ -111,7 +112,9 @@ class MatchfileLoader(AlignmentLoader):
       coordinates; MIDI divisions available via the attached
       ``quarters_to_divs`` `ScalarMap` C-Map).
     - One ``DiscreteLogicalTimeline`` per performance (MIDI tick coordinates;
-      seconds available via the attached ``ticks_to_seconds`` `ScalarMap`).
+      seconds available via the attached ``ticks_to_seconds`` `ScalarMap`),
+      its notes ``MidiNote`` s (a performed note is a MIDI note-on and
+      note-off).
     - One `MatchClaim` per alignment record per file:
       - Matched notes produce ``MatchClaim.from_events()`` (synchronous
         interval claim).
@@ -131,8 +134,8 @@ class MatchfileLoader(AlignmentLoader):
     match file gives a score note and its performed note the same ID
     (``n1``) and every performance of a piece the same IDs: a performed
     note keeps the ID it states unless a score note or a note of a
-    performance read before holds it, and is then given a minted ID (the
-    stated one stays in its locator).
+    performance read before holds it, and is then given a minted ID
+    (``midinote_…``; the stated one stays in its locator).
 
     **Coordinate system and normalisation:**
     Score coordinates are stored as **normalised TTA coordinates** (shifted
@@ -558,6 +561,7 @@ class MatchfileLoader(AlignmentLoader):
             perf_event_dicts.append(
                 {
                     "id": None if stated in held else stated,
+                    "event_type": MidiNote.__name__,
                     "start": float(note["note_on_tick"]),
                     "end": float(note["note_off_tick"]),
                     **self._stamp(path, [("note", k)], stated),

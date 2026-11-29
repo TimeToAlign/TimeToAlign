@@ -732,11 +732,13 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   one naming a timeline no family holds (`clt_nowhere`) keeps no row.
   `counts()` gives one row per kind, sorted: `Beat` 4, `Note` 1 (the total
   `len(registry)`, 5); `counts("timeline_id")` `clt_a` 2, `clt_b` 1,
-  `clt_g` 1, `clt_root` 1; an unknown or position column is refused
-  (`KeyError`, naming the columns: `id`, `kind`, `location`,
-  `timeline_id`, `unit`, `number_type`, `parse_id`; neither the numbers
-  nor `locator`, a list of steps, nor `projection_of`, a struct, are
-  counted by). `EventRegistry.concat` keeps each row
+  `clt_g` 1, `clt_root` 1; a registry column it does not count by
+  (`start`, `locator`) is refused as one (`KeyError`, `The registry column
+  'start' cannot be counted by: it holds no string per row`), an unknown
+  one as unknown (`No registry column 'pitch' to count by`), both naming
+  the columns counted by: `id`, `kind`, `location`, `timeline_id`,
+  `unit`, `number_type`, `parse_id`; neither the numbers nor `locator`, a
+  list of steps, nor `projection_of`, a struct, are counted by). `EventRegistry.concat` keeps each row
   once, in its family's order: `concat(clt_a.registry,
   root.registry.filter(kinds="Note"))` reads `a1`, `a2`, `g1`. A bundle's
   registry concatenates its families': with the root and the `seconds`
@@ -812,8 +814,10 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   keep their IDs and take the new content (pitch 61, start `5/2`) and the
   new parse; `n2`, no longer found, is removed from the registry and from
   the events, the format keeping no record of a row not found again; `x3`
-  is added, naming the new parse. A row of another source keeps its place
-  and is never removed. Data without a `locator` column is refused (`an
+  is added, naming the new parse. The update returns the timeline with
+  the IDs of the events it removed, `{"clt_u": ["n2"]}`. A row of another
+  source (a Beat `k1` made in code, the tool's parse) keeps its place and
+  is never removed. Data without a `locator` column is refused (`an
   update matches rows by their locator: the rows give none (a column
   'locator')`).
 - **Locators match step for step** (`TestUpdate`). Two locators are one
@@ -823,22 +827,46 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `n3` alone: `n1` and `n2` are removed, `x0` and `x1` added, the rows
   reading `n3`, `x0`, `x1`; the order of steps counts too (`row=1,
   key=a` and `key=a, row=1` are two locators of one parse, both
-  admitted). A row the first run gave no locator (`n0`, made in code
-  with the same parse) is left as it is by every update.
+  admitted). A row of the source the first run gave no locator (`n0`,
+  made with the same parse) is one no new row matches: the update removes
+  it with `n1` and `n2`, returning `{"clt_u": ["n1", "n2", "n0"]}` (the
+  order the timeline held them) and leaving `n3`, `x0`, `x1` (pitches 65,
+  61, 63, every row of `parse_second`); a new row naming no locator is
+  added as any new row.
+- **A run giving a timeline no rows, and what an update removed**
+  (`TestUpdate`). `timelines_of_source` names the timelines holding rows of
+  a parse of a source: `["clt_u"]` for the file `abc` after the first run,
+  `[]` for another file. `update(None, parse, timeline_id="clt_u")` (a
+  run of the same source that gives `clt_u` no rows) removes `n1`, `n2`,
+  `n3` and returns `{"clt_u": ["n1", "n2", "n3"]}`; the Beat `k1` made in
+  code stays, the only row left, and `timelines_of_source` gives `[]`.
+  `removed()` lists what updates removed and no timeline of the family
+  holds again, by timeline: the three rows `(clt_u, n1)`, `(clt_u, n2)`,
+  `(clt_u, n3)`; once an event `n2` is added again (`add_events`),
+  `(clt_u, n1)` and `(clt_u, n3)` only. `update(None, ...)` without a
+  timeline is refused (`an update from a run giving no rows names the
+  timeline it updates (timeline_id)`), and so is one naming a timeline the
+  registry does not hold (`the registry holds no timeline 'clt_x';
+  nothing is updated`); nothing changes then.
 - **Update through a view** (`TestUpdate`). `update(data, parse,
   timeline_id=None)` is taken by any view and returns the timeline it
-  updates. A root `clt_root` with the child `clt_u` (at offset 2) whose
+  updates, mapped to the IDs it removed. A root `clt_root` with the child `clt_u` (at offset 2) whose
   rows `n1`, `n2`, `n3` the first run made: a second run (`m0` pitch 61,
   `m2` at `5/2`, the new `m3` at 3) through `root.registry`, naming no
   timeline, updates `clt_u` (the locators match its rows) and returns
-  `"clt_u"`: `n1`, `n2`, `n3`, `x3` as above, `x3` at 3 on `clt_u`, 5 on the
+  `{"clt_u": ["n2"]}`: `n1`, `n2`, `n3`, `x3` as above, `x3` at 3 on `clt_u`, 5 on the
   root. `update_target` answers the same without changing anything. The
   target is the timeline holding most of the matched rows: with a sibling
   `clt_v` holding rows of the same source under `m0` and `m1` and `clt_u`
-  holding `m2` only, a run giving `m0`, `m1`, `m2` updates `clt_v`. Rows
+  holding `m2` only, a run giving `m0`, `m1`, `m2` updates `clt_v`
+  (`{"clt_v": []}`: `clt_u`'s row of the source is not touched). Rows
   of another source never match: a run of the bytes `xyz` (another file)
   giving `m0` matches none and, given `timeline_id="clt_u"`, adds its row to
-  `clt_u` under its own ID (the fallback by ID); without a timeline it is
+  `clt_u` under its own ID (the fallback by ID, `{"clt_u": []}`); a run of
+  a source whose rows no locator names falls back on the timeline holding
+  most rows of that source (the first run's `n0`, `n1`, `n2` made without
+  locators, a second run without locators and without a timeline:
+  `{"clt_u": ["n0", "n1", "n2"]}`, the new rows added); without a timeline it is
   refused (`the rows of parse '<ID>' (<source>) match no timeline of
   the registry, by locator or by ID (None); nothing is updated`), nothing
   changed, and `update_target` answers None.

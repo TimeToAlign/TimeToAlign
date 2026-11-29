@@ -138,4 +138,4 @@ class TestBoxes:
         assert [located[f"m{n}"] for n in range(1, 112)] == measures.column(
             "locator"
         ).to_pylist()
-        assert located["m5"] == steps("sheet=3, system=1, key=5")
+        assert located["m5"] == steps("sheet=3, system=1, stack=5")

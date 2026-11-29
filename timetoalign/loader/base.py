@@ -75,7 +75,7 @@ from timetoalign.core.ids import (
 from timetoalign.core.time import struct_to_coordinate
 from timetoalign.display.html import affordance_html, code
 from timetoalign.storage import EventData, EventRegistry, Parse
-from timetoalign.storage.registry import LOCATOR_TYPE
+from timetoalign.storage.registry import LOCATOR_TYPE, _locator_column
 
 from ._sources import (
     Source,
@@ -94,7 +94,7 @@ from ._sources import (
 LOCATOR = "locator"
 
 #: The name of a locator's last step where the source states a key of its
-#: own for the event and the loader names that step no otherwise: written
+#: own for the event and the loader gives that step no other name: written
 #: as its steps ``name=value``, ``row=3, key=n12``.
 KEY_STEP = "key"
 
@@ -103,8 +103,14 @@ KEY_STEP = "key"
 LocatorStep = tuple[str, object]
 
 #: A locator as a row holds it: its steps, outermost first, each a
-#: ``{"name": ..., "value": ...}`` mapping of two strings.
-Locator = list[dict[str, str]]
+#: ``{"name": ..., "value": ...}`` mapping of two strings (a value null
+#: where a step states none).
+Locator = list[dict[str, str | None]]
+
+#: A locator as a frozen record holds it: its steps, outermost first, each a
+#: ``(name, value)`` pair of text (:func:`locator_steps`); :func:`locate`
+#: takes them back.
+LocatorSteps = tuple[tuple[str, str | None], ...]
 
 #: The column naming the parse (one per source file read) each event
 #: of a loader comes from (:attr:`Loader.parses`).
@@ -192,24 +198,41 @@ def read_parses(data: _EventDataT) -> _EventDataT:
     return data.with_parses(*map(Parse.from_row, json.loads(saved)))
 
 
+def _value_text(value: object) -> str | None:
+    """*value* as a locator writes it: the one text conversion of a step's value.
+
+    A string verbatim; a boolean ``true`` or ``false``; a float that is a
+    whole number in the decimal digits of that integer (``7.0`` is ``7``),
+    another float in its shortest digits; any other value as ``str`` writes
+    it (an integer in its decimal digits). ``None`` and NaN give ``None``.
+    """
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (bool, np.bool_)):
+        return "true" if value else "false"
+    if isinstance(value, (float, np.floating)):
+        if value != value:
+            return None
+        if value.is_integer():
+            return str(int(value))
+    return str(value)
+
+
 def _key_text(key: object) -> str | None:
-    """*key* as a locator writes it: verbatim, a number in its decimal digits.
+    """*key* as a locator writes it (:func:`_value_text`).
 
     ``None``, an empty string and a missing number (NaN) state no key.
     """
-    if key is None or (isinstance(key, float) and key != key):
-        return None
-    text = str(key)
-    return text or None
+    return _value_text(key) or None
 
 
-def _step(step: LocatorStep | Mapping[str, object]) -> dict[str, str]:
+def _step(step: LocatorStep | Mapping[str, object]) -> dict[str, str | None]:
     """One step as a locator holds it: its name and its value, as text."""
     if isinstance(step, Mapping):
         name, value = step["name"], step["value"]
     else:
         name, value = step
-    return {"name": str(name), "value": str(value)}
+    return {"name": str(name), "value": _value_text(value)}
 
 
 def locate(
@@ -232,9 +255,11 @@ def locate(
     Args:
         steps: The event's place in the file, by the loader's rule: each
             a ``(name, value)`` pair or a ``{name, value}`` mapping; a value
-            is written as text, a number in its decimal digits.
-        key: The key the source states for the event; ``None``, an empty
-            string or NaN for none.
+            is written as text: a number in its decimal digits (a float
+            that is a whole number as that integer, ``7.0`` as ``7``), a
+            boolean ``true`` or ``false``.
+        key: The key the source states for the event, written as a
+            value is; ``None``, an empty string or NaN for none.
         key_name: The name of the key's step.
 
     Examples:
@@ -252,17 +277,58 @@ def locate(
     return located
 
 
-def _texts(values: pa.Array | Sequence[object], n: int) -> pa.Array:
-    """*values* as *n* strings: an array cast to strings, a sequence's items as text."""
+def locator_steps(locator: Locator) -> LocatorSteps:
+    """*locator*'s steps as ``(name, value)`` pairs, as a frozen record holds them.
+
+    ``locate(*locator_steps(located))`` gives *located* again.
+
+    Examples:
+        >>> locator_steps(locate(("row", 3), key="n12"))
+        (('row', '3'), ('key', 'n12'))
+    """
+    return tuple((str(step["name"]), step["value"]) for step in locator)
+
+
+def _texts(values: pa.Array | pa.ChunkedArray | Sequence[object], n: int) -> pa.Array:
+    """*values* as *n* strings, each as :func:`_value_text` writes it.
+
+    Column-wise for an array: strings as they are, booleans ``true`` and
+    ``false``, a float that is a whole number as that integer's digits (NaN
+    null); a sequence's items one by one.
+
+    Raises:
+        ValueError: If *values* holds another number of values than *n*.
+    """
     if isinstance(values, pa.ChunkedArray):
         values = values.combine_chunks()
     if isinstance(values, pa.Array):
-        texts = values if values.type == pa.string() else pc.cast(values, pa.string())
+        texts = _array_texts(values)
     else:
-        texts = pa.array([None if v is None else str(v) for v in values], pa.string())
+        texts = pa.array([_value_text(value) for value in values], pa.string())
     if len(texts) != n:
         raise ValueError(f"a locator step holds {len(texts)} values for {n} events")
     return texts
+
+
+def _array_texts(values: pa.Array) -> pa.Array:
+    """The strings of *values*, as :func:`_value_text` writes each (:func:`_texts`)."""
+    if isinstance(values, pa.DictionaryArray):
+        values = values.dictionary_decode()
+    if values.type == pa.string():
+        return values
+    if pa.types.is_floating(values.type):
+        values = pc.cast(values, pa.float64())
+        finite = _filled(pc.is_finite(values), pa.scalar(False))
+        whole = pc.and_(finite, pc.equal(pc.floor(values), values))
+        whole = pc.and_(whole, pc.less(pc.abs(values), pa.scalar(2.0**63)))
+        integers = pc.cast(
+            pc.if_else(whole, values, pa.scalar(0.0)), pa.int64(), safe=False
+        )
+        texts = pc.if_else(
+            whole, pc.cast(integers, pa.string()), pc.cast(values, pa.string())
+        )
+        return pc.if_else(pc.is_nan(values), pa.scalar(None, pa.string()), texts)
+    return pc.cast(values, pa.string())
 
 
 def locators(
@@ -273,20 +339,27 @@ def locators(
     """The locators of many events, row for row :func:`locate`'s.
 
     Column-wise: each step's values are taken once and the steps of all
-    events gathered in one ``take``, never a list per event.
+    events gathered in one ``take``, never a list per event. Each step's
+    values and the keys are written as :func:`locate` writes one value.
 
     Args:
         steps: The steps every event has, outermost first: each its name
             and the events' values, row for row.
         keys: Each event's own key in the source, null (or an empty
             string) where it states none; ``None`` where it states none at
-            all. Numbers are written in their decimal digits; a sequence is
-            read as :func:`locate` reads one key (NaN states none).
+            all. A key is written as :func:`locate` writes one, whether
+            given as an array or a sequence (a float that is a whole number
+            as that integer, a boolean ``true`` or ``false``; NaN states
+            none).
         key_name: The name of the key's step.
 
     Returns:
         A :data:`~timetoalign.storage.registry.LOCATOR_TYPE` array, one
         locator per event.
+
+    Raises:
+        ValueError: If no step is given, or a step or the keys hold another
+            number of values than the first step.
     """
     if not steps:
         raise ValueError("a locator of many events names at least one step")
@@ -301,11 +374,7 @@ def locators(
     width = len(columns)
     given = np.zeros(n, dtype=bool)
     if keys is not None:
-        stated = (
-            _texts(keys, n)
-            if isinstance(keys, (pa.Array, pa.ChunkedArray))
-            else pa.array([_key_text(key) for key in keys], pa.string())
-        )
+        stated = _texts(keys, n)
         # A key is stated where it is valid and not empty: every other
         # string sorts after the empty one.
         given = (
@@ -398,19 +467,27 @@ def _walk(result: object) -> list[Any]:
 def _rows_read_again(built: object) -> list[tuple[str, EventData, Parse]]:
     """What :meth:`Loader.update` hands the registry, per timeline *built* and parse.
 
-    For each timeline *built* (and each descendant) and each parse its
-    located rows name: the timeline's ID, its events of that parse
-    with their locators (a column ``locator``), local to the timeline, and
-    the parse. Rows that name no locator are left out.
+    For each timeline *built* (and each descendant) and each parse of a
+    source file its rows name: the timeline's ID, its events of that parse
+    with their locators (a column ``locator``, null for a row the source
+    gives no place), local to the timeline, and the parse. Rows of no
+    source file's parse (a Segment, a tool's run) are left out.
     """
     pieces: list[tuple[str, EventData, Parse]] = []
     for timeline in _walk(built):
         own = timeline.registry.filter(within=timeline.id)
+        parses = {parse.id: parse for parse in own.parses if parse.source is not None}
+        if not parses:
+            continue
         rows = own.table
-        rows = rows.filter(rows.column(LOCATOR).is_valid())
+        rows = rows.filter(
+            _filled(
+                pc.is_in(rows.column(PARSE_ID), value_set=pa.array(list(parses))),
+                pa.scalar(False),
+            )
+        )
         if not rows.num_rows:
             continue
-        parses = {parse.id: parse for parse in own.parses}
         events = timeline.events
         table = events.table
         for parse_id in pc.unique(rows.column(PARSE_ID)).to_pylist():
@@ -831,7 +908,9 @@ class Loader(ABC, Generic[PayloadT]):
         return parse
 
     def _stamps(
-        self, source: Source, locators: pa.Array | Sequence[Locator | None]
+        self,
+        source: Source,
+        locators: pa.Array | pa.ChunkedArray | np.ndarray | Sequence[Locator | None],
     ) -> dict[str, pa.Array]:
         """The registry columns of rows read from *source*: ``locator``, ``parse_id``.
 
@@ -839,12 +918,11 @@ class Loader(ABC, Generic[PayloadT]):
             source: The file the rows were read from.
             locators: Each row's place in the file, by the loader's rule
                 (:func:`locate`, :func:`locators`).
+
+        Raises:
+            ValueError: If a locator is no list of ``{name, value}`` steps.
         """
-        locator = (
-            locators.cast(LOCATOR_TYPE)
-            if isinstance(locators, pa.Array)
-            else pa.array(locators, LOCATOR_TYPE)
-        )
+        locator = _locator_column(locators)
         parse = self._parse_of(source)
         return {
             LOCATOR: locator,
@@ -891,9 +969,17 @@ class Loader(ABC, Generic[PayloadT]):
         """*rows* (event dictionaries read from *source*) with their registry keys.
 
         Each row takes its locator and the parse of *source*, in place.
+
+        Raises:
+            ValueError: If a locator is no list of ``{name, value}`` steps
+                (:func:`locate`'s), or *locators* holds another number of
+                locators than *rows* rows.
         """
+        if len(locators) != len(rows):
+            raise ValueError(f"{len(locators)} locators are given for {len(rows)} rows")
+        checked = _locator_column(locators).to_pylist()
         parse_id = self._parse_of(source).id
-        for row, locator in zip(rows, locators, strict=True):
+        for row, locator in zip(rows, checked, strict=True):
             row[LOCATOR] = locator
             row[PARSE_ID] = parse_id
         return rows
@@ -1017,7 +1103,7 @@ class Loader(ABC, Generic[PayloadT]):
         loader._load_calls = [(tuple(sources), load_keywords)]
         return loader
 
-    def update(self, registry: EventRegistry) -> list[str]:
+    def update(self, registry: EventRegistry) -> dict[str, list[str]]:
         """Re-read the loader's sources and update *registry* with what they hold now.
 
         The loader is cleared and its ``load`` calls are run again (those
@@ -1028,10 +1114,22 @@ class Loader(ABC, Generic[PayloadT]):
         (:meth:`EventRegistry.update <timetoalign.storage.EventRegistry.update>`):
         a row found again by its locator keeps its ID and takes the new
         content, position and parse; a new row is added with the ID
-        it was given (minted from the content, as at every ``load``); a
+        it was given (minted from the content, as at every ``load``), and
+        so is every row the source gives no place (no locator); a
         row of the source whose locator is no longer found is removed from
-        the registry, its content with it. Rows that name no locator
-        (a child's place, events made in code) are left as they are.
+        the registry, its content with it, and so is every row of the source
+        that names no locator. A registry timeline holding rows of a source
+        read again that no timeline built updates (the run gives it no rows
+        any more) has its rows of that source removed. Rows of no source
+        file's parse (a child's place, events made in code) are left as
+        they are.
+
+        A MatchClaim or a Projection naming an event removed is left as it
+        is: the IDs returned name every event removed, and a bundle whose
+        MatchClaim or Projection names an event its timeline does not hold
+        refuses to be written (:meth:`AlignmentBundle.to_file
+        <timetoalign.alignment.AlignmentBundle.to_file>`, a package's
+        write).
 
         Args:
             registry: The registry to update: a timeline's, a group's or a
@@ -1039,7 +1137,8 @@ class Loader(ABC, Generic[PayloadT]):
                 <timetoalign.timelines.Timeline.registry>`).
 
         Returns:
-            The IDs of the registry's timelines updated, in order.
+            The registry's timelines updated, in order, each mapped to the
+            IDs of the events removed from it, in the order it held them.
 
         Raises:
             RuntimeError: If the loader has no ``load`` call to run again
@@ -1057,7 +1156,7 @@ class Loader(ABC, Generic[PayloadT]):
         self.clear()
         for args, keywords in calls:
             self.load(*args, **keywords)
-        planned: list[tuple[str, EventData, Parse]] = []
+        planned: list[tuple[str, EventData | None, Parse]] = []
         unmatched: list[str] = []
         for timeline_id, data, parse in _rows_read_again(self.create_timelines()):
             target = registry.update_target(data, parse, timeline_id=timeline_id)
@@ -1070,11 +1169,25 @@ class Loader(ABC, Generic[PayloadT]):
                 "rows read again match no timeline of the registry, by locator or by "
                 f"ID: those of {unmatched}; nothing is updated"
             )
+        # A timeline holding rows of a source read again that no piece
+        # updates: the run gives it none, so its rows of that source go.
+        updated = {(target, parse.source) for target, _, parse in planned}
+        for parse in self.parses:
+            for timeline_id in registry.timelines_of_source(parse.source):
+                if (timeline_id, parse.source) not in updated:
+                    updated.add((timeline_id, parse.source))
+                    planned.append((timeline_id, None, parse))
+        removed: dict[str, list[str]] = {}
         for target, data, parse in planned:
             # Through the view of the target alone, so that each update goes to
             # the timeline chosen before any of them changed the registry.
-            registry.filter(within=target).update(data, parse, timeline_id=target)
-        return list(dict.fromkeys(target for target, _, _ in planned))
+            for timeline_id, gone in (
+                registry.filter(within=target)
+                .update(data, parse, timeline_id=target)
+                .items()
+            ):
+                removed.setdefault(timeline_id, []).extend(gone)
+        return removed
 
     # endregion
 
@@ -1499,10 +1612,6 @@ class EventLoader(Loader[LoadSourceResult]):
         locators = payload.pop(LOCATOR, None)
         if locators is None:
             locators = _null_column(rows, LOCATOR_TYPE)
-        elif isinstance(locators, pa.ChunkedArray):
-            locators = locators.combine_chunks()
-        elif not isinstance(locators, pa.Array):
-            locators = pa.array(list(locators), LOCATOR_TYPE)
         payload = {**payload, **self._stamps(path, locators)}
 
         extra_fields = getattr(self, "_extra_schema_fields", None)

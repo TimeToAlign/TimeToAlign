@@ -208,7 +208,9 @@ source states. A score spells its notes and writes them on a staff, in a voice, 
 `ScoreNote`s; a rest keeps its own type, `Rest`. A MIDI file states its notes by their MIDI pitch
 alone; Partitura and music21 read it as a score and spell its notes themselves, but that spelling
 is their estimate, not the file's, so the notes of a `.mid` or `.midi` source are `MidiNote`s
-whichever of the two reads it. The type is decided by the source, never by the loader class.
+whichever of the two reads it. The type is decided by the source, never by the loader class:
+`ScoreEventType.note_for` gives `MidiNote` for each suffix of a Standard MIDI File, `.mid`,
+`.midi`, `.smf`, `.kar` (and `.MID`, case ignored), and `ScoreNote` for `.musicxml` and `.mei`.
 
 What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
 
@@ -1420,10 +1422,12 @@ older than 4.4 (no exact timemap positions) raises `ImportError` naming the vers
    so does the loader. `quarterbeats` are deliberately not compared: the export lays measures out
    by their recognised lengths.
 5. **Raw properties are the book's.** The A4 of mc 5 is head 2131 of sheet 3, system 1:
-   `locator` `sheet=3, system=1, key=2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
+   `locator` `sheet=3, system=1, head=2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
    `BoundingBox` x 2642, y 831, width 27, height 24 in pixels, `voice` 1, `staff` 1, `chord_id`
    `6938` (copied from the sheet file). A measure row keeps `sheet`, `system`, `left`, `right`:
-   mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504. The stack's own `expected`, `excess`
+   mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504, its `locator` `sheet=3, system=1,
+   stack=4`: a measure's last step is named `stack`, a note's `head`, so the two numberings never
+   give a measure and a note one locator. The stack's own `expected`, `excess`
    and `special` stay as `expected_length` (3 quarters on all 111 stacks), `excess_length` (15
    stacks state an `excess`: mc 4 `1/4` whole note → 1 quarter, mc 17 `1/12` → 1/3, …; the others
    null) and `special` (null throughout: no stack of the specimen states one), counted with

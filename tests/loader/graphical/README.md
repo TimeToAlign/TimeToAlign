@@ -673,8 +673,10 @@ and 8 not. The numbers below are read from `sheet#N/sheet#N.xml` by hand.
    named `m1` … `m111` by `box_ids="m{n}"`.
 4. **One measure, two loaders**: the Boxes' locators, in book order, are the
    locators of `AudiverisLoader`'s 111 measure rows (`sheet=<N>, system=<S>,
-   key=<stack id>`; `m5` `sheet=3, system=1, key=5`), so a stack's area and
-   its measure can be joined.
+   stack=<stack id>`; `m5` `sheet=3, system=1, stack=5`), so a stack's area
+   and its measure can be joined. The last step is named after what its key
+   numbers (`stack`), as a note's is `head`, so a measure's and a note's
+   locators differ in a step's name wherever their numbers coincide.
 
 ## Time paths and pages
 

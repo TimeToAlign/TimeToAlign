@@ -1796,7 +1796,12 @@ field of mixed provenance writes each row's own, a null cell where a claim
 states none. **No reader reads a provenance from the schema metadata**: a
 table carrying the key `timetoshare:provenance` (the form the format no
 longer has) is read from its rows alone, the key ignored, the field's
-provenance `None` and every row's as its cell states it, null ones null.
+provenance `None` and every row's as its cell states it, null ones null;
+the reader says so in one `UserWarning`, `The MatchClaim table states a
+provenance for all its rows in its schema metadata
+('timetoshare:provenance'), as an earlier format did; it is not read:
+each row's provenance is its own 'provenance' cell.` A table without the
+key reads without a warning.
 
 **Further columns are kept, never read.** The MatchClaim table of the
 format may hold further columns, which a reader keeps and never checks. A
@@ -2660,6 +2665,38 @@ written.
   as one Parquet file only.`, every file keeping its bytes, the manifests
   listed unchanged. A bundle built in code naming a Registry folder
   (`reg/`) is refused by `to_file` the same way, before any file.
+- **A bundle naming an event an update removed is not written**
+  (`TestEventsAnUpdateRemoved`). What proves it is the state a write
+  leaves: nothing on disk, and the refusal naming every side in the words
+  `create_match_claims` refuses an unknown ID with. A MIDI file of four
+  notes (60, 64, 67, 72) read by `PerformanceMidiLoader` beside a quarters
+  timeline `clt_s` of four Notes, a MatchClaim between `n2` and note 67,
+  and a Projection on `clt_s` standing for note 72 (`projection_of`): the
+  bundle writes. With the last two notes removed from the file and the
+  loader updated through the bundle's registry, the update returns the
+  performance timeline with the IDs of notes 67 and 72, and
+  `registry.removed()` lists the two; `to_file` into a fresh folder raises
+  `ValueError` `the bundle names events an update removed: MatchClaim
+  '<claim>' (event_b_id): no event with id '<67>' on timeline '<perf>' or
+  its children; Projection '<projection>' (projection_of): no event with
+  id '<72>' on timeline '<perf>' or its children; nothing is written`, the
+  folder empty. Through a package: TimeToShare's `shared` fixture copied,
+  `bach.tts.yaml` opened by `Package`, `dpt_1` updated by a new run of
+  `bach/alignment.csv` giving `row=2` … `row=4` only (its Projections
+  `projection_2`, `projection_9`, `projection_7` as read), which returns
+  `{"dpt_1": ["projection_1"]}`; `write_bundle` raises the same sentence
+  for `MatchClaim 'claim_1' (event_b_id): no event with id 'projection_1'
+  on timeline 'dpt_1' or its children`, every file of the package keeping
+  its bytes. An event the bundle never held is no event removed: TimeToShare's
+  `tables` fixture, whose MatchClaims name Notes of `clt_1` the package
+  holds no row of, writes into a fresh folder.
+- **A registry of an earlier format is read with a word.** The synthetic
+  package written, its registry rewritten with a column `vanished_in`
+  (null in every row, `"parse_9"` in the row of `onset_a`): `from_file`
+  reads every event row as an event (`onset_a` among them, the registry's
+  event rows exactly) and warns once, `The
+  column 'vanished_in' of an earlier format in the registry
+  'registry.parquet' is not read: the rows it flags are read as events.`
 
 ### Conformance with TimeToShare's fixture package
 

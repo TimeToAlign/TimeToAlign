@@ -55,7 +55,7 @@ from timetoalign.core.fields import _filled
 from timetoalign.core.ids import IdMinter, reset_content_minters
 from timetoalign.core.time import number_to_json, struct_to_rational
 from timetoalign.loader.alignment.ieee1599 import Ieee1599Loader
-from timetoalign.loader.midi import ScoreMidiLoader
+from timetoalign.loader.midi import PerformanceMidiLoader, ScoreMidiLoader
 from timetoalign.loader.physical.eep_notes import EepNotesLoader
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.storage import Parse
@@ -2093,6 +2093,162 @@ class TestLoadedNotesWriteNoTable:
 
 #: TimeToShare's package fixture of two manifests sharing their table folders.
 _SHARED = package_fixture_path("shared")
+
+
+def _write_midi(path: Path, pitches: list[int]) -> Path:
+    """A type 1 file of one track holding *pitches*, a quarter each, one after another."""
+    import mido
+
+    track = mido.MidiTrack()
+    for pitch in pitches:
+        track.append(mido.Message("note_on", note=pitch, velocity=64, time=0))
+        track.append(mido.Message("note_off", note=pitch, velocity=0, time=480))
+    track.append(mido.MetaMessage("end_of_track", time=0))
+    midi = mido.MidiFile(type=1, ticks_per_beat=480)
+    midi.tracks.append(track)
+    midi.save(path)
+    return path
+
+
+def _files(directory: Path) -> dict[str, bytes]:
+    """Every file under *directory*, by its path there, with its bytes."""
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    }
+
+
+class TestEventsAnUpdateRemoved:
+    """A bundle naming an event an update removed is not written (README)."""
+
+    def test_a_bundle_s_write_is_refused(self, tmp_path: Path) -> None:
+        path = _write_midi(tmp_path / "a.mid", [60, 64, 67, 72])
+        performance = (
+            PerformanceMidiLoader(include_controls=False, include_program_changes=False)
+            .load(path)
+            .create_timeline()
+        )
+        notes = performance.events.table.select(["id", "pitch"]).to_pylist()
+        by_pitch = {row["pitch"]: row["id"] for row in notes}
+        score = ContinuousLogicalTimeline(length=Fraction(8), uid="clt_s")
+        score.add_events(
+            [{"id": f"n{k}", "event_type": "Note", "start": k} for k in range(4)]
+        )
+        bundle = AlignmentBundle(id="b")
+        bundle.add_timeline(score)
+        bundle.add_timeline(performance)
+        (claim,) = bundle.create_match_claims(
+            [("n2", "clt_s", by_pitch[67], performance.id)]
+        )
+        (projection,) = score.add_projections(
+            Projection(
+                start=Coordinate(3, TimeUnit.quarters),
+                projection_of=EventReference(
+                    timeline_id=performance.id, event_id=by_pitch[72]
+                ),
+            )
+        )
+        (tmp_path / "before").mkdir()
+        bundle.to_file(tmp_path / "before" / "b.tts.yaml")
+
+        _write_midi(path, [60, 64])
+        loader = PerformanceMidiLoader.from_registry(bundle.registry)
+        assert loader.update(bundle.registry) == {
+            performance.id: [by_pitch[67], by_pitch[72]]
+        }
+        assert bundle.registry.removed().to_pylist() == [
+            {"timeline_id": performance.id, "id": by_pitch[67]},
+            {"timeline_id": performance.id, "id": by_pitch[72]},
+        ]
+        after = tmp_path / "after"
+        after.mkdir()
+        with pytest.raises(ValueError) as refused:
+            bundle.to_file(after / "b.tts.yaml")
+        assert str(refused.value) == (
+            f"the bundle names events an update removed: MatchClaim '{claim.id}' "
+            f"(event_b_id): no event with id '{by_pitch[67]}' on timeline "
+            f"'{performance.id}' or its children; Projection '{projection}' "
+            f"(projection_of): no event with id '{by_pitch[72]}' on timeline "
+            f"'{performance.id}' or its children; nothing is written"
+        )
+        assert list(after.iterdir()) == []
+
+    def test_a_package_s_write_is_refused(self, tmp_path: Path) -> None:
+        copy = shutil.copytree(_SHARED, tmp_path / "shared")
+        package = Package.from_file(copy / "package.yaml")
+        bundle = package.bundle("bach.tts.yaml")
+        projections = bundle.get_timeline("dpt_1").events
+        kept = pa.array(["projection_2", "projection_9", "projection_7"])
+        rows = projections.table.filter(pc.is_in(projections.table.column("id"), kept))
+        registry = bundle.registry.table
+        held = registry.filter(pc.is_in(registry.column("id"), kept))
+        at = pc.index_in(
+            rows.column("id"), value_set=held.column("id").combine_chunks()
+        )
+        rows = rows.append_column(
+            "locator", held.column("locator").combine_chunks().take(at)
+        )
+        assert [
+            row["value"]
+            for locator in rows.column("locator").to_pylist()
+            for row in locator
+        ] == ["2", "3", "4"]
+        parse = Parse.of_source(
+            copy / "bach" / "alignment.csv",
+            parser="https://example.org/alignment-reader",
+            parser_version="1.3.0",
+            parameters={"delimiter": ","},
+            minter="1",
+            id_length=8,
+        )
+        run = type(projections)(rows, projections.unit, projections.number_type)
+        assert bundle.registry.update(run, parse, timeline_id="dpt_1") == {
+            "dpt_1": ["projection_1"]
+        }
+        before = _files(copy)
+        with pytest.raises(ValueError) as refused:
+            package.write_bundle(bundle, "bach.tts.yaml")
+        assert str(refused.value) == (
+            "the bundle names events an update removed: MatchClaim 'claim_1' "
+            "(event_b_id): no event with id 'projection_1' on timeline 'dpt_1' or "
+            "its children; nothing is written"
+        )
+        assert _files(copy) == before
+
+    def test_an_event_never_held_is_written(self, tmp_path: Path) -> None:
+        bundle = AlignmentBundle.from_file(_TABLES / "tables.tts.yaml")
+        assert bundle._known_timelines()["clt_1"].n_events == 0
+        assert "note_1" in {claim.event_a_id for claim in bundle.get_match_claims()}
+        assert bundle.registry.removed().num_rows == 0
+        bundle.to_file(tmp_path / "tables.tts.yaml")
+        assert (tmp_path / "registry.parquet").is_file()
+
+    def test_a_registry_of_an_earlier_format_is_read_with_a_word(
+        self, tmp_path: Path
+    ) -> None:
+        path = _bundle().to_file(tmp_path / "package.yaml")
+        registry = pq.read_table(tmp_path / "registry.parquet")
+        flagged = [
+            "parse_9" if row == "onset_a" else None
+            for row in registry.column("id").to_pylist()
+        ]
+        assert flagged.count("parse_9") == 1
+        pq.write_table(
+            registry.append_column("vanished_in", pa.array(flagged, pa.string())),
+            tmp_path / "registry.parquet",
+        )
+        with pytest.warns(UserWarning) as warned:
+            read = AlignmentBundle.from_file(path)
+        assert [str(warning.message) for warning in warned] == [
+            "The column 'vanished_in' of an earlier format in the registry "
+            "'registry.parquet' is not read: the rows it flags are read as events."
+        ]
+        assert sorted(read.registry.table.column("id").to_pylist()) == sorted(
+            row["id"] for row in _registry_rows(tmp_path)
+        )
+        assert "onset_a" in read.registry.table.column("id").to_pylist()
+
 
 #: The same package, its registry a folder of two parts.
 _IN_PARTS = package_fixture_path("acceptances", "registry_in_parts")

@@ -20,10 +20,11 @@ import pytest
 
 from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
+from timetoalign.loader._sources import as_source
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
 from timetoalign.loader.base import locate, locators
-from timetoalign.loader.midi import PerformanceMidiLoader
+from timetoalign.loader.midi import PerformanceMidiLoader, ScoreMidiLoader
 from timetoalign.loader.score import MeasureMapLoader, Music21Loader, PartituraLoader
 from timetoalign.loader.tabular import CsvLoader
 from timetoalign.timelines import ContinuousLogicalTimeline
@@ -255,6 +256,48 @@ class TestLocatorForm:
             steps("track=1, message=5"),
         ]
 
+    def test_one_text_for_a_value(self) -> None:
+        assert locate(("p", 1), key=7.0) == steps("p=1, key=7")
+        assert locate(("p", True)) == steps("p=true")
+        assert locate(("p", 1), key=False) == steps("p=1, key=false")
+        rows = [("row", [0, 1, 2])]
+        for keys in (pa.array([7.0, 2.5, float("nan")]), [7.0, 2.5, float("nan")]):
+            assert locators(rows, keys).to_pylist() == [
+                steps("row=0, key=7"),
+                steps("row=1, key=2.5"),
+                steps("row=2"),
+            ]
+        for flags in (pa.array([True, False]), [True, False]):
+            assert locators([("row", [0, 1])], flags).to_pylist() == [
+                steps("row=0, key=true"),
+                steps("row=1, key=false"),
+            ]
+
+    def test_lengths_and_text_are_refused(self, tmp_path: Path) -> None:
+        for keys in (["x"], pa.array(["x"])):
+            with pytest.raises(ValueError) as refusal:
+                locators([("row", [0, 1, 2])], keys)
+            assert str(refusal.value) == "a locator step holds 1 values for 3 events"
+        with pytest.raises(ValueError) as refusal:
+            locators([("row", [0, 1, 2]), ("key", ["x"])])
+        assert str(refusal.value) == "a locator step holds 1 values for 3 events"
+        source = as_source(write_midi(tmp_path / "a.mid", NOTES))
+        loader = PerformanceMidiLoader()
+        text = (
+            "a locator is a list of steps, each a {name, value} struct of strings "
+            "(list<item: struct<name: string, value: string>>), not string"
+        )
+        with pytest.raises(ValueError) as refusal:
+            loader._stamps(source, ["row=3"])
+        assert str(refusal.value) == text
+        with pytest.raises(ValueError) as refusal:
+            loader._stamp_rows([{"id": "a"}], source, ["row=3"])
+        assert str(refusal.value) == text
+        with pytest.raises(ValueError) as refusal:
+            loader._stamp_rows([{"id": "a"}, {"id": "b"}], source, [None])
+        assert str(refusal.value) == "1 locators are given for 2 rows"
+        assert loader.parses == []
+
     def test_a_csv_s_id_column(self, tmp_path: Path) -> None:
         path = tmp_path / "events.csv"
         path.write_text(
@@ -473,7 +516,7 @@ class TestMatchfileLocatorsAndIds:
         )
         score_ids = set(score.registry.table.column("id").to_pylist())
         assert by_locator["note=0, key=n0"] == "n0"
-        assert by_locator["note=1, key=n2"].startswith("event_")
+        assert by_locator["note=1, key=n2"].startswith("midinote_")
         assert not set(by_locator.values()) & score_ids
         claim = next(
             claim for claim in bundle.get_match_claims() if claim.event_a_id == "n2"
@@ -496,7 +539,7 @@ class TestMatchfileLocatorsAndIds:
             stated, held.column("id").to_pylist(), strict=True
         ):
             if stated_id in ids[0] | ids[1]:
-                assert event_id.startswith("event_"), stated_id
+                assert event_id.startswith("midinote_"), stated_id
             else:
                 assert event_id == stated_id
         assert "n0" in ids[1]
@@ -545,7 +588,13 @@ class TestUpdate:
         changed = [NOTES[0], (480, 720, 64, 99)]
         write_midi(path, changed)
         loader = PerformanceMidiLoader.from_registry(timeline.registry)
-        loader.update(timeline.registry)
+        removed = loader.update(timeline.registry)
+        gone = before["track=1, message=5"]
+        change = before["track=1, message=0"]
+        assert removed == {
+            change["timeline_id"]: [],
+            gone["timeline_id"]: [gone["id"]],
+        }
         (new_parse,) = loader.parses
         assert new_parse.source_integrity == {
             "algorithm": "SHA-256",
@@ -596,16 +645,69 @@ class TestUpdate:
         loader = PerformanceMidiLoader().load(path)
         timeline = loader.create_timeline()
         before = timeline.registry.table.to_pylist()
-        loader.update(timeline.registry)
+        assert loader.update(timeline.registry) == {
+            row["timeline_id"]: [] for row in before
+        }
         assert timeline.registry.table.to_pylist() == before
 
     def test_every_timeline_of_a_bundle(self) -> None:
         loader = MatchfileLoader().load(MATCH_FILE)
         bundle = loader.create_bundle()
         before = bundle.registry.table.to_pylist()
-        assert loader.update(bundle.registry) == bundle.timeline_ids
+        assert loader.update(bundle.registry) == {
+            timeline_id: [] for timeline_id in bundle.timeline_ids
+        }
         assert len(bundle.timeline_ids) == 2
         assert bundle.registry.table.to_pylist() == before
+        performance = bundle.get_timeline(bundle.timeline_ids[1])
+        assert set(performance.registry.table.column("kind").to_pylist()) == {
+            "MidiNote"
+        }
+
+    def test_a_timeline_given_no_rows_loses_its_rows(self, tmp_path: Path) -> None:
+        path = write_midi(tmp_path / "a.mid", NOTES)
+        registry = PerformanceMidiLoader().load(path).create_timeline().registry
+        rows = registry.table.to_pylist()
+        notes = [row for row in rows if row["kind"] == "MidiNote"]
+        (change,) = [row for row in rows if row["kind"] == "ProgramChange"]
+        assert len(notes) == 3
+        assert notes[0]["timeline_id"] != change["timeline_id"]
+        write_midi(path, [])
+        loader = PerformanceMidiLoader.from_registry(registry)
+        assert list(loader.update(registry).items()) == [
+            (change["timeline_id"], []),
+            (notes[0]["timeline_id"], [row["id"] for row in notes]),
+        ]
+        (new_parse,) = loader.parses
+        assert [
+            (row["id"], row["timeline_id"], row["parse_id"])
+            for row in registry.table.to_pylist()
+        ] == [(change["id"], change["timeline_id"], new_parse.id)]
+        assert [parse.id for parse in registry.parses] == [new_parse.id]
+
+    def test_rows_without_a_locator_are_read_again(self, tmp_path: Path) -> None:
+        path = write_midi(tmp_path / "a.mid", NOTES)
+        timeline = ScoreMidiLoader(assign_note_ids=False).load(path).create_timeline()
+        registry = timeline.registry
+        rows = registry.table.to_pylist()
+        assert [row["locator"] for row in rows] == [None, None, None]
+        (target,) = {row["timeline_id"] for row in rows}
+        unchanged = ScoreMidiLoader.from_registry(registry)
+        assert unchanged.update(registry) == {target: []}
+        assert registry.table.to_pylist() == rows
+
+        write_midi(path, [NOTES[0], (480, 720, 65, 70), NOTES[2]])
+        fresh = ScoreMidiLoader(assign_note_ids=False).load(path).create_timeline()
+        expected = fresh.events.table.select(["id", "pitch"]).to_pylist()
+        loader = ScoreMidiLoader.from_registry(registry)
+        assert loader.update(registry) == {target: [row["id"] for row in rows]}
+        (new_parse,) = loader.parses
+        timeline_rows = registry.table.to_pylist()
+        assert [row["id"] for row in timeline_rows] == [row["id"] for row in expected]
+        assert {row["parse_id"] for row in timeline_rows} == {new_parse.id}
+        assert [parse.id for parse in registry.parses] == [new_parse.id]
+        assert [row["pitch"] for row in expected] == [60, 65, 67]
+        assert timeline.events.table.select(["id", "pitch"]).to_pylist() == expected
 
     def test_rows_of_another_file_are_refused(self, tmp_path: Path) -> None:
         path = write_midi(tmp_path / "a.mid", NOTES)

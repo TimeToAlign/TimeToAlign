@@ -136,7 +136,7 @@ class TestSpecimenMeasures:
         assert row["locator"] == [
             {"name": "sheet", "value": "3"},
             {"name": "system", "value": "1"},
-            {"name": "key", "value": "4"},
+            {"name": "stack", "value": "4"},
         ]
         assert {(r["start_repeat"], r["end_repeat"]) for r in measures} == {
             (False, False)
@@ -216,7 +216,7 @@ class TestSpecimenNotes:
         a4 = next(
             row
             for row in notes
-            if steps_text(row["locator"]) == "sheet=3, system=1, key=2131"
+            if steps_text(row["locator"]) == "sheet=3, system=1, head=2131"
         )
         assert (a4["mc"], a4["name"], a4["midi"], a4["tpc"], a4["octave"]) == (
             5,
@@ -253,8 +253,8 @@ class TestSpecimenNotes:
             if row["sheet"] == 3 and row["tied"] is not None
         ]
         assert sheet_3 == [
-            (17, "D2", 1, "sheet=3, system=4, key=3263"),
-            (18, "D2", -1, "sheet=3, system=4, key=3221"),
+            (17, "D2", 1, "sheet=3, system=4, head=3263"),
+            (18, "D2", -1, "sheet=3, system=4, head=3221"),
         ]
 
     def test_bounds_field(
@@ -266,7 +266,7 @@ class TestSpecimenNotes:
         index = next(
             i
             for i, row in enumerate(notes)
-            if steps_text(row["locator"]).endswith("key=2131")
+            if steps_text(row["locator"]).endswith("head=2131")
         )
         assert field.unit is TimeUnit.pixels
         assert field[index] == BoundingBox.from_xywh(2642, 831, 27, 24, unit="pixels")
@@ -519,7 +519,10 @@ class TestRules:
             for row in small.store.notes.table.to_pylist()
             if row["tied"] is not None
         }
-        assert tied == {"sheet=2, system=1, key=22": 1, "sheet=2, system=1, key=26": -1}
+        assert tied == {
+            "sheet=2, system=1, head=22": 1,
+            "sheet=2, system=1, head=26": -1,
+        }
 
     def test_tie_continued_from_the_previous_system(self, tmp_path: Path) -> None:
         sheet = SHEET.replace(
@@ -544,9 +547,9 @@ class TestRules:
             if row["tied"] is not None
         }
         assert heads == {
-            "sheet=2, system=1, key=22": ("B♭4", 70, 1),
-            "sheet=2, system=1, key=26": ("B♭4", 70, 0),
-            "sheet=2, system=2, key=61": ("B♭4", 70, -1),
+            "sheet=2, system=1, head=22": ("B♭4", 70, 1),
+            "sheet=2, system=1, head=26": ("B♭4", 70, 0),
+            "sheet=2, system=2, head=61": ("B♭4", 70, -1),
         }
 
     def test_clef_in_mid_measure(self, tmp_path: Path) -> None:
@@ -588,9 +591,9 @@ class TestRules:
             for row in rows.to_pylist()
             if row["staff"] == 2 and row["system"] == 1
         ] == [
-            (1, 0, "sheet=2, system=1, key=25", "D3", 50),  # left of the clef
-            (1, 3, "sheet=2, system=1, key=30", "B4", 71),  # at the clef's centre
-            (2, 0, "sheet=2, system=1, key=28", "B4", 71),  # the staff's last clef
+            (1, 0, "sheet=2, system=1, head=25", "D3", 50),  # left of the clef
+            (1, 3, "sheet=2, system=1, head=30", "B4", 71),  # at the clef's centre
+            (2, 0, "sheet=2, system=1, head=28", "B4", 71),  # the staff's last clef
         ]
 
     def test_octave_f_clefs(self, tmp_path: Path) -> None:

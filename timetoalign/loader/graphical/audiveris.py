@@ -45,7 +45,7 @@ from typing import Any, ClassVar
 
 from timetoalign.core import Quadrilateral, TimeUnit
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import Loader, locate
+from timetoalign.loader.base import Loader, locate, locator_steps
 from timetoalign.loader.format.audiveris import (
     OmrBook,
     OmrSheet,
@@ -153,7 +153,7 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
     accolade, holding the stack's quadrilateral in the sheet image's
     pixels: ``start`` is the stack's ``left`` minus the system's least x,
     ``duration`` its width. A Box's ``locator`` is the steps ``sheet``,
-    ``system`` and ``key``, the stack's id (``sheet=6, system=1, key=2``),
+    ``system`` and ``stack``, the stack's id (``sheet=6, system=1, stack=2``),
     as the measures of :class:`~timetoalign.loader.score.AudiverisLoader`
     name it.
 
@@ -263,10 +263,13 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
                                 stack.right,
                                 f"{at}, stack {stack.id}",
                             ),
-                            locator=locate(
-                                ("sheet", sheet.number),
-                                ("system", system.id),
-                                key=stack.id,
+                            locator=locator_steps(
+                                locate(
+                                    ("sheet", sheet.number),
+                                    ("system", system.id),
+                                    key=stack.id,
+                                    key_name="stack",
+                                )
                             ),
                         )
                         for stack in system.stacks

@@ -535,7 +535,10 @@ class AudiverisLoader(ScoreLoader):
                         )
                         mn = stack.score_id(offset)
                         locator = locate(
-                            ("sheet", sheet_number), ("system", system.id), key=stack.id
+                            ("sheet", sheet_number),
+                            ("system", system.id),
+                            key=stack.id,
+                            key_name="stack",
                         )
                         row = {
                             "name": f"M{mn}",
@@ -719,7 +722,10 @@ class AudiverisLoader(ScoreLoader):
                                 unit=TimeUnit.pixels,
                             ),
                             LOCATOR: locate(
-                                ("sheet", sheet), ("system", system.id), key=head.id
+                                ("sheet", sheet),
+                                ("system", system.id),
+                                key=head.id,
+                                key_name="head",
                             ),
                         }
                     )

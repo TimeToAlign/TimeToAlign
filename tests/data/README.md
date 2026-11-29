@@ -30,6 +30,7 @@ with `TTA_TESTDATA_DIR`.
 | `audiolabs_omr` | AudioLabs OMR JSON exports (Wagner WWV086). |
 | `fixtures` | Synthetic fixtures (corrupt files, ATON minimals, .lab samples). |
 | `hendrix` | TiLiA hierarchy timelines for the *All Along the Watchtower* genesis study. |
+| `metric` | Sources of metric maps, one folder per source with a `FETCH.md`: a Rekordbox beat table, TiLiA form analyses of three hard-techno tracks, an RWC beat file, When in Rome's Mozart K. 280/iii (fast and slow 3/8), DCML scores of Couperin and Ravel (stored against printed signatures). |
 | `midi` | Performance and score MIDI specimens. |
 | `mtd` | Musical Theme Dataset (MTD) sample — four themes, all sixteen files each, in the MTD archive's layout (`MTD_sample.zip`). |
 | `performance_precision` | Performance-precision benchmark inputs. |

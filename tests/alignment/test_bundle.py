@@ -1490,14 +1490,17 @@ class TestCreateMatchClaims:
                     "id": "s1",
                     "event_type": "Note",
                     "instant": 1.0,
-                    "locator": "row:0 key:s1",
+                    "locator": [
+                        {"name": "row", "value": "0"},
+                        {"name": "key", "value": "s1"},
+                    ],
                     "parse_id": maps.id,
                 }
             ],
             parses=[maps],
         )
 
-        def located(locator: str) -> list:
+        def located(locator: list) -> list:
             return [
                 (
                     "o1",
@@ -1511,22 +1514,46 @@ class TestCreateMatchClaims:
             table = score_tl.registry.table.select(["id", "locator", "parse_id"])
             return [tuple(row.values()) for row in table.to_pylist()]
 
-        (claim,) = bundle.create_match_claims(located("row:3 key:o1"))
+        (claim,) = bundle.create_match_claims(
+            located([{"name": "row", "value": "3"}, {"name": "key", "value": "o1"}])
+        )
         assert registry() == [
-            ("s1", "row:0 key:s1", maps.id),
-            (claim.event_b_id, "row:3 key:o1", maps.id),
+            (
+                "s1",
+                [{"name": "row", "value": "0"}, {"name": "key", "value": "s1"}],
+                maps.id,
+            ),
+            (
+                claim.event_b_id,
+                [{"name": "row", "value": "3"}, {"name": "key", "value": "o1"}],
+                maps.id,
+            ),
         ]
         # The Projection reused keeps its own locator.
-        (again,) = bundle.create_match_claims(located("row:4 key:o1"))
+        (again,) = bundle.create_match_claims(
+            located([{"name": "row", "value": "4"}, {"name": "key", "value": "o1"}])
+        )
         assert again.event_b_id == claim.event_b_id
         assert registry() == [
-            ("s1", "row:0 key:s1", maps.id),
-            (claim.event_b_id, "row:3 key:o1", maps.id),
+            (
+                "s1",
+                [{"name": "row", "value": "0"}, {"name": "key", "value": "s1"}],
+                maps.id,
+            ),
+            (
+                claim.event_b_id,
+                [{"name": "row", "value": "3"}, {"name": "key", "value": "o1"}],
+                maps.id,
+            ),
         ]
 
         # A parse the timeline's family does not hold: nothing added,
         # on either timeline, though the first pair's Projection comes first.
-        unknown = {"start": 30.0, "locator": "row:1", "parse_id": "parse_x"}
+        unknown = {
+            "start": 30.0,
+            "locator": [{"name": "row", "value": "1"}],
+            "parse_id": "parse_x",
+        }
         with pytest.raises(ValueError) as refused:
             bundle.create_match_claims(
                 [

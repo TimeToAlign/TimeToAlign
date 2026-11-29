@@ -130,9 +130,9 @@ PARSE = Parse(
 
 #: The chords: ID, start, duration, the raw ``chord`` field, locator.
 CHORDS = [
-    ("chord_1", Fraction(0), Fraction(16), "I", "row:1"),
-    ("chord_2", Fraction(16), Fraction(16), "I", "row:2"),
-    ("chord_3", Fraction(32), Fraction(8), "V7", "row:3"),
+    ("chord_1", Fraction(0), Fraction(16), "I", [{"name": "row", "value": "1"}]),
+    ("chord_2", Fraction(16), Fraction(16), "I", [{"name": "row", "value": "2"}]),
+    ("chord_3", Fraction(32), Fraction(8), "V7", [{"name": "row", "value": "3"}]),
 ]
 
 

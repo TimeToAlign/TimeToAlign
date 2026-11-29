@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.minting import shape
 from timetoalign.core import TimeUnit
 from timetoalign.loader.physical.repovizz import RepoVizzInfo, RepoVizzLoader
@@ -197,7 +198,7 @@ class TestRepoVizzLoaderXmlMode:
                 locator
                 for locator, name in zip(locators, named, strict=True)
                 if name == parse.id
-            ] == [f"row:{i}" for i in range(lines)]
+            ] == [steps(f"row={i}") for i in range(lines)]
         violin = loader.store.notes_for_instrument("vln1")
         assert violin is not None
         (vln1,) = [e for e in loader.parses if e.source.endswith("vln1.notes")]

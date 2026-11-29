@@ -101,8 +101,12 @@ per seed kind:
 What a loader read is recorded where the event lives: every event a loader
 reads from a file names that file's parse (`parse_id`) and its
 place in the file (`locator`), and a timeline the loader creates holds both
-in its registry rows and the parse itself in its registry. What would
-prove it, on a small MIDI file the test writes with mido into `tmp_path`
+in its registry rows and the parse itself in its registry. A locator is a
+list of named steps, from the outermost to the innermost, each a `{name,
+value}` pair of strings; this README writes one as its steps `name=value`
+joined by `, ` (`track=1, message=2` is `[{name: track, value: "1"},
+{name: message, value: "2"}]`), and the tests compare the lists
+themselves, step for step. What would prove it, on a small MIDI file the test writes with mido into `tmp_path`
 (every value read off the file with mido by the test, never by the loader):
 
 * **One parse per file read.** `PerformanceMidiLoader` over one file
@@ -116,8 +120,8 @@ prove it, on a small MIDI file the test writes with mido into `tmp_path`
   length 13, no seed; with `seed=7` the seed `"7"`. Two files in one call
   give two parses in order, each file's events naming its own. The
   same file loaded twice (two calls) has one parse.
-* **The locator is the message.** Each event's locator is `track:<i>
-  message:<j>` of the message it was read from (the note-on of a note),
+* **The locator is the message.** Each event's locator is `track=<i>,
+  message=<j>` of the message it was read from (the note-on of a note),
   counted by the test over `mido.MidiFile(path).tracks`; locators are
   unique within the file.
 * **The rows reach the timeline.** `create_timeline()`'s registry rows of
@@ -141,61 +145,70 @@ prove it, on a small MIDI file the test writes with mido into `tmp_path`
   those timelines names it (the timelines' registries list exactly the
   loader's parse).
 * **A CSV's locator is its data row.** `CsvLoader` over a three-row CSV in
-  `tmp_path` gives `row:0`, `row:1`, `row:2`, the parser `CsvLoader`, the
+  `tmp_path` gives `row=0`, `row=1`, `row=2`, the parser `CsvLoader`, the
   version naming pandas.
-* **The one text of a locator: the pointer, then the source's own key.**
-  Every loader writes `<pointer>` (the event's structural place, unique in
-  one parse) and, where the source states a key of its own for the
-  event, ` key:<key>` after it, verbatim and last. One function writes it
-  for every loader (`locate`, row for row `locators` and `row_locators`),
-  and the two forms agree: `locate("row:3")` is `row:3`, `locate("row:3",
-  "n12")` `row:3 key:n12`, a key holding `" key:"` itself is kept whole
-  after the first mark (`locate("p", "a key:b")` is `p key:a key:b`), an
-  empty key or `None` or NaN states none, an integer key is written in its
-  digits (`12` → `key:12`); `locators(["a", "b", "c"], ["x", None, ""])` is
-  `a key:x`, `b`, `c`. A key that repeats leaves the locators unique,
-  because the pointer differs.
+* **One form of a locator: the steps, then the source's own key.** Every
+  loader writes the steps of the event's structural place (unique in one
+  parse) and, where the source states a key of its own for the event, one
+  more step holding it, verbatim and last, named `key` unless the loader
+  names it otherwise (`xml:id`). One function writes it for every loader
+  (`locate`, row for row `locators` and `row_locators`), and the forms
+  agree: `locate(("row", 3))` is `row=3`, `locate(("row", 3), key="n12")`
+  `row=3, key=n12`, `locate(("track", 1), ("message", 4))`
+  `track=1, message=4`, a key holding a `:` or a space is kept whole as one
+  value (`locate(("p", 1), key="a key:b")` is `p=1, key=a key:b`), a key
+  step named otherwise takes that name (`locate(("note", 1), key="n1",
+  key_name="xml:id")` is `note=1, xml:id=n1`), an empty key or `None` or
+  NaN states none, an integer key is written in its digits (`12` →
+  `key=12`); `locators([("row", [0, 1, 2])], ["x", None, ""])` is
+  `row=0, key=x`, `row=1`, `row=2`, and `locators([("track", [1, 1]),
+  ("message", [3, 5])], [12, None])` `track=1, message=3, key=12`,
+  `track=1, message=5`, its type the registry's
+  `list<struct<name: string, value: string>>`. A key that repeats leaves
+  the locators unique, because the steps before it differ.
 * **A CSV row states its key in its `id` column.** `CsvLoader` (whose
   `id_column` is `id`) over `id,start,end` rows `n1`, `n7`, `n2` gives
-  `row:0 key:n1`, `row:1 key:n7`, `row:2 key:n2`: the data row leads, in
+  `row=0, key=n1`, `row=1, key=n7`, `row=2, key=n2`: the data row leads, in
   file order, whatever the keys.
 * **Each loader's locator, written out by hand from the file the test
   writes into `tmp_path`:**
   * `PartituraLoader` and `Music21Loader` over a MusicXML of one part, two
     measures numbered `1` and `2a` (the MusicXML `number` attribute), the
     first note stating `id="n1"`, the second none: Partitura's measures
-    `part:0 element:<k> key:1` and `… key:2a` (`k` Partitura's
+    `part=0, element=<k>, key=1` and `…, key=2a` (`k` Partitura's
     `iter_all()` index, read in the test from Partitura's own part),
-    its first note `part:0 element:<k> key:n1`, the second
-    `part:0 element:<k>`; music21's measures `part:0 measure:0 key:1` and
-    `part:0 measure:1 key:2a` (music21 reads `2a` as the number 2 and the
-    suffix `a`, which the loader joins again into the file's `2a`), its notes `part:0 element:<k>`, `k` the
-    note's index in music21's flattened part (read in the test from
+    its first note `part=0, element=<k>, key=n1`, the second
+    `part=0, element=<k>`; music21's measures `part=0, measure=0, key=1`
+    and `part=0, measure=1, key=2a` (music21 reads `2a` as the number 2 and
+    the suffix `a`, which the loader joins again into the file's `2a`), its
+    notes `part=0, element=<k>`, `k` the note's index in music21's
+    flattened part (read in the test from
     music21), without a key: music21 does not read a MusicXML note's `id`.
-    The pointer always leads, the stated ID never stands alone.
+    The steps always lead, the stated ID never stands alone.
   * `MeasureMapLoader` over a compressed map of three rows, the first
-    stating `"ID": "m1"`, the others none (counts 1 to 3): `measure:1
-    key:m1`, `measure:2`, `measure:3`; every row names the file's one
+    stating `"ID": "m1"`, the others none (counts 1 to 3): `measure=1,
+    key=m1`, `measure=2`, `measure=3`; every row names the file's one
     parse.
   * `TiliaJsonLoader` over a v2 file keying its timeline `t7` and its
-    components `c1`, `c2`: `/timelines/t7/components/c1 key:c1` and
-    `/timelines/t7/components/c2 key:c2`, the JSON Pointers of the members
-    in the file; over a v1 file listing one timeline with the components
-    `{"id": "x"}` and `{}`: `/timelines/0/components/0 key:x` and
-    `/timelines/0/components/1`.
+    components `c1`, `c2`: `member=timelines, member=t7, member=components,
+    member=c1, key=c1` and `…, member=c2, key=c2`, the tokens of the JSON
+    Pointers of the members in the file, each a step; over a v1 file
+    listing one timeline with the components `{"id": "x"}` and `{}`:
+    `member=timelines, index=0, member=components, index=0, key=x` and
+    `member=timelines, index=0, member=components, index=1`.
 * **Matchfile notes are located by their statement, and a repeated ID is
   minted.** A match file gives a score note and its performed note the same
   ID (`n1`), and every performance of a piece the same IDs. Over
   `Chopin_op10_no3_p01.match` (vienna_1x22), read by the test line by line:
-  every score note's locator is `snote:<k> key:<id>` (`k` its index among
-  the file's `snote(` lines, from 0; the first `snote:0 key:n1`) and every
-  performed note's `note:<k> key:<id>` (`k` its index among the file's
-  `note(` statements, from 0; the first `note:0 key:n0`), so the
+  every score note's locator is `snote=<k>, key=<id>` (`k` its index among
+  the file's `snote(` lines, from 0; the first `snote=0, key=n1`) and every
+  performed note's `note=<k>, key=<id>` (`k` its index among the file's
+  `note(` statements, from 0; the first `note=0, key=n0`), so the
   `(parse_id, locator)` pairs of the bundle are unique (454 + 451).
   A performed note keeps the ID it states unless a score note holds it:
   `n0`, held by no score note, is the first performed note's ID; the
   performed `n2`, which the score's `n2` holds, is a minted `event_…` ID,
-  and its stated `n2` stays in its locator `note:1 key:n2`; no event ID
+  and its stated `n2` stays in its locator `note=1, key=n2`; no event ID
   repeats across the bundle's timelines. A second performance
   (`…_p02.match`) loaded after the first mints every performed note whose
   ID the first performance or the score holds (its `n0` among them). Every
@@ -204,23 +217,24 @@ prove it, on a small MIDI file the test writes with mido into `tmp_path`
   performed ID is the file's as written: a file the test writes from
   `Chopin_op10_no3_p01.match` with the performed note `n0` renamed `p0`
   (in its `note(` and nowhere else) gives the first performed note the ID
-  `p0` and the locator `note:0 key:p0`, although Partitura reads it as
+  `p0` and the locator `note=0, key=p0`, although Partitura reads it as
   `np0`, and its MatchClaim names `p0`. The
   bundle written with `to_file(..., events=True)` to `tmp_path`, which
   issues one `UserWarning` naming the match file (a source outside the
   package's folder, written as its `file:` URI), reads back
   (`AlignmentBundle.from_file`) with the same event IDs and locators per
   timeline (the registry's `(id, locator)` pairs equal before and after).
-* **`update` keeps what it finds and marks what is gone.** A MIDI file
+* **`update` keeps what it finds and removes what is gone.** A MIDI file
   read into a timeline, then rewritten by the test (its last note's two
   messages removed, one note's velocity changed), then
   `PerformanceMidiLoader.from_registry(timeline.registry).update(...)`:
   every note found again by its locator keeps its ID and takes the new
-  parse (the new digest), the changed velocity reaches the events,
-  the removed note's row is kept with `vanished_in` the new parse's
-  ID, and nothing is deleted (the row count is unchanged); the registry
-  then lists both parses. A note added in the file is added with a
-  new ID. Updating from an unchanged file changes no ID and marks nothing.
+  parse (the new digest), the changed velocity reaches the events, and
+  the removed note's row is gone from the registry and its event from the
+  timeline: the locators left are exactly those the test reads off the
+  rewritten file, the registry one row shorter; the registry then lists
+  the new parse alone, no row naming the first one any more. A note added in the file is added with a new ID.
+  Updating from an unchanged file changes no ID and removes nothing.
 * **`update` updates every timeline of a bundle, or nothing.** The
   `MatchfileLoader` bundle of `Chopin_op10_no3_p01.match` (vienna_1x22),
   updated through its own registry from the unchanged file, updates its
@@ -620,9 +634,10 @@ package back with the same 6769 claims.
 
 **Locators.** A performed note's locator is its data row of the
 note-level alignment CSV, counted from 0 below the header, and the row's
-LABEL: Ashkenazy's aligned rows give `row:<i> key:<LABEL>` in file order,
+LABEL: Ashkenazy's aligned rows give `row=<i>, key=<LABEL>` in file order,
 read off `Alignments/Chopin_Ashkenazy.csv` by the test with `csv.reader`
-(the first `row:0 key:0+11/8`), a dangling row (`TIME` `N`) no note. A
+(the first `row=0, key=0+11/8`, the steps `{name: row, value: "0"}` and
+`{name: key, value: "0+11/8"}`), a dangling row (`TIME` `N`) no note. A
 score note's is the `.solo` row and its `note_id` (`SoloLoader`'s rule,
 `tabular/README.md`).
 
@@ -709,8 +724,8 @@ logical units):
   events with ``start = onset_quarter`` (exact `Fraction`), carrying
   ``pitch`` (MIDI int) and ``voice`` (int). Each note's locator is its
   data row of ``part.csv`` and its ``id``: the 251 locators are
-  ``row:<i> key:<id>`` of the file's rows read by the test with
-  ``csv.DictReader`` (``row:0 key:nwqgcz5`` first).
+  ``row=<i>, key=<id>`` (the steps ``row`` and ``key``) of the file's rows
+  read by the test with ``csv.DictReader`` (``row=0, key=nwqgcz5`` first).
 * ``score:dlt_…`` — `DiscreteLogicalTimeline`, ticks (``divs``), the
   same 251 notes with ``start = onset_div`` (int). A divs→quarters
   C-Map ``LinearMap(scalar=Fraction(1,32), offset=Fraction(-1,2))`` is
@@ -919,6 +934,17 @@ block of score-image 2-D coordinates (**not** parsed here — a later
 concern) and an ``<alignment>`` block (under ``<audios>/<audio>``) of
 observed onsets (``ref`` / ``midi.pitch`` / ``milliseconds.date`` /
 ``velocity``). Only the alignment block is read for the onset events.
+
+**Locators.** Every MSM note's registry row on ``score:clt_…`` names, as
+its ``locator``, its element's place in the ``.msm``, one step per element
+from the root, its local name and its position among the same-named element
+children of its parent from 1, then its ``xml:id`` as the step ``xml:id``;
+every observed onset on ``perf:cpt_…`` its ``<note>``'s place in the
+``.mpr`` alone (it states no ``xml:id``). The test counts the steps itself
+with lxml (each ancestor's preceding siblings of the same local name,
+comments not counted), for every note of both specimens, by event ID; one
+is written out by hand: Beethoven's ``nbwxzb1``, ``msm=1, part=1, dated=1,
+score=1, note=1, xml:id=nbwxzb1``.
 
 ### Spectrogram graphical axis
 
@@ -1502,8 +1528,8 @@ minutes, so the axis held is provably the new file's.
 ## `ATONLoader` event IDs — validation logic
 
 `ATONLoader.create_timeline` turns every hole block into an event whose
-locator names the block's place and its `@ID` (`hole:<k> key:<@ID>`, the
-k-th block of the file from 0). The SUPRA analysis software
+locator names the block's place and its `@ID` (the steps `hole` and
+`key`, `hole=<k>, key=<@ID>`, the k-th block of the file from 0). The SUPRA analysis software
 does not give every hole an ID of its own. It writes `K<key>_N<n>`, counting
 `n` per tracker-bar hole, and it writes key `0` for every hole that is no
 note (the expression tracks, `MIDI_KEY -1`), so holes on different tracker
@@ -1530,19 +1556,19 @@ What proves it (`test_aton_loader.py`, class `TestHoleEventIds`):
   and `K0_N1` on 8: `K0_N1` three times). Loaded with `seed=0`, the event
   IDs are, in file order, the minter's 1st `hole_…` ID, `K0_N2`, `K88_N1`,
   `K86_N1`, its 2nd and its 3rd (the minted ones computed by a fresh
-  `IdMinter(0)`); their registry rows' locators are `hole:0 key:K0_N1`,
-  `hole:1 key:K0_N2`, `hole:2 key:K88_N1`, `hole:3 key:K86_N1`,
-  `hole:4 key:K0_N1`, `hole:5 key:K0_N1` (the `@ID`s as written, each
+  `IdMinter(0)`); their registry rows' locators are `hole=0, key=K0_N1`,
+  `hole=1, key=K0_N2`, `hole=2, key=K88_N1`, `hole=3, key=K86_N1`,
+  `hole=4, key=K0_N1`, `hole=5, key=K0_N1` (the `@ID`s as written, each
   locator unique by its place), and no event states a name. The rule is
   decided by the file, not by the key `0`: `K0_N2`, held once, keeps it.
 * **IDs that do not collide are the `@ID`s.** `minimal.aton`, whose five IDs
-  are distinct, gives exactly `H1_N1` … `H5_N5`, the locators `hole:0
-  key:H1_N1` … `hole:4 key:H5_N5`.
+  are distinct, gives exactly `H1_N1` … `H5_N5`, the locators `hole=0,
+  key=H1_N1` … `hole=4, key=H5_N5`.
 * **The SUPRA roll loads whole** (slow). `create_timeline` gives 30092
   events with 30092 distinct IDs; exactly 992 of them are minted (`hole_…`,
   13 base-36 characters), which is the number of holes whose `@ID` is
   shared, and the other 29100 are the `@ID` of their block; the locators
-  are `hole:<k> key:<@ID>` in file order (`k` 0 to 30091), 30092 distinct
+  are `hole=<k>, key=<@ID>` in file order (`k` 0 to 30091), 30092 distinct
   ones.
 * **A hole stated twice is refused.** Two blocks with the same `@ID` on the
   same tracker hole are refused when the timeline is made (`ATON hole

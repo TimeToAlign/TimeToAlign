@@ -35,6 +35,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
+from tests.helpers import steps
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment.bundle import AlignmentBundle
 from timetoalign.alignment.claims import MatchClaim
@@ -249,15 +250,18 @@ def _performer_id(bundle, performer_key: str) -> str:
 
 
 def test_the_performed_notes_are_located_by_row_and_label(bundle) -> None:
-    """An aligned row's note: ``row:<i> key:<LABEL>``, read off the CSV."""
+    """An aligned row's note: ``row=<i>, key=<LABEL>``, read off the CSV."""
     with open(SPECIMEN_DIR / "Alignments" / "Chopin_Ashkenazy.csv", newline="") as f:
         rows = list(csv.reader(f))[1:]
     expected = [
-        f"row:{i} key:{label}"
+        steps(f"row={i}, key={label}")
         for i, (label, time, _frame) in enumerate(rows)
         if time != "N"
     ]
-    assert expected[0] == "row:0 key:0+11/8"
+    assert expected[0] == [
+        {"name": "row", "value": "0"},
+        {"name": "key", "value": "0+11/8"},
+    ]
     performed = bundle.timelines[_performer_id(bundle, "Chopin_Ashkenazy")]
     assert performed.registry.table.column("locator").to_pylist() == expected
 

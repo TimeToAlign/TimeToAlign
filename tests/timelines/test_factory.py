@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tests.helpers import steps
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.ids import IdMinter, reset_content_minters
 from timetoalign.loader.score.stores.notes import NoteEventData
@@ -829,7 +830,7 @@ class TestGroupedTimelinesKeepTheirParses:
 
     The expected values are read off the files the test writes: the
     parse's source is the file's path and its digest the SHA-256 of
-    its bytes; the CSV row ``i`` stands at ``row:i``.
+    its bytes; the CSV row ``i`` stands at ``row=i``.
     """
 
     @staticmethod
@@ -841,7 +842,9 @@ class TestGroupedTimelinesKeepTheirParses:
         return path
 
     @staticmethod
-    def _rows_of(timeline: Timeline, child: Timeline) -> list[tuple[str, str]]:
+    def _rows_of(
+        timeline: Timeline, child: Timeline
+    ) -> list[tuple[str, list[dict[str, str]]]]:
         """The (source, locator) of each registry row of *child*, in row order."""
         sources = {item.id: item.source for item in timeline.registry.parses}
         table = timeline.registry.table
@@ -866,11 +869,11 @@ class TestGroupedTimelinesKeepTheirParses:
         assert _child_names(timeline) == ["a.png", "b.png"]
         source = str(path)
         assert self._rows_of(timeline, _child_named(timeline, "a.png")) == [
-            (source, "row:0"),
-            (source, "row:2"),
+            (source, steps("row=0")),
+            (source, steps("row=2")),
         ]
         assert self._rows_of(timeline, _child_named(timeline, "b.png")) == [
-            (source, "row:1")
+            (source, steps("row=1"))
         ]
         assert self._identity(timeline) == [(source, _digest(path))]
 
@@ -880,8 +883,11 @@ class TestGroupedTimelinesKeepTheirParses:
         timeline = create_timeline(CsvLoader().load(one, two), group_by="image")
 
         a, b = _child_named(timeline, "a.png"), _child_named(timeline, "b.png")
-        assert self._rows_of(timeline, a) == [(str(one), "row:0"), (str(two), "row:0")]
-        assert self._rows_of(timeline, b) == [(str(one), "row:1")]
+        assert self._rows_of(timeline, a) == [
+            (str(one), steps("row=0")),
+            (str(two), steps("row=0")),
+        ]
+        assert self._rows_of(timeline, b) == [(str(one), steps("row=1"))]
         assert self._identity(timeline) == [
             (str(one), _digest(one)),
             (str(two), _digest(two)),

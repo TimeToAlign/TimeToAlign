@@ -37,6 +37,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import steps_text
 from tests.loader.minting import shape
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import NOMATCH, Provenance, TimeUnit
@@ -212,11 +213,11 @@ def test_score_notes_are_located_by_row_and_id(loader: ParangonadaLoader) -> Non
     score = _find(loader.create_timelines(), "score:clt")
     with open(_subdir("1971_Curzon") / "part.csv", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
-    expected = [f"row:{i} key:{row['id']}" for i, row in enumerate(rows)]
-    assert expected[0] == "row:0 key:nwqgcz5"
-    assert sorted(score.registry.table.column("locator").to_pylist()) == sorted(
-        expected
-    )
+    expected = [f"row={i}, key={row['id']}" for i, row in enumerate(rows)]
+    assert expected[0] == "row=0, key=nwqgcz5"
+    assert sorted(
+        map(steps_text, score.registry.table.column("locator").to_pylist())
+    ) == sorted(expected)
 
 
 def test_divs_to_quarters_cmap_reproduces_all_onsets(

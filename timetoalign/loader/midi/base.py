@@ -14,7 +14,7 @@ from timetoalign.core import TimeUnit
 from timetoalign.loader import EventLoader
 from timetoalign.loader._optional import missing_dependency
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import LoadSourceResult
+from timetoalign.loader.base import LoadSourceResult, locate
 
 from .constants import MidiEventType
 from .events import MidiEventData
@@ -118,9 +118,10 @@ class MidiLoader(EventLoader):
     :meth:`create_timeline` builds stays on ticks and carries them as its
     conversion maps and its measure map (:meth:`MidiStore.create_timeline`).
     Every event names its file's parse and, as its ``locator``, the
-    MIDI message it was read from: ``track:<i> message:<j>``, the track's
-    index in the file and the message's in the track, both from 0 (a
-    note's note-on message).
+    MIDI message it was read from: the steps ``track`` and ``message``,
+    the track's index in the file and the message's in the track, both from
+    0 (a note's note-on message), as in ``[{name: track, value: 1}, {name:
+    message, value: 4}]``.
     """
 
     _default_unit: ClassVar[TimeUnit] = TimeUnit.ticks
@@ -220,7 +221,7 @@ class MidiLoader(EventLoader):
 
             for j, msg in enumerate(track):
                 absolute_time += msg.time
-                locator = f"track:{i} message:{j}"
+                locator = locate(("track", i), ("message", j))
 
                 # Handle Note Events
                 if msg.type == "note_on" or msg.type == "note_off":

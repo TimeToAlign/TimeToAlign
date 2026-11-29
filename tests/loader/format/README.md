@@ -39,18 +39,24 @@ PyArrow tables from nested JSON structures.
 `{"title": "x", "audio": [{"id": "a1", "name": "a", "cueData":
 {"hotCuePoints": [{"id": "c1", "t": 1}, {"t": 2}]}}, {"name": "b",
 "cueData": {"hotCuePoints": [{"t": 3}]}}], "a/b": [{"x": 1}]}`. Each row's
-`locator` is the JSON Pointer of the object it was read from, followed by
-` key:<id>` where that object states an `id` member of its own, written out
-by hand from the document:
+`locator` is the JSON Pointer of the object it was read from, one step per
+token (`member` and a member's name, `index` and an array's index),
+followed by a step `key` where that object states an `id` member of its
+own, written out by hand from the document (a locator written here as its
+steps `name=value` joined by `, `):
 
-- principal key `audio`: `/audio/0 key:a1`, `/audio/1`;
+- principal key `audio`: `member=audio, index=0, key=a1` (`/audio/0`),
+  `member=audio, index=1`;
 - `hotCuePoints`, found by the search, and the dotted path
-  `audio.cueData.hotCuePoints` alike: `/audio/0/cueData/hotCuePoints/0
-  key:c1`, `/audio/0/cueData/hotCuePoints/1`,
-  `/audio/1/cueData/hotCuePoints/0`. The second cue point states no `id`:
-  the search hands it its parent's fields (`id` `a1` among them), and its
-  locator still names no key, because the key is the object's own;
-- the key `a/b` is escaped as RFC 6901 writes it: `/a~1b/0`.
+  `audio.cueData.hotCuePoints` alike: `member=audio, index=0,
+  member=cueData, member=hotCuePoints, index=0, key=c1`, `…, index=1`
+  (`/audio/0/cueData/hotCuePoints/1`), `member=audio, index=1,
+  member=cueData, member=hotCuePoints, index=0`. The second cue point states
+  no `id`: the search hands it its parent's fields (`id` `a1` among them),
+  and its locator still names no key, because the key is the object's own;
+- the key `a/b` is one step's value as the document writes it: `member=a/b,
+  index=0` (no RFC 6901 escape: a step's value is data, never a pointer's
+  text).
 
 Read from the file, every row names the loader's one parse (its source
 the file); read with `load_dict`, the rows hold the locators and no
@@ -109,17 +115,18 @@ Tests for `XmlLoader`, a generic XML-to-flat-table loader using `xml.etree.Eleme
 
 **Locators** (`TestLocators`). The document `<root><item xml:id="i1"
 v="1"/><item id="i2" v="2"/><group><item v="3"/></group></root>`, written
-into `tmp_path`, principal tag `item`: the locators are each element's path
-(written out by hand: `root` holds two `item`s, `group` one), followed by
-` key:<key>` where the element states its own key, its `xml:id`, else its
-`id`: `/root/item[1] key:i1`, `/root/item[2] key:i2`, `/root/group/item`,
-in document order, with ancestors propagated or not alike. Read from the
+into `tmp_path`, principal tag `item`: the locators are each element's place,
+one step per element from the root, its local name and its position among
+same-named siblings from 1 (written out by hand: `root` holds two `item`s,
+`group` one), followed by a step naming the element's own key, its
+`xml:id` as `xml:id`, else its `id` as `id`: `root=1, item=1, xml:id=i1`,
+`root=1, item=2, id=i2`, `root=1, group=1, item=1`, in document order, with ancestors propagated or not alike. Read from the
 file, every row names the loader's one parse; read with
 `load_string`, the rows hold the locators and no `parse_id` column.
 The element's attribute `locator` is kept as the column `source_locator`
 (`<root><item locator="here" v="1"/><item v="2"/></root>`: `["here",
-None]`), the registry's `locator` beside it (`/root/item[1]`,
-`/root/item[2]`).
+None]`), the registry's `locator` beside it (`root=1, item=1`,
+`root=1, item=2`).
 
 ---
 

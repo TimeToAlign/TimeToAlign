@@ -53,7 +53,7 @@ from typing_extensions import Self
 
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source
-from timetoalign.loader.base import LoadSourceResult, locate
+from timetoalign.loader.base import LoadSourceResult, Locator, locate
 from timetoalign.storage.store import DictStore
 
 from ._tables import NormalisedTablesLoader
@@ -141,29 +141,35 @@ def _normalise_array(
     return pa.table(arrays)
 
 
-def _pointer(parent: str, token: str | int) -> str:
-    """The JSON Pointer (RFC 6901) of the member *token* of the value at *parent*."""
-    return f"{parent}/{str(token).replace('~', '~0').replace('/', '~1')}"
+#: A value's place in a JSON document: the tokens of its JSON Pointer
+#: (RFC 6901), each a locator step, ``member`` and the member's name or
+#: ``index`` and the array's index.
+_Pointer = tuple[tuple[str, str | int], ...]
 
 
-def _located(pointer: str, value: Any) -> str:
+def _pointer(parent: _Pointer, token: str | int) -> _Pointer:
+    """The place of the member *token* (a name, or an array's index) of the value at *parent*."""
+    return (*parent, ("index", token) if isinstance(token, int) else ("member", token))
+
+
+def _located(pointer: _Pointer, value: Any) -> Locator:
     """The locator of a row read from *value* at *pointer*: with its ``id``, if any.
 
     An object stating an ``id`` member (a string or an integer) names its
-    key in the locator (:func:`~timetoalign.loader.base.locate`).
+    key in the locator, a step ``key`` (:func:`~timetoalign.loader.base.locate`).
     """
     key = value.get("id") if isinstance(value, dict) else None
     if isinstance(key, bool) or not isinstance(key, (str, int)):
         key = None
-    return locate(pointer, key)
+    return locate(*pointer, key=key)
 
 
 def _collect_nested_rows(
     data: Any,
     key_path: list[str],
     parent_context: dict[str, Any] | None = None,
-    pointer: str = "",
-) -> list[tuple[str, dict[str, Any]]]:
+    pointer: _Pointer = (),
+) -> list[tuple[Locator, dict[str, Any]]]:
     """Walk a nested JSON structure and collect rows for a given key path.
 
     For a key path like ``["audio", "cueData", "hotCuePoints"]``, this
@@ -177,7 +183,7 @@ def _collect_nested_rows(
         data: The root JSON object (dict or list).
         key_path: Sequence of keys to walk.
         parent_context: Inherited scalar fields from parent objects.
-        pointer: The JSON Pointer of *data* in the document.
+        pointer: The place of *data* in the document (its JSON Pointer).
 
     Returns:
         Per leaf-level element, its locator (its JSON Pointer and its ``id``,
@@ -203,7 +209,7 @@ def _collect_nested_rows(
             row.update(_flatten_dict(data))
             return [(_located(pointer, data), row)]
         else:
-            return [(pointer, dict(parent_context, value=data))]
+            return [(locate(*pointer), dict(parent_context, value=data))]
 
     head, *tail = key_path
     if isinstance(data, dict):
@@ -353,10 +359,13 @@ class JsonLoader(NormalisedTablesLoader):
     Scalar top-level keys (like ``"width": 604``) are stored as table-
     level metadata on every resulting ``pa.Table``.
 
-    A row's ``locator`` is the JSON Pointer of the object it was read from
-    (``/audio/0``; ``/audio/1/cueData/hotCuePoints/0`` for a nested key),
-    followed by ``key:<id>`` where the object states an ``id`` member of its
-    own (``/audio/0 key:a1``); a row read from a file names that file's
+    A row's ``locator`` is the JSON Pointer of the object it was read from,
+    one step per token, ``member`` and a member's name or ``index`` and an
+    array's index (``/audio/0`` is ``member=audio, index=0``;
+    ``/audio/1/cueData/hotCuePoints/0`` for a nested key ``member=audio,
+    index=1, member=cueData, member=hotCuePoints, index=0``), followed by a
+    step ``key`` where the object states an ``id`` member of its own
+    (``member=audio, index=0, key=a1``); a row read from a file names that file's
     parse (:attr:`parses`), one read from a dict none.
 
     Follows the standard two-phase pattern:
@@ -650,7 +659,7 @@ class JsonLoader(NormalisedTablesLoader):
         if key in array_keys:
             arr = array_keys[key]
             if arr and isinstance(arr[0], dict):
-                at = _pointer("", key)
+                at = _pointer((), key)
                 return self._stamped(
                     _normalise_array(arr, sep=self._sep),
                     [_located(_pointer(at, i), item) for i, item in enumerate(arr)],
@@ -658,14 +667,14 @@ class JsonLoader(NormalisedTablesLoader):
             return None
 
         # Case 2: dotted path (e.g., "cueData.hotCuePoints")
-        found: list[tuple[str, dict[str, Any]]] = []
+        found: list[tuple[Locator, dict[str, Any]]] = []
         if self._sep in key:
             parts = key.split(self._sep)
             head = parts[0]
             tail = parts[1:]
             if head in array_keys:
                 found = _collect_nested_rows(
-                    array_keys[head], tail, pointer=_pointer("", head)
+                    array_keys[head], tail, pointer=_pointer((), head)
                 )
             if not found:
                 return None
@@ -687,8 +696,8 @@ class JsonLoader(NormalisedTablesLoader):
         data: Any,
         target_key: str,
         parent_context: dict[str, Any] | None = None,
-        pointer: str = "",
-    ) -> list[tuple[str, dict[str, Any]]]:
+        pointer: _Pointer = (),
+    ) -> list[tuple[Locator, dict[str, Any]]]:
         """Recursively search for a key in a nested JSON structure.
 
         Collects all values found under *target_key* across all nesting
@@ -698,7 +707,7 @@ class JsonLoader(NormalisedTablesLoader):
             data: Current JSON node.
             target_key: The key name to find.
             parent_context: Inherited scalar fields from parent objects.
-            pointer: The JSON Pointer of *data* in the document.
+            pointer: The place of *data* in the document (its JSON Pointer).
 
         Returns:
             Per value found, its locator (:func:`_located`) and its flat row
@@ -706,7 +715,7 @@ class JsonLoader(NormalisedTablesLoader):
         """
         if parent_context is None:
             parent_context = {}
-        results: list[tuple[str, dict[str, Any]]] = []
+        results: list[tuple[Locator, dict[str, Any]]] = []
 
         if isinstance(data, dict):
             # Gather scalar context from this dict
@@ -727,13 +736,15 @@ class JsonLoader(NormalisedTablesLoader):
                             row.update(_flatten_dict(item, sep=self._sep))
                             results.append((_located(_pointer(at, i), item), row))
                         else:
-                            results.append((_pointer(at, i), dict(ctx, value=item)))
+                            results.append(
+                                (locate(*_pointer(at, i)), dict(ctx, value=item))
+                            )
                 elif isinstance(value, dict):
                     row = dict(ctx)
                     row.update(_flatten_dict(value, sep=self._sep))
                     results.append((_located(at, value), row))
                 else:
-                    results.append((at, dict(ctx, value=value)))
+                    results.append((locate(*at), dict(ctx, value=value)))
             else:
                 # Recurse into sub-dicts and sub-lists
                 for k, v in data.items():

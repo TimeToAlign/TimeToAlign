@@ -458,7 +458,6 @@ class TestWriting:
                 "duration": duration,
                 "parse_id": parse_id,
                 "locator": None,
-                "vanished_in": None,
                 "projection_of": of.get(event_id),
             }
             for parse_id in sorted(rows)
@@ -2095,6 +2094,9 @@ class TestLoadedNotesWriteNoTable:
 #: TimeToShare's package fixture of two manifests sharing their table folders.
 _SHARED = package_fixture_path("shared")
 
+#: The same package, its registry a folder of two parts.
+_IN_PARTS = package_fixture_path("acceptances", "registry_in_parts")
+
 
 def _resource_of(path: Path, resource_id: str, timelines: tuple[str, ...]) -> Resource:
     """The entry the writer makes for the registry at *path*."""
@@ -2234,15 +2236,23 @@ class TestFolderResources:
             )
         ]
 
-    def test_the_expected_reads_are_the_fixture_s(self) -> None:
+    @pytest.mark.parametrize("package", [_SHARED, _IN_PARTS], ids=["file", "parts"])
+    def test_the_expected_reads_are_the_fixture_s(self, package: Path) -> None:
         expected = timetoshare.loads(
-            (_SHARED / "expected.yaml").read_text(encoding="utf-8")
+            (package / "expected.yaml").read_text(encoding="utf-8")
         )
         assert expected["read"] == self.EXPECTED
 
-    def test_each_manifest_reads_its_own_rows_of_the_shared_folders(self) -> None:
-        bach = AlignmentBundle.from_file(_SHARED / "bach.tts.yaml")
-        handel = AlignmentBundle.from_file(_SHARED / "handel.tts.yaml")
+    @pytest.mark.parametrize(
+        ("package", "registry"),
+        [(_SHARED, "registry.parquet"), (_IN_PARTS, "registry/")],
+        ids=["file", "parts"],
+    )
+    def test_each_manifest_reads_its_own_rows_of_the_shared_folders(
+        self, package: Path, registry: str
+    ) -> None:
+        bach = AlignmentBundle.from_file(package / "bach.tts.yaml")
+        handel = AlignmentBundle.from_file(package / "handel.tts.yaml")
 
         assert bach.match_claim_table.table.column("id").to_pylist() == [
             "claim_1",
@@ -2304,7 +2314,7 @@ class TestFolderResources:
                     "resource_2",
                     "Registry",
                     timelines[1],
-                    "registry.parquet",
+                    registry,
                     PARQUET_MEDIA_TYPE,
                 ),
             ]
@@ -2364,25 +2374,31 @@ class TestFolderResources:
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
         assert list(target.iterdir()) == []
 
-    def test_a_registry_naming_a_folder_is_not_read(self, tmp_path: Path) -> None:
-        copy = shutil.copytree(
-            package_fixture_path("rejections", "registry_folder"), tmp_path / "old"
-        )
-        manifest = copy / "bach.tts.yaml"
+    def test_a_registry_in_parts_is_read_never_written(self, tmp_path: Path) -> None:
+        copy = shutil.copytree(_IN_PARTS, tmp_path / "old")
 
         def message(url: str) -> str:
             return (
-                f"The registry '{url}' names a folder: a registry is one Parquet "
-                "file, which holds every row."
+                f"The registry '{url}' names a folder of parts: a bundle reads such "
+                "a registry, and writes a registry as one Parquet file only."
             )
 
-        with pytest.raises(ValueError) as refused:
-            AlignmentBundle.from_file(manifest)
-        assert str(refused.value) == message("registry/")
         package = Package.from_file(copy / "package.yaml")
-        with pytest.raises(ValueError) as refused:
-            package.bundle("bach.tts.yaml")
-        assert str(refused.value) == message("registry/")
+        read = package.bundle("bach.tts.yaml")
+        alone = AlignmentBundle.from_file(copy / "bach.tts.yaml")
+        for bundle in (read, alone):
+            assert self._notes(bundle, "clt_1") == [
+                ("note_1", 0, 60),
+                ("note_2", 1, 62),
+                ("note_4", 2, 64),
+                ("note_3", 3, 65),
+            ]
+            assert [row[0] for row in self._projections(bundle, "dpt_1")] == [
+                "projection_1",
+                "projection_2",
+                "projection_9",
+                "projection_7",
+            ]
         before = {
             path.relative_to(copy).as_posix(): path.read_bytes()
             for path in sorted(copy.rglob("*"))

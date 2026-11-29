@@ -74,9 +74,9 @@ class MeasureMapLoader(ScoreLoader):
       where the file states it
 
     Every measure names the file's parse and, as its ``locator``, its
-    place in the expanded map, ``measure:<count>``, followed by
-    ``key:<ID>`` where the file states the measure's ``ID``
-    (``measure:3 key:m3``); a measure a compressed file leaves out states
+    place in the expanded map, the step ``measure`` (its ``count``),
+    followed by a step ``key`` where the file states the measure's ``ID``
+    (``measure=3, key=m3``); a measure a compressed file leaves out states
     none.
 
     Known limitation: a ``.mm.json`` file states no offset for the parts of
@@ -199,8 +199,8 @@ class MeasureMapLoader(ScoreLoader):
             source,
             [
                 locate(
-                    f"measure:{bar['count']}",
-                    bar["ID"] if bar["ID"] in stated else None,
+                    ("measure", bar["count"]),
+                    key=bar["ID"] if bar["ID"] in stated else None,
                 )
                 for bar in expanded
             ],

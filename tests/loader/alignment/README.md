@@ -77,6 +77,16 @@ deltas themselves are *not* stored, being recoverable by differencing.  Source
 event ids are asserted verbatim (`Clef_part_1_1`, `event_cow`, …) — they are
 what `event_ref` resolves against.
 
+**Locators.** Every spine event names, as its registry row's `locator`, its
+element's place in the document, one step per element from the root, its
+local name and its position among same-named siblings from 1, then its `id`
+as the step `id`, written out by hand from the animals file (whose spine
+holds a comment before the eight `<event>`s, which no position counts):
+`ieee1599=1, logic=1, spine=1, event=1, id=event_cow` … `ieee1599=1,
+logic=1, spine=1, event=8, id=event_duck`, in document order. A loader
+writing the old text path, counting the comment, or dropping the `id`
+fails here.
+
 ### Layers and timeline identity
 
 | layer | timeline | unit |
@@ -540,13 +550,14 @@ stated all the same.
     MatchClaim table. The performance holds 16 Projections.
 * **Every Projection names where the file states it** (second fixture, a
   seconds timeline). The performance's registry rows, in row order, hold
-  the locators `row:<i> key:<xml_id>`, the row counted from 0 in the
-  file's list and the id the row lists there (`locate`'s form): `row:1
-  key:ch1a`, `row:1 key:ch1b`, `row:1 key:ch1c`, `row:1 key:b1`, `row:2
-  key:n2`, `row:2 key:b2`, `row:3 key:n3`, `row:3 key:b3`, `row:4 key:b4`,
-  `row:5 key:n5`, `row:6 key:n6`, `row:7 key:n7`, `row:7 key:b5`, `row:8
-  key:n7`, `row:9 key:trompa-align_inserted_Cs4`, `row:10
-  key:trompa-align_inserted_Cs4`: 16 distinct locators, so the repeated
+  the locators `row=<i>, key=<xml_id>` (the steps `row` and `key`; a
+  locator is written here as its steps `name=value` joined by `, `), the
+  row counted from 0 in the file's list and the id the row lists there
+  (`locate`'s form): `row=1, key=ch1a`, `row=1, key=ch1b`, `row=1,
+  key=ch1c`, `row=1, key=b1`, `row=2, key=n2`, `row=2, key=b2`, `row=3,
+  key=n3`, `row=3, key=b3`, `row=4, key=b4`, `row=5, key=n5`, `row=6,
+  key=n6`, `row=7, key=n7`, `row=7, key=b5`, `row=8, key=n7`, `row=9,
+  key=trompa-align_inserted_Cs4`, `row=10, key=trompa-align_inserted_Cs4`: 16 distinct locators, so the repeated
   `n7` and the two inserted notes sharing one id are told apart by their
   row, and row 0 (the unperformed `n4`) adds none. Every row names one
   parse, the loader's one (`loader.parses`, parser `MapsLoader`,
@@ -556,7 +567,7 @@ stated all the same.
 * **A single inserted note keeps its id.** Adding one inserted row (2.75 s)
   to the first fixture on the samples timeline gives a last claim naming the
   Projection `trompa-align_inserted_Cs4` itself (no name), at sample 121275,
-  `projection_of` null, its locator `row:7 key:trompa-align_inserted_Cs4`:
+  `projection_of` null, its locator `row=7, key=trompa-align_inserted_Cs4`:
   an id the file gives once identifies one note.
 * **The kinds are logged.** One INFO record names the file and the counts,
   14 score notes at a time of the recording, 1 not performed, 2 performed
@@ -716,7 +727,7 @@ equal length) changes one file in a copy of the extracted archive.
   hold the IDs that loader mints for the file read alone (equal lists),
   their registry rows name its parse (parser `ScoreMidiLoader`, the
   file's `jar:` URI and SHA-256 digest) and, as locators, the note-on
-  messages (`track:1 message:1`, `track:1 message:3`, … for MTD0807's
+  messages (`track=1, message=1`, `track=1, message=3`, … for MTD0807's
   EDM-corr file, whose second track holds the notes); the loader's
   `parses` are these four files' parses. Its maps are the ones
   the MIDI loader attaches and no others: quarters reach the timeline

@@ -51,7 +51,7 @@ from typing import Any, ClassVar
 
 from timetoalign.core import Quadrilateral, TimeUnit
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import Loader
+from timetoalign.loader.base import Loader, Locator, locate
 from timetoalign.loader.graphical._located import located
 from timetoalign.loader.graphical._pages import (
     Ids,
@@ -75,6 +75,19 @@ MEASURE_CORNER_ORDER = ("top_left", "top_right", "bottom_left", "bottom_right")
 SYSTEM_CORNER_ORDER = ("top_left", "bottom_left", "top_right", "bottom_right")
 
 
+def _measure_locator(page: int, system: int, measure: int) -> Locator:
+    """The locator of a measure at ``/pages/<page>/systems/<system>/measures/<measure>``:
+    each token of its JSON Pointer a step, a member's name or an array's index."""
+    return locate(
+        ("member", "pages"),
+        ("index", page),
+        ("member", "systems"),
+        ("index", system),
+        ("member", "measures"),
+        ("index", measure),
+    )
+
+
 @dataclass(frozen=True)
 class _DmosSystem:
     """One system as DMOS states it.
@@ -84,15 +97,16 @@ class _DmosSystem:
         name: DMOS's system id, as a string (ids repeat on some pages).
         area: The system's region.
         measures: The regions of its measures, in document order.
-        locators: Per measure, its place in the file: the JSON Pointer
-            ``/pages/<i>/systems/<k>/measures/<j>`` (each index from 0).
+        locators: Per measure, its place in the file: the members and
+            indices of its JSON Pointer ``/pages/<i>/systems/<k>/measures/<j>``
+            (each index from 0) as steps (:func:`_measure_locator`).
     """
 
     position: int
     name: str
     area: Quadrilateral
     measures: tuple[Quadrilateral, ...]
-    locators: tuple[str, ...]
+    locators: tuple[Locator, ...]
 
     @property
     def has_x_extent(self) -> bool:
@@ -245,8 +259,7 @@ def _read_document(source: Source) -> _DmosDocument:
                     area=area,
                     measures=tuple(measures),
                     locators=tuple(
-                        f"/pages/{i}/systems/{k - 1}/measures/{j}"
-                        for j in range(len(measures))
+                        _measure_locator(i, k - 1, j) for j in range(len(measures))
                     ),
                 )
             )
@@ -283,7 +296,9 @@ class DmosLoader(Loader[_DmosDocument]):
     and ``duration`` the measure's x extent, so the accolade's
     ``meta["box"]`` and the Box's shape, both in image space, agree with the
     interval. A Box's ``locator`` is its measure's JSON Pointer in the file,
-    ``/pages/<i>/systems/<k>/measures/<j>`` (each index from 0).
+    ``/pages/<i>/systems/<k>/measures/<j>`` (each index from 0), one step
+    per token: ``member=pages, index=<i>, member=systems, index=<k>,
+    member=measures, index=<j>``.
 
     Known limits: measures have no id and no number in DMOS, so their Boxes
     are minted ``box_…`` unless ``box_ids`` names them; DMOS

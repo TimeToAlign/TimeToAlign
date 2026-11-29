@@ -48,8 +48,8 @@ from typing import Any, ClassVar
 
 from timetoalign.core import Shape, TimeUnit
 from timetoalign.loader._sources import Source, describe_source, readable
-from timetoalign.loader._xml import XML_ID, element_paths
-from timetoalign.loader.base import Loader, locate
+from timetoalign.loader._xml import XML_ID, element_locator, element_steps
+from timetoalign.loader.base import Loader, Locator
 from timetoalign.loader.graphical._located import located
 from timetoalign.loader.graphical._pages import (
     Ids,
@@ -84,14 +84,14 @@ Paths = TimeAxisPath | Mapping[str | int, TimeAxisPath] | None
 class _MeiZone:
     """One zone with coordinates: its ``xml:id`` and ``@type`` (if any), its shape.
 
-    ``locator`` is its place in the file: its path, then its ``xml:id``
-    (:func:`~timetoalign.loader.base.locate`).
+    ``locator`` is its place in the file: its elements' steps, then its
+    ``xml:id`` (:func:`~timetoalign.loader._xml.element_locator`).
     """
 
     id: str | None
     type: str | None
     shape: Shape
-    locator: str
+    locator: Locator
 
 
 @dataclass(frozen=True)
@@ -161,15 +161,17 @@ def _pixel_size(text: str | None) -> Fraction | None:
 
 
 def _surface(
-    surface: ET.Element, missing: list[str], paths: Mapping[int, str]
+    surface: ET.Element,
+    missing: list[str],
+    places: Mapping[Any, tuple[tuple[str, int], ...]],
 ) -> _MeiSurface:
     """Read one surface, its graphic and its zones.
 
     Args:
         surface: The ``surface`` element.
         missing: Receives the ids of zones stating no coordinates.
-        paths: The path of every element of the file, by ``id(element)``
-            (:func:`~timetoalign.loader._xml.element_paths`).
+        places: The place of every element of the file, by element
+            (:func:`~timetoalign.loader._xml.element_steps`).
 
     Raises:
         ValueError: If a zone is refused, naming the zone.
@@ -206,7 +208,7 @@ def _surface(
                 id=zone_id,
                 type=zone.get("type"),
                 shape=shape,
-                locator=locate(paths[id(zone)], zone_id),
+                locator=element_locator(places[zone], zone),
             )
         )
     return _MeiSurface(
@@ -231,9 +233,9 @@ def _read_facsimile(source: Source) -> _MeiFacsimile:
             f"namespace {MEI_NAMESPACE}."
         )
     missing: list[str] = []
-    paths = element_paths(root)
+    places = element_steps(root)
     surfaces = tuple(
-        _surface(surface, missing, paths)
+        _surface(surface, missing, places)
         for facsimile in root.iter(f"{_MEI}facsimile")
         for surface in facsimile.findall(f"{_MEI}surface")
     )
@@ -280,10 +282,11 @@ class MeiFacsimileLoader(Loader[_MeiFacsimile]):
     loader's minter and cannot be pointed to; an element without ``xml:id``
     is left out of :attr:`facs`, and a zone stating no coordinates out of the
     timelines (:attr:`zones_without_coordinates` lists those with an id).
-    A Box's ``locator`` is its zone's path in the file
-    (``/mei/music/facsimile/surface/zone[2]``, local names, a position among
-    same-named siblings where there are several), followed by
-    ``key:<xml:id>`` where the zone states its ``xml:id``. A
+    A Box's ``locator`` is its zone's place in the file, one step per
+    element from the root, its local name and its position among
+    same-named siblings from 1 (``/mei/music/facsimile/surface/zone[2]`` is
+    ``mei=1, music=1, facsimile=1, surface=1, zone=2``), followed by a step
+    ``xml:id`` where the zone states its ``xml:id``. A
     zone whose ``@points`` are not four points bounding a convex area (five
     points, a concave or crossed outline) cannot be a
     :class:`~timetoalign.core.Quadrilateral` and refuses the file, the

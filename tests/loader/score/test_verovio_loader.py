@@ -17,6 +17,7 @@ from .conftest import FLOW_CONTROL_DIR, PARANGONAR_DIR, SCORE_DIR, VIENNA_DIR
 
 verovio = pytest.importorskip("verovio")
 
+from tests.helpers import steps  # noqa: E402
 from tests.loader.minting import minted  # noqa: E402
 from timetoalign.core import IrregularMeasure, MeasureConstituent  # noqa: E402
 from timetoalign.core.events import Note, ScoreNote  # noqa: E402
@@ -986,9 +987,9 @@ class TestMeasureSpaceRepeated:
         assert _starts(timeline) == {"m1n": Fraction(0), "m3n": Fraction(4)}
         assert _without_parse(loader) == _without_parse(repeat)
         assert loader.store.measures.table.column("locator").to_pylist() == [
-            "m1 key:1",
-            "m2 key:2",
-            "m3 key:3",
+            [{"name": "xml:id", "value": "m1"}, {"name": "key", "value": "1"}],
+            steps("xml:id=m2, key=2"),
+            steps("xml:id=m3, key=3"),
         ]
 
 
@@ -1215,9 +1216,9 @@ class TestRepeats:
             row["id"]: row["locator"] for row in timeline.registry.table.to_pylist()
         }
         assert {key: located[key] for key in ("m1n", "m1n-rend2", "m3n")} == {
-            "m1n": "m1n key:m1n",
-            "m1n-rend2": "m1n-rend2 key:m1n",
-            "m3n": "m3n key:m3n",
+            "m1n": steps("xml:id=m1n, key=m1n"),
+            "m1n-rend2": steps("xml:id=m1n-rend2, key=m1n"),
+            "m3n": steps("xml:id=m3n, key=m3n"),
         }
         assert _flow(loader) == [1, 2, 1, 2, 3, 4, 3, 5]
         notated = VerovioLoader.from_file(
@@ -1226,7 +1227,7 @@ class TestRepeats:
         assert notated.store.metadata["omitted_measures"] == []
         assert _without_parse(notated) == _without_parse(loader)
         assert notated.store.measures.table.column("locator").to_pylist() == [
-            f"m{n} key:{n}" for n in range(1, 6)
+            steps(f"xml:id=m{n}, key={n}") for n in range(1, 6)
         ]
 
     def test_expand_always_refused(self, mei: dict[str, Path]) -> None:

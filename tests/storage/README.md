@@ -642,9 +642,10 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
 - **Root storage** (`TestRootPositions`). The root's registry view holds
   its 5 events in the columns of `REGISTRY_SCHEMA` (`id`, `kind`,
   `location`, `timeline_id`, `unit`, `number_type`, `start`, `duration`,
-  `parse_id`, `locator`, `vanished_in`, `projection_of`, TimeToShare's
-  Registry columns in their order: no `name`, which is an event's
-  content), the timelines in
+  `parse_id`, `locator`, `projection_of`, TimeToShare's Registry columns
+  in their order and types: no `name`, which is an event's content, no
+  `vanished_in`, which the format no longer has, `locator` a
+  `list<struct<name: string, value: string>>`), the timelines in
   joining order, each timeline's rows in the order they came: IDs `r1`,
   `a1`, `a2`, `g1`, `b1`; kinds `Beat`, `Beat`, `Beat`, `Note`, `Beat`;
   timelines `clt_root`, `clt_a`, `clt_a`, `clt_g`, `clt_b`; every `unit`
@@ -657,8 +658,8 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `2`, `4`, `3` lasting `4`, `4`, `2`. Every event row names one parse,
   the family's tool parse (parser `timetoalign`, the library's version,
   no source); a `Segment` row names none (`parse_id` null);
-  `location`, `locator`, `vanished_in` and `projection_of` (a
-  Projection's alone) are null. An event stating no event
+  `location`, `locator` and `projection_of` (a Projection's alone) are
+  null. An event stating no event
   type (`{"id": "z1", "start": 1}` added to a root) is of kind `Event`, the
   `Event` base's (the column is never null), its own `event_type` left as
   held (null).
@@ -684,14 +685,16 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   broken: a `name` column in the registry, a name lost on reading, or a
   name read from anywhere but the content.
 - **Rows read from a package keep their order.** Registry rows `n1` (a Note,
-  locator `L1`), `b1` (a Beat, `L2`), `n2` (a Note, `L3`) at `1`, `2`, `3`,
-  with the contents `{n1: 60, n2: 64}` (pitch) and `{b1: 1}` (strength),
-  taken by `add_rows` (not registered): the timeline's events read `n1`,
-  `b1`, `n2`, as its registry rows do, though the kinds' contents are read
-  kind by kind. A second run of the same source (another parse) giving
-  `L1` with pitch 61 and `L3` with pitch 65 updates it: events and registry
-  both `n1`, `b1`, `n2`, pitches `61`, `None`, `65`, `b1` (not found)
-  vanished in the second run and kept.
+  locator `row=1`), `b1` (a Beat, `row=2`), `n2` (a Note, `row=3`) at `1`,
+  `2`, `3`, with the contents `{n1: 60, n2: 64}` (pitch) and `{b1: 1}`
+  (strength), taken by `add_rows` (not registered): the timeline's events
+  read `n1`, `b1`, `n2`, as its registry rows do, though the kinds' contents
+  are read kind by kind. A second run of the same source (another parse)
+  giving `row=1` with pitch 61 and `row=3` with pitch 65 updates it: `b1`
+  (not found again) is removed from the registry and from the events,
+  which both read `n1`, `n2`, pitches `61`, `65`. (A locator `row=1` is the
+  list of one step `{name: row, value: "1"}`; this README writes a locator
+  as its steps `name=value`, joined by `, `.)
 - **The float case as the plan states it.** On a `float` seconds root with
   a child at offset `0.2` holding an event at `0.1`, built in code, the
   registry holds `0.1 + 0.2` in binary64 (`0.30000000000000004`) and the
@@ -730,7 +733,10 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `counts()` gives one row per kind, sorted: `Beat` 4, `Note` 1 (the total
   `len(registry)`, 5); `counts("timeline_id")` `clt_a` 2, `clt_b` 1,
   `clt_g` 1, `clt_root` 1; an unknown or position column is refused
-  (`KeyError`, naming the columns). `EventRegistry.concat` keeps each row
+  (`KeyError`, naming the columns: `id`, `kind`, `location`,
+  `timeline_id`, `unit`, `number_type`, `parse_id`; neither the numbers
+  nor `locator`, a list of steps, nor `projection_of`, a struct, are
+  counted by). `EventRegistry.concat` keeps each row
   once, in its family's order: `concat(clt_a.registry,
   root.registry.filter(kinds="Note"))` reads `a1`, `a2`, `g1`. A bundle's
   registry concatenates its families': with the root and the `seconds`
@@ -797,18 +803,28 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
 - **Update by locator** (`TestUpdate`). A timeline holds three events of
   one source file (a `Parse.of_source` of a file of the bytes `abc`,
   SHA-256 `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`)
-  with the locators `m0`, `m1`, `m2` (`n1` at 0, `n2` at 1, `n3` at 2,
-  pitch 60, 62, 64), the column `locator` moved into the registry rows (the
-  events hold none). A second run over the file (another `Parse` of
-  the same source) gives `m0` with pitch 61, `m2` at `5/2` and a new `m3`
-  at 3, under IDs of its own (`x0`, `x2`, `x3`): the rows read `n1`, `n2`,
-  `n3`, `x3`: `n1` and `n3` keep their IDs and take the new content (pitch
-  61, start `5/2`) and the new parse; `n2`, no longer found, is kept,
-  its `vanished_in` the new parse, its parse the old; `x3` is
-  added, naming the new parse. A row of another source keeps its place
-  and is never flagged. `filter(vanished=True)` reads `n2`. Data without a
-  `locator` column is refused (`an update matches rows by their locator:
-  the rows give none (a column 'locator')`).
+  with the locators `measure=0`, `measure=1`, `measure=2` (`n1` at 0, `n2`
+  at 1, `n3` at 2, pitch 60, 62, 64), the column `locator` moved into the
+  registry rows as lists of steps (the events hold none). A second run over
+  the file (another `Parse` of the same source) gives `measure=0` with
+  pitch 61, `measure=2` at `5/2` and a new `measure=3` at 3, under IDs of
+  its own (`x0`, `x2`, `x3`): the rows read `n1`, `n3`, `x3`: `n1` and `n3`
+  keep their IDs and take the new content (pitch 61, start `5/2`) and the
+  new parse; `n2`, no longer found, is removed from the registry and from
+  the events, the format keeping no record of a row not found again; `x3`
+  is added, naming the new parse. A row of another source keeps its place
+  and is never removed. Data without a `locator` column is refused (`an
+  update matches rows by their locator: the rows give none (a column
+  'locator')`).
+- **Locators match step for step** (`TestUpdate`). Two locators are one
+  where their steps are, name and value, in order, and nowhere else: over
+  the three rows above, a second run giving `bar=0` (another name, the
+  same value), `measure=1, beat=0` (one step more) and `measure=2` matches
+  `n3` alone: `n1` and `n2` are removed, `x0` and `x1` added, the rows
+  reading `n3`, `x0`, `x1`; the order of steps counts too (`row=1,
+  key=a` and `key=a, row=1` are two locators of one parse, both
+  admitted). A row the first run gave no locator (`n0`, made in code
+  with the same parse) is left as it is by every update.
 - **Update through a view** (`TestUpdate`). `update(data, parse,
   timeline_id=None)` is taken by any view and returns the timeline it
   updates. A root `clt_root` with the child `clt_u` (at offset 2) whose
@@ -827,13 +843,15 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   the registry, by locator or by ID (None); nothing is updated`), nothing
   changed, and `update_target` answers None.
 - **A locator names one event of its source** (`TestUpdate`). A second run
-  giving `m0` to two new rows (`x1`, `x2`) is refused (`locator 'm0' is
-  given to 2 events of parse 'parse_second'; a locator names one
-  event of its source`), the timeline's three events as they were; adding
-  a row `y1` with the locator `m0` of the first parse, which `n1`
-  holds, is refused likewise (`... given to 2 events of parse
-  'parse_first' ...`), and so are registry rows (`add_rows`) repeating
-  a held pair; rows of another parse may take `m0`.
+  giving `measure=0` to two new rows (`x1`, `x2`) is refused (`the locator
+  'measure=0' is given to 2 events of parse 'parse_second'; a locator
+  names one event of its source`), the timeline's three events as they
+  were; adding a row `y1` with the locator `measure=0` of the first parse,
+  which `n1` holds, is refused likewise (`... given to 2 events of parse
+  'parse_first' ...`), and so are registry rows (`add_rows`) repeating a
+  held pair; rows of another parse may take `measure=0`. A locator given
+  as text (the string `measure:0`) is refused (`a locator is a list of
+  steps, each a {name, value} struct of strings (...), not string`).
 - **Parses** (`TestParses`). `Parse.of_source` reads the
   file's SHA-256, its `to_row()` / `from_row()` round trip gives an equal
   parse, its `parameters` canonical JSON text (`{"a":1,"b":[2]}` for
@@ -854,7 +872,7 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `source`, is refused (it has no URI) and with one is read.
 - **A table carries its parses to the timeline made of it.** An
   `EventData` of two Notes naming `parse_id` `e1`'s ID with the
-  locators `m0`, `m1`, carrying `e1` (`with_parses(e1)`), made a
+  locators `measure=0`, `measure=1`, carrying `e1` (`with_parses(e1)`), made a
   timeline by `create_timeline()`: the timeline's registry lists `e1` only,
   its rows name `e1` and hold the locators, its events hold neither column;
   `concat` of two tables carrying `e1` and `e2` carries `e1`, `e2`, each
@@ -895,7 +913,7 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   and checks no Box.
 - **Parses given with the rows a timeline adds** (`TestAddEvents`).
   `Timeline.add_events(rows, parses=[e1])` with two Notes naming
-  `e1`'s ID and the locators `m0`, `m1`: the timeline's registry lists
+  `e1`'s ID and the locators `measure=0`, `measure=1`: the timeline's registry lists
   `e1`, its rows name it and hold the locators, its events hold neither
   column; a further parse `e2` given but named by no row is not held.
   Rows refused (the second call repeating `n1`) hold no parse given

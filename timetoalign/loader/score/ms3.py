@@ -114,9 +114,9 @@ class Ms3Loader(ScoreLoader):
     - tied, gracenote, chord_id: Note attributes
 
     Every event names the parse of its facet file and, as its
-    ``locator``, its data row there: ``row:<i>``, counted from 0 below the
-    header line; a measure's is followed by its own key in the facet, its
-    ``mc`` (``row:0 key:1``).
+    ``locator``, its data row there: the step ``row``, counted from 0
+    below the header line; a measure's is followed by its own key in the
+    facet, its ``mc``, as the step ``key`` (``row=0, key=1``).
     """
 
     # Known DCML/ms3 facet names (used for discovery).

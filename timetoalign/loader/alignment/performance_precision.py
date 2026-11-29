@@ -146,11 +146,11 @@ class PerformancePrecisionLoader(AlignmentLoader):
         seed: The seed of the loader's ID minter (see ``Loader.load``).
 
     Every score note names the ``.solo`` file's parse and its data
-    row there with its ``note_id`` (``row:<i> key:<note_id>``,
-    :class:`SoloLoader`'s rule); every performed note the parse of its
+    row there with its ``note_id``, the steps ``row`` and ``key``
+    (:class:`SoloLoader`'s rule); every performed note the parse of its
     performer's note-level alignment CSV and its data row there, counted
     from 0 below the header line, with the row's LABEL
-    (``row:<i> key:<LABEL>``).
+    (``row=<i>, key=<LABEL>``).
     """
 
     _enum_parameters = {"score_unit": TimeUnit, "media_unit": TimeUnit}
@@ -496,7 +496,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
                 "start": float(time_str),
                 # A performed note: its onset, its pitch unstated.
                 "event_type": "MidiNote",
-                **self._stamp(note_file, f"row:{i}", label),
+                **self._stamp(note_file, [("row", i)], label),
             }
             for i, (_m, _off, time_str, label) in enumerate(granularity_rows["note"])
             if time_str != _DANGLING

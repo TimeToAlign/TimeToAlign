@@ -27,6 +27,7 @@ from timetoalign.loader._sources import (
 )
 from timetoalign.loader._xml import XML_ID
 from timetoalign.loader.base import LOCATOR, PARSE_ID, locate
+from timetoalign.storage.registry import LOCATOR_TYPE
 
 from .base import ScoreLoader
 from .events import ScoreEventType
@@ -87,12 +88,12 @@ _NOTE_EXTRA_TYPES: dict[str, pa.DataType] = {
     "dots": pa.int64(),
     "grace": pa.string(),
     "tie": pa.string(),
-    LOCATOR: pa.string(),
+    LOCATOR: LOCATOR_TYPE,
     PARSE_ID: pa.string(),
 }
 _TEMPO_EXTRA_TYPES: dict[str, pa.DataType] = {
     "notated_id": pa.string(),
-    LOCATOR: pa.string(),
+    LOCATOR: LOCATOR_TYPE,
     PARSE_ID: pa.string(),
 }
 _POSITION_COLUMNS = ("start", "end")
@@ -517,12 +518,13 @@ class VerovioLoader(ScoreLoader):
     timeline that a loader of the same file with ``expandNever`` creates.
 
     **Locators.** Every event names its file's parse and, as its
-    ``locator``, its ``id``: the rendered element's ``xml:id`` in Verovio's
-    MEI (the file's own where it states one, Verovio's for an element it
-    states none of or for a pass of a repeat), followed by the key of the
-    printed element it renders: a note's or tempo indication's
-    ``notated_id`` (``n1-rend2 key:n1``; a printed element's equals its
-    ``id``), a measure's ``@n`` where it states one (``m1 key:1``).
+    ``locator``, its ``id`` as the step ``xml:id``: the rendered element's
+    ``xml:id`` in Verovio's MEI (the file's own where it states one,
+    Verovio's for an element it states none of or for a pass of a repeat),
+    followed by the key of the printed element it renders as the step
+    ``key``: a note's or tempo indication's ``notated_id``
+    (``xml:id=n1-rend2, key=n1``; a printed element's equals its ``id``), a
+    measure's ``@n`` where it states one (``xml:id=m1, key=1``).
 
     **Ids.** Every event keeps its element's ``xml:id`` verbatim. Verovio
     generates ids only where the source has none, from a random seed unless
@@ -746,7 +748,7 @@ class VerovioLoader(ScoreLoader):
             self._stamp_rows(
                 rows,
                 source,
-                [locate(row["id"], row["notated_id"]) for row in rows],
+                [locate(("xml:id", row["id"]), key=row["notated_id"]) for row in rows],
             )
         movement = {
             row["id"]: _named_holder(
@@ -792,7 +794,7 @@ class VerovioLoader(ScoreLoader):
         self._stamp_rows(
             measure_rows,
             source,
-            [locate(row["id"], row["mn"]) for row in measure_rows],
+            [locate(("xml:id", row["id"]), key=row["mn"]) for row in measure_rows],
         )
         measures = MeasureData.from_dicts(
             measure_rows,

@@ -3201,21 +3201,23 @@ and the number of rows the timeline holds afterwards, never a count of calls:
 - **A source's locator and parse go into the registry row.** A
   `Parse` `parse_maps` (source `a.json`, parser `P` 1). On the
   samples timeline, `add_projections` of a row standing for `clt_6:n1` at
-  sample 22050 with `locator` `row:0 key:n1` and `parse_id`
+  sample 22050 with `locator` `row=0, key=n1` (the steps `{name: row,
+  value: "0"}` and `{name: key, value: n1}`; a locator is written here as
+  its steps `name=value` joined by `, `) and `parse_id`
   `parse_maps`, given `parses=[that parse]`, returns one ID;
   the timeline's registry row of it holds that locator and that
   parse ID, and `registry.parses` holds the parse, equal
-  field for field. The same thing stood for again with the locator `row:5
-  key:n1` returns the same ID and leaves the registry row as it was (the
+  field for field. The same thing stood for again with the locator `row=5,
+  key=n1` returns the same ID and leaves the registry row as it was (the
   Projection held is returned as it is, its locator never restated); two
   rows of one call standing for one new thing (no event, sample 44100),
-  located `row:1` and `row:2`, give one ID whose locator is `row:1`, the
+  located `row=1` and `row=2`, give one ID whose locator is `row=1`, the
   first row's. A parse given to a call that adds nothing
   (`parse_other`, the first row again) is not held:
   `registry.parses` still holds `parse_maps` alone. Two new
   Projections at different positions given one locator of one parse
-  are refused atomically, with the registry's message (`locator 'row:9' is
-  given to 2 events of parse 'parse_maps'; …`, asserted whole),
+  are refused atomically, with the registry's message (`the locator
+  'row=9' is given to 2 events of parse 'parse_maps'; …`, asserted whole),
   the timeline keeping its 2 events. A Projection added without a locator
   names none: its registry row's locator is null.
 - **The event a Projection stands for goes into its registry row.** On the
@@ -3226,7 +3228,7 @@ and the number of rows the timeline holds afterwards, never a count of calls:
   every other kind leaves null); the timeline's events hold the same
   three values. `registry.counts("projection_of")` is
   refused (`No registry column 'projection_of' to count by. ...`, the
-  columns listed being those without numbers or structs).
+  columns listed being those without numbers, lists or structs).
 
 ---
 
@@ -5671,12 +5673,12 @@ loader's parses, and the family refused them for naming a
 parse it did not hold. The expected values are read off the files the
 test writes, never off the loader: the parse's `source` is the file's
 path and its digest the SHA-256 of the file's bytes, and the locator of
-the CSV row `i` is `row:i`. One file of three rows (images `a`, `b`, `a`)
-gives the children `a.png` holding `row:0` and `row:2` and `b.png`
-holding `row:1`, all naming the one parse, which is the family's
-only one. Two files (`one.csv`: `a`, `b`; `two.csv`: `a`) give `a.png`
-holding `row:0` of each file, each naming its own file's parse, and
-`b.png` holding `row:1` of `one.csv` alone: a child's rows name only
+the CSV row `i` is `row=i` (the one step `{name: row, value: "<i>"}`).
+One file of three rows (images `a`, `b`, `a`) gives the children `a.png`
+holding `row=0` and `row=2` and `b.png` holding `row=1`, all naming the one
+parse, which is the family's only one. Two files (`one.csv`: `a`, `b`;
+`two.csv`: `a`) give `a.png` holding `row=0` of each file, each naming its
+own file's parse, and `b.png` holding `row=1` of `one.csv` alone: a child's rows name only
 the parses of the files they come from, and the family holds both,
 in file order.
 

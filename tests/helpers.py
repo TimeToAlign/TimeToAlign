@@ -102,3 +102,23 @@ def refusal(error: BaseException) -> tuple[str, str, str]:
     """
     assert isinstance(error, timetoshare.SchemaValidationError), repr(error)
     return error.code, timetoshare.json_pointer(error.path), error.message
+
+
+def steps(text: str) -> list[dict[str, str]]:
+    """The locator written ``name=value, name=value``: its steps, in order.
+
+    A registry's locator is a list of ``{name, value}`` steps; the tests
+    write one as the steps joined by ``, `` (``track=1, message=4``), each
+    split at its first ``=`` (a value may hold ``=``, ``:`` or a space).
+    """
+    return [
+        dict(zip(("name", "value"), step.split("=", 1), strict=True))
+        for step in text.split(", ")
+    ]
+
+
+def steps_text(locator: list[dict[str, str]] | None) -> str | None:
+    """A locator written ``name=value, name=value``, to key a mapping by; None stays None."""
+    if locator is None:
+        return None
+    return ", ".join(f"{step['name']}={step['value']}" for step in locator)

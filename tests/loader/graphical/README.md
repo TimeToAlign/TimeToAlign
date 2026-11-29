@@ -266,11 +266,15 @@ image-space invariant holds over the tree read.
 **Locators and the parse.** Each Box names the one parse of the
 file read (`loader.parses`, source the scan's path) and, as its
 `locator`, the JSON Pointer of its measure in the document the test
-writes, each index from 0: `m1` `/pages/0/systems/0/measures/0`, `m2`
-`/pages/0/systems/0/measures/1`, `m3` `/pages/0/systems/1/measures/0`,
-`m4` `/pages/1/systems/0/measures/0` (the scan excerpt keeps measures of
-page 0's systems 0 and 1 and of page 1's system 0); the volume's registry
-lists that parse only.
+writes, each index from 0, one step per token (`member` and a member's
+name, `index` and an array's index; a locator is written here as its
+steps `name=value` joined by `, `): `m1` `member=pages, index=0,
+member=systems, index=0, member=measures, index=0`
+(`/pages/0/systems/0/measures/0`), `m2` `/pages/0/systems/0/measures/1`,
+`m3` `/pages/0/systems/1/measures/0`, `m4` `/pages/1/systems/0/measures/0`,
+each in the same steps (the scan excerpt keeps measures of page 0's
+systems 0 and 1 and of page 1's system 0); the volume's registry lists
+that parse only.
 
 ## `MeiFacsimileLoader`
 
@@ -321,15 +325,17 @@ other numbers.
   at offset 2806, length 2804, `meta["box"]` (498, 858, 2804, 529); both
   state the page's image. The given page id takes number 1 of the minted
   ids.
-- **A Box's locator is its zone's place in the file**: the zone's path,
-  followed by ` key:<xml:id>` where the zone states one (the nine Boxes of
-  the excerpt, whose surface holds a graphic and nine zones:
-  `/mei/music/facsimile/surface/zone[1] key:zone_01M7DF2D8RNCKHKF6SMCWB94Z5`
-  … `zone[9] key:zone_01M7DF2D8TSXCHCSA07C235VTV`, in document order; a
-  zone without `xml:id`, the second of its surface's zones in a file the
-  test writes: `/mei/music/facsimile/surface/zone[2]`, the first
-  `/mei/music/facsimile/surface/zone[1] key:z1`). Every Box names the
-  file's one parse, which the page's registry lists alone.
+- **A Box's locator is its zone's place in the file**: one step per
+  element from the root, its local name and its position among same-named
+  siblings from 1, followed by a step `xml:id` where the zone states one
+  (the nine Boxes of the excerpt, whose surface holds a graphic and nine
+  zones: `mei=1, music=1, facsimile=1, surface=1, zone=1,
+  xml:id=zone_01M7DF2D8RNCKHKF6SMCWB94Z5` … `zone=9,
+  xml:id=zone_01M7DF2D8TSXCHCSA07C235VTV`, in document order; a zone
+  without `xml:id`, the second of its surface's zones in a file the test
+  writes: `mei=1, music=1, facsimile=1, surface=1, zone=2`, the first
+  `…, zone=1, xml:id=z1`). Every Box names the file's one parse, which the
+  page's registry lists alone.
 - **Zones are Boxes of their accolade** with the zone's `xml:id`, shape as
   written (MEI corners are points, so a width is `lrx - ulx`), start =
   `ulx` less the accolade's left edge. All nine are asserted literally:
@@ -666,8 +672,9 @@ and 8 not. The numbers below are read from `sheet#N/sheet#N.xml` by hand.
    volume. Stacks are counted per sheet (20, 20, 22, 22, 27, 111 in all),
    named `m1` … `m111` by `box_ids="m{n}"`.
 4. **One measure, two loaders**: the Boxes' locators, in book order, are the
-   locators of `AudiverisLoader`'s 111 measure rows (`sheet:<N> system:<S>
-   key:<stack id>`), so a stack's area and its measure can be joined.
+   locators of `AudiverisLoader`'s 111 measure rows (`sheet=<N>, system=<S>,
+   key=<stack id>`; `m5` `sheet=3, system=1, key=5`), so a stack's area and
+   its measure can be joined.
 
 ## Time paths and pages
 

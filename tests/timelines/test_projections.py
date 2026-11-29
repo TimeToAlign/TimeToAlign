@@ -10,6 +10,7 @@ from fractions import Fraction
 import pyarrow as pa
 import pytest
 
+from tests.helpers import steps
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import (
     Coordinate,
@@ -607,7 +608,7 @@ class TestASourcesLocatorAndParse:
         )
 
     @staticmethod
-    def _row(start: int, locator: str, **row) -> dict:
+    def _row(start: int, locator: list[dict[str, str]], **row) -> dict:
         return {
             "event_type": "Projection",
             "start": start,
@@ -629,28 +630,30 @@ class TestASourcesLocatorAndParse:
         maps = self._parse("parse_maps")
         n1 = EventReference(timeline_id="clt_6", event_id="n1")
         (first,) = timeline.add_projections(
-            [self._row(22050, "row:0 key:n1", projection_of=n1)], parses=[maps]
+            [self._row(22050, steps("row=0, key=n1"), projection_of=n1)], parses=[maps]
         )
-        assert self._registry(timeline) == {first: ("row:0 key:n1", "parse_maps")}
+        assert self._registry(timeline) == {
+            first: (steps("row=0, key=n1"), "parse_maps")
+        }
         assert timeline.registry.parses == [maps]
 
         # Reused as it is held: its locator is never restated.
         assert timeline.add_projections(
-            [self._row(22050, "row:5 key:n1", projection_of=n1)]
+            [self._row(22050, steps("row=5, key=n1"), projection_of=n1)]
         ) == [first]
         # Two rows of one call standing for one new thing: the first row's.
         second, again = timeline.add_projections(
-            [self._row(44100, "row:1"), self._row(44100, "row:2")]
+            [self._row(44100, steps("row=1")), self._row(44100, steps("row=2"))]
         )
         assert second == again != first
         assert self._registry(timeline) == {
-            first: ("row:0 key:n1", "parse_maps"),
-            second: ("row:1", "parse_maps"),
+            first: (steps("row=0, key=n1"), "parse_maps"),
+            second: (steps("row=1"), "parse_maps"),
         }
 
         # A parse given to a call adding nothing is not held.
         timeline.add_projections(
-            [self._row(22050, "row:0 key:n1", projection_of=n1)],
+            [self._row(22050, steps("row=0, key=n1"), projection_of=n1)],
             parses=[self._parse("parse_other")],
         )
         assert timeline.registry.parses == [maps]
@@ -690,20 +693,20 @@ class TestASourcesLocatorAndParse:
         assert refused.value.args[0] == (
             "No registry column 'projection_of' to count by. Available columns: "
             "['id', 'kind', 'location', 'timeline_id', 'unit', 'number_type', "
-            "'parse_id', 'locator', 'vanished_in']"
+            "'parse_id']"
         )
 
     def test_one_locator_for_two_projections_is_refused(self) -> None:
         timeline = _samples()
         maps = self._parse("parse_maps")
-        timeline.add_projections([self._row(22050, "row:0")], parses=[maps])
+        timeline.add_projections([self._row(22050, steps("row=0"))], parses=[maps])
         timeline.add_projections(Projection(start=Coordinate(1, TimeUnit.samples)))
         with pytest.raises(ValueError) as refused:
             timeline.add_projections(
-                [self._row(44100, "row:9"), self._row(66150, "row:9")]
+                [self._row(44100, steps("row=9")), self._row(66150, steps("row=9"))]
             )
         assert str(refused.value) == (
-            "locator 'row:9' is given to 2 events of parse 'parse_maps'; "
+            "the locator 'row=9' is given to 2 events of parse 'parse_maps'; "
             "a locator names one event of its source"
         )
         assert len(timeline.events) == 2

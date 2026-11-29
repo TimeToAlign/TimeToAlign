@@ -152,9 +152,10 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
     Each stack is a :class:`~timetoalign.core.Box` event of its system's
     accolade, holding the stack's quadrilateral in the sheet image's
     pixels: ``start`` is the stack's ``left`` minus the system's least x,
-    ``duration`` its width. A Box's ``locator`` is ``sheet:<N>
-    system:<S> key:<stack id>``, as the measures of
-    :class:`~timetoalign.loader.score.AudiverisLoader` name it.
+    ``duration`` its width. A Box's ``locator`` is the steps ``sheet``,
+    ``system`` and ``key``, the stack's id (``sheet=6, system=1, key=2``),
+    as the measures of :class:`~timetoalign.loader.score.AudiverisLoader`
+    name it.
 
     Sheets Audiveris did not recognise have no layout: they become no
     timeline, and :meth:`load` logs one warning per book naming them.
@@ -263,7 +264,9 @@ class AudiverisLayoutLoader(Loader[OmrBook]):
                                 f"{at}, stack {stack.id}",
                             ),
                             locator=locate(
-                                f"sheet:{sheet.number} system:{system.id}", stack.id
+                                ("sheet", sheet.number),
+                                ("system", system.id),
+                                key=stack.id,
                             ),
                         )
                         for stack in system.stacks

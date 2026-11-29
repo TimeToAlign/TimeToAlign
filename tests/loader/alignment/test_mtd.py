@@ -25,6 +25,7 @@ import pyarrow.compute as pc
 import pytest
 import timetoshare
 
+from tests.helpers import steps
 from tests.loader.minting import minted
 from timetoalign import AlignmentBundle, MatchClaim
 from timetoalign.core import CHUNK, NumberType, Provenance, TimeUnit
@@ -888,7 +889,7 @@ class TestMidiFilesOnTicks:
         )
         rows = corr.registry.table
         assert rows.column("locator").to_pylist() == [
-            f"track:1 message:{j}" for j in range(1, 20, 2)
+            steps(f"track=1, message={j}") for j in range(1, 20, 2)
         ]
         (parse,) = corr.registry.parses
         assert (parse.parser, parse.source) == (

@@ -124,9 +124,10 @@ class MatchfileLoader(AlignmentLoader):
 
     Every note names the parse of the file that first stated it and,
     as its ``locator``, its place in that file followed by the ID the file
-    gives it: ``snote:<k> key:<id>`` for the k-th ``snote`` of the file,
-    ``note:<k> key:<id>`` for its k-th performed ``note``, both from 0, the
-    ID as the file writes it (Partitura reads ``p26100`` as ``np26100``). A
+    gives it: the steps ``snote`` and ``key`` for the k-th ``snote`` of the
+    file (``snote=<k>, key=<id>``), ``note`` and ``key`` for its k-th
+    performed ``note`` (``note=<k>, key=<id>``), both from 0, the ID as the
+    file writes it (Partitura reads ``p26100`` as ``np26100``). A
     match file gives a score note and its performed note the same ID
     (``n1``) and every performance of a piece the same IDs: a performed
     note keeps the ID it states unless a score note or a note of a
@@ -321,7 +322,7 @@ class MatchfileLoader(AlignmentLoader):
         onset_tta: Fraction,
         end_tta: Fraction,
         source: Source,
-        place: str,
+        place: int,
     ) -> bool:
         """Verify or register a score event on the shared timeline.
 
@@ -337,8 +338,8 @@ class MatchfileLoader(AlignmentLoader):
             end_tta: Normalised end coordinate.
             source: The file stating the note, named in messages; an event
                 added names its parse.
-            place: The note's place in *source* (``snote:<k>``), its
-                locator's pointer.
+            place: The note's place in *source*, the k-th ``snote``: its
+                locator's step ``snote``.
 
         Returns:
             ``True`` if compatible (event matched or was added);
@@ -367,7 +368,7 @@ class MatchfileLoader(AlignmentLoader):
                         "id": snote_id,
                         "start": onset_tta,
                         "end": end_tta,
-                        **self._stamp(source, place, snote_id),
+                        **self._stamp(source, [("snote", place)], snote_id),
                     }
                 ],
                 allow_expansion=True,
@@ -434,7 +435,7 @@ class MatchfileLoader(AlignmentLoader):
         score_by_id = {score_na[i]["id"]: score_na[i] for i in range(len(score_na))}
         exact_score_coords = self._read_exact_score_coordinates(path)
         # Each note's place in the file: the k-th snote, the k-th note.
-        snote_at = {sid: f"snote:{k}" for k, sid in enumerate(exact_score_coords)}
+        snote_at = {sid: k for k, sid in enumerate(exact_score_coords)}
         if set(score_by_id) != set(exact_score_coords):
             raise ValueError(
                 "Score IDs from partitura and source differ in "
@@ -486,7 +487,7 @@ class MatchfileLoader(AlignmentLoader):
                         "start": onset_tta,
                         "duration": end_tta - onset_tta,
                         "end": end_tta,
-                        **self._stamp(path, snote_at[sid], sid),
+                        **self._stamp(path, [("snote", snote_at[sid])], sid),
                     }
                 )
                 self._score_events[sid] = (onset_tta, end_tta)
@@ -559,7 +560,7 @@ class MatchfileLoader(AlignmentLoader):
                     "id": None if stated in held else stated,
                     "start": float(note["note_on_tick"]),
                     "end": float(note["note_off_tick"]),
-                    **self._stamp(path, f"note:{k}", stated),
+                    **self._stamp(path, [("note", k)], stated),
                 }
             )
         give_event_ids(perf_event_dicts, self._id_minter)

@@ -11,6 +11,7 @@ from timetoalign.core import IntervalPolicy, NumberType, TimeUnit
 from timetoalign.core.ids import IdMinter
 from timetoalign.loader.base import LOCATOR, PARSE_ID
 from timetoalign.storage.events import EventData
+from timetoalign.storage.registry import LOCATOR_TYPE
 from timetoalign.storage.schema import make_table_metadata
 
 
@@ -111,9 +112,9 @@ class ScoreEventData(EventData):
             processed_rows.append(processed)
         # The registry columns a loader's rows carry (their place in the
         # source and its parse) stay, after the class's columns.
-        for name in (LOCATOR, PARSE_ID):
+        for name, data_type in ((LOCATOR, LOCATOR_TYPE), (PARSE_ID, pa.string())):
             if name in processed_rows[0]:
-                schema = schema.append(pa.field(name, pa.string()))
+                schema = schema.append(pa.field(name, data_type))
         return pa.Table.from_pylist(processed_rows, schema=schema)
 
     @classmethod

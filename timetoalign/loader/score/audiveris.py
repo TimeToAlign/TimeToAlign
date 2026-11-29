@@ -84,6 +84,7 @@ from timetoalign.loader.format.audiveris import (
     OmrSystem,
     read_book,
 )
+from timetoalign.storage.registry import LOCATOR_TYPE
 from timetoalign.storage.schema import make_rational_field
 
 from .base import ScoreLoader
@@ -140,7 +141,7 @@ _NOTE_EXTRA_FIELDS: dict[str, pa.Field] = {
         ("system", pa.int64()),
         ("shape", pa.string()),
         ("grade", pa.float64()),
-        (LOCATOR, pa.string()),
+        (LOCATOR, LOCATOR_TYPE),
         (PARSE_ID, pa.string()),
     )
 }
@@ -158,7 +159,7 @@ _MEASURE_EXTRA_FIELDS: dict[str, pa.Field] = {
             ("system", pa.int64()),
             ("left", pa.int64()),
             ("right", pa.int64()),
-            (LOCATOR, pa.string()),
+            (LOCATOR, LOCATOR_TYPE),
             (PARSE_ID, pa.string()),
         )
     },
@@ -534,7 +535,7 @@ class AudiverisLoader(ScoreLoader):
                         )
                         mn = stack.score_id(offset)
                         locator = locate(
-                            f"sheet:{sheet_number} system:{system.id}", stack.id
+                            ("sheet", sheet_number), ("system", system.id), key=stack.id
                         )
                         row = {
                             "name": f"M{mn}",
@@ -718,7 +719,7 @@ class AudiverisLoader(ScoreLoader):
                                 unit=TimeUnit.pixels,
                             ),
                             LOCATOR: locate(
-                                f"sheet:{sheet} system:{system.id}", head.id
+                                ("sheet", sheet), ("system", system.id), key=head.id
                             ),
                         }
                     )

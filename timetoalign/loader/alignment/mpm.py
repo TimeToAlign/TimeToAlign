@@ -102,7 +102,7 @@ from timetoalign.loader._sources import (
     sibling_source,
     source_parent,
 )
-from timetoalign.loader._xml import XML_ID
+from timetoalign.loader._xml import XML_ID, element_locator, element_steps
 from timetoalign.loader.base import LOCATOR, AlignmentLoader, locate
 from timetoalign.loader.physical.audio import AudioLoader
 from timetoalign.maps.convenience import SamplesToSeconds, TicksToQuarters
@@ -176,11 +176,6 @@ def _snake_case(camel: str) -> str:
     return "".join(out)
 
 
-def _path(element: Any) -> str:
-    """The element's XPath in its document, as lxml writes it."""
-    return element.getroottree().getpath(element)
-
-
 def _as_float(text: str | None) -> float | None:
     """Parse an MPM float-string, or ``None`` if it is absent / not numeric."""
     if text is None:
@@ -225,15 +220,19 @@ class MpmLoader(AlignmentLoader):
 
     Every event names the parse of the file stating it (a score note
     the ``.msm``, a markup event the ``.mpm``, an observed onset the
-    ``.mpr``) and, as its ``locator``, its element's XPath in that file as
-    lxml writes it (``/mpr/audios/audio/alignment/part/note[3]``), followed
-    by ``key:<xml:id>`` where the element states its ``xml:id`` (an
-    observed note of the ``.mpr`` states none of its own).
+    ``.mpr``) and, as its ``locator``, its element's place in that file,
+    one step per element from the root, its local name and its position
+    among same-named siblings from 1 (``/mpr/audios/audio/alignment/part/
+    note[3]`` is ``mpr=1, audios=1, audio=1, alignment=1, part=1,
+    note=3``), followed by a step ``xml:id`` where the element states its
+    ``xml:id`` (an observed note of the ``.mpr`` states none of its own).
     """
 
     def __init__(self, *, seed: int | None = None) -> None:
         super().__init__(seed=seed)
 
+        #: The place of every element of the files being read, by element.
+        self._places: dict[Any, tuple[tuple[str, int], ...]] = {}
         self._score_clt: ContinuousLogicalTimeline | None = None
         self._score_dlt: DiscreteLogicalTimeline | None = None
         self._perf_cpt: ContinuousPhysicalTimeline | None = None
@@ -319,6 +318,12 @@ class MpmLoader(AlignmentLoader):
 
         msm_root = self._parse_xml(msm_path)
         mpm_root = self._parse_xml(mpm_path)
+        # Each element's place in its file, held while the files are read.
+        self._places = {
+            **element_steps(mpr_root),
+            **element_steps(msm_root),
+            **element_steps(mpm_root),
+        }
 
         self._ppq = int(float(msm_root.get("pulsesPerQuarter")))
 
@@ -336,6 +341,7 @@ class MpmLoader(AlignmentLoader):
         self._build_performance_timelines(alignment_notes, sample_rate)
         self._build_spectrogram_timeline(spectrogram, sample_rate)
         self._build_claims(score_notes, alignment_notes)
+        self._places = {}
 
         return self
 
@@ -466,7 +472,7 @@ class MpmLoader(AlignmentLoader):
             notes.append(
                 {
                     "xml_id": element.get(XML_ID),
-                    LOCATOR: locate(_path(element), element.get(XML_ID)),
+                    LOCATOR: element_locator(self._places[element], element),
                     "date": int(float(element.get("date"))),
                     "pitch": int(float(element.get("midi.pitch"))),
                     "pitchname": element.get("pitchname"),
@@ -575,7 +581,12 @@ class MpmLoader(AlignmentLoader):
                 "id": element.get(XML_ID),
                 "start": date,
                 "event_type": event_type,
-                **self._stamp(self._sources[2], _path(element), element.get(XML_ID)),
+                **self._stamp(
+                    self._sources[2],
+                    self._places[element],
+                    element.get(XML_ID),
+                    key_name="xml:id",
+                ),
             }
 
             if tag == "tempo":
@@ -735,7 +746,7 @@ class MpmLoader(AlignmentLoader):
             notes.append(
                 {
                     "ref": element.get("ref"),
-                    LOCATOR: _path(element),
+                    LOCATOR: locate(*self._places[element]),
                     "pitch": int(float(element.get("midi.pitch"))),
                     "milliseconds_date": float(element.get("milliseconds.date")),
                     "velocity": int(float(element.get("velocity"))),

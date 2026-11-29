@@ -461,6 +461,75 @@ def test_ref_xmlid_bijection(specimen: dict[str, Any]) -> None:
     assert len(loader) == len(set(refs))
 
 
+def _place(element: Any) -> list[dict[str, str]]:
+    """The element's steps from the root, counted by the test: each
+    ancestor's local name and its position among the same-named element
+    children of its parent, from 1 (comments are no element)."""
+    found = []
+    while element is not None:
+        name = _localname(element)
+        before = [
+            sibling
+            for sibling in element.itersiblings(preceding=True)
+            if isinstance(sibling.tag, str) and _localname(sibling) == name
+        ]
+        found.append({"name": name, "value": str(len(before) + 1)})
+        element = element.getparent()
+    return found[::-1]
+
+
+def test_every_note_is_located_by_its_element(specimen: dict[str, Any]) -> None:
+    """A score note's steps and its ``xml:id``; an observed onset's steps alone."""
+    loader = _loaded(specimen["mpr"])
+    mpr_root = _parse(specimen["mpr"])
+    msm_name = next(c.get("file") for c in mpr_root if _localname(c) == "msm")
+    msm_root = _parse(specimen["mpr"].parent / Path(msm_name).name)
+    expected = {
+        note.get(XML_ID): [*_place(note), {"name": "xml:id", "value": note.get(XML_ID)}]
+        for note in msm_root.iter()
+        if isinstance(note.tag, str) and _localname(note) == "note"
+    }
+    rows = _timeline(loader, SCORE_CLT).registry.table
+    assert (
+        dict(
+            zip(
+                rows.column("id").to_pylist(),
+                rows.column("locator").to_pylist(),
+                strict=True,
+            )
+        )
+        == expected
+    )
+    if specimen["mpr"] == BEETHOVEN_MPR:
+        # Written out by hand from the file: the first note of the first part.
+        assert expected["nbwxzb1"] == [
+            {"name": "msm", "value": "1"},
+            {"name": "part", "value": "1"},
+            {"name": "dated", "value": "1"},
+            {"name": "score", "value": "1"},
+            {"name": "note", "value": "1"},
+            {"name": "xml:id", "value": "nbwxzb1"},
+        ]
+    alignment = next(el for el in mpr_root.iter() if _localname(el) == "alignment")
+    observed = {
+        note.get("ref"): _place(note)
+        for note in alignment.iter()
+        if isinstance(note.tag, str) and _localname(note) == "note"
+    }
+    rows = _timeline(loader, PERF_CPT).registry.table
+    assert (
+        dict(
+            zip(
+                rows.column("id").to_pylist(),
+                rows.column("locator").to_pylist(),
+                strict=True,
+            )
+        )
+        == observed
+    )
+    assert len(observed) == specimen["alignment_notes"]
+
+
 def test_beethoven_claim_coordinates() -> None:
     """Beethoven ``nbwxzb1``'s claim projects 0.5 q → 0.828019… s."""
     loader = _loaded(BEETHOVEN_MPR)

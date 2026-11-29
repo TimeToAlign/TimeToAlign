@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import (
@@ -419,7 +420,7 @@ class TestZones:
         rows = page.registry.filter(kinds="Box").table
         # The surface holds a graphic and the nine zones: zone[1] … zone[9].
         assert rows.column("locator").to_pylist() == [
-            f"/mei/music/facsimile/surface/zone[{k}] key:{zone_id}"
+            steps(f"mei=1, music=1, facsimile=1, surface=1, zone={k}, xml:id={zone_id}")
             for k, zone_id in enumerate(ZONE_IDS, start=1)
         ]
         assert set(rows.column("parse_id").to_pylist()) == {parse.id}
@@ -430,8 +431,8 @@ class TestZones:
         (page,) = _load(tmp_path, _surface(zones, graphic=CANVAS)).create_timelines()
         rows = page.registry.filter(kinds="Box").table
         assert rows.column("locator").to_pylist() == [
-            "/mei/music/facsimile/surface/zone[1] key:z1",
-            "/mei/music/facsimile/surface/zone[2]",
+            steps("mei=1, music=1, facsimile=1, surface=1, zone=1, xml:id=z1"),
+            steps("mei=1, music=1, facsimile=1, surface=1, zone=2"),
         ]
 
     def test_a_zone_without_an_id_is_minted(self, tmp_path: Path) -> None:

@@ -149,6 +149,22 @@ class TestSpineAccumulation:
             "event_duck",
         ]
 
+    def test_animals_locators_are_the_elements_places(self, ieee1599_loader) -> None:
+        """Each spine event's steps from the root, then its ``id``."""
+        spine = ieee1599_loader("animals").create_timeline("spine:dlt_.*")
+        names = ["cow", "pig", "dog", "sheep", "horse", "cat", "rooster", "duck"]
+
+        assert spine.registry.table.column("locator").to_pylist() == [
+            [
+                {"name": "ieee1599", "value": "1"},
+                {"name": "logic", "value": "1"},
+                {"name": "spine", "value": "1"},
+                {"name": "event", "value": str(k)},
+                {"name": "id", "value": f"event_{name}"},
+            ]
+            for k, name in enumerate(names, start=1)
+        ]
+
     def test_khomus_first_ten_coordinates(self, ieee1599_loader) -> None:
         """Deltas 0,0,0,0,1024,1024,2048,1024,2048,2048 accumulate as expected."""
         spine = ieee1599_loader("khomus").create_timeline("spine:dlt_.*")

@@ -10,9 +10,9 @@ holds two things for every event:
   ID, its kind (its event type), the timeline holding it, its ``start`` and
   ``duration`` on the axis of the family's **root**, the axis's unit and
   number type, and the :class:`Parse` that made it, with
-  the parser's ``locator`` of the event in its source and, after an
-  update, the parse that no longer found it (``vanished_in``); a
-  Projection's row names the event it stands for (``projection_of``);
+  the parser's ``locator`` of the event in its source, a list of named
+  steps (:data:`LOCATOR_TYPE`); a Projection's row names the event it
+  stands for (``projection_of``);
 - its **content**, the event's own columns (its name, a note's pitch, a
   Box's shape), in the timeline's own coordinates: :attr:`Timeline.events
   <timetoalign.timelines.Timeline.events>` is an :class:`EventData` of
@@ -57,10 +57,18 @@ from urllib.parse import quote
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from timetoshare.tables import LOCATOR_TYPE
 
 from timetoalign.core import NumberType, TimeUnit, resolve_coordinate_spec
 from timetoalign.core.events import EventReferenceField
-from timetoalign.core.fields import _filled, _if_else, _null_column, _struct_array
+from timetoalign.core.fields import (
+    _filled,
+    _if_else,
+    _joined_strings,
+    _null_column,
+    _struct_array,
+    _struct_child,
+)
 from timetoalign.core.ids import ID_LENGTH, ID_MINTER, IdMinter, quote_id, seed_from
 from timetoalign.core.time import (
     RATIONAL_STRUCT_TYPE,
@@ -83,6 +91,7 @@ if TYPE_CHECKING:
     from os import PathLike
 
 __all__ = [
+    "LOCATOR_TYPE",
     "PARSE_SCHEMA",
     "NOT_CONTENT_COLUMNS",
     "REGISTRY_SCHEMA",
@@ -92,6 +101,7 @@ __all__ = [
     "RegistryFamily",
     "RegistryHost",
     "WrittenEvents",
+    "locator_text",
     "parse_table",
     "member_uri",
 ]
@@ -123,8 +133,7 @@ REGISTRY_SCHEMA = pa.schema(
         pa.field("start", RATIONAL_STRUCT_TYPE),
         pa.field("duration", RATIONAL_STRUCT_TYPE),
         pa.field("parse_id", pa.string()),
-        pa.field("locator", pa.string()),
-        pa.field("vanished_in", pa.string()),
+        pa.field("locator", LOCATOR_TYPE),
         pa.field("projection_of", EventReferenceField.struct_schema()),
     ]
 )
@@ -135,13 +144,17 @@ REGISTRY_SCHEMA = pa.schema(
 the row's ``number_type`` says which side is authoritative.
 ``projection_of`` names the event a Projection stands for (its timeline
 and its ID), on a Projection's row only; null on every other row.
+``locator`` says where the parser found the event in its source file:
+a list of steps, each a ``{name, value}`` struct of two strings, from the
+outermost to the innermost (:data:`LOCATOR_TYPE`).
 """
 
 _REGISTRY_COLUMNS = tuple(REGISTRY_SCHEMA.names)
 
 #: The registry columns :meth:`EventRegistry.counts` does not count by:
-#: numbers and the struct naming a projected event.
-_UNCOUNTED = frozenset({"start", "duration", "projection_of"})
+#: numbers, the list of a locator's steps and the struct naming a projected
+#: event.
+_UNCOUNTED = frozenset({"start", "duration", "locator", "projection_of"})
 
 #: The columns of an event row that the registry holds and no event table
 #: does: given in an EventData, they are moved into the registry row.
@@ -508,6 +521,107 @@ def _strings(table: pa.Table, name: str) -> pa.Array:
     return column if column.type == pa.string() else pc.cast(column, pa.string())
 
 
+def _locators(table: pa.Table) -> pa.Array:
+    """The ``locator`` column of *table* as one array of :data:`LOCATOR_TYPE`.
+
+    Nulls where the table holds no such column, or one holding nulls
+    alone, whatever its type. A list naming its items otherwise
+    (``element``, as a Parquet file may) is read as one.
+
+    Raises:
+        ValueError: If the column holds a value and is not a list of
+            ``{name, value}`` steps.
+    """
+    if "locator" not in table.column_names:
+        return _null_column(table.num_rows, LOCATOR_TYPE)
+    column = table.column("locator").combine_chunks()
+    if column.type == LOCATOR_TYPE:
+        return column
+    if column.null_count == len(column):
+        return _null_column(len(column), LOCATOR_TYPE)
+    try:
+        return column.cast(LOCATOR_TYPE)
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError) as error:
+        raise ValueError(
+            f"a locator is a list of steps, each a {{name, value}} struct of "
+            f"strings ({LOCATOR_TYPE}), not {column.type}"
+        ) from error
+
+
+_NULL_TEXT = pa.scalar("-")
+_NULL_STEP = pa.scalar("~")
+
+
+def _strings_of(array: object) -> pa.StringArray:
+    """*array*, a string array, as one.
+
+    Raises:
+        TypeError: If it is no string array.
+    """
+    if not isinstance(array, pa.StringArray):
+        raise TypeError(
+            f"a locator's steps are spelled as strings, not {type(array).__name__}"
+        )
+    return array
+
+
+def _spelled(values: pa.StringArray) -> pa.StringArray:
+    """Each string with its length before it (``5:track``), a null ``-``, so
+    that spellings written one after another are told apart."""
+    lengths = pc.cast(pc.utf8_length(values), pa.string())
+    return _filled(_joined_strings(lengths, values, ":"), _NULL_TEXT)
+
+
+def _locator_keys(locators: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """One string per locator, equal for two locators exactly when their
+    steps are, name and value, in order; null for a null locator.
+
+    Each step is its name and its value, each spelled with its length
+    before it, so that no two lists of steps share a key (an empty list's
+    key is the empty string). Column-wise: the steps are spelled once and
+    joined per list, never a scan per row.
+    """
+    flat = _flat(locators)
+    if pa.types.is_null(flat.type):
+        return pa.nulls(len(flat), pa.string())
+    lists = flat.cast(LOCATOR_TYPE)
+    if not isinstance(lists, pa.ListArray):
+        raise TypeError(f"a locator is a list of steps, not {lists.type}")
+    offsets = lists.offsets
+    first = offsets[0].as_py()
+    steps = _struct_array(lists.values.slice(first, offsets[-1].as_py() - first))
+    spelled = _if_else(
+        steps.is_valid(),
+        _joined_strings(
+            _spelled(_strings_of(_struct_child(steps, "name"))),
+            _spelled(_strings_of(_struct_child(steps, "value"))),
+            "",
+        ),
+        _strings_of(pa.repeat(_NULL_STEP, len(steps))),
+    )
+    per_list = pa.ListArray.from_arrays(pc.subtract(offsets, offsets[0]), spelled)
+    return _if_else(
+        lists.is_valid(),
+        _strings_of(pc.binary_join(per_list, "")),
+        pa.nulls(len(lists), pa.string()),
+    )
+
+
+def locator_text(locator: Sequence[Mapping[str, Any]] | None) -> str:
+    """A locator as a message writes it: each step ``name=value``, the steps
+    joined by ``, `` (``track=1, message=4``); a null step ``-``.
+
+    Examples:
+        >>> locator_text([{"name": "row", "value": "3"}, {"name": "key", "value": "n12"}])
+        'row=3, key=n12'
+    """
+    if locator is None:
+        return "-"
+    return ", ".join(
+        "-" if step is None else f"{step['name']}={step['value']}" for step in locator
+    )
+
+
 def number_cells(column: pa.Array | pa.ChunkedArray) -> pa.StructArray:
     """The storage cells of a number *column*, one contiguous struct array.
 
@@ -663,8 +777,9 @@ def _refuse_repeated_locators(rows: pa.Table, held: pa.Table | None = None) -> N
 
     A locator names one event of its source: the registry rows *rows*
     joining may not repeat an ``(parse_id, locator)`` pair, among
-    themselves or with the rows *held* already. Rows without a locator
-    are not compared.
+    themselves or with the rows *held* already, two locators being one
+    where their steps are, name and value, in order (:func:`_locator_keys`).
+    Rows without a locator are not compared.
 
     Raises:
         ValueError: Naming the locator, the number of events and the
@@ -675,29 +790,52 @@ def _refuse_repeated_locators(rows: pa.Table, held: pa.Table | None = None) -> N
     )
     if not pc.any(named).as_py():
         return
-    pairs = rows.select(["parse_id", "locator"]).filter(named)
+    joining = rows.filter(named)
+    pairs = pa.table(
+        {
+            "parse_id": _flat(joining.column("parse_id")),
+            "key": _locator_keys(joining.column("locator")),
+        }
+    )
     if held is not None and held.num_rows:
+        held_keys = _locator_keys(held.column("locator"))
         near = pc.and_(
             pc.is_in(held.column("parse_id"), value_set=pairs.column("parse_id")),
-            pc.is_in(held.column("locator"), value_set=pairs.column("locator")),
+            pc.is_in(held_keys, value_set=pairs.column("key")),
         )
+        near = _filled(near, pa.scalar(False))
         pairs = pa.concat_tables(
             [
                 pairs,
-                held.select(["parse_id", "locator"]).filter(
-                    _filled(near, pa.scalar(False))
+                pa.table(
+                    {
+                        "parse_id": _flat(held.column("parse_id")).filter(near),
+                        "key": held_keys.filter(near),
+                    }
                 ),
             ]
         )
-    counted = pairs.group_by(["parse_id", "locator"], use_threads=False).aggregate(
-        [("locator", "count")]
+    counted = pairs.group_by(["parse_id", "key"], use_threads=False).aggregate(
+        [("key", "count")]
     )
-    repeated = counted.filter(pc.greater(counted.column("locator_count"), pa.scalar(1)))
+    repeated = counted.filter(pc.greater(counted.column("key_count"), pa.scalar(1)))
     if repeated.num_rows:
         first = repeated.slice(0, 1).to_pylist()[0]
+        at = pc.index(
+            _filled(
+                pc.and_(
+                    pc.equal(pairs.column("parse_id"), first["parse_id"]),
+                    pc.equal(pairs.column("key"), first["key"]),
+                ),
+                pa.scalar(False),
+            ),
+            True,
+        ).as_py()
+        # The joining rows come first, and each repeat holds one of them.
+        shown = joining.column("locator")[at].as_py()
         raise ValueError(
-            f"locator {quote_id(str(first['locator']))} is given to "
-            f"{first['locator_count']} events of parse "
+            f"the locator '{locator_text(shown)}' is given to "
+            f"{first['key_count']} events of parse "
             f"{quote_id(str(first['parse_id']))}; a locator names one event "
             "of its source"
         )
@@ -1012,7 +1150,7 @@ class _Family:
         Positions shifted onto the root; the reserved columns ``locator``
         and ``parse_id`` read where *data* holds them; a row an ID of
         *kept* (rows it replaces) names keeps that row's location,
-        parse, locator and vanishing, unless *data* states them; the
+        parse and locator, unless *data* states them; the
         other event rows name *parse*, else the family's tool
         parse. A ``Segment`` row names none. An event without an
         event type is of kind ``Event``.
@@ -1033,9 +1171,8 @@ class _Family:
         kinds = _filled(_strings(table, "event_type"), pa.scalar(_UNTYPED_KIND))
         segment = pc.equal(kinds, pa.scalar(SEGMENT_KIND))
         stated = _strings(table, "parse_id")
-        locator = _strings(table, "locator")
+        locator = _locators(table)
         location = pa.nulls(n, pa.string())
-        vanished = pa.nulls(n, pa.string())
         named = {str(name) for name in pc.unique(pc.drop_null(stated)).to_pylist()}
         known = {*self.parses, *(item.id for item in data.parses)}
         if parse is not None:
@@ -1059,7 +1196,6 @@ class _Family:
             stated = carried("parse_id", stated)
             locator = carried("locator", locator)
             location = carried("location", location)
-            vanished = carried("vanished_in", vanished)
         tool: Parse | None = None
         unnamed = pc.and_(stated.is_null(), pc.invert(segment))
         if pc.any(unnamed).as_py():
@@ -1095,7 +1231,6 @@ class _Family:
                 _cells(table, "duration"),
                 stated,
                 locator,
-                vanished,
                 projection_of,
             ],
             schema=REGISTRY_SCHEMA,
@@ -1646,10 +1781,12 @@ class _Family:
         """Update *timeline_id*'s rows from *data*, a parser's new run.
 
         Rows are matched by ``locator`` among the rows of parses of the
-        same source as *parse*: a matched row keeps its ID and takes
+        same source as *parse*, two locators matching where their steps
+        are, name and value, in order: a matched row keeps its ID and takes
         the new row's content and *parse*; a new row matching none is
-        added; an old row of that source no longer found is kept and names
-        *parse* in ``vanished_in``. Nothing is deleted.
+        added; an old row of that source whose locator no new row matches
+        is removed, its registry row and its content. Rows without a
+        locator are left as they are.
         """
         if "locator" not in data.table.column_names:
             raise ValueError(
@@ -1665,7 +1802,7 @@ class _Family:
             .combine_chunks()
             .equals(held.column("id").combine_chunks())
         ), timeline_id
-        new_locators = _strings(data.table, "locator")
+        new_locators = _locators(data.table)
         _refuse_repeated_locators(
             pa.table(
                 {
@@ -1687,14 +1824,15 @@ class _Family:
             ),
             pa.scalar(False),
         )
-        old_locators = pc.if_else(
+        new_keys = _locator_keys(new_locators)
+        old_keys = _if_else(
             of_source,
-            held.column("locator").combine_chunks(),
-            pa.scalar(None, pa.string()),
+            _locator_keys(held.column("locator")),
+            pa.nulls(held.num_rows, pa.string()),
         )
         # For each new row the old row it updates, for each old row the new.
-        match = pc.index_in(new_locators, value_set=old_locators, skip_nulls=True)
-        found = pc.index_in(old_locators, value_set=new_locators, skip_nulls=True)
+        match = pc.index_in(new_keys, value_set=old_keys, skip_nulls=True)
+        found = pc.index_in(old_keys, value_set=new_keys, skip_nulls=True)
         matched_new = match.is_valid()
         # The new rows: a matched one takes its old row's ID.
         old_ids = held.column("id").combine_chunks()
@@ -1707,13 +1845,15 @@ class _Family:
         if "parse_id" in new.column_names:
             new = new.drop_columns(["parse_id"])
         n_old = part.table.num_rows
-        # Old rows in their places (an updated one by its new row), then the
-        # new rows matching none.
+        # Old rows in their places (an updated one by its new row), an old
+        # row of the source no new row matches left out, then the new rows
+        # matching none.
+        gone = pc.and_(old_keys.is_valid(), pc.invert(found.is_valid()))
         order = pc.if_else(
             found.is_valid(),
             pc.add(pc.cast(found, pa.int64()), pa.scalar(n_old, pa.int64())),
             pa.array(np.arange(n_old), pa.int64()),
-        )
+        ).filter(pc.invert(gone))
         added = pc.add(
             pc.indices_nonzero(pc.invert(matched_new)), pa.scalar(n_old, pa.uint64())
         )
@@ -1723,30 +1863,17 @@ class _Family:
         )
         stated, _, _ = self.registry_rows(timeline_id, data._derived(new), parse)
         registry = pa.concat_tables([held, stated]).take(order)
-        # Old rows of the source not found vanished in this run; a found one
-        # is present again.
-        vanished = pc.if_else(
-            pc.and_(of_source, pc.invert(found.is_valid())),
-            pa.scalar(parse.id, pa.string()),
-            pc.if_else(
-                found.is_valid(),
-                pa.scalar(None, pa.string()),
-                held.column("vanished_in").combine_chunks(),
-            ),
-        )
-        vanished = pa.concat_arrays(
-            [vanished, pa.nulls(len(order) - n_old, pa.string())]
-        )
-        registry = registry.set_column(
-            registry.schema.get_field_index("vanished_in"),
-            REGISTRY_SCHEMA.field("vanished_in"),
-            vanished,
-        )
         self.refuse_held_ids(timeline_id, registry.column("id"), own=True)
         _refuse_repeated_locators(registry, self.others(timeline_id))
         self._record([parse])
         self._set_part(timeline_id, part._derived(joined))
         self.rows[timeline_id] = registry
+        copies = self.copies.get(timeline_id)
+        if copies and pc.any(gone).as_py():
+            removed = set(old_ids.filter(gone).to_pylist())
+            self.copies[timeline_id] = {
+                copy: origin for copy, origin in copies.items() if copy not in removed
+            }
         self._changed()
 
     # endregion
@@ -1832,8 +1959,7 @@ class WrittenEvents:
             Projection's ``projection_of``, its row's) in which one of
             these events holds a value, row for row the timeline's events of
             that kind in their order.
-        parses: The parses the rows name (``parse_id`` and
-            ``vanished_in``), sorted by ID.
+        parses: The parses the rows name (``parse_id``), sorted by ID.
         families: The families the rows are of, in order.
     """
 
@@ -1881,7 +2007,6 @@ class _Criteria:
     within: frozenset[str] | None = None
     kinds: frozenset[str] | None = None
     parses: frozenset[str] | None = None
-    vanished: bool | None = None
     min_coord: Any = None
     max_coord: Any = None
 
@@ -1903,9 +2028,6 @@ class _Criteria:
                         pa.scalar(False),
                     ),
                 )
-        if self.vanished is not None:
-            valid = table.column("vanished_in").is_valid()
-            mask = pc.and_(mask, valid if self.vanished else pc.invert(valid))
         for bound, comparison in (
             (self.min_coord, "greater_equal"),
             (self.max_coord, "less"),
@@ -2099,7 +2221,6 @@ class EventRegistry:
         within: str | Iterable[str] | None = None,
         kinds: str | Iterable[str] | None = None,
         parses: str | Iterable[str] | None = None,
-        vanished: bool | None = None,
         min_coord: Any = None,
         max_coord: Any = None,
     ) -> EventRegistry:
@@ -2109,8 +2230,6 @@ class EventRegistry:
             within: Keep the rows of these timelines (IDs).
             kinds: Keep the rows of these kinds (event types).
             parses: Keep the rows made by these parses (IDs).
-            vanished: True keeps the rows an update no longer found, False
-                the others; None keeps both.
             min_coord: Keep the rows starting at or after this position
                 (inclusive), compared as :meth:`EventData.filter` compares a
                 bound: exactly where it is exact and the axis ``int`` or
@@ -2131,7 +2250,6 @@ class EventRegistry:
             within=_frozen(within),
             kinds=_frozen(kinds),
             parses=_frozen(parses),
-            vanished=vanished,
             min_coord=min_coord,
             max_coord=max_coord,
         )
@@ -2289,8 +2407,7 @@ class EventRegistry:
         )
         named = {
             str(value)
-            for column in ("parse_id", "vanished_in")
-            for value in pc.unique(table.column(column)).to_pylist()
+            for value in pc.unique(table.column("parse_id")).to_pylist()
             if value is not None
         }
         return WrittenEvents(
@@ -2464,12 +2581,12 @@ class EventRegistry:
             if parse.source is not None
             else sources.column("source").is_null()
         )
-        locators = pc.drop_null(_strings(data.table, "locator"))
+        keys = pc.drop_null(_locator_keys(_locators(data.table)))
         candidates = held.filter(
             _filled(
                 pc.and_(
                     pc.is_in(held.column("parse_id"), value_set=same_source),
-                    pc.is_in(held.column("locator"), value_set=locators),
+                    pc.is_in(_locator_keys(held.column("locator")), value_set=keys),
                 ),
                 pa.scalar(False),
             )
@@ -2501,13 +2618,13 @@ class EventRegistry:
         *data* holds the rows of one parse, local to the timeline they
         were read for, each with its ``locator`` (a column). The timeline
         updated is :meth:`update_target`'s. Its rows are matched by the full
-        ``locator`` among the rows made by parses of the same source as
-        *parse*: a matched row keeps its ID and takes the new row's
-        content, position and *parse*; a new row matching none is
-        added; an old row of that source no longer found is kept, naming
-        *parse* in ``vanished_in``. Nothing is deleted. A view (a
-        timeline's, a group's, a bundle's) updates the family holding the
-        timeline.
+        ``locator``, step for step, among the rows made by parses of the
+        same source as *parse*: a matched row keeps its ID and takes the new
+        row's content, position and *parse*; a new row matching none is
+        added; an old row of that source whose locator no new row matches is
+        removed from the registry, its content with it. Rows without a
+        locator are left as they are. A view (a timeline's, a group's, a
+        bundle's) updates the family holding the timeline.
 
         Args:
             data: The rows read again, with their locators.

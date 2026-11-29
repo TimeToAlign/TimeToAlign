@@ -29,7 +29,7 @@ import logging
 import re
 import zipfile
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -62,8 +62,7 @@ from timetoalign.core.fields import (
     TIMETOALIGN_METADATA_KEY,
     _compared,
     _filled,
-    _if_else,
-    _joined_strings,
+    _null_column,
     field_metadata,
 )
 from timetoalign.core.ids import (
@@ -76,6 +75,7 @@ from timetoalign.core.ids import (
 from timetoalign.core.time import struct_to_coordinate
 from timetoalign.display.html import affordance_html, code
 from timetoalign.storage import EventData, EventRegistry, Parse
+from timetoalign.storage.registry import LOCATOR_TYPE
 
 from ._sources import (
     Source,
@@ -89,12 +89,22 @@ from ._sources import (
 
 #: The column of a loader's events that says where in its source file each
 #: event was read (the loader's rule, in its docstring); a timeline holds it
-#: in the event's registry row. Its text is :func:`locate`'s.
+#: in the event's registry row. A locator is a list of named steps
+#: (:data:`~timetoalign.storage.registry.LOCATOR_TYPE`), :func:`locate`'s.
 LOCATOR = "locator"
 
-#: What follows a locator's pointer where the source states a key of its
-#: own for the event: ``row:3 key:n12``.
-KEY_MARK = " key:"
+#: The name of a locator's last step where the source states a key of its
+#: own for the event and the loader names that step no otherwise: written
+#: as its steps ``name=value``, ``row=3, key=n12``.
+KEY_STEP = "key"
+
+#: One step of a locator as a loader states it: what the step is in the
+#: source (its name) and where (its value, written as text).
+LocatorStep = tuple[str, object]
+
+#: A locator as a row holds it: its steps, outermost first, each a
+#: ``{"name": ..., "value": ...}`` mapping of two strings.
+Locator = list[dict[str, str]]
 
 #: The column naming the parse (one per source file read) each event
 #: of a loader comes from (:attr:`Loader.parses`).
@@ -193,78 +203,148 @@ def _key_text(key: object) -> str | None:
     return text or None
 
 
-def locate(pointer: str, key: object = None) -> str:
-    """The locator of an event: where its source states it, then its own key.
+def _step(step: LocatorStep | Mapping[str, object]) -> dict[str, str]:
+    """One step as a locator holds it: its name and its value, as text."""
+    if isinstance(step, Mapping):
+        name, value = step["name"], step["value"]
+    else:
+        name, value = step
+    return {"name": str(name), "value": str(value)}
 
-    Every loader writes its locators in this one form. The *pointer* is
-    the event's structural place in the source file, unique within one
-    parse (``row:<i>``, ``track:<i> message:<j>``, a JSON Pointer, an
-    XPath, ``hole:<k>``); where the source states a key of its own for the
-    event (an ``id`` column or member, an ``xml:id``, a measure number),
-    :data:`KEY_MARK` and the key follow, verbatim and last: everything after
-    the first ``" key:"`` is the key. The pointer keeps the locator unique
-    where a key repeats.
+
+def locate(
+    *steps: LocatorStep | Mapping[str, object],
+    key: object = None,
+    key_name: str = KEY_STEP,
+) -> Locator:
+    """The locator of an event: its steps in the source, then its own key.
+
+    Every loader writes its locators in this one form, a list of steps from
+    the outermost to the innermost, each a name saying what the step is in
+    the source and a value saying where, both text. The *steps* are the
+    event's structural place in the source file, unique within one parse
+    (``row=3``; ``track=1, message=4``; the members and indices of a JSON
+    Pointer; the elements of an XPath); where the source states a key of
+    its own for the event (an ``id`` column or member, an ``xml:id``, a
+    measure number), it is one more step, last, named *key_name*. The steps
+    keep the locator unique where a key repeats.
 
     Args:
-        pointer: The event's place in the file, by the loader's rule.
+        steps: The event's place in the file, by the loader's rule: each
+            a ``(name, value)`` pair or a ``{name, value}`` mapping; a value
+            is written as text, a number in its decimal digits.
         key: The key the source states for the event; ``None``, an empty
             string or NaN for none.
+        key_name: The name of the key's step.
 
     Examples:
-        >>> locate("row:3")
-        'row:3'
-        >>> locate("row:3", "n12")
-        'row:3 key:n12'
-        >>> locate("/mei/music/measure[2]", 12)
-        '/mei/music/measure[2] key:12'
+        >>> locate(("row", 3))
+        [{'name': 'row', 'value': '3'}]
+        >>> locate(("row", 3), key="n12")
+        [{'name': 'row', 'value': '3'}, {'name': 'key', 'value': 'n12'}]
+        >>> locate(("track", 1), ("message", 4))
+        [{'name': 'track', 'value': '1'}, {'name': 'message', 'value': '4'}]
     """
+    located = [_step(step) for step in steps]
     text = _key_text(key)
-    return pointer if text is None else f"{pointer}{KEY_MARK}{text}"
+    if text is not None:
+        located.append({"name": key_name, "value": text})
+    return located
+
+
+def _texts(values: pa.Array | Sequence[object], n: int) -> pa.Array:
+    """*values* as *n* strings: an array cast to strings, a sequence's items as text."""
+    if isinstance(values, pa.ChunkedArray):
+        values = values.combine_chunks()
+    if isinstance(values, pa.Array):
+        texts = values if values.type == pa.string() else pc.cast(values, pa.string())
+    else:
+        texts = pa.array([None if v is None else str(v) for v in values], pa.string())
+    if len(texts) != n:
+        raise ValueError(f"a locator step holds {len(texts)} values for {n} events")
+    return texts
 
 
 def locators(
-    pointers: pa.Array | list[str], keys: pa.Array | list[object] | None = None
+    steps: Sequence[tuple[str, pa.Array | Sequence[object]]],
+    keys: pa.Array | Sequence[object] | None = None,
+    key_name: str = KEY_STEP,
 ) -> pa.Array:
-    """The locators of many events, row for row :func:`locate`'s text.
+    """The locators of many events, row for row :func:`locate`'s.
+
+    Column-wise: each step's values are taken once and the steps of all
+    events gathered in one ``take``, never a list per event.
 
     Args:
-        pointers: Each event's place in the file.
+        steps: The steps every event has, outermost first: each its name
+            and the events' values, row for row.
         keys: Each event's own key in the source, null (or an empty
             string) where it states none; ``None`` where it states none at
-            all. Numbers are written in their decimal digits; a list is
+            all. Numbers are written in their decimal digits; a sequence is
             read as :func:`locate` reads one key (NaN states none).
+        key_name: The name of the key's step.
 
     Returns:
-        A string array as long as *pointers*.
+        A :data:`~timetoalign.storage.registry.LOCATOR_TYPE` array, one
+        locator per event.
     """
-    placed = (
-        pointers if isinstance(pointers, pa.Array) else pa.array(pointers, pa.string())
+    if not steps:
+        raise ValueError("a locator of many events names at least one step")
+    n = len(steps[0][1])
+    columns = [
+        pa.StructArray.from_arrays(
+            [pa.repeat(pa.scalar(name, pa.string()), n), _texts(values, n)],
+            names=["name", "value"],
+        )
+        for name, values in steps
+    ]
+    width = len(columns)
+    given = np.zeros(n, dtype=bool)
+    if keys is not None:
+        stated = (
+            _texts(keys, n)
+            if isinstance(keys, (pa.Array, pa.ChunkedArray))
+            else pa.array([_key_text(key) for key in keys], pa.string())
+        )
+        # A key is stated where it is valid and not empty: every other
+        # string sorts after the empty one.
+        given = (
+            _filled(_compared("greater", stated, ""), pa.scalar(False))
+            .to_numpy(zero_copy_only=False)
+            .astype(bool)
+        )
+        columns.append(
+            pa.StructArray.from_arrays(
+                [pa.repeat(pa.scalar(key_name, pa.string()), n), stated],
+                names=["name", "value"],
+            )
+        )
+    every = pa.concat_arrays(columns)
+    at = np.arange(n, dtype=np.int64)[:, None] + n * np.arange(
+        len(columns), dtype=np.int64
     )
-    if keys is None:
-        return placed
-    stated = (
-        pc.cast(keys, pa.string())
-        if isinstance(keys, pa.Array)
-        else pa.array([_key_text(key) for key in keys], pa.string())
+    kept = np.ones(at.shape, dtype=bool)
+    if keys is not None:
+        kept[:, width] = given
+    counts = width + given.astype(np.int64)
+    offsets = np.concatenate([[0], np.cumsum(counts)]).astype(np.int32)
+    values = every.take(pa.array(at[kept], pa.int64()))
+    return pa.ListArray.from_arrays(
+        pa.array(offsets, pa.int32()), values, type=LOCATOR_TYPE
     )
-    # A key is stated where it is valid and not empty: every other string
-    # sorts after the empty one.
-    given = _filled(_compared("greater", stated, ""), pa.scalar(False))
-    return _if_else(given, _joined_strings(placed, stated, KEY_MARK), placed)
 
 
 def row_locators(
-    count: int, start: int = 0, keys: pa.Array | list[object] | None = None
+    count: int, start: int = 0, keys: pa.Array | Sequence[object] | None = None
 ) -> pa.Array:
-    """The locators ``row:<i>`` of *count* data rows of a table, from row *start* on.
+    """The locators ``[row <i>]`` of *count* data rows of a table, from row *start* on.
 
     A data row is counted from 0, the header line not counted. Where *keys*
-    states a row's own key (a table's ``id`` column), ``key:<key>``
-    follows (:func:`locators`).
+    states a row's own key (a table's ``id`` column), a step ``key`` follows
+    (:func:`locators`).
     """
-    numbers = np.arange(start, start + count).astype(str)
-    pointers = pa.array(np.char.add("row:", numbers).astype(object), pa.string())
-    return locators(pointers, keys)
+    numbers = pa.array(np.arange(start, start + count, dtype=np.int64))
+    return locators([("row", numbers)], keys)
 
 
 @functools.cache
@@ -751,18 +831,19 @@ class Loader(ABC, Generic[PayloadT]):
         return parse
 
     def _stamps(
-        self, source: Source, locators: pa.Array | list[str | None]
+        self, source: Source, locators: pa.Array | Sequence[Locator | None]
     ) -> dict[str, pa.Array]:
         """The registry columns of rows read from *source*: ``locator``, ``parse_id``.
 
         Args:
             source: The file the rows were read from.
-            locators: Each row's place in the file, by the loader's rule.
+            locators: Each row's place in the file, by the loader's rule
+                (:func:`locate`, :func:`locators`).
         """
         locator = (
-            locators
+            locators.cast(LOCATOR_TYPE)
             if isinstance(locators, pa.Array)
-            else pa.array(locators, pa.string())
+            else pa.array(locators, LOCATOR_TYPE)
         )
         parse = self._parse_of(source)
         return {
@@ -782,20 +863,30 @@ class Loader(ABC, Generic[PayloadT]):
             self._parses.setdefault(text, parse)
 
     def _stamp(
-        self, source: Source, pointer: str | None, key: object = None
-    ) -> dict[str, str | None]:
-        """The registry keys of one event read from *source* at *pointer*.
+        self,
+        source: Source,
+        steps: Sequence[LocatorStep | Mapping[str, object]] | None,
+        key: object = None,
+        key_name: str = KEY_STEP,
+    ) -> dict[str, Any]:
+        """The registry keys of one event read from *source* at *steps*.
 
-        The locator is :func:`locate`'s of *pointer* and *key*, the key the
-        source states for the event (none by default).
+        The locator is :func:`locate`'s of *steps* and *key*, the key the
+        source states for the event (none by default), named *key_name*;
+        none where *steps* is None.
         """
         return {
-            LOCATOR: None if pointer is None else locate(pointer, key),
+            LOCATOR: (
+                None if steps is None else locate(*steps, key=key, key_name=key_name)
+            ),
             PARSE_ID: self._parse_of(source).id,
         }
 
     def _stamp_rows(
-        self, rows: list[dict[str, Any]], source: Source, locators: list[str | None]
+        self,
+        rows: list[dict[str, Any]],
+        source: Source,
+        locators: Sequence[Locator | None],
     ) -> list[dict[str, Any]]:
         """*rows* (event dictionaries read from *source*) with their registry keys.
 
@@ -938,8 +1029,8 @@ class Loader(ABC, Generic[PayloadT]):
         a row found again by its locator keeps its ID and takes the new
         content, position and parse; a new row is added with the ID
         it was given (minted from the content, as at every ``load``); a
-        row of the source no longer found is kept and marked vanished in
-        the new parse. Nothing is deleted. Rows that name no locator
+        row of the source whose locator is no longer found is removed from
+        the registry, its content with it. Rows that name no locator
         (a child's place, events made in code) are left as they are.
 
         Args:
@@ -1407,11 +1498,11 @@ class EventLoader(Loader[LoadSourceResult]):
         rows = len(next(iter(payload.values())))
         locators = payload.pop(LOCATOR, None)
         if locators is None:
-            locators = pa.nulls(rows, pa.string())
+            locators = _null_column(rows, LOCATOR_TYPE)
         elif isinstance(locators, pa.ChunkedArray):
             locators = locators.combine_chunks()
         elif not isinstance(locators, pa.Array):
-            locators = pa.array(locators, pa.string())
+            locators = pa.array(list(locators), LOCATOR_TYPE)
         payload = {**payload, **self._stamps(path, locators)}
 
         extra_fields = getattr(self, "_extra_schema_fields", None)

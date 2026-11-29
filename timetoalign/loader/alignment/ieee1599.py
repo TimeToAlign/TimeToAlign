@@ -143,8 +143,8 @@ from timetoalign.core.ids import CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
 from timetoalign.loader._sources import Source
-from timetoalign.loader._xml import element_paths
-from timetoalign.loader.base import LOCATOR, PARSE_ID, LoadSourceResult, locate
+from timetoalign.loader._xml import element_locator, element_steps
+from timetoalign.loader.base import LOCATOR, PARSE_ID, LoadSourceResult
 from timetoalign.loader.format.xml import XmlLoader
 from timetoalign.loader.graphical.paths import group_into_accolades
 from timetoalign.maps.interval import IntervalToConstantMap
@@ -462,10 +462,12 @@ class Ieee1599Loader(XmlLoader):
     ``audio`` are always present with their stable schema, even when empty.
 
     Every event names the file's parse and, as its ``locator``, its
-    element's path in the document
-    (``/ieee1599/logic/los/part/measure[2]/voice/chord[3]/notehead``; a
-    step's position among same-named siblings, from 1, where there are
-    several), followed by ``key:<id>`` where the element states its ``id``.
+    element's place in the document, one step per element from the root,
+    its local name and its position among same-named siblings from 1
+    (``/ieee1599/logic/los/part/measure[2]/voice/chord[3]/notehead`` is
+    ``ieee1599=1, logic=1, los=1, part=1, measure=2, voice=1, chord=3,
+    notehead=1``), followed by a step ``id`` where the element states its
+    ``id``.
     A document read with ``load_string`` or ``load_element``
     names no parse.
 
@@ -503,8 +505,8 @@ class Ieee1599Loader(XmlLoader):
         self._claim_field: MatchClaimField | None = None
         self._timeline_cache: dict[str, Timeline] = {}
         self._name: str | None = None
-        #: The path of every element of the document read, by ``id(element)``.
-        self._paths: dict[int, str] = {}
+        #: The place of every element of the document read, by element.
+        self._places: dict[Any, tuple[tuple[str, int], ...]] = {}
 
     # region Loading
 
@@ -591,7 +593,7 @@ class Ieee1599Loader(XmlLoader):
         Args:
             root: The ``<ieee1599>`` root element.
         """
-        self._paths = element_paths(root)
+        self._places = element_steps(root)
         self._read_metadata(root)
         self._read_spine(root)
         self._read_los(root)
@@ -602,17 +604,17 @@ class Ieee1599Loader(XmlLoader):
         self._store_tables()
         self._build_claim_field()
 
-    def _place(self, element: ET.Element) -> dict[str, str | None]:
+    def _place(self, element: ET.Element) -> dict[str, Any]:
         """The registry keys of a row read from *element*: where, and by which parse.
 
-        The locator is the element's path in the document
-        (``/ieee1599/logic/los/part/measure[2]/...``), followed by
-        ``key:<id>`` where the element states its ``id``; the parse is
-        the file's, none for a document read from XML in memory.
+        The locator is the element's place in the document, one step per
+        element (``ieee1599=1, logic=1, los=1, part=1, measure=2, ...``),
+        followed by a step ``id`` where the element states its ``id``; the
+        parse is the file's, none for a document read from XML in memory.
         """
         reading = self._reading
         return {
-            LOCATOR: locate(self._paths[id(element)], element.get("id")),
+            LOCATOR: element_locator(self._places[element], element, ("id",)),
             PARSE_ID: None if reading is None else self._parse_of(reading).id,
         }
 

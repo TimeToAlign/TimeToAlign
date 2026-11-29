@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from tests.helpers import steps_text
 from timetoalign.core import BoundingBox, TimeUnit
 from timetoalign.loader.score import AudiverisLoader
 from timetoalign.testdata import ensure_data
@@ -132,7 +133,11 @@ class TestSpecimenMeasures:
             2133,
             2504,
         )
-        assert row["locator"] == "sheet:3 system:1 key:4"
+        assert row["locator"] == [
+            {"name": "sheet", "value": "3"},
+            {"name": "system", "value": "1"},
+            {"name": "key", "value": "4"},
+        ]
         assert {(r["start_repeat"], r["end_repeat"]) for r in measures} == {
             (False, False)
         }
@@ -208,7 +213,11 @@ class TestSpecimenNotes:
         assert late == [("F♯3", 3, 12), ("A3", Fraction(7, 2), Fraction(25, 2))]
 
     def test_raw_head_properties(self, notes: list[dict[str, Any]]) -> None:
-        a4 = next(row for row in notes if row["locator"] == "sheet:3 system:1 key:2131")
+        a4 = next(
+            row
+            for row in notes
+            if steps_text(row["locator"]) == "sheet=3, system=1, key=2131"
+        )
         assert (a4["mc"], a4["name"], a4["midi"], a4["tpc"], a4["octave"]) == (
             5,
             "A4",
@@ -239,13 +248,13 @@ class TestSpecimenNotes:
             None: 1141,
         }
         sheet_3 = [
-            (row["mc"], row["name"], row["tied"], row["locator"])
+            (row["mc"], row["name"], row["tied"], steps_text(row["locator"]))
             for row in notes
             if row["sheet"] == 3 and row["tied"] is not None
         ]
         assert sheet_3 == [
-            (17, "D2", 1, "sheet:3 system:4 key:3263"),
-            (18, "D2", -1, "sheet:3 system:4 key:3221"),
+            (17, "D2", 1, "sheet=3, system=4, key=3263"),
+            (18, "D2", -1, "sheet=3, system=4, key=3221"),
         ]
 
     def test_bounds_field(
@@ -255,7 +264,9 @@ class TestSpecimenNotes:
 
         field = specimen.store.notes.get_field(BoundingBoxField)
         index = next(
-            i for i, row in enumerate(notes) if row["locator"].endswith("key:2131")
+            i
+            for i, row in enumerate(notes)
+            if steps_text(row["locator"]).endswith("key=2131")
         )
         assert field.unit is TimeUnit.pixels
         assert field[index] == BoundingBox.from_xywh(2642, 831, 27, 24, unit="pixels")
@@ -504,11 +515,11 @@ class TestRules:
 
     def test_tied(self, small: AudiverisLoader) -> None:
         tied = {
-            row["locator"]: row["tied"]
+            steps_text(row["locator"]): row["tied"]
             for row in small.store.notes.table.to_pylist()
             if row["tied"] is not None
         }
-        assert tied == {"sheet:2 system:1 key:22": 1, "sheet:2 system:1 key:26": -1}
+        assert tied == {"sheet=2, system=1, key=22": 1, "sheet=2, system=1, key=26": -1}
 
     def test_tie_continued_from_the_previous_system(self, tmp_path: Path) -> None:
         sheet = SHEET.replace(
@@ -528,14 +539,14 @@ class TestRules:
         )
         rows = AudiverisLoader.from_file(_write(tmp_path, sheet)).store.notes.table
         heads = {
-            row["locator"]: (row["name"], row["midi"], row["tied"])
+            steps_text(row["locator"]): (row["name"], row["midi"], row["tied"])
             for row in rows.to_pylist()
             if row["tied"] is not None
         }
         assert heads == {
-            "sheet:2 system:1 key:22": ("B♭4", 70, 1),
-            "sheet:2 system:1 key:26": ("B♭4", 70, 0),
-            "sheet:2 system:2 key:61": ("B♭4", 70, -1),
+            "sheet=2, system=1, key=22": ("B♭4", 70, 1),
+            "sheet=2, system=1, key=26": ("B♭4", 70, 0),
+            "sheet=2, system=2, key=61": ("B♭4", 70, -1),
         }
 
     def test_clef_in_mid_measure(self, tmp_path: Path) -> None:
@@ -570,16 +581,16 @@ class TestRules:
             (
                 row["mc"],
                 _number(row["mc_onset"]),
-                row["locator"],
+                steps_text(row["locator"]),
                 row["name"],
                 row["midi"],
             )
             for row in rows.to_pylist()
             if row["staff"] == 2 and row["system"] == 1
         ] == [
-            (1, 0, "sheet:2 system:1 key:25", "D3", 50),  # left of the clef
-            (1, 3, "sheet:2 system:1 key:30", "B4", 71),  # at the clef's centre
-            (2, 0, "sheet:2 system:1 key:28", "B4", 71),  # the staff's last clef
+            (1, 0, "sheet=2, system=1, key=25", "D3", 50),  # left of the clef
+            (1, 3, "sheet=2, system=1, key=30", "B4", 71),  # at the clef's centre
+            (2, 0, "sheet=2, system=1, key=28", "B4", 71),  # the staff's last clef
         ]
 
     def test_octave_f_clefs(self, tmp_path: Path) -> None:

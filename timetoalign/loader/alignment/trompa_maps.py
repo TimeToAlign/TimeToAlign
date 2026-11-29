@@ -209,8 +209,8 @@ class MapsLoader(AlignmentLoader):
           is minted an id of its own.
 
         Every Projection added names where the file states it: its locator
-        is ``row:<i> key:<xml_id>`` (the row counted from 0 in the file's
-        list, then the id the row lists;
+        is the steps ``row`` and ``key`` (``row=<i>, key=<xml_id>``: the row
+        counted from 0 in the file's list, then the id the row lists;
         :func:`~timetoalign.loader.base.locate`), and its parse is this
         loader's run over the file (:attr:`parses`), both in the
         timeline's registry. So the file's id of an inserted note is kept in
@@ -255,7 +255,10 @@ class MapsLoader(AlignmentLoader):
             onset = Coordinate(row["obs_mean_onset"], TimeUnit.seconds)
             for xml_id in _ids(row):
                 # Where the file states the onset: its row, the id it lists there.
-                stated = {"start": onset, **self._stamp(source, f"row:{index}", xml_id)}
+                stated = {
+                    "start": onset,
+                    **self._stamp(source, [("row", index)], xml_id),
+                }
                 if not xml_id.startswith(_INSERTED_ID_PREFIX):
                     performed = NOMATCH if onset.value < 0 else stated
                     pairs.append((xml_id, score, performed, performance))

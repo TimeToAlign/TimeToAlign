@@ -14,9 +14,11 @@ import re
 from pathlib import Path
 
 import mido
+import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
@@ -31,6 +33,11 @@ from .conftest import VIENNA_DATA_DIR
 
 #: The notes the test file holds: (onset, end, pitch, velocity) in ticks.
 NOTES = [(0, 240, 60, 64), (480, 720, 64, 70), (960, 1200, 67, 80)]
+
+#: The registry's type of a locator: a list of named steps.
+LOCATOR_TYPE = pa.list_(
+    pa.struct([pa.field("name", pa.string()), pa.field("value", pa.string())])
+)
 
 
 def write_midi(path: Path, notes: list[tuple[int, int, int, int]]) -> Path:
@@ -57,9 +64,9 @@ def message_locators(path: Path) -> dict[str, str]:
     for i, track in enumerate(mido.MidiFile(path).tracks):
         for j, message in enumerate(track):
             if message.type == "note_on" and message.velocity > 0:
-                found[f"MidiNote {message.note}"] = f"track:{i} message:{j}"
+                found[f"MidiNote {message.note}"] = f"track={i}, message={j}"
             elif message.type == "program_change":
-                found["ProgramChange"] = f"track:{i} message:{j}"
+                found["ProgramChange"] = f"track={i}, message={j}"
     return found
 
 
@@ -69,10 +76,10 @@ def digest(path: Path) -> str:
 
 
 def rows_by_locator(timeline: object) -> dict[str, dict[str, object]]:
-    """The timeline's registry rows that name a locator, by locator."""
+    """The timeline's registry rows that name a locator, by its text."""
     table = timeline.registry.table  # type: ignore[attr-defined]
     table = table.filter(pc.is_valid(table.column("locator")))
-    return {row["locator"]: row for row in table.to_pylist()}
+    return {steps_text(row["locator"]): row for row in table.to_pylist()}
 
 
 PARAMETERS = {
@@ -143,10 +150,16 @@ class TestLocators:
             for kind, pitch in zip(kinds, pitches, strict=True)
         ]
         expected = message_locators(path)
-        assert dict(zip(keys, table.column("locator").to_pylist(), strict=True)) == (
-            expected
-        )
-        assert len(set(expected.values())) == 4
+        assert table.column("locator").type == LOCATOR_TYPE
+        assert dict(zip(keys, table.column("locator").to_pylist(), strict=True)) == {
+            key: steps(value) for key, value in expected.items()
+        }
+        assert expected == {
+            "ProgramChange": "track=1, message=0",
+            "MidiNote 60": "track=1, message=1",
+            "MidiNote 64": "track=1, message=3",
+            "MidiNote 67": "track=1, message=5",
+        }
 
     def test_the_rows_reach_the_timeline(self, tmp_path: Path) -> None:
         path = write_midi(tmp_path / "a.mid", NOTES)
@@ -198,9 +211,9 @@ class TestLocators:
         path.write_text("start,end\n0.5,1.0\n1.0,1.5\n2.0,2.5\n", encoding="utf-8")
         loader = CsvLoader().load(path)
         assert loader.events.table.column("locator").to_pylist() == [
-            "row:0",
-            "row:1",
-            "row:2",
+            steps("row=0"),
+            steps("row=1"),
+            steps("row=2"),
         ]
         (parse,) = loader.parses
         assert parse.parser == "CsvLoader"
@@ -209,25 +222,38 @@ class TestLocators:
         )
 
 
-class TestLocatorText:
-    """One text for every loader: the pointer, then the key the source states."""
+class TestLocatorForm:
+    """One form for every loader: the steps, then the key the source states."""
 
     def test_locate(self) -> None:
-        assert locate("row:3") == "row:3"
-        assert locate("row:3", "n12") == "row:3 key:n12"
-        assert locate("p", "a key:b") == "p key:a key:b"
-        assert locate("p", "") == "p"
-        assert locate("p", None) == "p"
-        assert locate("p", float("nan")) == "p"
-        assert locate("p", 12) == "p key:12"
+        assert locate(("row", 3)) == [{"name": "row", "value": "3"}]
+        assert locate(("row", 3), key="n12") == [
+            {"name": "row", "value": "3"},
+            {"name": "key", "value": "n12"},
+        ]
+        assert locate(("track", 1), ("message", 4)) == steps("track=1, message=4")
+        assert locate(("p", 1), key="a key:b") == steps("p=1, key=a key:b")
+        assert locate(("note", 1), key="n1", key_name="xml:id") == (
+            steps("note=1, xml:id=n1")
+        )
+        assert locate(("p", 1), key="") == steps("p=1")
+        assert locate(("p", 1), key=None) == steps("p=1")
+        assert locate(("p", 1), key=float("nan")) == steps("p=1")
+        assert locate(("p", 1), key=12) == steps("p=1, key=12")
 
     def test_locators_row_for_row(self) -> None:
-        assert locators(["a", "b", "c"], ["x", None, ""]).to_pylist() == [
-            "a key:x",
-            "b",
-            "c",
+        rows = locators([("row", [0, 1, 2])], ["x", None, ""])
+        assert rows.type == LOCATOR_TYPE
+        assert rows.to_pylist() == [
+            steps("row=0, key=x"),
+            steps("row=1"),
+            steps("row=2"),
         ]
-        assert locators(["a", "b"], [12, None]).to_pylist() == ["a key:12", "b"]
+        messages = locators([("track", [1, 1]), ("message", [3, 5])], [12, None])
+        assert messages.to_pylist() == [
+            steps("track=1, message=3, key=12"),
+            steps("track=1, message=5"),
+        ]
 
     def test_a_csv_s_id_column(self, tmp_path: Path) -> None:
         path = tmp_path / "events.csv"
@@ -236,9 +262,9 @@ class TestLocatorText:
         )
         table = CsvLoader().load(path).events.table
         assert table.column("locator").to_pylist() == [
-            "row:0 key:n1",
-            "row:1 key:n7",
-            "row:2 key:n2",
+            steps("row=0, key=n1"),
+            steps("row=1, key=n7"),
+            steps("row=2, key=n2"),
         ]
 
 
@@ -274,17 +300,17 @@ class TestLocatorsOfTheLoaders:
         import partitura
 
         part = partitura.load_score(str(score)).parts[0]
-        at = {id(obj): k for k, obj in enumerate(part.iter_all())}
-        measures = [f"part:0 element:{at[id(m)]}" for m in part.measures]
-        notes = [f"part:0 element:{at[id(n)]}" for n in part.notes]
+        place = {id(obj): k for k, obj in enumerate(part.iter_all())}
+        measures = [f"part=0, element={place[id(m)]}" for m in part.measures]
+        notes = [f"part=0, element={place[id(n)]}" for n in part.notes]
         store = PartituraLoader().load(score).store
         assert store.measures.table.column("locator").to_pylist() == [
-            f"{measures[0]} key:1",
-            f"{measures[1]} key:2a",
+            steps(f"{measures[0]}, key=1"),
+            steps(f"{measures[1]}, key=2a"),
         ]
         assert store.notes.table.column("locator").to_pylist() == [
-            f"{notes[0]} key:n1",
-            notes[1],
+            steps(f"{notes[0]}, key=n1"),
+            steps(notes[1]),
         ]
 
     def test_music21(self, score: Path) -> None:
@@ -292,14 +318,14 @@ class TestLocatorsOfTheLoaders:
 
         flat = music21.converter.parse(str(score)).parts[0].flatten()
         notes = [
-            f"part:0 element:{k}"
+            steps(f"part=0, element={k}")
             for k, obj in enumerate(flat)
             if isinstance(obj, music21.note.Note)
         ]
         store = Music21Loader().load(score).store
         assert store.measures.table.column("locator").to_pylist() == [
-            "part:0 measure:0 key:1",
-            "part:0 measure:1 key:2a",
+            steps("part=0, measure=0, key=1"),
+            steps("part=0, measure=1, key=2a"),
         ]
         assert store.notes.table.column("locator").to_pylist() == notes
 
@@ -324,9 +350,9 @@ class TestLocatorsOfTheLoaders:
         table = loader.store.measures.table
         (parse,) = loader.parses
         assert table.column("locator").to_pylist() == [
-            "measure:1 key:m1",
-            "measure:2",
-            "measure:3",
+            steps("measure=1, key=m1"),
+            steps("measure=2"),
+            steps("measure=3"),
         ]
         assert table.column("parse_id").to_pylist() == [parse.id] * 3
 
@@ -344,8 +370,8 @@ class TestLocatorsOfTheLoaders:
                     "media_metadata": {"media length": 10},
                 },
                 [
-                    "/timelines/t7/components/c1 key:c1",
-                    "/timelines/t7/components/c2 key:c2",
+                    "member=timelines, member=t7, member=components, member=c1, key=c1",
+                    "member=timelines, member=t7, member=components, member=c2, key=c2",
                 ],
             ),
             (
@@ -358,7 +384,10 @@ class TestLocatorsOfTheLoaders:
                     ],
                     "media_metadata": {"media length": 10},
                 },
-                ["/timelines/0/components/0 key:x", "/timelines/0/components/1"],
+                [
+                    "member=timelines, index=0, member=components, index=0, key=x",
+                    "member=timelines, index=0, member=components, index=1",
+                ],
             ),
         ],
         ids=["v2", "v1"],
@@ -369,7 +398,9 @@ class TestLocatorsOfTheLoaders:
         path = tmp_path / "markers.tla"
         path.write_text(json.dumps(document), encoding="utf-8")
         (timeline,) = TiliaJsonLoader().load(path).create_timelines()
-        assert timeline.registry.table.column("locator").to_pylist() == expected
+        assert timeline.registry.table.column("locator").to_pylist() == [
+            steps(locator) for locator in expected
+        ]
 
 
 MATCH_FILE = VIENNA_DATA_DIR / "Chopin_op10_no3_p01.match"
@@ -387,7 +418,7 @@ def statements(path: Path, kind: str) -> list[str]:
 
 
 def id_locator_pairs(bundle: AlignmentBundle) -> dict[str, list[tuple[str, str]]]:
-    """Per timeline of *bundle*, its registry's (id, locator) pairs of its events."""
+    """Per timeline of *bundle*, its registry's (id, locator text) pairs of its events."""
     pairs = {}
     for timeline in bundle.get_timelines(bundle.timeline_ids):
         table = timeline.registry.table
@@ -395,7 +426,7 @@ def id_locator_pairs(bundle: AlignmentBundle) -> dict[str, list[tuple[str, str]]
         pairs[timeline.id] = sorted(
             zip(
                 table.column("id").to_pylist(),
-                table.column("locator").to_pylist(),
+                map(steps_text, table.column("locator").to_pylist()),
                 strict=True,
             )
         )
@@ -419,10 +450,12 @@ class TestMatchfileLocatorsAndIds:
                 strict=True,
             )
         )
-        assert by_id == {sid: f"snote:{k} key:{sid}" for k, sid in enumerate(snotes)}
+        assert by_id == {
+            sid: steps(f"snote={k}, key={sid}") for k, sid in enumerate(snotes)
+        }
         assert sorted(
-            performance.registry.table.column("locator").to_pylist()
-        ) == sorted(f"note:{k} key:{nid}" for k, nid in enumerate(notes))
+            map(steps_text, performance.registry.table.column("locator").to_pylist())
+        ) == sorted(f"note={k}, key={nid}" for k, nid in enumerate(notes))
         assert (len(snotes), len(notes)) == (454, 451)
 
     def test_a_performed_id_held_by_a_score_note_is_minted(
@@ -431,19 +464,21 @@ class TestMatchfileLocatorsAndIds:
         score, performance = bundle.get_timelines(bundle.timeline_ids)
         by_locator = dict(
             zip(
-                performance.registry.table.column("locator").to_pylist(),
+                map(
+                    steps_text, performance.registry.table.column("locator").to_pylist()
+                ),
                 performance.registry.table.column("id").to_pylist(),
                 strict=True,
             )
         )
         score_ids = set(score.registry.table.column("id").to_pylist())
-        assert by_locator["note:0 key:n0"] == "n0"
-        assert by_locator["note:1 key:n2"].startswith("event_")
+        assert by_locator["note=0, key=n0"] == "n0"
+        assert by_locator["note=1, key=n2"].startswith("event_")
         assert not set(by_locator.values()) & score_ids
         claim = next(
             claim for claim in bundle.get_match_claims() if claim.event_a_id == "n2"
         )
-        assert claim.event_b_id == by_locator["note:1 key:n2"]
+        assert claim.event_b_id == by_locator["note=1, key=n2"]
 
     def test_a_second_performance_mints_what_the_first_holds(self) -> None:
         second = VIENNA_DATA_DIR / "Chopin_op10_no3_p02.match"
@@ -452,9 +487,11 @@ class TestMatchfileLocatorsAndIds:
         ids = [set(t.registry.table.column("id").to_pylist()) for t in (score, first)]
         held = again.registry.table
         stated = [
-            locator.split(" key:", 1)[1]
-            for locator in held.column("locator").to_pylist()
+            locator[-1]["value"] for locator in held.column("locator").to_pylist()
         ]
+        assert {
+            locator[-1]["name"] for locator in held.column("locator").to_pylist()
+        } == {"key"}
         for stated_id, event_id in zip(
             stated, held.column("id").to_pylist(), strict=True
         ):
@@ -474,9 +511,12 @@ class TestMatchfileLocatorsAndIds:
         _, performance = bundle.get_timelines(bundle.timeline_ids)
         rows = performance.registry.table
         first = dict(
-            zip(rows.column("locator").to_pylist(), rows.column("id").to_pylist())
+            zip(
+                map(steps_text, rows.column("locator").to_pylist()),
+                rows.column("id").to_pylist(),
+            )
         )
-        assert first["note:0 key:p0"] == "p0"
+        assert first["note=0, key=p0"] == "p0"
         (claim,) = [c for c in bundle.get_match_claims() if c.event_a_id == "n1"]
         assert claim.event_b_id == "p0"
 
@@ -494,12 +534,13 @@ class TestMatchfileLocatorsAndIds:
 
 
 class TestUpdate:
-    """``update`` keeps the rows it finds by locator and marks what is gone."""
+    """``update`` keeps the rows it finds by locator and removes what is gone."""
 
-    def test_found_changed_and_vanished(self, tmp_path: Path) -> None:
+    def test_found_changed_and_removed(self, tmp_path: Path) -> None:
         path = write_midi(tmp_path / "a.mid", NOTES)
         timeline = PerformanceMidiLoader().load(path).create_timeline()
         before = rows_by_locator(timeline)
+        held = len(timeline.registry.table)
         old_parse = next(iter(before.values()))["parse_id"]
         changed = [NOTES[0], (480, 720, 64, 99)]
         write_midi(path, changed)
@@ -511,20 +552,20 @@ class TestUpdate:
             "digest": digest(path),
         }
         after = rows_by_locator(timeline)
-        assert set(after) == set(before)
+        found = message_locators(tmp_path / "a.mid")
+        assert set(after) == set(found.values())
+        assert set(found.values()) == {
+            "track=1, message=0",
+            "track=1, message=1",
+            "track=1, message=3",
+        }
+        assert set(before) - set(after) == {"track=1, message=5"}
+        assert len(timeline.registry.table) == held - 1
         assert {locator: row["id"] for locator, row in after.items()} == {
-            locator: row["id"] for locator, row in before.items()
+            locator: before[locator]["id"] for locator in after
         }
-        gone = message_locators(tmp_path / "a.mid")
-        vanished = {
-            locator for locator, row in after.items() if row["vanished_in"] is not None
-        }
-        assert vanished == set(before) - set(gone.values())
-        assert {after[locator]["vanished_in"] for locator in vanished} == {new_parse.id}
-        assert {after[locator]["parse_id"] for locator in gone.values()} == {
-            new_parse.id
-        }
-        assert {after[locator]["parse_id"] for locator in vanished} == {old_parse}
+        assert {row["parse_id"] for row in after.values()} == {new_parse.id}
+        assert "vanished_in" not in timeline.registry.table.column_names
         notes = timeline.get_events(event_type="Note").table
         by_pitch = dict(
             zip(
@@ -533,11 +574,10 @@ class TestUpdate:
                 strict=True,
             )
         )
-        assert by_pitch[64] == 99
-        assert {e.id for e in timeline.registry.parses} >= {
-            old_parse,
-            new_parse.id,
-        }
+        assert by_pitch == {60: 64, 64: 99}
+        # No row names the first parse any more.
+        assert old_parse != new_parse.id
+        assert [e.id for e in timeline.registry.parses] == [new_parse.id]
 
     def test_an_added_note(self, tmp_path: Path) -> None:
         path = write_midi(tmp_path / "a.mid", NOTES)

@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.graphical.page_trees import (
     assert_image_space_invariant,
     child_offsets,
@@ -660,10 +661,13 @@ class TestIdentity:
                 strict=True,
             )
         ) == {
-            "m1": "/pages/0/systems/0/measures/0",
-            "m2": "/pages/0/systems/0/measures/1",
-            "m3": "/pages/0/systems/1/measures/0",
-            "m4": "/pages/1/systems/0/measures/0",
+            f"m{n}": steps(
+                f"member=pages, index={page}, member=systems, index={system}, "
+                f"member=measures, index={measure}"
+            )
+            for n, (page, system, measure) in enumerate(
+                [(0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0)], start=1
+            )
         }
         assert set(rows.column("parse_id").to_pylist()) == {parse.id}
         assert volume.registry.parses == [parse]

@@ -3200,7 +3200,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         """Read the package tables the manifest lying at *path* names.
 
         The registry first: the event rows of each resource of type
-        ``Registry``, read through ``timetoshare.tables.read_table`` with the
+        ``Registry``, one Parquet file or a folder whose Parquet files are
+        its parts, read as one table through
+        ``timetoshare.tables.read_table`` with the
         timelines the resource lists (a package's registry holds the rows of
         its other manifests too; a single file of a manifest alone is read
         whole, and a row of a timeline the manifest lacks is refused), are
@@ -3239,8 +3241,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Raises:
             ValueError: If a resource lies elsewhere than on disk relative
-                to the manifest, a registry resource names a folder (a
-                registry is one Parquet file), a table breaks a rule (a
+                to the manifest, a table breaks a rule (a
                 ``timetoshare.tables.TableError`` for the registry and the
                 Parse table; a number off its row's number type), an
                 event names a parse the package does not locate or a
@@ -3402,8 +3403,8 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 folder, or the registry's or the MatchClaim table's entry
                 names a table the bundle shares with the other manifests of
                 a package, naming the entry, before any file is written.
-            ValueError: If the registry's entry names a folder (a registry
-                is one file), before any file is written; as
+            ValueError: If the registry's entry names a folder (a bundle
+                writes a registry as one file), before any file is written; as
                 :meth:`MatchClaimField.to_parquet` refuses the
                 MatchClaim table, or as
                 :func:`~timetoalign.timelines.manifest.event_tables` refuses

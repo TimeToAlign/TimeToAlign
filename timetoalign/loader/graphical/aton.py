@@ -119,8 +119,9 @@ class ATONLoader(Loader[list[ATONHole]]):
         Coordinate(293119, pixels)
 
     Every hole event names its file's parse and, as its ``locator``,
-    its place, ``hole:<k>`` (the k-th HOLE block of the file, from 0),
-    followed by the ID its HOLE block states (``hole:0 key:K0_N1``). The
+    its place, the step ``hole`` (the k-th HOLE block of the file, from 0),
+    followed by the ID its HOLE block states as the step ``key``
+    (``hole=0, key=K0_N1``). The
     event keeps that ID where no other hole loaded states it, and is given
     a minted one otherwise.
 
@@ -139,7 +140,7 @@ class ATONLoader(Loader[list[ATONHole]]):
         self._rollinfo: dict[str, Any] = {}
         self._holes: list[ATONHole] = []
         # Per hole, the file stating it and its place there (``hole:<k>``).
-        self._hole_places: list[tuple[Source, str]] = []
+        self._hole_places: list[tuple[Source, int]] = []
         self._source_path: Source | None = None
         self._logger = module_logger.getChild("ATONLoader")
 
@@ -163,9 +164,7 @@ class ATONLoader(Loader[list[ATONHole]]):
 
         held = len(self._holes)
         self._parse_content(source.read_text(encoding="utf-8"))
-        self._hole_places += [
-            (source, f"hole:{k}") for k in range(len(self._holes) - held)
-        ]
+        self._hole_places += [(source, k) for k in range(len(self._holes) - held)]
 
         self._logger.debug(
             f"Loaded ATON file from {describe_source(source)}: "
@@ -568,7 +567,7 @@ class ATONLoader(Loader[list[ATONHole]]):
                 "temporal_type": "instant",
                 "event_type": "Hole",
                 "instant": hole.origin_row,  # Absolute coordinate
-                **self._stamp(source, place, hole.id),
+                **self._stamp(source, [("hole", place)], hole.id),
             }
             for hole, (source, place) in zip(
                 self._holes, self._hole_places, strict=True

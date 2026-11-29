@@ -226,10 +226,10 @@ _READ_TYPES = ("Registry", "MatchClaim")
 
 
 def _registry_folder(url: str) -> ValueError:
-    """The refusal of a registry whose URL *url* names a folder."""
+    """The refusal of writing a registry whose URL *url* names a folder."""
     return ValueError(
-        f"The registry {url!r} names a folder: a registry is one Parquet file, "
-        f"which holds every row."
+        f"The registry {url!r} names a folder of parts: a bundle reads such a "
+        f"registry, and writes a registry as one Parquet file only."
     )
 
 
@@ -633,12 +633,7 @@ def _install_registry(
     if not events.num_rows:
         return False
     memory = registry_rows_in_memory(events, what)
-    named = sorted(
-        {
-            *distinct_strings(memory.column("parse_id")),
-            *distinct_strings(memory.column("vanished_in")),
-        }
-    )
+    named = distinct_strings(memory.column("parse_id"))
     parses = _read_parses(registries, root, named, what)
     timelines = memory.column("timeline_id").combine_chunks()
     held = pc.unique(timelines)
@@ -666,14 +661,10 @@ def _install_registry(
             kind: _content_reader(kind, entries, family.unit, family.number_type)
             for kind, entries in located.items()
         }
-        own_named = {
-            *distinct_strings(own.column("parse_id")),
-            *distinct_strings(own.column("vanished_in")),
-        }
         family.registry.add_rows(
             own,
             contents,
-            [parses[key] for key in sorted(own_named)],
+            [parses[key] for key in distinct_strings(own.column("parse_id"))],
             registered=True,
         )
     kinds = set(distinct_strings(memory.column("kind")))
@@ -715,8 +706,7 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
     for resource in self.resources:
         if not resource.is_table:
             continue
-        if resource.type == "Registry" and resource.names_folder:
-            raise _registry_folder(resource.url)
+        # A table, the registry among them, is a file or a folder of parts.
         target = resource.path_in(directory)
         if not (target.is_dir() if resource.names_folder else target.is_file()):
             continue
@@ -807,12 +797,11 @@ def _stale_pre_parsed(registry: Path, root: Path, written: set[Path]) -> list[Pa
     write (*written*): the files of the kinds the new registry no longer
     holds, which nothing would name once it is written. A file outside the
     folder is never one of them."""
-    if not registry.is_file():
+    if not (registry.is_file() or registry.is_dir()):
         return []
-    names = pq.read_schema(registry).names
-    if "location" not in names or "kind" not in names:
+    rows = read_table(registry, columns=["kind", "location"], type="Registry")
+    if "location" not in rows.column_names or "kind" not in rows.column_names:
         return []
-    rows = pq.read_table(registry, columns=["kind", "location"])
     rows = rows.filter(pc.invert(_is_non_event(rows)))
     stale: list[Path] = []
     for location in distinct_strings(rows.column("location")):

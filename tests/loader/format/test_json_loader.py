@@ -17,6 +17,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from tests.helpers import steps
 from timetoalign.loader.format.json import JsonLoader
 from timetoalign.storage.store import DictStore
 from timetoalign.testdata import ensure_data
@@ -356,9 +357,19 @@ LOCATED = {
     "a/b": [{"x": 1}],
 }
 CUE_LOCATORS = [
-    "/audio/0/cueData/hotCuePoints/0 key:c1",
-    "/audio/0/cueData/hotCuePoints/1",
-    "/audio/1/cueData/hotCuePoints/0",
+    steps(
+        "member=audio, index=0, member=cueData, member=hotCuePoints, index=0, key=c1"
+    ),
+    steps("member=audio, index=0, member=cueData, member=hotCuePoints, index=1"),
+    steps("member=audio, index=1, member=cueData, member=hotCuePoints, index=0"),
+]
+AUDIO_LOCATORS = [
+    [
+        {"name": "member", "value": "audio"},
+        {"name": "index", "value": "0"},
+        {"name": "key", "value": "a1"},
+    ],
+    steps("member=audio, index=1"),
 ]
 
 
@@ -374,7 +385,7 @@ class TestLocators:
     def test_a_top_level_key(self, located: Path) -> None:
         loader = JsonLoader(principal_keys=["audio"]).load(located)
         table = loader.get_table("audio")
-        assert table.column("locator").to_pylist() == ["/audio/0 key:a1", "/audio/1"]
+        assert table.column("locator").to_pylist() == AUDIO_LOCATORS
         (parse,) = loader.parses
         assert parse.source == located.as_posix()
         assert table.column("parse_id").to_pylist() == [parse.id] * 2
@@ -384,14 +395,14 @@ class TestLocators:
         table = JsonLoader(principal_keys=[key]).load(located).get_table(key)
         assert table.column("locator").to_pylist() == CUE_LOCATORS
 
-    def test_a_slash_is_escaped(self, located: Path) -> None:
+    def test_a_slash_stays_in_its_member(self, located: Path) -> None:
         table = JsonLoader(principal_keys=["a/b"]).load(located).get_table("a/b")
-        assert table.column("locator").to_pylist() == ["/a~1b/0"]
+        assert table.column("locator").to_pylist() == [steps("member=a/b, index=0")]
 
     def test_a_dict_names_no_parse(self) -> None:
         loader = JsonLoader(principal_keys=["audio"]).load_dict(LOCATED)
         table = loader.get_table("audio")
-        assert table.column("locator").to_pylist() == ["/audio/0 key:a1", "/audio/1"]
+        assert table.column("locator").to_pylist() == AUDIO_LOCATORS
         assert "parse_id" not in table.column_names
         assert loader.parses == []
 
@@ -412,7 +423,10 @@ class TestSourceFieldsNamedLikeTheRegistry:
         (parse,) = loader.parses
         assert table.column("source_locator").to_pylist() == ["bar 3", None]
         assert table.column("source_parse_id").to_pylist() == ["run 1", None]
-        assert table.column("locator").to_pylist() == ["/events/0", "/events/1"]
+        assert table.column("locator").to_pylist() == [
+            steps("member=events, index=0"),
+            steps("member=events, index=1"),
+        ]
         assert table.column("parse_id").to_pylist() == [parse.id] * 2
 
     def test_read_from_a_dict(self) -> None:
@@ -432,4 +446,4 @@ class TestSourceFieldsNamedLikeTheRegistry:
         )
         assert table.column("source_locator").to_pylist() == ["b"]
         assert table.column("source_source_locator").to_pylist() == ["a"]
-        assert table.column("locator").to_pylist() == ["/events/0"]
+        assert table.column("locator").to_pylist() == [steps("member=events, index=0")]

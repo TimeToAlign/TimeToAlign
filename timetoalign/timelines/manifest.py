@@ -119,7 +119,11 @@ from timetoalign.storage.events import (
     _DECLARED_EXTRA_FIELDS,
     _build_extra_field_schema,
 )
-from timetoalign.storage.registry import Parse
+from timetoalign.storage.registry import (
+    Parse,
+    _locator_keys,
+    locator_text,
+)
 
 from .statements import (
     STATE_KEYS,
@@ -1018,8 +1022,7 @@ class EventTables:
             row, keyed by ``id``, without positions
             (:func:`pre_parsed_schema`, then the further columns its rows
             hold), its rows in the order of :attr:`rows`.
-        parses: The parses the rows name (``parse_id`` and
-            ``vanished_in``), sorted by ID.
+        parses: The parses the rows name (``parse_id``), sorted by ID.
     """
 
     rows: pa.Table
@@ -1253,7 +1256,8 @@ def _refuse_repeated_locators(rows: pa.Table) -> None:
     """Refuse a locator naming two events of one parse among *rows*.
 
     A locator names one event of its parse's source (the format's
-    ``duplicate_locator``). Each family refuses a repeat among its own
+    ``duplicate_locator``), two locators being one where their steps are,
+    name and value, in order. Each family refuses a repeat among its own
     rows as they join it; rows of two families meet first in a writer,
     which refuses the repeat before anything is written.
 
@@ -1266,31 +1270,44 @@ def _refuse_repeated_locators(rows: pa.Table) -> None:
     )
     if not pc.any(named).as_py():
         return
-    pairs = rows.select(["parse_id", "locator", "timeline_id"]).filter(named)
+    located = rows.filter(named)
+    if located.num_rows < 2:
+        return
+    pairs = pa.table(
+        {
+            "parse_id": located.column("parse_id").combine_chunks(),
+            "key": _locator_keys(located.column("locator")),
+            "at": pa.array(np.arange(located.num_rows), pa.int64()),
+        }
+    )
     pairs = pairs.take(
         pc.sort_indices(
             pairs,
-            sort_keys=[("parse_id", "ascending"), ("locator", "ascending")],
+            sort_keys=[
+                ("parse_id", "ascending"),
+                ("key", "ascending"),
+                ("at", "ascending"),
+            ],
         )
     )
-    if pairs.num_rows < 2:
-        return
     parse = pairs.column("parse_id").combine_chunks()
-    locator = pairs.column("locator").combine_chunks()
+    key = pairs.column("key").combine_chunks()
     n = pairs.num_rows
     twice = pc.and_(
         pc.equal(parse.slice(1), parse.slice(0, n - 1)),
-        pc.equal(locator.slice(1), locator.slice(0, n - 1)),
+        pc.equal(key.slice(1), key.slice(0, n - 1)),
     )
     if not pc.any(twice).as_py():
         return
     at = pc.index(twice, True).as_py()
-    timelines = pairs.column("timeline_id")
+    places = pairs.column("at").to_numpy()
+    first, second = int(places[at]), int(places[at + 1])
+    timelines = located.column("timeline_id")
     raise ValueError(
-        f"The locator {locator[at].as_py()!r} of the parse "
-        f"{quote_id(str(parse[at].as_py()))} names an event on the timeline "
-        f"{quote_id(str(timelines[at].as_py()))} and one on "
-        f"{quote_id(str(timelines[at + 1].as_py()))}: a locator names one event "
+        f"The locator '{locator_text(located.column('locator')[first].as_py())}' "
+        f"of the parse {quote_id(str(parse[at].as_py()))} names an event on the "
+        f"timeline {quote_id(str(timelines[first].as_py()))} and one on "
+        f"{quote_id(str(timelines[second].as_py()))}: a locator names one event "
         f"of its parse's source; nothing is written."
     )
 
@@ -1534,7 +1551,8 @@ def registry_rows_in_memory(rows: pa.Table, what: str) -> pa.Table:
     Each ``start`` and ``duration`` is read in the number type its row
     states (:func:`~timetoalign.core.time.numbers_from_package`), both
     sides filled as memory holds them; ``projection_of`` as the struct of
-    the event a Projection stands for; every other Registry column as a
+    the event a Projection stands for; ``locator`` as its list of
+    ``{name, value}`` steps; every other Registry column as a
     string column (a column a file lacks null). *what* names the registry
     in a message.
 
@@ -1555,7 +1573,7 @@ def registry_rows_in_memory(rows: pa.Table, what: str) -> pa.Table:
                 ),
             )
             continue
-        if column_field.name == "projection_of":
+        if column_field.name in ("projection_of", "locator"):
             column = rows.column(column_field.name).combine_chunks()
             columns[column_field.name] = column.cast(column_field.type)
             continue

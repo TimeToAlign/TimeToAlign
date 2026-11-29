@@ -345,7 +345,6 @@ class TestTablesBesideAManifest:
                 "duration": duration,
                 "parse_id": parse_id,
                 "locator": None,
-                "vanished_in": None,
                 "projection_of": of.get(event_id),
             }
             for parse_id in sorted(rows)
@@ -800,7 +799,7 @@ def _velocities(table: pa.Table) -> dict[str, Any]:
 
 def _sourced(uid: str, source: Path | zipfile.Path) -> tuple[Timeline, Parse]:
     """The root *uid* (quarters) holding the Note ``<uid>_n`` made by the
-    parse of *source*, at the locator ``row:0``, and that parse."""
+    parse of *source*, at the locator ``row=0``, and that parse."""
     parse = Parse.of_source(source, parser="TestParser", parser_version="1")
     score = ContinuousLogicalTimeline(length=Fraction(4), uid=uid)
     score.add_events(
@@ -810,7 +809,7 @@ def _sourced(uid: str, source: Path | zipfile.Path) -> tuple[Timeline, Parse]:
                 "event_type": "Note",
                 "start": Fraction(0),
                 "parse_id": parse.id,
-                "locator": "row:0",
+                "locator": [{"name": "row", "value": "0"}],
             }
         ],
         parses=[parse],
@@ -971,7 +970,7 @@ class TestWritersOfLoneManifests:
             bundle.to_file(tmp_path / "out" / "l.yaml", events=True)
 
         assert str(refused.value) == (
-            f"The locator 'row:0' of the parse '{parse.id}' names an "
+            f"The locator 'row=0' of the parse '{parse.id}' names an "
             "event on the timeline 'l1' and one on 'l2': a locator names one event "
             "of its parse's source; nothing is written."
         )

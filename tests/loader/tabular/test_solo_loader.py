@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers import steps, steps_text
 from timetoalign.core import (
     EnharmonicPitch,
     EnharmonicPitchField,
@@ -65,11 +66,11 @@ class TestSoloLoaderCounts:
     def test_the_locators(self, loader: SoloLoader) -> None:
         locators = loader.events.table.column("locator").to_pylist()
         assert [locators[i] for i in (0, 1, 12)] == [
-            "row:0 key:n1b8xktz",
-            "row:1 key:n1b8xktz",
-            "row:12 key:n1fst1u3",
+            steps("row=0, key=n1b8xktz"),
+            steps("row=1, key=n1b8xktz"),
+            steps("row=12, key=n1fst1u3"),
         ]
-        assert len(set(locators)) == 2494
+        assert len(set(map(steps_text, locators))) == 2494
 
     def test_row_0_content(self, loader: SoloLoader) -> None:
         table = loader.events.table

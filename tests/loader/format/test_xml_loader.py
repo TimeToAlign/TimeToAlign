@@ -15,6 +15,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from tests.helpers import steps
 from timetoalign.loader.format.xml import XmlLoader
 from timetoalign.storage.store import DictStore
 from timetoalign.testdata import ensure_data
@@ -504,7 +505,15 @@ LOCATED_XML = (
     '<root><item xml:id="i1" v="1"/><item id="i2" v="2"/>'
     '<group><item v="3"/></group></root>'
 )
-ITEM_LOCATORS = ["/root/item[1] key:i1", "/root/item[2] key:i2", "/root/group/item"]
+ITEM_LOCATORS = [
+    [
+        {"name": "root", "value": "1"},
+        {"name": "item", "value": "1"},
+        {"name": "xml:id", "value": "i1"},
+    ],
+    steps("root=1, item=2, id=i2"),
+    steps("root=1, group=1, item=1"),
+]
 
 
 class TestLocators:
@@ -532,4 +541,7 @@ class TestLocators:
             XmlLoader(principal_tags=["item"]).load_string(document).get_table("item")
         )
         assert table.column("source_locator").to_pylist() == ["here", None]
-        assert table.column("locator").to_pylist() == ["/root/item[1]", "/root/item[2]"]
+        assert table.column("locator").to_pylist() == [
+            steps("root=1, item=1"),
+            steps("root=1, item=2"),
+        ]

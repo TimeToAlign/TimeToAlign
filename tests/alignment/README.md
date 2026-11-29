@@ -946,9 +946,9 @@ parse `parse_chords` (`ChordReader` 1), added through
 
 | id | start | duration | chord | locator |
 |---|---|---|---|---|
-| `chord_1` | 0 | 16 | `I` | `row:1` |
-| `chord_2` | 16 | 16 | `I` | `row:2` |
-| `chord_3` | 32 | 8 | `V7` | `row:3` |
+| `chord_1` | 0 | 16 | `I` | `row=1` |
+| `chord_2` | 16 | 16 | `I` | `row=2` |
+| `chord_3` | 32 | 8 | `V7` | `row=3` |
 
 `get_event` gives starts, ends and durations exactly on the virtual axis
 (not folded onto the score: `chord_3` starts at 32, which the score does
@@ -2305,8 +2305,8 @@ the time of the run, compared with the parse the bundle holds.
   duration) named by `audio`'s parse; `P1` (start `(0, null, null)`,
   duration `(44100, null, null)`), `P3` (`(22050, null, null)`) and `P2`
   (`(66150, null, null)`) on `pcm` (`samples`, `int`) named by `pcm`'s;
-  each of kind `Projection`, its location null, no locator or vanishing
-  (the registry holds no name column), and its `projection_of`, in the
+  each of kind `Projection`, its location null, no locator (the registry
+  holds no name column, nor a `vanished_in`), and its `projection_of`, in the
   registry's order: `onset_a` and `P3` null (positions standing for no
   event), `P4` `part`/`p1`, `P1` `score`/`n1`, `P2` `score`/`n2`; the two
   parses sorted by their IDs decide which timeline comes first. Its
@@ -2589,11 +2589,12 @@ the time of the run, compared with the parse the bundle holds.
 
 A manifest may name several resources of one table type, each listing its
 own timelines. In a package its manifests share the registry, one Parquet
-file, and the MatchClaim table, a folder (a URL ending in `/`). The library
-reads every resource of a type and, from a package's table, only the rows of
-the timelines the resource lists. It writes one table per type, never a
-package's table from a manifest alone, and a registry naming a folder is
-neither read nor written: the format has none.
+file or a folder of parts, and the MatchClaim table, a folder (a URL ending
+in `/`). The library reads every resource of a type and, from a package's
+table, only the rows of the timelines the resource lists. It writes one
+table per type, never a package's table from a manifest alone, and a
+registry as one file: a registry that is a folder of parts is read, never
+written.
 
 - **Two Registry resources are both read.** The synthetic package written,
   then its registry split by timeline into `pcm.parquet` (the non-event
@@ -2626,7 +2627,13 @@ neither read nor written: the format has none.
   the child's own axis: the registry holds 9/2 and 11/2 on the root's).
   The literal lists are checked against `expected.yaml`. Each bundle keeps
   its two resources as read (the Registry entry of `bach` naming `clt_1`
-  and `dpt_1`, of `handel` `clt_2`, `clt_3` and `dpt_2`).
+  and `dpt_1`, of `handel` `clt_2`, `clt_3` and `dpt_2`). **A registry in
+  parts reads the same.** TimeToShare's acceptance `registry_in_parts` is
+  the same package with its registry the folder `registry/` of two parts
+  (the non-event rows in `part_a.parquet`, the event rows in
+  `part_b.parquet`); its `expected.yaml` states the same reads, and each
+  bundle read from it holds exactly the rows, positions, contents and
+  MatchClaims above, its Registry entry's URL `registry/`.
 - **A MatchClaim reaching outside the manifest is refused.** The fixture
   copied, with a third file in its MatchClaim folder: `claim_5`'s row with
   the ID `claim_10` and `timeline_b_id` `clt_2` (Handel's score). Reading
@@ -2644,16 +2651,15 @@ neither read nor written: the format has none.
   `'registry.parquet'` and its Registry rows (a file, which a write
   alone would replace with the bundle's rows, losing the other
   manifest's); the directory and its parent hold nothing new.
-- **A registry naming a folder is not read.** TimeToShare's rejection
-  `registry_folder` (the shared rows moved to `registry/registry.parquet`,
-  `package.yaml` and the manifests naming `registry/`):
-  `AlignmentBundle.from_file` of `bach` raises `ValueError` `The registry
-  'registry/' names a folder: a registry is one Parquet file, which
-  holds every row.`; `Package.from_file` opens the package, and its
-  `bundle("bach.tts.yaml")` raises the same; `write_bundle` of a bundle
-  into the opened package raises it for `'registry/'`, every file keeping
-  its bytes. A bundle built in code naming a Registry folder is refused by
-  `to_file` the same way, before any file.
+- **A registry in parts is read, never written.** `registry_in_parts`
+  copied: `Package.from_file` opens it and its `bundle("bach.tts.yaml")`
+  reads the Notes `note_1` … `note_4` and the four Projections of `dpt_1`
+  as `AlignmentBundle.from_file` does; `write_bundle` of a new bundle into
+  the opened package raises `ValueError` `The registry 'registry/' names a
+  folder of parts: a bundle reads such a registry, and writes a registry
+  as one Parquet file only.`, every file keeping its bytes, the manifests
+  listed unchanged. A bundle built in code naming a Registry folder
+  (`reg/`) is refused by `to_file` the same way, before any file.
 
 ### Conformance with TimeToShare's fixture package
 
@@ -2971,9 +2977,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
 - **A locator names one event of its parse, across families too.**
   Two roots `l1` and `l2` (quarters), each holding one Note made by the
   same parse (`Parse.of_source` of one file) at the locator
-  `row:0`, are each accepted by their own family; written together with
-  `events=True`, the bundle is refused before any file (`The locator
-  'row:0' of the parse '<ID>' names an event on the timeline 'l1' and
+  `row=0` (the one step `{name: row, value: "0"}`), are each accepted by
+  their own family; written together with `events=True`, the bundle is
+  refused before any file (`The locator 'row=0' of the parse '<ID>' names an event on the timeline 'l1' and
   one on 'l2': a locator names one event of its parse's source;
   nothing is written.`), the format's `duplicate_locator` caught before the
   package check would find it.
@@ -4409,13 +4415,13 @@ these lazily on first use and caches them until the table changes.
 - **A position's source goes into its Projection.** A side stating a
   position may name where a source file states it (`locator`,
   `parse_id`), as an event row does. `score` holds `s1`, added with
-  the locator `row:0 key:s1` and the parse `parse_maps`, so its
-  family holds that parse; `audio` holds `o1`. The pair `o1` ↔ score
-  10.0 located `row:3 key:o1` in `parse_maps` adds a Projection whose
-  registry row holds exactly that locator and parse ID (`score`'s
-  registry rows, in order: `(s1, row:0 key:s1, parse_maps)`, `(<the
-  Projection>, row:3 key:o1, parse_maps)`). The same pair located
-  `row:4 key:o1` names the same Projection and leaves the registry rows as
+  the locator `row=0, key=s1` (two steps, `row` and `key`) and the parse
+  `parse_maps`, so its family holds that parse; `audio` holds `o1`. The
+  pair `o1` ↔ score 10.0 located `row=3, key=o1` in `parse_maps` adds a
+  Projection whose registry row holds exactly that locator and parse ID
+  (`score`'s registry rows, in order: `(s1, row=0, key=s1, parse_maps)`,
+  `(<the Projection>, row=3, key=o1, parse_maps)`). The same pair located
+  `row=4, key=o1` names the same Projection and leaves the registry rows as
   they were: a Projection reused keeps its own locator. A call whose first
   pair would add a Projection on `score` and whose second names a
   parse `audio`'s family does not hold (`parse_x`) is refused

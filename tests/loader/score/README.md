@@ -382,6 +382,13 @@ harmonies reader finds through the same discovery. From the notes file, in both 
 | labels and their spans | 2; `6`, `6` (exact) | harmonies found, and the last span reached the measures facet |
 | warnings | none | a complete discovery is silent |
 
+**Locators** (`test_each_facet_locates_its_rows`). Every row names its facet file's parse and,
+as its `locator`, its data row there, the step `row` counted from 0 below the header line; a
+measure's row is followed by its `mc` as the step `key`: the measures `row=0, key=1`,
+`row=1, key=2`, `row=2, key=3`, the note `row=0`, the labels `row=0`, `row=1` (a locator is
+written here as its steps `name=value` joined by `, `), each row naming the parse of its own
+file.
+
 Both layouts give identical sources (up to directory), lengths and spans. Starting from the
 measures file of the DCML layout finds the notes and harmonies. An `_unfolded` measures file
 beside the folded one in `measures/` is never taken for the folded notes, and the reverse.
@@ -1043,8 +1050,9 @@ them.
 - With `options={"expandNever": True}` nothing is expanded: three events, the printed
   `MeasureMap` on the timeline, the repeat as one jump in its flow control, no FlowMap;
   the store's measure table is the expanding load's in every column but `parse_id`
-  (each run its own parse), its locators `m1 key:1`, `m2 key:2`, `m3 key:3` (the
-  measure's `xml:id`, then its `@n`).
+  (each run its own parse), its locators `xml:id=m1, key=1`, `xml:id=m2, key=2`,
+  `xml:id=m3, key=3` (the measure's `xml:id` as the step `xml:id`, then its `@n` as the
+  step `key`; a locator is written here as its steps `name=value` joined by `, `).
 
 **`repeat_endings.mei`** (2/4): `m1`–`m2` a plain repeat, then `m3` (`rptstart`), first ending
 `m4` (`rptend`), second ending `m5`. Verovio 6.4.1 renders m1 m2 m1 m2 m3: no second pass of m3
@@ -1054,11 +1062,11 @@ computed by the loader. Expected: one warning naming the two measures; store met
 `omitted_measures == ["m4", "m5"]`; the printed table `m1`…`m5` at 0, 2, 4, 6, 8, each 2 long,
 identical to the table of a load with `expandNever` (whose `omitted_measures` is empty) in
 every column but `parse_id` (two runs with other options are two parses; the
-locators, `m1 key:1` … `m5 key:5`, are equal); the
+locators, `xml:id=m1, key=1` … `xml:id=m5, key=5`, are equal); the
 rendered timeline of length 10 with the `MeasureMap` `m1`, `m2`, `m1-rend2`, `m2-rend2`, `m3`
 and the events `m1n`, `m2n`, `m1n-rend2`, `m2n-rend2`, `m3n` (`m4n`, `m5n` are not rendered),
-each located by its rendered id and the printed note's key (`m1n key:m1n`, the second pass
-`m1n-rend2 key:m1n`, `m3n key:m3n`). The
+each located by its rendered id and the printed note's key (`xml:id=m1n, key=m1n`, the
+second pass `xml:id=m1n-rend2, key=m1n`, `xml:id=m3n, key=m3n`). The
 printed table's default flow is MC 1 2 1 2 3 4 3 5, which is not Verovio's order: that
 difference is the defect, and the hardening experiment below is where it is recorded.
 `expandAlways` raises (it writes the expansion into the MEI tree, which then no longer states
@@ -1412,7 +1420,7 @@ older than 4.4 (no exact timemap positions) raises `ImportError` naming the vers
    so does the loader. `quarterbeats` are deliberately not compared: the export lays measures out
    by their recognised lengths.
 5. **Raw properties are the book's.** The A4 of mc 5 is head 2131 of sheet 3, system 1:
-   `locator` `sheet:3 system:1 key:2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
+   `locator` `sheet=3, system=1, key=2131`, `shape` `NOTEHEAD_VOID`, `grade` 0.614, `bounds`
    `BoundingBox` x 2642, y 831, width 27, height 24 in pixels, `voice` 1, `staff` 1, `chord_id`
    `6938` (copied from the sheet file). A measure row keeps `sheet`, `system`, `left`, `right`:
    mc 4 is stack 4 of sheet 3's system 1, x 2133 to 2504. The stack's own `expected`, `excess`

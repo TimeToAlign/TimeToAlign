@@ -94,13 +94,14 @@ class PartituraLoader(ScoreLoader):
     is never an ID.
 
     Every event names its file's parse and, as its ``locator``, its
-    place in Partitura's reading of the file: ``part:<p> element:<k>``, the
-    part's index and the object's in the part's ``iter_all()``, from 0; a
-    repeat's start and end ``part:<p> repeat:<r> start`` / ``end``. Where
-    the file states a key of its own, ``key:<key>`` follows: a note's ID
-    (as above), a measure's number as the file writes it (MusicXML
-    ``number``, MEI ``n``; Partitura's ``Measure.name``), as in
-    ``part:0 element:3 key:12a``.
+    place in Partitura's reading of the file: the steps ``part`` and
+    ``element``, the part's index and the object's in the part's
+    ``iter_all()``, from 0; a repeat's start and end the steps ``part``,
+    ``repeat`` and ``boundary`` (``part=0, repeat=1, boundary=start`` /
+    ``boundary=end``). Where the file states a key of its own, a step
+    ``key`` follows: a note's ID (as above), a measure's number as the file
+    writes it (MusicXML ``number``, MEI ``n``; Partitura's
+    ``Measure.name``), as in ``part=0, element=3, key=12a``.
 
     The measure table holds one row per measure of the score, read from
     the first part (every part states the same measures): its label as the
@@ -331,9 +332,9 @@ class PartituraLoader(ScoreLoader):
             annotation_objects: list = []
 
             # Each object's place in Partitura's reading of the part.
-            places: dict[int, str] = {}
+            places: dict[int, tuple[tuple[str, int], ...]] = {}
             for k, obj in enumerate(part.iter_all(include_subclasses=True)):
-                places[id(obj)] = f"part:{part_idx} element:{k}"
+                places[id(obj)] = (("part", part_idx), ("element", k))
                 if isinstance(obj, pts.Measure):
                     measures_list.append(obj)
                 elif isinstance(obj, (pts.Note, pts.Rest, pts.GraceNote)):
@@ -396,7 +397,9 @@ class PartituraLoader(ScoreLoader):
                     qb_start = cached_beat_coordinate(rep.start.t)
                     control_rows.append(
                         {
-                            LOCATOR: f"part:{part_idx} repeat:{r} start",
+                            LOCATOR: locate(
+                                ("part", part_idx), ("repeat", r), ("boundary", "start")
+                            ),
                             "name": "RepeatStart",
                             "temporal_type": "instant",
                             "event_type": "RepeatStart",
@@ -429,7 +432,11 @@ class PartituraLoader(ScoreLoader):
                         qb_end = cached_beat_coordinate(rep.end.t)
                         control_rows.append(
                             {
-                                LOCATOR: f"part:{part_idx} repeat:{r} end",
+                                LOCATOR: locate(
+                                    ("part", part_idx),
+                                    ("repeat", r),
+                                    ("boundary", "end"),
+                                ),
                                 "name": "RepeatEnd",
                                 "temporal_type": "instant",
                                 "event_type": "RepeatEnd",
@@ -513,7 +520,7 @@ class PartituraLoader(ScoreLoader):
 
                 control_rows.append(
                     {
-                        LOCATOR: places[id(obj)],
+                        LOCATOR: locate(*places[id(obj)]),
                         "name": type(obj).__name__,
                         "temporal_type": "instant",
                         "event_type": type(obj).__name__,
@@ -575,7 +582,7 @@ class PartituraLoader(ScoreLoader):
 
                 measure_rows.append(
                     {
-                        LOCATOR: locate(places[id(m)], m.name),
+                        LOCATOR: locate(*places[id(m)], key=m.name),
                         "name": label,
                         "temporal_type": "interval",
                         "event_type": "Measure",
@@ -672,7 +679,7 @@ class PartituraLoader(ScoreLoader):
                 stated = getattr(obj, "id", None) if stated_ids else None
                 note_rows.append(
                     {
-                        LOCATOR: locate(places[id(obj)], stated),
+                        LOCATOR: locate(*places[id(obj)], key=stated),
                         # Minted by NoteEventData.from_dicts when None.
                         "id": stated,
                         "name": note_name,
@@ -709,7 +716,7 @@ class PartituraLoader(ScoreLoader):
                 obj_mc = get_mc(obj.start.t)
                 control_rows.append(
                     {
-                        LOCATOR: places[id(obj)],
+                        LOCATOR: locate(*places[id(obj)]),
                         # ID auto-generated from event_type (class name)
                         "name": obj.__class__.__name__,
                         # Control objects are stored as point events here;
@@ -738,7 +745,7 @@ class PartituraLoader(ScoreLoader):
                 obj_mc = get_mc(obj.start.t)
                 annotation_rows.append(
                     {
-                        LOCATOR: places[id(obj)],
+                        LOCATOR: locate(*places[id(obj)]),
                         # ID auto-generated from event_type
                         "name": getattr(obj, "text", str(obj)),
                         "temporal_type": "instant",

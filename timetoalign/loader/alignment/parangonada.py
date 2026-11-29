@@ -166,9 +166,9 @@ class ParangonadaLoader(AlignmentLoader):
 
     Every event names the parse of the file stating it (``part.csv``,
     ``ppart.csv``, a ``.beats`` or ``.dyn`` file) and, as its ``locator``,
-    its data row there: ``row:<i>``, counted from 0 below the header line,
-    followed by ``key:<id>`` for a note of ``part.csv`` or ``ppart.csv``
-    (its ``id`` column).
+    its data row there: the step ``row``, counted from 0 below the header
+    line, followed by a step ``key`` for a note of ``part.csv`` or
+    ``ppart.csv``, its ``id`` column (``row=0, key=n1``).
     """
 
     def __init__(self, *, seed: int | None = None) -> None:
@@ -341,7 +341,7 @@ class ParangonadaLoader(AlignmentLoader):
                     # struct so the timeline affords the EP semantic field.
                     "pitch": {"midi_number": int(row["pitch"])},
                     "voice": int(row["voice"]),
-                    **self._stamp(part, f"row:{i}", row["id"]),
+                    **self._stamp(part, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(score_rows)
             ],
@@ -362,7 +362,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "voice": int(row["voice"]),
-                    **self._stamp(part, f"row:{i}", row["id"]),
+                    **self._stamp(part, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(score_rows)
             ],
@@ -433,7 +433,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
-                    **self._stamp(ppart, f"row:{i}", row["id"]),
+                    **self._stamp(ppart, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(ppart_rows)
             ],
@@ -460,7 +460,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
-                    **self._stamp(ppart, f"row:{i}", row["id"]),
+                    **self._stamp(ppart, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(ppart_rows)
             ],
@@ -541,7 +541,7 @@ class ParangonadaLoader(AlignmentLoader):
                 "bpm": float(row["BPM"]),
                 "interp": int(row["interp"]),
                 "swap": int(row["swap"]),
-                **self._stamp(beats_path, f"row:{i}"),
+                **self._stamp(beats_path, [("row", i)]),
             }
             for i, row in enumerate(beats_rows)
         ]
@@ -554,7 +554,7 @@ class ParangonadaLoader(AlignmentLoader):
                 "velocity_mean": float(row["velocity_mean"]),
                 "velocity_max": float(row["velocity_max"]),
                 "interp": int(row["interp"]),
-                **self._stamp(dyn_path, f"row:{i}"),
+                **self._stamp(dyn_path, [("row", i)]),
             }
             for i, row in enumerate(dyn_rows)
         ]

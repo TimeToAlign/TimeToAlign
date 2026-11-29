@@ -13,6 +13,7 @@ import pytest
 from timetoshare import tables as format_tables
 
 import timetoalign
+from tests.helpers import steps
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import (
     BoundingBox,
@@ -190,11 +191,16 @@ class TestRootPositions:
                 "duration",
                 "parse_id",
                 "locator",
-                "vanished_in",
                 "projection_of",
             ]
         )
         assert REGISTRY_SCHEMA.names == format_tables.REGISTRY_SCHEMA.names
+        assert REGISTRY_SCHEMA.field("locator").type == pa.list_(
+            pa.struct([pa.field("name", pa.string()), pa.field("value", pa.string())])
+        )
+        assert REGISTRY_SCHEMA.field("locator").type == (
+            format_tables.REGISTRY_SCHEMA.field("locator").type
+        )
         assert table.column("projection_of").null_count == 5
         assert _ids(table) == ["r1", "a1", "a2", "g1", "b1"]
         assert table.column("kind").to_pylist() == [
@@ -250,7 +256,7 @@ class TestRootPositions:
             None,
         )
         assert set(table.column("parse_id").to_pylist()) == {tool.id}
-        for name in ("location", "locator", "vanished_in"):
+        for name in ("location", "locator"):
             assert table.column(name).null_count == len(table)
 
     def test_an_event_without_an_event_type_is_of_kind_event(self) -> None:
@@ -407,7 +413,13 @@ class TestRootPositions:
             rows.schema.get_field_index("parse_id"),
             "parse_id",
             pa.array(["parse_first"] * 3),
-        ).append_column("locator", pa.array(["L1", "L2", "L3"]))
+        ).append_column(
+            "locator",
+            pa.array(
+                [steps("row=1"), steps("row=2"), steps("row=3")],
+                REGISTRY_SCHEMA.field("locator").type,
+            ),
+        )
         contents = {
             "Note": pa.table({"id": ["n1", "n2"], "pitch": [60, 64]}),
             "Beat": pa.table({"id": ["b1"], "strength": [1]}),
@@ -424,14 +436,14 @@ class TestRootPositions:
                     "id": "q1",
                     "event_type": "Note",
                     "start": 1,
-                    "locator": "L1",
+                    "locator": steps("row=1"),
                     "pitch": 61,
                 },
                 {
                     "id": "q3",
                     "event_type": "Note",
                     "start": 3,
-                    "locator": "L3",
+                    "locator": steps("row=3"),
                     "pitch": 65,
                 },
             ],
@@ -441,13 +453,12 @@ class TestRootPositions:
 
         timeline.registry.update(again, second, timeline_id="clt_t")
 
-        assert _ids(timeline.events.table) == ["n1", "b1", "n2"]
-        assert _ids(timeline.registry.table) == ["n1", "b1", "n2"]
-        assert timeline.events.table.column("pitch").to_pylist() == [61, None, 65]
-        assert timeline.registry.table.column("vanished_in").to_pylist() == [
-            None,
-            "parse_second",
-            None,
+        assert _ids(timeline.events.table) == ["n1", "n2"]
+        assert _ids(timeline.registry.table) == ["n1", "n2"]
+        assert timeline.events.table.column("pitch").to_pylist() == [61, 65]
+        assert timeline.registry.table.column("locator").to_pylist() == [
+            steps("row=1"),
+            steps("row=3"),
         ]
 
 
@@ -600,7 +611,7 @@ class TestViews:
         assert refusal.value.args[0] == (
             "No registry column 'start' to count by. Available columns: ['id', "
             "'kind', 'location', 'timeline_id', 'unit', 'number_type', "
-            "'parse_id', 'locator', 'vanished_in']"
+            "'parse_id']"
         )
 
     def test_concat_keeps_each_row_once(self) -> None:
@@ -641,7 +652,14 @@ class TestViews:
         child = _quarters("clt_c", 4)
         root.add_child(child, offset=1)
         data = EventData.from_dicts(
-            [{"id": "n1", "event_type": "Note", "start": 0, "locator": "m0"}],
+            [
+                {
+                    "id": "n1",
+                    "event_type": "Note",
+                    "start": 0,
+                    "locator": steps("measure=0"),
+                }
+            ],
             TimeUnit.quarters,
             NumberType.fraction,
         )
@@ -753,7 +771,7 @@ class TestUpdate:
 
     @staticmethod
     def _run(
-        path: Path, rows: list[tuple[str, str, Any, int]]
+        path: Path, rows: list[tuple[str, str | None, Any, int]]
     ) -> tuple[Parse, EventData]:
         parse = Parse.of_source(path, parser="TestParser", parser_version="1")
         data = EventData.from_dicts(
@@ -763,7 +781,7 @@ class TestUpdate:
                     "event_type": "Note",
                     "start": start,
                     "pitch": pitch,
-                    "locator": locator,
+                    "locator": None if locator is None else steps(locator),
                 }
                 for event_id, locator, start, pitch in rows
             ],
@@ -776,56 +794,119 @@ class TestUpdate:
         path = self._source(tmp_path)
         timeline = _quarters("clt_u", 8)
         first, data = self._run(
-            path, [("n1", "m0", 0, 60), ("n2", "m1", 1, 62), ("n3", "m2", 2, 64)]
+            path,
+            [
+                ("n1", "measure=0", 0, 60),
+                ("n2", "measure=1", 1, 62),
+                ("n3", "measure=2", 2, 64),
+            ],
         )
         timeline._registry.add("clt_u", data, parse=first)
         assert first.source_integrity == {"algorithm": "SHA-256", "digest": ABC_SHA256}
         assert "locator" not in timeline.events.table.column_names
         assert timeline.registry.table.column("locator").to_pylist() == [
-            "m0",
-            "m1",
-            "m2",
+            [{"name": "measure", "value": "0"}],
+            [{"name": "measure", "value": "1"}],
+            [{"name": "measure", "value": "2"}],
         ]
         timeline.add_events([{"id": "k1", "event_type": "Beat", "start": 5}])
 
         second, again = self._run(
             path,
             [
-                ("x0", "m0", 0, 61),
-                ("x2", "m2", Fraction(5, 2), 64),
-                ("x3", "m3", 3, 65),
+                ("x0", "measure=0", 0, 61),
+                ("x2", "measure=2", Fraction(5, 2), 64),
+                ("x3", "measure=3", 3, 65),
             ],
         )
         second = Parse(**{**second.__dict__, "id": "parse_second"})
         timeline.registry.update(again, second, timeline_id="clt_u")
 
         table = timeline.registry.table
-        assert _ids(table) == ["n1", "n2", "n3", "k1", "x3"]
-        assert timeline.events.table.column("pitch").to_pylist() == [
-            61,
-            62,
-            64,
-            None,
-            65,
-        ]
-        assert _starts(table) == [0, 1, Fraction(5, 2), 5, 3]
+        assert _ids(table) == ["n1", "n3", "k1", "x3"]
+        assert _ids(timeline.events.table) == ["n1", "n3", "k1", "x3"]
+        assert timeline.events.table.column("pitch").to_pylist() == [61, 64, None, 65]
+        assert _starts(table) == [0, Fraction(5, 2), 5, 3]
         tool = timeline._registry._family.tool
         assert tool is not None
         assert table.column("parse_id").to_pylist() == [
             "parse_second",
-            first.id,
             "parse_second",
             tool.id,
             "parse_second",
         ]
-        assert table.column("vanished_in").to_pylist() == [
+        assert table.column("locator").to_pylist() == [
+            steps("measure=0"),
+            steps("measure=2"),
             None,
-            "parse_second",
-            None,
-            None,
-            None,
+            steps("measure=3"),
         ]
-        assert _ids(timeline.registry.filter(vanished=True).table) == ["n2"]
+        assert "vanished_in" not in table.column_names
+
+    def test_locators_match_step_for_step(self, tmp_path: Path) -> None:
+        timeline, first = self._first(tmp_path)
+        _, unlocated = self._run(self._source(tmp_path), [("n0", None, 5, 59)])
+        timeline._registry.add("clt_u", unlocated, parse=first)
+        second, again = self._second(
+            tmp_path,
+            [
+                ("x0", "bar=0", 0, 61),
+                ("x1", "measure=1, beat=0", 1, 63),
+                ("x2", "measure=2", 2, 65),
+            ],
+        )
+
+        timeline.registry.update(again, second, timeline_id="clt_u")
+
+        table = timeline.registry.table
+        assert _ids(table) == ["n3", "n0", "x0", "x1"]
+        assert table.column("locator").to_pylist() == [
+            steps("measure=2"),
+            None,
+            steps("bar=0"),
+            steps("measure=1, beat=0"),
+        ]
+        assert table.column("parse_id").to_pylist() == [
+            "parse_second",
+            "parse_first",
+            "parse_second",
+            "parse_second",
+        ]
+        assert timeline.events.table.column("pitch").to_pylist() == [65, 59, 61, 63]
+
+    def test_the_order_of_steps_tells_locators_apart(self, tmp_path: Path) -> None:
+        timeline = _quarters("clt_u", 8)
+        first, data = self._run(
+            self._source(tmp_path),
+            [("n1", "row=1, key=a", 0, 60), ("n2", "key=a, row=1", 1, 62)],
+        )
+
+        timeline._registry.add("clt_u", data, parse=first)
+
+        assert timeline.registry.table.column("locator").to_pylist() == [
+            steps("row=1, key=a"),
+            steps("key=a, row=1"),
+        ]
+
+    def test_a_locator_given_as_text_is_refused(self, tmp_path: Path) -> None:
+        timeline = _quarters("clt_u", 8)
+        parse = Parse.of_source(
+            self._source(tmp_path), parser="TestParser", parser_version="1"
+        )
+        data = EventData.from_dicts(
+            [{"id": "n1", "event_type": "Note", "start": 0, "locator": "measure:0"}],
+            TimeUnit.quarters,
+            NumberType.fraction,
+        )
+
+        with pytest.raises(ValueError) as refusal:
+            timeline._registry.add("clt_u", data, parse=parse)
+
+        assert str(refusal.value) == (
+            "a locator is a list of steps, each a {name, value} struct of strings "
+            "(list<item: struct<name: string, value: string>>), not string"
+        )
+        assert len(timeline.events) == 0
 
     def test_an_update_without_locators_is_refused(self, tmp_path: Path) -> None:
         path = self._source(tmp_path)
@@ -850,7 +931,11 @@ class TestUpdate:
         """A timeline holding ``n1``, ``n2``, ``n3`` of ``parse_first``."""
         first, data = self._run(
             self._source(tmp_path),
-            [("n1", "m0", 0, 60), ("n2", "m1", 1, 62), ("n3", "m2", 2, 64)],
+            [
+                ("n1", "measure=0", 0, 60),
+                ("n2", "measure=1", 1, 62),
+                ("n3", "measure=2", 2, 64),
+            ],
         )
         first = Parse(**{**first.__dict__, "id": "parse_first"})
         timeline = _quarters("clt_u", 8)
@@ -861,7 +946,8 @@ class TestUpdate:
         timeline, first = self._first(tmp_path)
         before = timeline.registry.table
         second, again = self._run(
-            self._source(tmp_path), [("x1", "m0", 0, 61), ("x2", "m0", 1, 62)]
+            self._source(tmp_path),
+            [("x1", "measure=0", 0, 61), ("x2", "measure=0", 1, 62)],
         )
         second = Parse(**{**second.__dict__, "id": "parse_second"})
 
@@ -869,7 +955,7 @@ class TestUpdate:
             timeline.registry.update(again, second, timeline_id="clt_u")
 
         assert str(refusal.value) == (
-            "locator 'm0' is given to 2 events of parse 'parse_second'; "
+            "the locator 'measure=0' is given to 2 events of parse 'parse_second'; "
             "a locator names one event of its source"
         )
         assert timeline.registry.table.equals(before)
@@ -881,10 +967,10 @@ class TestUpdate:
         timeline, first = self._first(tmp_path)
         before = timeline.registry.table
         message = (
-            "locator 'm0' is given to 2 events of parse 'parse_first'; "
+            "the locator 'measure=0' is given to 2 events of parse 'parse_first'; "
             "a locator names one event of its source"
         )
-        _, again = self._run(self._source(tmp_path), [("y1", "m0", 3, 61)])
+        _, again = self._run(self._source(tmp_path), [("y1", "measure=0", 3, 61)])
 
         with pytest.raises(ValueError) as refusal:
             timeline._registry.add("clt_u", again, parse=first)
@@ -901,7 +987,10 @@ class TestUpdate:
             ],
             "quarters",
             "fraction",
-        ).append_column("locator", pa.array(["m0"]))
+        ).append_column(
+            "locator",
+            pa.array([steps("measure=0")], REGISTRY_SCHEMA.field("locator").type),
+        )
         with pytest.raises(ValueError) as refusal:
             timeline._registry.add_rows(rows, registered=False)
         assert str(refusal.value) == message
@@ -929,9 +1018,9 @@ class TestUpdate:
         second, again = self._second(
             tmp_path,
             [
-                ("x0", "m0", 0, 61),
-                ("x2", "m2", Fraction(5, 2), 64),
-                ("x3", "m3", 3, 65),
+                ("x0", "measure=0", 0, 61),
+                ("x2", "measure=2", Fraction(5, 2), 64),
+                ("x3", "measure=3", 3, 65),
             ],
         )
         before = root.registry.table
@@ -940,24 +1029,20 @@ class TestUpdate:
         assert root.registry.table.equals(before)
         assert root.registry.update(again, second) == "clt_u"
 
-        assert _ids(timeline.registry.table) == ["n1", "n2", "n3", "x3"]
-        assert timeline.events.table.column("pitch").to_pylist() == [61, 62, 64, 65]
-        assert _starts(timeline.events.table) == [0, 1, Fraction(5, 2), 3]
-        assert _starts(timeline.registry.table) == [2, 3, Fraction(9, 2), 5]
-        assert timeline.registry.table.column("vanished_in").to_pylist() == [
-            None,
-            "parse_second",
-            None,
-            None,
-        ]
+        assert _ids(timeline.registry.table) == ["n1", "n3", "x3"]
+        assert timeline.events.table.column("pitch").to_pylist() == [61, 64, 65]
+        assert _starts(timeline.events.table) == [0, Fraction(5, 2), 3]
+        assert _starts(timeline.registry.table) == [2, Fraction(9, 2), 5]
 
     def test_the_timeline_holding_most_matched_rows_is_updated(
         self, tmp_path: Path
     ) -> None:
         path = self._source(tmp_path)
-        first, held_u = self._run(path, [("u2", "m2", 0, 60)])
+        first, held_u = self._run(path, [("u2", "measure=2", 0, 60)])
         first = Parse(**{**first.__dict__, "id": "parse_first"})
-        _, held_v = self._run(path, [("v0", "m0", 0, 60), ("v1", "m1", 1, 62)])
+        _, held_v = self._run(
+            path, [("v0", "measure=0", 0, 60), ("v1", "measure=1", 1, 62)]
+        )
         root = _quarters("clt_root", 16)
         u = _quarters("clt_u", 4)
         v = _quarters("clt_v", 4)
@@ -966,7 +1051,12 @@ class TestUpdate:
         u._registry.add("clt_u", held_u, parse=first)
         v._registry.add("clt_v", held_v, parse=first)
         second, again = self._second(
-            tmp_path, [("x0", "m0", 0, 61), ("x1", "m1", 1, 63), ("x2", "m2", 2, 65)]
+            tmp_path,
+            [
+                ("x0", "measure=0", 0, 61),
+                ("x1", "measure=1", 1, 63),
+                ("x2", "measure=2", 2, 65),
+            ],
         )
 
         assert root.registry.update(again, second) == "clt_v"
@@ -978,7 +1068,7 @@ class TestUpdate:
         root, timeline, _ = self._under_a_root(tmp_path)
         other = tmp_path / "other.txt"
         other.write_bytes(b"xyz")
-        parse, again = self._run(other, [("z0", "m0", 4, 70)])
+        parse, again = self._run(other, [("z0", "measure=0", 4, 70)])
 
         assert root.registry.update_target(again, parse) is None
         before = root.registry.table
@@ -993,7 +1083,12 @@ class TestUpdate:
         assert root.registry.update(again, parse, timeline_id="clt_u") == "clt_u"
 
         assert _ids(timeline.registry.table) == ["n1", "n2", "n3", "z0"]
-        assert timeline.registry.table.column("vanished_in").to_pylist() == [None] * 4
+        assert timeline.registry.table.column("parse_id").to_pylist() == [
+            "parse_first",
+            "parse_first",
+            "parse_first",
+            parse.id,
+        ]
 
 
 class TestWritten:
@@ -1287,7 +1382,7 @@ class TestAddEvents:
                 "event_type": "Note",
                 "start": index,
                 "parse_id": parse_id,
-                "locator": f"m{index}",
+                "locator": steps(f"measure={index}"),
             }
             for index, event_id in enumerate(ids)
         ]
@@ -1304,7 +1399,10 @@ class TestAddEvents:
 
         assert timeline.registry.parses == [e1]
         assert timeline.registry.table.column("parse_id").to_pylist() == [e1.id] * 2
-        assert timeline.registry.table.column("locator").to_pylist() == ["m0", "m1"]
+        assert timeline.registry.table.column("locator").to_pylist() == [
+            steps("measure=0"),
+            steps("measure=1"),
+        ]
         assert "parse_id" not in timeline.events.table.column_names
         assert "locator" not in timeline.events.table.column_names
         assert e2.id not in timeline._registry._family.parses
@@ -1440,9 +1538,12 @@ class TestParses:
                     "event_type": "Note",
                     "start": start,
                     "parse_id": e1.id,
-                    "locator": locator,
+                    "locator": steps(locator),
                 }
-                for event_id, start, locator in (("n1", 0, "m0"), ("n2", 1, "m1"))
+                for event_id, start, locator in (
+                    ("n1", 0, "measure=0"),
+                    ("n2", 1, "measure=1"),
+                )
             ],
             TimeUnit.quarters,
             NumberType.fraction,
@@ -1453,7 +1554,10 @@ class TestParses:
         assert timeline.registry.parses == [e1]
         table = timeline.registry.table
         assert table.column("parse_id").to_pylist() == [e1.id, e1.id]
-        assert table.column("locator").to_pylist() == ["m0", "m1"]
+        assert table.column("locator").to_pylist() == [
+            steps("measure=0"),
+            steps("measure=1"),
+        ]
         for name in ("parse_id", "locator"):
             assert name not in timeline.events.table.column_names
         other = EventData.empty(TimeUnit.quarters, NumberType.fraction)

@@ -7,8 +7,9 @@ from collections.abc import Sequence
 import pyarrow as pa
 
 from timetoalign.loader._sources import Source
-from timetoalign.loader.base import LOCATOR, PARSE_ID, EventLoader
+from timetoalign.loader.base import LOCATOR, PARSE_ID, EventLoader, Locator
 from timetoalign.storage.events import EventData
+from timetoalign.storage.registry import LOCATOR_TYPE
 from timetoalign.storage.store import DictStore
 
 
@@ -57,7 +58,7 @@ class NormalisedTablesLoader(EventLoader):
                 f"No table for {kind} {name!r}. Available: {list(self._store.keys())}"
             ) from None
 
-    def _stamped(self, table: pa.Table, locators: Sequence[str]) -> pa.Table:
+    def _stamped(self, table: pa.Table, locators: Sequence[Locator]) -> pa.Table:
         """*table* with each row's *locator* and, read from a file, its parse.
 
         A column of *table* named ``locator`` or ``parse_id`` (a field
@@ -66,7 +67,7 @@ class NormalisedTablesLoader(EventLoader):
 
         Args:
             table: The rows read, in document order.
-            locators: Row for row, its locator in the document.
+            locators: Row for row, its locator in the document, its steps.
         """
         for name in (LOCATOR, PARSE_ID):
             at = table.schema.get_field_index(name)
@@ -80,7 +81,7 @@ class NormalisedTablesLoader(EventLoader):
                         for i, held in enumerate(table.column_names)
                     ]
                 )
-        located = pa.array(locators, pa.string())
+        located = pa.array(list(locators), LOCATOR_TYPE)
         columns = (
             {LOCATOR: located}
             if self._reading is None

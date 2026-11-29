@@ -83,8 +83,8 @@ class SoloLoader(CsvLoader):
     :class:`~timetoalign.loader.alignment.performance_precision.PerformancePrecisionLoader`
     does, converting the whole-note offset to quarters on the way.
 
-    A note's ``locator`` is its data row and its ``note_id``:
-    ``row:<i> key:<note_id>``.
+    A note's ``locator`` is its data row and its ``note_id``, the steps
+    ``row`` and ``key`` (``row=0, key=<note_id>``).
     """
 
     # Header-less, tab-delimited.

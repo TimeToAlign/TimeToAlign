@@ -493,11 +493,14 @@ class TiliaJsonLoader(JsonLoader):
         loader.store.beat       # all beat tables concatenated
 
     Every event names its file's parse and, as its ``locator``, its
-    place in the file as a JSON Pointer: ``/timelines/<i>/components/<j>``,
-    both from 0, in a v1 file listing them; the timeline's and the
-    component's keys in a v2 file keying them by ID. Where the component
-    states its own ID (the key of a v2 file's ``components``, else its
-    ``id``), ``key:<id>`` follows (``/timelines/0/components/3 key:c4``).
+    place in the file as a JSON Pointer, one step per token, ``member`` and
+    a member's name or ``index`` and an array's index:
+    ``/timelines/<i>/components/<j>``, both from 0, in a v1 file listing
+    them (``member=timelines, index=0, member=components, index=3``); the
+    timeline's and the component's keys in a v2 file keying them by ID, as
+    members. Where the component states its own ID (the key of a v2 file's
+    ``components``, else its ``id``), a step ``key`` follows
+    (``member=timelines, index=0, member=components, index=3, key=c4``).
     Events of a dict loaded with ``load_dict`` name their locators only.
 
     **Two-phase usage:**
@@ -1056,7 +1059,9 @@ class TiliaJsonLoader(JsonLoader):
         # component the file names keeps its ID, any other is minted.
         # A component's place is its JSON Pointer: a v2 file keys its
         # timelines and components by ID, a v1 file lists them.
-        timeline_at = _pointer("/timelines", raw.get("_tilia_id", spec["index"]))
+        timeline_at = _pointer(
+            _pointer((), "timelines"), raw.get("_tilia_id", spec["index"])
+        )
         at = _pointer(timeline_at, "components")
         converter = _EVENT_CONVERTERS.get(kind, _generic_to_events)
         events = converter(
@@ -1064,8 +1069,8 @@ class TiliaJsonLoader(JsonLoader):
                 {
                     **component,
                     LOCATOR: locate(
-                        _pointer(at, component.get("_comp_id", j)),
-                        _component_id(component),
+                        *_pointer(at, component.get("_comp_id", j)),
+                        key=_component_id(component),
                     ),
                 }
                 for j, component in enumerate(components)

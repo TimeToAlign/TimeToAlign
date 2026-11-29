@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.minting import minted, shape, shapes
 from timetoalign.core import Coordinate, TimeUnit
 from timetoalign.core.events import BoundingBox
@@ -557,12 +558,12 @@ class TestHoleEventIds:
         first, second, third = minted(0, "hole", "hole", "hole")
         assert ids == [first, "K0_N2", "K88_N1", "K86_N1", second, third]
         assert locators == [
-            "hole:0 key:K0_N1",
-            "hole:1 key:K0_N2",
-            "hole:2 key:K88_N1",
-            "hole:3 key:K86_N1",
-            "hole:4 key:K0_N1",
-            "hole:5 key:K0_N1",
+            steps("hole=0, key=K0_N1"),
+            steps("hole=1, key=K0_N2"),
+            steps("hole=2, key=K88_N1"),
+            steps("hole=3, key=K86_N1"),
+            steps("hole=4, key=K0_N1"),
+            steps("hole=5, key=K0_N1"),
         ]
 
     def test_ids_that_do_not_collide_are_the_source_ids(
@@ -571,7 +572,9 @@ class TestHoleEventIds:
         """minimal.aton's five distinct IDs are kept as written."""
         ids, locators = _event_ids_and_locators(loaded_minimal_loader.create_timeline())
         assert ids == ["H1_N1", "H2_N2", "H3_N3", "H4_N4", "H5_N5"]
-        assert locators == [f"hole:{k} key:{hole}" for k, hole in enumerate(ids)]
+        assert locators == [
+            steps(f"hole={k}, key={hole}") for k, hole in enumerate(ids)
+        ]
 
     def test_a_hole_stated_twice_is_refused(self, tmp_path: Path) -> None:
         """One @ID twice on one tracker hole: refused."""
@@ -601,7 +604,9 @@ class TestHoleEventIds:
         assert sum(stated) == 29100
         assert len(minted_ids) == 992
         assert shapes(minted_ids) == ["hole"] * 992
-        assert locators == [f"hole:{k} key:{hole.id}" for k, hole in enumerate(holes)]
+        assert locators == [
+            steps(f"hole={k}, key={hole.id}") for k, hole in enumerate(holes)
+        ]
 
 
 # endregion

@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("verovio")
 
+from tests.helpers import steps  # noqa: E402
 from tests.loader.minting import shape, shapes  # noqa: E402
 from timetoalign import MapsLoader  # noqa: E402
 from timetoalign.alignment.bundle import AlignmentBundle  # noqa: E402
@@ -293,26 +294,26 @@ def test_every_stated_row_gives_its_claims(score: Timeline, stated_path: Path) -
 
 #: The locators of the Projections the second fixture adds, in their order.
 STATED_LOCATORS = [
-    "row:1 key:ch1a",
-    "row:1 key:ch1b",
-    "row:1 key:ch1c",
-    "row:1 key:b1",
-    "row:2 key:n2",
-    "row:2 key:b2",
-    "row:3 key:n3",
-    "row:3 key:b3",
-    "row:4 key:b4",
-    "row:5 key:n5",
-    "row:6 key:n6",
-    "row:7 key:n7",
-    "row:7 key:b5",
-    "row:8 key:n7",
-    f"row:9 key:{INSERTED}",
-    f"row:10 key:{INSERTED}",
+    steps("row=1, key=ch1a"),
+    steps("row=1, key=ch1b"),
+    steps("row=1, key=ch1c"),
+    steps("row=1, key=b1"),
+    steps("row=2, key=n2"),
+    steps("row=2, key=b2"),
+    steps("row=3, key=n3"),
+    steps("row=3, key=b3"),
+    steps("row=4, key=b4"),
+    steps("row=5, key=n5"),
+    steps("row=6, key=n6"),
+    steps("row=7, key=n7"),
+    steps("row=7, key=b5"),
+    steps("row=8, key=n7"),
+    steps(f"row=9, key={INSERTED}"),
+    steps(f"row=10, key={INSERTED}"),
 ]
 
 
-def _located(timeline: Timeline) -> list[tuple[str, str | None, str | None]]:
+def _located(timeline: Timeline) -> list[tuple[str, list | None, str | None]]:
     """``(id, locator, parse_id)`` of each registry row of *timeline*."""
     table = timeline.registry.table.select(["id", "locator", "parse_id"])
     return [tuple(row.values()) for row in table.to_pylist()]
@@ -352,7 +353,7 @@ def test_a_single_inserted_note_keeps_its_id(score: Timeline, tmp_path: Path) ->
         None,
         121275,
     )
-    assert _located(performance)[-1][:2] == (INSERTED, f"row:7 key:{INSERTED}")
+    assert _located(performance)[-1][:2] == (INSERTED, steps(f"row=7, key={INSERTED}"))
 
 
 @pytest.mark.parametrize("single", [False, True], ids=["repeated-id", "kept-id"])

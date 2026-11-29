@@ -20,7 +20,7 @@ with suppressed_backend_warnings():
 
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import LoadSourceResult
+from timetoalign.loader.base import LoadSourceResult, Locator, locate
 
 from .base import (
     MidiLoader,
@@ -60,7 +60,7 @@ def _quantized(time: int, unit: int | float) -> int | float:
 
 def _partitura_note_velocities(
     mid: mido.MidiFile, quantization_unit: int | float | None
-) -> list[tuple[int | float, int, int | float, int, str]]:
+) -> list[tuple[int | float, int, int | float, int, Locator]]:
     """Read every note of a MIDI file in Partitura's score numbering.
 
     ``partitura.load_score_midi`` pairs note-ons with note-offs but keeps no
@@ -77,14 +77,14 @@ def _partitura_note_velocities(
     Returns:
         ``(onset, pitch, duration, velocity, locator)`` per note, at index
         ``i`` for Partitura's note ``n{i}``; the locator names the note-on
-        message, ``track:<i> message:<j>``.
+        message, its steps ``track`` and ``message``.
     """
     notes: dict[
-        tuple[int, int], list[tuple[int | float, int, int | float, int, str]]
+        tuple[int, int], list[tuple[int | float, int, int | float, int, Locator]]
     ] = {}
     for track_number, track in enumerate(mid.tracks):
         time = 0
-        sounding: dict[tuple[int, int], tuple[int | float, int, str]] = {}
+        sounding: dict[tuple[int, int], tuple[int | float, int, Locator]] = {}
         for index, message in enumerate(track):
             time += message.time
             if message.type not in ("note_on", "note_off"):
@@ -95,7 +95,7 @@ def _partitura_note_velocities(
                 sounding[key] = (
                     at,
                     message.velocity,
-                    f"track:{track_number} message:{index}",
+                    locate(("track", track_number), ("message", index)),
                 )
             elif key in sounding:
                 onset, velocity, locator = sounding.pop(key)
@@ -126,8 +126,8 @@ class ScoreMidiLoader(MidiLoader):
 
     A MIDI file states no note IDs, so every event ID is minted by the
     loader's minter (``note_…``), whichever parser reads the file. Each
-    note's ``locator`` names its note-on message (``track:<i> message:<j>``,
-    see :class:`MidiLoader`); a note the default path cannot join to the
+    note's ``locator`` names its note-on message (its steps ``track`` and
+    ``message``, see :class:`MidiLoader`); a note the default path cannot join to the
     file's messages, as for its velocity, names none (null), nor does any
     note read with ``assign_note_ids=False``.
     """
@@ -212,9 +212,9 @@ class ScoreMidiLoader(MidiLoader):
     def _stated_velocities(
         self,
         note_array: Any,
-        stated: list[tuple[int | float, int, int | float, int, str]],
+        stated: list[tuple[int | float, int, int | float, int, Locator]],
         source: Source,
-    ) -> list[tuple[int | None, str | None]]:
+    ) -> list[tuple[int | None, Locator | None]]:
         """Return the velocity and note-on message of each of Partitura's notes.
 
         A row is joined to the file's note of its number (``n{i}``) when that
@@ -229,14 +229,14 @@ class ScoreMidiLoader(MidiLoader):
             source: The file, named in the warning.
 
         Returns:
-            One velocity and locator (``track:<i> message:<j>``) per row,
+            One velocity and locator (steps ``track`` and ``message``) per row,
             both None where Partitura assigned no note ID
             (``assign_note_ids=False``, so no note of the file is named) or
             where the row cannot be joined.
         """
         if not self._assign_note_ids:
             return [(None, None)] * len(note_array)
-        velocities: list[tuple[int | None, str | None]] = []
+        velocities: list[tuple[int | None, Locator | None]] = []
         first_unjoined: tuple[str, tuple[int, int, int]] | None = None
         for row in note_array:
             note_id = str(row["id"])

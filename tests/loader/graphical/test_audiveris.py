@@ -12,6 +12,7 @@ import logging
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.graphical.page_trees import (
     assert_image_space_invariant,
     child_offsets,
@@ -137,4 +138,4 @@ class TestBoxes:
         assert [located[f"m{n}"] for n in range(1, 112)] == measures.column(
             "locator"
         ).to_pylist()
-        assert located["m5"] == "sheet:3 system:1 key:5"
+        assert located["m5"] == steps("sheet=3, system=1, key=5")

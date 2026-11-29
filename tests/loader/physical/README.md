@@ -290,7 +290,7 @@ Mechanical one.
 lists their four parses (`loader.parses`), their sources the
 four files in sorted order. Each note names its file's parse and its
 data row there: the rows naming a file's parse hold the locators
-`row:0` to `row:<n-1>`, in order, *n* the file's line count as the test
+`row=0` to `row=<n-1>` (each the one step `{name: row, value: "<i>"}`), in order, *n* the file's line count as the test
 counts it (817 cello, 928 viola, 1266 first violin, 1015 second violin;
 the files have no header). `store.notes_for_instrument("vln1")` holds the
 first violin's 1266 rows only, all naming its file's parse, and a

@@ -20,6 +20,7 @@ from fractions import Fraction
 
 import pytest
 
+from tests.helpers import steps
 from tests.loader.minting import shape
 from timetoalign.alignment.bundle import AlignmentBundle
 from timetoalign.core import NOMATCH, Coordinate, Provenance, TimeUnit
@@ -331,7 +332,7 @@ class TestMatchfileLoaderSingle:
         # a score note holds it; its locator keeps the stated ID.
         registry = p01_loader.create_timeline("perf:1").registry.table
         event_of = {
-            locator.split(" key:", 1)[1]: event_id
+            locator[-1]["value"]: event_id
             for locator, event_id in zip(
                 registry.column("locator").to_pylist(),
                 registry.column("id").to_pylist(),
@@ -948,7 +949,7 @@ class TestMatchfileLoaderCheckOrAddScoreEvent:
         """Newly added event is retrievable via Timeline.get_event()."""
         new_id = "n_timeline_lookup_test"
         p01_loader._check_or_add_score_event(
-            new_id, 10.0, 11.0, p01_loader.sources[0], "snote:454"
+            new_id, 10.0, 11.0, p01_loader.sources[0], 454
         )
         score_tl = p01_loader.create_timeline("score")
         event = score_tl.get_event(new_id)
@@ -957,7 +958,7 @@ class TestMatchfileLoaderCheckOrAddScoreEvent:
         (row,) = [
             row for row in score_tl.registry.table.to_pylist() if row["id"] == new_id
         ]
-        assert row["locator"] == f"snote:454 key:{new_id}"
+        assert row["locator"] == steps(f"snote=454, key={new_id}")
 
     def test_to_tta_coord_static(self):
         """_to_tta_coord is a pure offset addition."""

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import steps
 from timetoalign.core import (
     IrregularMeasure,
     MeasureConstituent,
@@ -64,6 +65,29 @@ def _load(path: Path, **kwargs) -> Ms3Loader:
 def _spans(loader: Ms3Loader) -> list[Fraction]:
     durations = loader.store.annotations.table.column("duration").to_pylist()
     return [Fraction(d["numerator"], d["denominator"]) for d in durations]
+
+
+def test_each_facet_locates_its_rows(tmp_path):
+    paths = _write_piece(tmp_path, "flat")
+
+    loader = _load(paths["notes"], auto_discover=True)
+
+    source_of = {parse.id: parse.source for parse in loader.parses}
+    store = loader.store
+    for table, facet, expected in (
+        (
+            store.measures.table,
+            "measures",
+            [steps("row=0, key=1"), steps("row=1, key=2"), steps("row=2, key=3")],
+        ),
+        (store.notes.table, "notes", [steps("row=0")]),
+        (store.annotations.table, "harmonies", [steps("row=0"), steps("row=1")]),
+    ):
+        assert table.column("locator").to_pylist() == expected
+        named = {
+            source_of[parse_id] for parse_id in table.column("parse_id").to_pylist()
+        }
+        assert named == {paths[facet].resolve().as_posix()}
 
 
 @pytest.mark.parametrize("layout", ["flat", "dcml"])

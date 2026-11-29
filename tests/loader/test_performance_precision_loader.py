@@ -36,6 +36,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
+from tests.alignment.helpers import node_column
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment.bundle import AlignmentBundle
 from timetoalign.alignment.claims import MatchClaim
@@ -270,7 +271,9 @@ def test_the_performance_timelines_hold_no_event(
 
 def _performer_claims(bundle, performer_key: str) -> list[MatchClaim]:
     perf_tl_id = _performer_id(bundle, performer_key)
-    return [c for c in bundle.get_match_claims() if c.timeline_b_id == perf_tl_id]
+    return [
+        c for c in bundle.get_match_claims() if c.nodes[1].timeline_id == perf_tl_id
+    ]
 
 
 def _by_granularity(claims: list[MatchClaim], granularity: str) -> list[MatchClaim]:
@@ -397,16 +400,16 @@ def test_every_claim_is_its_row(loader, bundle, performer_key: str) -> None:
         assert len(stated) == len(rows)
         for claim, (quarters, time) in zip(stated, rows, strict=True):
             if time == "N":
-                assert claim.event_b_id == NOMATCH
-                projection = score[claim.event_a_id]
+                assert claim.nodes[1].event_id == NOMATCH
+                projection = score[claim.nodes[0].event_id]
                 assert projection["event_type"] == "Projection"
                 assert projection["projection_of"] is None
                 assert _stored_start(projection) == quarters
                 continue
-            assert (claim.event_a_id, claim.event_b_id) == (CHUNK, CHUNK)
-            assert claim.chunk_sides == (claim.timeline_a_id, claim.timeline_b_id)
-            assert claim.start_anchor.coordinate_a.value == quarters
-            assert claim.start_anchor.coordinate_b.value == float(time)
+            assert (claim.nodes[0].event_id, claim.nodes[1].event_id) == (CHUNK, CHUNK)
+            assert claim.chunk_nodes == claim.nodes
+            assert claim.nodes[0].start.value == quarters
+            assert claim.nodes[1].start.value == float(time)
 
 
 def test_ashkenazy_first_note_claims(bundle) -> None:
@@ -414,10 +417,10 @@ def test_ashkenazy_first_note_claims(bundle) -> None:
     note_claims = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
     assert [
         (
-            claim.event_a_id,
-            claim.event_b_id,
-            claim.start_anchor.coordinate_a,
-            claim.start_anchor.coordinate_b,
+            claim.nodes[0].event_id,
+            claim.nodes[1].event_id,
+            claim.nodes[0].start,
+            claim.nodes[1].start,
         )
         for claim in note_claims[:3]
     ] == [
@@ -441,13 +444,9 @@ def test_ashkenazy_first_note_claims(bundle) -> None:
         ),
     ]
     assert all(
-        type(claim.start_anchor.coordinate_a.value) is Fraction
-        for claim in note_claims[:3]
+        type(claim.nodes[0].start.value) is Fraction for claim in note_claims[:3]
     )
-    assert all(
-        type(claim.start_anchor.coordinate_b.value) is float
-        for claim in note_claims[:3]
-    )
+    assert all(type(claim.nodes[1].start.value) is float for claim in note_claims[:3])
 
 
 def test_ashkenazy_last_note_claims(loader, bundle) -> None:
@@ -458,18 +457,19 @@ def test_ashkenazy_last_note_claims(loader, bundle) -> None:
     at 419/2 quarters standing for no event.
     """
     note_claims = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
-    located = [claim for claim in note_claims if claim.event_b_id != NOMATCH]
+    located = [claim for claim in note_claims if claim.nodes[1].event_id != NOMATCH]
     last_located = located[-1]
-    assert (last_located.event_a_id, last_located.event_b_id) == (CHUNK, CHUNK)
-    assert last_located.start_anchor.coordinate_a == Coordinate(
+    assert (last_located.nodes[0].event_id, last_located.nodes[1].event_id) == (
+        CHUNK,
+        CHUNK,
+    )
+    assert last_located.nodes[0].start == Coordinate(
         Fraction(379, 2), TimeUnit.quarters
     )
-    assert last_located.start_anchor.coordinate_b == Coordinate(
-        209.142, TimeUnit.seconds
-    )
+    assert last_located.nodes[1].start == Coordinate(209.142, TimeUnit.seconds)
     last = note_claims[-1]
-    assert last.event_b_id == NOMATCH
-    projection = _events_by_id(loader.create_timeline("score"))[last.event_a_id]
+    assert last.nodes[1].event_id == NOMATCH
+    projection = _events_by_id(loader.create_timeline("score"))[last.nodes[0].event_id]
     assert projection["projection_of"] is None
     assert _stored_start(projection) == Fraction(419, 2)
 
@@ -478,7 +478,7 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
     """Every Projection is minted in the bundle: one ID each, all distinct."""
     note = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
     first = next(claim for claim in note if claim.is_nomatch)
-    assert shape(first.event_a_id) == "projection"
+    assert shape(first.nodes[0].event_id) == "projection"
 
     bundle.to_file(tmp_path / "package.yaml")
     registry = pq.read_table(tmp_path / "registry.parquet")
@@ -486,7 +486,7 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
     ids = table.column("id").to_pylist()
     assert len(set(ids)) == len(ids) == 79
     assert set(shapes(ids)) == {"projection"}
-    assert first.event_a_id in ids
+    assert first.nodes[0].event_id in ids
     counts = pc.value_counts(table.column("timeline_id")).to_pylist()
     (score_id,) = [
         timeline_id
@@ -505,8 +505,8 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
     claims = pq.read_table(tmp_path / "match_claims.parquet")
     sides = list(
         zip(
-            claims.column("event_a_id").to_pylist(),
-            claims.column("event_b_id").to_pylist(),
+            node_column(claims, 0, "event_id"),
+            node_column(claims, 1, "event_id"),
             strict=True,
         )
     )
@@ -529,11 +529,11 @@ def test_ashkenazy_bar_spot_check(bundle) -> None:
     synchronous = [c for c in bar_claims if c.is_synchronous]
     # The first bar row of the file is LABEL 1+0/1 (the first downbeat).
     first = synchronous[0]
-    assert (first.event_a_id, first.event_b_id) == (CHUNK, CHUNK)
-    assert first.start_anchor.coordinate_a.value == Fraction(1, 2)
-    assert first.start_anchor.coordinate_a.unit is TimeUnit.quarters
-    assert first.start_anchor.coordinate_b.value == 10.272
-    assert first.start_anchor.coordinate_b.unit is TimeUnit.seconds
+    assert (first.nodes[0].event_id, first.nodes[1].event_id) == (CHUNK, CHUNK)
+    assert first.nodes[0].start.value == Fraction(1, 2)
+    assert first.nodes[0].start.unit is TimeUnit.quarters
+    assert first.nodes[1].start.value == 10.272
+    assert first.nodes[1].start.unit is TimeUnit.seconds
 
 
 # endregion

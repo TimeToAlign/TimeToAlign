@@ -294,7 +294,7 @@ class TestFromColumns:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Row 1 names nothing on node 1: a node of a MatchClaim names an "
+                "Row 1 nodes[1] names nothing: a node of a MatchClaim names an "
                 "event, or CHUNK_SENTINEL for a position on a timeline holding no "
                 "event for it, or NOMATCH_SENTINEL."
             ),
@@ -1122,28 +1122,28 @@ class TestDictRoundTrip:
             (
                 ("nodes", 0, "start"),
                 lambda mapping: mapping.pop("value"),
-                "row 0 nodes.0.start must hold the keys "
+                "row 0 nodes[0].start must hold the keys "
                 "['unit', 'number_type', 'value']; it lacks ['value'] and has the "
                 "unknown keys [].",
             ),
             (
                 ("nodes", 1, "start"),
                 lambda mapping: mapping.update(extra=1),
-                "row 0 nodes.1.start must hold the keys "
+                "row 0 nodes[1].start must hold the keys "
                 "['unit', 'number_type', 'value']; it lacks [] and has the "
                 "unknown keys ['extra'].",
             ),
             (
                 ("nodes", 0),
                 lambda mapping: mapping.update(unit="seconds"),
-                "row 0 nodes.0 must hold the keys ['timeline_id', 'event_id', "
+                "row 0 nodes[0] must hold the keys ['timeline_id', 'event_id', "
                 "'event_name', 'start', 'end', 'parse_id']; it lacks [] and has "
                 "the unknown keys ['unit'].",
             ),
             (
                 ("nodes", 1),
                 lambda mapping: mapping.pop("parse_id"),
-                "row 0 nodes.1 must hold the keys ['timeline_id', 'event_id', "
+                "row 0 nodes[1] must hold the keys ['timeline_id', 'event_id', "
                 "'event_name', 'start', 'end', 'parse_id']; it lacks ['parse_id'] "
                 "and has the unknown keys [].",
             ),
@@ -1157,7 +1157,7 @@ class TestDictRoundTrip:
             (
                 ("provenance", "beliefs", 0),
                 lambda mapping: mapping.update(weight=1),
-                "row 0 provenance.beliefs.0 must hold the keys ['actor', 'belief', "
+                "row 0 provenance.beliefs[0] must hold the keys ['actor', 'belief', "
                 "'date', 'note']; it lacks [] and has the unknown keys ['weight'].",
             ),
         ],
@@ -1355,16 +1355,16 @@ class TestTableRoundTrip:
                 2,
                 1,
                 None,
-                "MatchClaim table row 2 node 1 names no event_id (a node without an "
+                "MatchClaim table row 2 nodes[1] names no event_id (a node without an "
                 "event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
             ),
             (
                 1,
                 1,
                 NOMATCH,
-                "MatchClaim table row 1 is synchronous and node 1 names "
-                "NOMATCH_SENTINEL, which stands only on a MatchClaim that is not "
-                "synchronous.",
+                "MatchClaim table row 1 nodes[1] names NOMATCH_SENTINEL on a "
+                "synchronous MatchClaim; NOMATCH_SENTINEL stands only on a "
+                "MatchClaim that is not synchronous.",
             ),
         ],
     )
@@ -1436,7 +1436,8 @@ class TestTableRoundTrip:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "MatchClaim table row 2 is synchronous and node 1 holds no start."
+                "MatchClaim table row 2 nodes[1] holds no start; every node of a "
+                "synchronous MatchClaim holds one."
             ),
         ):
             MatchClaimField.from_table(table)
@@ -1599,7 +1600,7 @@ class TestParquetFile:
         moved = (first, second.model_copy(update={"start": Coordinate(1.5, "seconds")}))
         for update, column, claim_id in (
             ({"certainty": 0.4}, "certainty", "midi 96"),
-            ({"nodes": moved}, "nodes.start.value", "c1"),
+            ({"nodes": moved}, "nodes[1].start.value", "c1"),
         ):
             index = [claim.id for claim in written].index(claim_id)
             with pytest.raises(
@@ -1632,7 +1633,10 @@ class TestNullCoordinateRefused:
     synchronous claim refuses.
     """
 
-    START_0 = "MatchClaim table row 0 is synchronous and node 0 holds no start."
+    START_0 = (
+        "MatchClaim table row 0 nodes[0] holds no start; every node of a "
+        "synchronous MatchClaim holds one."
+    )
 
     @staticmethod
     def _nan_claim(**kwargs) -> MatchClaim:

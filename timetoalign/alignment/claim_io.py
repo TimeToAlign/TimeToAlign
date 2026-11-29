@@ -309,9 +309,9 @@ def _refuse_nameless_nodes(
         index = pc.index(pc.is_null(events), True).as_py()
         row = int(parents[index])
         raise ValueError(
-            f"Row {row} names nothing on node {index - offsets[row].as_py()}: a "
-            f"node of a MatchClaim names an event, or {CHUNK} for a position on "
-            f"a timeline holding no event for it, or {NOMATCH}."
+            f"{_node_path(row, index - offsets[row].as_py()).capitalize()} names "
+            f"nothing: a node of a MatchClaim names an event, or {CHUNK} for a "
+            f"position on a timeline holding no event for it, or {NOMATCH}."
         )
 
 
@@ -577,8 +577,8 @@ def _from_dict(
                     coordinate = coordinate_from_dict(value)
                 except ValueError as error:
                     raise ValueError(
-                        f"In a MatchClaimField dictionary, row {index} "
-                        f"nodes.{position}.{name}: {error}"
+                        f"In a MatchClaimField dictionary, "
+                        f"{_node_path(index, position, name)}: {error}"
                     ) from error
                 coordinates[name].append(coordinate)
                 node[name] = None
@@ -609,12 +609,19 @@ def _refuse_other_keys(
     value: Any,
     data_type: pa.StructType | pa.ListType[Any],
     index: int,
-    path: tuple[str, ...] = (),
+    path: tuple[str | int, ...] = (),
 ) -> None:
     """Implement :meth:`MatchClaimField._refuse_other_keys`."""
     if value is None and path:
         return
-    where = f"row {index}" + (f" {'.'.join(path)}" if path else "")
+    # A list item by its position in brackets: ``row 1 nodes[1].start``.
+    spelled = ""
+    for part in path:
+        if isinstance(part, int):
+            spelled += f"[{part}]"
+        else:
+            spelled += f".{part}" if spelled else part
+    where = f"row {index}" + (f" {spelled}" if spelled else "")
     if isinstance(data_type, pa.ListType):
         if not isinstance(value, list):
             raise ValueError(
@@ -622,9 +629,7 @@ def _refuse_other_keys(
                 f"not {value!r}."
             )
         for position, item in enumerate(value):
-            cls._refuse_other_keys(
-                item, data_type.value_type, index, (*path, str(position))
-            )
+            cls._refuse_other_keys(item, data_type.value_type, index, (*path, position))
         return
     coordinate = data_type == COORDINATE_CELL_TYPE
     keys = list(_COORDINATE_DICT_KEYS if coordinate else data_type.names)
@@ -786,19 +791,19 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         if found is not None:
             raise ValueError(f"MatchClaim table row {found[0]} {reason}.")
     checks: tuple[tuple[pa.Array, pa.Array | None, str], ...] = (
-        (flat.is_null(), parents, "node {j} is null"),
-        (pc.is_null(timelines), parents, "node {j} names no timeline_id"),
+        (flat.is_null(), parents, "is null"),
+        (pc.is_null(timelines), parents, "names no timeline_id"),
         (
             pc.is_null(events),
             parents,
-            f"node {{j}} names no event_id (a node without an event holds "
-            f"{NOMATCH} or {CHUNK})",
+            f"names no event_id (a node without an event holds {NOMATCH} or "
+            f"{CHUNK})",
         ),
         (pc.is_null(synchronous), None, "states no is_synchronous"),
         (
             pc.and_(node_sync, nomatch),
             parents,
-            f"is synchronous and node {{j}} names {NOMATCH}, which stands only "
+            f"names {NOMATCH} on a synchronous MatchClaim; {NOMATCH} stands only "
             f"on a MatchClaim that is not synchronous",
         ),
         (
@@ -813,23 +818,22 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         (
             pc.and_(nomatch, pc.is_valid(_struct_child(flat, "event_name"))),
             parents,
-            f"node {{j}} is {NOMATCH} and has a name; a NOMATCH node has no name",
+            f"is {NOMATCH} and has a name; a NOMATCH node has no name",
         ),
         (
             pc.and_(nomatch, pc.or_(start.is_valid(), end.is_valid())),
             parents,
-            f"node {{j}} is {NOMATCH} and holds a coordinate; a NOMATCH node "
-            f"holds none",
+            f"is {NOMATCH} and holds a coordinate; a NOMATCH node holds none",
         ),
         (
             pc.and_(end.is_valid(), start.is_null()),
             parents,
-            "node {j} has an end but no start",
+            "has an end but no start",
         ),
         (
             pc.and_(node_sync, start.is_null()),
             parents,
-            "is synchronous and node {j} holds no start",
+            "holds no start; every node of a synchronous MatchClaim holds one",
         ),
         (
             pc.and_(
@@ -856,7 +860,8 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         found = _first_row(mask, node_parents)
         if found is not None:
             row, j = found
-            raise ValueError(f"MatchClaim table row {row} {reason.format(j=j)}.")
+            place = f"row {row}" if node_parents is None else _node_path(row, j)
+            raise ValueError(f"MatchClaim table {place} {reason}.")
     twice = repeated(nomatch, ["timeline_id"])
     if twice is not None:
         raise ValueError(
@@ -887,7 +892,7 @@ def _refuse_null_coordinates(
         found = _first_row(pc.and_(given, _struct_child(flat, name).is_null()), parents)
         if found is not None:
             raise ValueError(
-                f"MatchClaim table row {found[0]} nodes[{found[1]}].{name}: the "
+                f"MatchClaim table {_node_path(found[0], found[1], name)}: the "
                 f"coordinate is null."
             )
 
@@ -1082,11 +1087,11 @@ def _refuse_unless_succeeding(
             pa.Table.from_struct_array(_struct_array(pc.list_flatten(new_nodes))),
         )
         if node_changed is not None:
-            parents = pc.list_parent_indices(old_nodes)
-            changed = (
-                parents[node_changed[0]].as_py(),
-                f"nodes.{node_changed[1]}",
-            )
+            flat_index = node_changed[0]
+            row = pc.list_parent_indices(old_nodes)[flat_index].as_py()
+            offsets = old_nodes.offsets
+            first = flat_index - (offsets[row].as_py() - offsets[0].as_py())
+            changed = (row, f"nodes[{first}].{node_changed[1]}")
     if changed is not None:
         row, name = changed
         raise ValueError(

@@ -308,8 +308,8 @@ class TestMatchClaim:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Node 0 of the synchronous MatchClaim (timeline 'tl1') has no "
-                "start: every node of a synchronous MatchClaim has one."
+                "MatchClaim nodes[0] (timeline 'tl1') has no start: every node of "
+                "a synchronous MatchClaim has one."
             ),
         ):
             MatchClaim(
@@ -331,9 +331,9 @@ class TestMatchClaim:
                         ClaimNode(timeline_id="recording:1", event_id=NOMATCH),
                     )
                 ),
-                "Node 1 of the MatchClaim is NOMATCH_SENTINEL, which stands only "
-                "on a MatchClaim that is not synchronous: each node of a "
-                "synchronous MatchClaim is an event or CHUNK_SENTINEL.",
+                "MatchClaim nodes[1] is NOMATCH_SENTINEL, which stands only on a "
+                "MatchClaim that is not synchronous: each node of a synchronous "
+                "MatchClaim is an event or CHUNK_SENTINEL.",
             ),
             (
                 lambda: MatchClaim(

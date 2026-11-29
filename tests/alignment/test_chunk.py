@@ -393,16 +393,16 @@ class TestTheReaderRefuses:
                 0,
                 "event_id",
                 [CHUNK, None, "n8", "n4", "n8"],
-                "MatchClaim table row 1 node 0 names no event_id (a node without an "
+                "MatchClaim table row 1 nodes[0] names no event_id (a node without an "
                 "event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
             ),
             (
                 1,
                 "event_id",
                 [NOMATCH, CHUNK, "o40", NOMATCH, "o20"],
-                "MatchClaim table row 0 is synchronous and node 1 names "
-                "NOMATCH_SENTINEL, which stands only on a MatchClaim that is not "
-                "synchronous.",
+                "MatchClaim table row 0 nodes[1] names NOMATCH_SENTINEL on a "
+                "synchronous MatchClaim; NOMATCH_SENTINEL stands only on a "
+                "MatchClaim that is not synchronous.",
             ),
             (
                 0,
@@ -415,7 +415,7 @@ class TestTheReaderRefuses:
                 1,
                 "event_name",
                 [None, None, None, "bar 1", None],
-                "MatchClaim table row 3 node 1 is NOMATCH_SENTINEL and has a name; a "
+                "MatchClaim table row 3 nodes[1] is NOMATCH_SENTINEL and has a name; a "
                 "NOMATCH node has no name.",
             ),
         ],
@@ -430,7 +430,7 @@ class TestTheReaderRefuses:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Row 0 names nothing on node 0: a node of a MatchClaim names an "
+                "Row 0 nodes[0] names nothing: a node of a MatchClaim names an "
                 "event, or CHUNK_SENTINEL for a position on a timeline holding no "
                 "event for it, or NOMATCH_SENTINEL."
             ),

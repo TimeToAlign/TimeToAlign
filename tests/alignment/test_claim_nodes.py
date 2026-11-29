@@ -5,6 +5,7 @@ Strategy: ``tests/alignment/README.md``, "MatchClaims as Sets of Nodes".
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 from pathlib import Path
 
@@ -156,8 +157,9 @@ class TestRefusals:
                     {"timeline_id": "take_1", "event_id": NOMATCH},
                 ],
                 True,
-                f"MatchClaim table row 0 is synchronous and node 1 names {NOMATCH}, "
-                f"which stands only on a MatchClaim that is not synchronous.",
+                f"MatchClaim table row 0 nodes[1] names {NOMATCH} on a synchronous "
+                f"MatchClaim; {NOMATCH} stands only on a MatchClaim that is not "
+                f"synchronous.",
             ),
             (
                 [
@@ -174,7 +176,7 @@ class TestRefusals:
                     {"timeline_id": "take_1", "event_id": NOMATCH, "event_name": "x"},
                 ],
                 False,
-                f"MatchClaim table row 0 node 1 is {NOMATCH} and has a name; a "
+                f"MatchClaim table row 0 nodes[1] is {NOMATCH} and has a name; a "
                 f"NOMATCH node has no name.",
             ),
             (
@@ -183,7 +185,7 @@ class TestRefusals:
                     {"timeline_id": "take_1", "event_id": NOMATCH, "start": s(1.0)},
                 ],
                 False,
-                f"MatchClaim table row 0 node 1 is {NOMATCH} and holds a "
+                f"MatchClaim table row 0 nodes[1] is {NOMATCH} and holds a "
                 f"coordinate; a NOMATCH node holds none.",
             ),
             (
@@ -192,7 +194,7 @@ class TestRefusals:
                     {"timeline_id": "take_1", "event_id": "t1"},
                 ],
                 False,
-                "MatchClaim table row 0 node 0 has an end but no start.",
+                "MatchClaim table row 0 nodes[0] has an end but no start.",
             ),
             (
                 [
@@ -200,7 +202,8 @@ class TestRefusals:
                     {"timeline_id": "take_1", "event_id": CHUNK},
                 ],
                 True,
-                "MatchClaim table row 0 is synchronous and node 1 holds no start.",
+                "MatchClaim table row 0 nodes[1] holds no start; every node of a "
+                "synchronous MatchClaim holds one.",
             ),
             (
                 [
@@ -268,7 +271,10 @@ class TestRefusals:
         )
 
     def test_scalar_refuses_identical_nodes(self) -> None:
-        with pytest.raises(ValueError, match="Nodes 1 and 2 of the MatchClaim"):
+        with pytest.raises(
+            ValueError,
+            match=re.escape("MatchClaim nodes[1] and nodes[2] are identical"),
+        ):
             claim(SCORE, TAKE_1, node("take_1", CHUNK, 1.5))
 
     def test_unwritable_coordinate(self) -> None:

@@ -104,6 +104,7 @@ from timetoalign.alignment.claim_io import (  # noqa: F401
     _given,
     _leaf_columns,
     _node_cells_converted,
+    _node_path,
     _number_column,
     _timeline_cells,
     _with_children,
@@ -501,8 +502,8 @@ class MatchClaim(BaseModel):
             key = (node.timeline_id, node.event_id, node.start, node.end)
             if key in seen:
                 raise ValueError(
-                    f"Nodes {seen[key]} and {index} of the MatchClaim are identical "
-                    f"(timeline {quote_id(node.timeline_id)}, event "
+                    f"MatchClaim nodes[{seen[key]}] and nodes[{index}] are "
+                    f"identical (timeline {quote_id(node.timeline_id)}, event "
                     f"{_side_text(node.event_id)}, same start and end)."
                 )
             seen[key] = index
@@ -510,13 +511,13 @@ class MatchClaim(BaseModel):
             for index, node in enumerate(nodes):
                 if node.event_id == NOMATCH:
                     raise ValueError(
-                        f"Node {index} of the MatchClaim is {NOMATCH}, which stands "
-                        f"only on a MatchClaim that is not synchronous: each node of "
-                        f"a synchronous MatchClaim is an event or {CHUNK}."
+                        f"MatchClaim nodes[{index}] is {NOMATCH}, which stands only "
+                        f"on a MatchClaim that is not synchronous: each node of a "
+                        f"synchronous MatchClaim is an event or {CHUNK}."
                     )
                 if node.start is None:
                     raise ValueError(
-                        f"Node {index} of the synchronous MatchClaim (timeline "
+                        f"MatchClaim nodes[{index}] (timeline "
                         f"{quote_id(node.timeline_id)}) has no start: every node of "
                         f"a synchronous MatchClaim has one. Use is_synchronous=False "
                         f"for conceptual and NOMATCH claims."
@@ -524,10 +525,11 @@ class MatchClaim(BaseModel):
             with_end = [node.end is not None for node in nodes]
             if any(with_end) and not all(with_end):
                 raise ValueError(
-                    f"Node {with_end.index(not with_end[0])} of the synchronous "
-                    f"MatchClaim {'has no' if with_end[0] else 'has an'} end, node 0 "
-                    f"{'has one' if with_end[0] else 'none'}: every node has an end, "
-                    f"or none (an interval or an instant as a whole)."
+                    f"MatchClaim nodes[{with_end.index(not with_end[0])}] "
+                    f"{'has no' if with_end[0] else 'has an'} end, nodes[0] "
+                    f"{'has one' if with_end[0] else 'none'}: every node of a "
+                    f"synchronous MatchClaim has an end, or none (an interval or an "
+                    f"instant as a whole)."
                 )
         else:
             nomatch_timelines: set[str] = set()
@@ -536,8 +538,8 @@ class MatchClaim(BaseModel):
                     continue
                 if node.timeline_id in nomatch_timelines:
                     raise ValueError(
-                        f"Node {index} of the MatchClaim is a second {NOMATCH} node "
-                        f"on timeline {quote_id(node.timeline_id)}: at most one per "
+                        f"MatchClaim nodes[{index}] is a second {NOMATCH} node on "
+                        f"timeline {quote_id(node.timeline_id)}: at most one per "
                         f"timeline."
                     )
                 nomatch_timelines.add(node.timeline_id)
@@ -1236,7 +1238,7 @@ class MatchClaim(BaseModel):
         for index, (event, timeline) in enumerate(pairs):
             if not isinstance(event, Mapping):
                 raise TypeError(
-                    f"Node {index} of MatchClaim.from_events is "
+                    f"MatchClaim.from_events nodes[{index}] is "
                     f"{type(event).__name__}, not an event dict."
                 )
             where = f"nodes[{index}]"
@@ -1938,7 +1940,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
         value: Any,
         data_type: pa.StructType | pa.ListType[Any],
         index: int,
-        path: tuple[str, ...] = (),
+        path: tuple[str | int, ...] = (),
     ) -> None:
         """Refuse a dictionary mapping whose keys are not those it must hold.
 
@@ -2552,9 +2554,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
             unknown = pc.and_(valid, pc.is_null(position))
             if pc.any(unknown).as_py():
                 node = pc.index(unknown, True).as_py()
-                row, where = parents[node].as_py(), f"nodes[{within[node]}].{name}"
+                where = _node_path(parents[node].as_py(), within[node], name)
                 raise ValueError(
-                    f"Row {row} {where} is on timeline "
+                    f"{where.capitalize()} is on timeline "
                     f"{quote_id(timeline_ids[node].as_py())}, which is not among "
                     f"the timelines given."
                 )
@@ -2570,7 +2572,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
             off = _filled(off, pa.scalar(False))
             if pc.any(off).as_py():
                 node = pc.index(off, True).as_py()
-                row, where = parents[node].as_py(), f"nodes[{within[node]}].{name}"
+                where = _node_path(parents[node].as_py(), within[node], name)
                 timeline_id = timeline_ids[node].as_py()
                 # An off-axis cell is a valid one.
                 cell = _valid_struct_cell(cells[node])
@@ -2579,7 +2581,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
                     NumberType(cell["number_type"]),
                     axes[timeline_id],
                     timeline_id=timeline_id,
-                    where=f"Row {row} {where}",
+                    where=where.capitalize(),
                 )
         return self
 

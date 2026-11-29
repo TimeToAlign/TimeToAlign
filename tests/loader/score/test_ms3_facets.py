@@ -14,7 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from timetoalign.core import IrregularMeasure, MeasureConstituent, SpecificPitch
+from timetoalign.core import (
+    IrregularMeasure,
+    MeasureConstituent,
+    RegularMeasure,
+    SpecificPitch,
+)
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.maps import FloatingMeasureMap
 
@@ -293,8 +298,9 @@ def _upbeat_table(first_row: str) -> str:
         ("1\t\t0\t1/4\t\t4/4\n", MeasureConstituent, None, None, 3, [0.75, 1, 2, 3]),
         ("1\t0\t0\t1/4\t1/2\t4/4\n", MeasureConstituent, 0, "0", 2, [0.666, 1, 2, 3]),
         ("1\t1\t0\t1/4\t\t4/4\n", MeasureConstituent, 1, "1", 3, [0.75, 1, 2, 3]),
+        ("1\t0\t0\t1/4\t0\t4/4\n", IrregularMeasure, 0, "0", 0, [1, 2, 3, 4]),
     ],
-    ids=["numbered-0", "unnumbered", "stated-offset", "numbered-1"],
+    ids=["numbered-0", "unnumbered", "stated-offset", "numbered-1", "stated-offset-0"],
 )
 def test_a_short_first_measure_is_an_anacrusis(
     tmp_path, first_row, kind, number, name, offset, readings
@@ -308,6 +314,33 @@ def test_a_short_first_measure_is_an_anacrusis(
     assert getattr(first, "offset_within_measure", Fraction(0)) == offset
     floating = FloatingMeasureMap(measure_map)
     assert [floating(x) for x in (0, 1, 5, 9)] == readings
+
+
+@pytest.mark.parametrize("first_offset", ["0", ""], ids=["stated-0", "absent"])
+def test_a_split_first_bar_is_no_anacrusis(tmp_path, first_offset):
+    text = (
+        "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
+        f"1\t1\t0\t1/2\t{first_offset}\t4/4\n"
+        "2\t1\t2\t1/2\t1/2\t4/4\n"
+        "3\t2\t4\t1\t\t4/4\n"
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        measure_map = _load(_measures(tmp_path, text)).create_timeline().measure_map
+        floating = FloatingMeasureMap(measure_map)
+        readings = [floating(x) for x in (0, 2, 4)]
+
+    assert [
+        (type(m), m.number, getattr(m, "offset_within_measure", Fraction(0)))
+        for m in measure_map
+    ] == [
+        (IrregularMeasure, 1, 0),
+        (MeasureConstituent, 1, 2),
+        (RegularMeasure, 2, 0),
+    ]
+    assert readings == [1.0, 1.5, 2.0]
+    assert [str(w.message) for w in caught] == []
 
 
 def test_only_the_first_measure_is_an_anacrusis(tmp_path):

@@ -169,7 +169,12 @@ class MeasureMapLoader(ScoreLoader):
         for bar in expanded:
             if bar["count"] in ends:
                 bar["next"] = [*bar["next"], -1]
-        _place_anacrusis(expanded, numbered_only=True)
+        # A Measure Map states an offset of 0 by omitting the key.
+        _place_anacrusis(
+            expanded,
+            offset_stated=bool(expanded[0]["offset_within_measure"]),
+            numbered_only=True,
+        )
         incomplete = next(
             (
                 row

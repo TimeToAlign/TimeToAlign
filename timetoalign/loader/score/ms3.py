@@ -937,12 +937,10 @@ class Ms3Loader(ScoreLoader):
                 )
             actual_length = float(dur_qb)
 
-            # mc_offset for split bars
+            # mc_offset for split bars, kept as stated: a stated 0 is not an
+            # absent offset.
             mc_offset = (
-                str(row.get("mc_offset"))
-                if pd.notna(row.get("mc_offset"))
-                and row.get("mc_offset") not in (0, "0")
-                else None
+                str(row.get("mc_offset")) if pd.notna(row.get("mc_offset")) else None
             )
 
             # quarterbeats_all_endings

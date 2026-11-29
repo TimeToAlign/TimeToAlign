@@ -99,36 +99,51 @@ def _signature_length(signature: str | None) -> Fraction | None:
 
 
 def _place_anacrusis(
-    rows: list[dict[str, Any]], *, numbered_only: bool = False
+    rows: list[dict[str, Any]], *, offset_stated: bool, numbered_only: bool = False
 ) -> None:
     """Give a short opening measure that states no offset its place in bar 0.
 
     The first of *rows* is an anacrusis, the closing part of nominal bar 0,
-    when its actual length is shorter than its nominal length and it states
-    no ``offset_within_measure``. Its offset within that bar is then
+    when its actual length is shorter than its nominal length, it states
+    no ``offset_within_measure`` and it is not the first part of a split
+    bar. Its offset within that bar is then
     ``nominal_length - actual_length``, so floating measures read it inside
     measure 0 and the measure after it at 1. Whether a score's first
     measure is an anacrusis is a matter of its length against its time
     signature, not of its label: a score numbering its upbeat 1 (as
     Sibelius exports it) states an anacrusis as much as one numbering it 0.
-    The offset is inferred, yet a measure map records no provenance of an
-    offset: the measure reads as one whose source states it. A stated
-    offset is kept, the row's number and name are never changed, and no
+    A short first row followed by a row of the same number is the first
+    part of a split bar instead, which floating measures join with that
+    row by adjacency (unless *numbered_only*: the Measure Map standard
+    marks a split by its offsets, never by a shared number). The offset
+    is inferred, yet a measure map records no provenance of an offset:
+    the measure reads as one whose source states it. A stated offset is
+    kept, 0 included, the row's number and name are never changed, and no
     other row is ever read as an anacrusis.
 
     Args:
         rows: Full rows with the keys :meth:`MeasureMap.expand_rows`
             returns, updated in place.
+        offset_stated: Whether the source states the first row's offset,
+            an offset of 0 included.
         numbered_only: Read only a first row numbered 0 or not numbered at
             all as an anacrusis: the Measure Map standard's convention, by
             which a short first row numbered 1 claims to be bar 1.
     """
     first = rows[0]
+    number = first["number"]
     nominal = first["nominal_length"]
     actual = first["actual_length"]
+    split = (
+        not numbered_only
+        and number is not None
+        and len(rows) > 1
+        and rows[1]["number"] == number
+    )
     if (
-        (not numbered_only or first["number"] in (None, 0))
-        and not first["offset_within_measure"]
+        (not numbered_only or number in (None, 0))
+        and not offset_stated
+        and not split
         and nominal is not None
         and actual is not None
         and actual < nominal
@@ -202,11 +217,13 @@ class MeasureMap(_OpenObject):
         row's ``mn``; a row stating neither builds an unnumbered measure
         (``number`` and ``name`` ``None``), as a measure its source leaves
         unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
-        by its count. A row's ``mc_offset`` is its offset in whole notes; a
-        short first row that states none is an anacrusis, whatever its
+        by its count. A row's ``mc_offset`` is its offset in whole notes, a
+        stated 0 kept as stated; a short first row that states none and is
+        followed by a row of another number is an anacrusis, whatever its
         number, at offset ``nominal_length - actual_length`` within bar 0 (an
         upbeat of an eighth in 2/2 lies at 7/2 quarters, as a DCML measures
-        table states it).
+        table states it). A short first row followed by a row of the same
+        number is the first part of a split bar, never an anacrusis.
 
         Args:
             data: Normalized measure-event rows from a score loader.
@@ -262,7 +279,9 @@ class MeasureMap(_OpenObject):
                     ),
                 }
             )
-        _place_anacrusis(expanded)
+        _place_anacrusis(
+            expanded, offset_stated=rows[0].get("mc_offset") not in (None, "")
+        )
         return cls.from_expanded_rows(expanded)
 
     @classmethod

@@ -433,8 +433,8 @@ state).
 
 ## A short first measure is an anacrusis
 
-A first measure shorter than its time signature that states no `mc_offset` is an anacrusis,
-whatever its number: the closing part of bar 0, its offset its nominal length minus its actual
+A first measure shorter than its time signature that states no `mc_offset` and is followed by
+a measure of another number is an anacrusis, whatever its number: the closing part of bar 0, its offset its nominal length minus its actual
 length, inferred where the table states none, so floating measures read it inside measure 0 and
 the measure after it at 1, the reading DCML states with `mc_offset`. Whether a score's first
 measure is an upbeat is a matter of its length against its time signature, not of its label: a
@@ -454,6 +454,7 @@ upbeat: 1 and 2 after an `mn` 0 or empty, 2 and 3 after an `mn` 1), the first ro
 | `mn` empty, no `mc_offset` | `MeasureConstituent`, number and name `None`, offset 3 | 0.75, 1.0, 2.0, 3.0 |
 | `mn` 0, `mc_offset` 1/2 | `MeasureConstituent`, offset 2, the stated one | 0.666, 1.0, 2.0, 3.0 |
 | `mn` 1, no `mc_offset` | `MeasureConstituent`, number 1 and name `"1"` kept, offset 3 | 0.75, 1.0, 2.0, 3.0 |
+| `mn` 0, `mc_offset` 0 | `IrregularMeasure`, number 0, offset 0, the stated one | 1.0, 2.0, 3.0, 4.0 |
 
 The inferred offset makes the knot of measure 0 lie at -3, three quarters before the upbeat,
 so the upbeat reads 0.75 and the bar after it exactly 1.0; without it the upbeat was a floating
@@ -464,6 +465,23 @@ the upbeat numbered 1 keeps its label and the bar after it its 2, while floating
 1.0 there. Only the first measure is read so: in a table of a whole bar `mn` 1 and a second,
 last row with `mn` empty and `act_dur` 1/4, the second measure is an `IrregularMeasure` without
 offset.
+
+A stated offset of 0 is a stated offset, not an absent one: the table says the measure begins
+where its bar begins, so no offset is inferred and the short measure is a floating measure of
+its own, a quarter long (1.0 at 0, the bar after it 2.0). An offset read as absent would turn
+the statement into an invented 3.
+
+A short first measure followed by a measure of the same number is the first part of a split
+bar, never an anacrusis: floating measures join the two by adjacency, as any split bar. (The
+`.mm.json` convention is untouched: a Measure Map marks a split by its offsets, and a shared
+number there never marks one, see `test_a_later_short_row_numbered_zero_is_not_split`.) What
+proves it: a 4/4 bar `mn` 1 split into two measure records of `act_dur` 1/2 (`mc` 1 at 0 with
+`mc_offset` 0, and again with the cell empty; `mc` 2 at 2 with `mc_offset` 1/2), then a whole
+bar `mn` 2 at 4. Both tables read an `IrregularMeasure` without offset, a `MeasureConstituent`
+at offset 2 and a `RegularMeasure`, floating measures 1.0, 1.5 and 2.0 at 0, 2 and 4, and no
+warning. Read as an anacrusis, `mc` 1 would get an invented offset of 2 quarters, so `mc` 2's
+stated 2 no longer meets the 4 where `mc` 1 ends (an offset-mismatch warning), and 0 and 2 would
+read 1.333 and 1.666.
 
 The last case states a length the loader cannot read: the cell holds a value, so the row is
 not "without a length", but no number can be read from it. Reading it as anything (`0`, the

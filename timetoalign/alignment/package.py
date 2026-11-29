@@ -2630,6 +2630,15 @@ class Package:
     to name it where it then lies, with the rest of the write. Opening a
     package never changes it.
 
+    Memory: a bundle staged in a new package waits on disk, in a folder of
+    the system's temporary directory (:func:`tempfile.mkdtemp`, so under
+    ``TMPDIR``; where that directory is held in memory, so are the staged
+    tables). :meth:`to_file` then writes one kind of table at a time, and
+    holds the rows of that kind from every bundle of the package at once,
+    about twice while it orders them; so the peak memory of writing follows
+    the largest table of the package (the registry, a pre-parsed table, the
+    MatchClaim table), not the largest bundle.
+
     :meth:`from_file` opens a package; :meth:`bundle` reads one of its
     manifests as an :class:`~timetoalign.alignment.AlignmentBundle`, every
     table filtered by the timelines its resources list and the events'
@@ -3049,6 +3058,14 @@ class Package:
         rewritten gets its bytes back and every file and folder created is
         removed, ``package.yaml`` included; in memory, a new package stays
         unwritten with its bundles staged.
+
+        Writing holds one kind of table at a time: the rows of that kind
+        from every bundle of the package, about twice while they are
+        ordered. The peak memory of a write therefore follows the largest
+        table of the package, not the largest bundle. The staged tables are
+        read back from the staging folder in the system's temporary
+        directory (``TMPDIR``), which is removed once the package is
+        written and kept when the write fails.
 
         Args:
             path: The ``package.yaml`` of a new package, in a folder holding

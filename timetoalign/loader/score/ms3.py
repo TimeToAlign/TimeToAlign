@@ -789,6 +789,7 @@ class Ms3Loader(ScoreLoader):
         flatten: bool = False,
         ppq: int | None = None,
         attach_cmaps: bool = True,
+        events: bool = True,
         **kwargs: Any,
     ) -> Timeline:
         """Create a score timeline carrying the parsed measure structure.
@@ -814,37 +815,29 @@ class Ms3Loader(ScoreLoader):
                 this resolution is attached; ``None`` (default) attaches none.
             attach_cmaps: If True (default), attach the C-Maps the tables
                 state; if False, attach none.
+            events: If True (default), the timeline holds the tables'
+                events; if False, none: only the structure the measure table
+                states, as a measure table loaded alone gives.
             **kwargs: Further arguments of :meth:`ScoreLoader.create_timeline`.
 
         Returns:
             The score timeline.
         """
-        from timetoalign.timelines import ContinuousLogicalTimeline
-        from timetoalign.timelines.factory import mint_timeline_id
-
         has_measures = len(self.store.measures) > 0
-        if has_measures and all(
-            len(store) == 0
-            for store in (self.store.notes, self.store.controls, self.store.annotations)
-        ):
-            timeline = ContinuousLogicalTimeline(
-                length=0,
-                unit=TimeUnit.quarters,
-                number_type=NumberType.fraction,
-                uid=(
-                    mint_timeline_id(TimeUnit.quarters, self._id_minter)
-                    if uid is None
-                    else uid
-                ),
-                name=name,
+        if not events or (
+            has_measures
+            and all(
+                len(store) == 0
+                for store in (
+                    self.store.notes,
+                    self.store.controls,
+                    self.store.annotations,
+                )
             )
-            measure_map = self._measure_map()
-            self._populate_timeline_structure(timeline, measure_map)
-            if attach_cmaps:
-                for cmap in self.store.get_cmaps(
-                    ppq=ppq, minter=self._id_minter, measure_map=measure_map
-                ).values():
-                    timeline.add_conversion_map(cmap)
+        ):
+            timeline = self._structure_timeline(
+                uid, name, ppq=ppq, attach_cmaps=attach_cmaps
+            )
         else:
             excluded = list(kwargs.pop("exclude_stores", []) or [])
             if "measures" not in excluded:

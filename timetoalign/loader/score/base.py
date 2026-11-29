@@ -209,6 +209,7 @@ class ScoreLoader(EventLoader):
         *,
         ppq: int | None = None,
         attach_cmaps: bool = True,
+        events: bool = True,
     ) -> Timeline:
         """Create a score timeline with measure and flow-control structure.
 
@@ -225,12 +226,23 @@ class ScoreLoader(EventLoader):
             attach_cmaps: If True (default), attach the C-Maps the score
                 states (:meth:`ScoreStore.get_cmaps`) and the anacrusis
                 ShiftMap; if False, attach none.
+            events: If True (default), the timeline holds the score's
+                events; if False, it holds none and carries only the
+                structure: the measure map, the flow control, the length the
+                measures state and the C-Maps (see
+                :meth:`_structure_timeline`).
 
         Returns:
             The score timeline.
+
+        Raises:
+            ValueError: With ``events=False``, if the score states no
+                measures, which leaves the timeline without a length.
         """
         from timetoalign.timelines.factory import mint_timeline_id
 
+        if not events:
+            return self._structure_timeline(uid, ppq=ppq, attach_cmaps=attach_cmaps)
         if uid is None:
             uid = mint_timeline_id(self._unit, self._id_minter)
         measure_map = self._measure_map() if len(self._store.measures) else None
@@ -246,6 +258,63 @@ class ScoreLoader(EventLoader):
             measure_map=measure_map,
         )
         self._populate_timeline_structure(timeline, measure_map)
+        return timeline
+
+    def _structure_timeline(
+        self,
+        uid: str | None = None,
+        name: str | None = None,
+        *,
+        ppq: int | None = None,
+        attach_cmaps: bool = True,
+    ) -> Timeline:
+        """Create the score's timeline without events: its structure only.
+
+        A ``ContinuousLogicalTimeline`` in quarters, number type ``Fraction``,
+        carrying the measure map, the flow control and the length the
+        measures state (:meth:`_populate_timeline_structure`), and, with
+        *attach_cmaps*, the C-Maps of :meth:`ScoreStore.get_cmaps`, which read
+        the measure map and the tempo markings, not the events.
+
+        Args:
+            uid: The timeline id. ``None`` mints one from the loader's minter.
+            name: The timeline's display name.
+            ppq: As :meth:`create_timeline`.
+            attach_cmaps: As :meth:`create_timeline`.
+
+        Returns:
+            The timeline, holding no event.
+
+        Raises:
+            ValueError: If the score states no measures.
+        """
+        from timetoalign.core import NumberType
+        from timetoalign.timelines import ContinuousLogicalTimeline
+        from timetoalign.timelines.factory import mint_timeline_id
+
+        if len(self._store.measures) == 0:
+            raise ValueError(
+                "A score timeline without events carries the score's measures, "
+                "and the loaded score states none"
+            )
+        timeline = ContinuousLogicalTimeline(
+            length=0,
+            unit=TimeUnit.quarters,
+            number_type=NumberType.fraction,
+            uid=(
+                mint_timeline_id(TimeUnit.quarters, self._id_minter)
+                if uid is None
+                else uid
+            ),
+            name=name,
+        )
+        measure_map = self._measure_map()
+        self._populate_timeline_structure(timeline, measure_map)
+        if attach_cmaps:
+            for cmap in self._store.get_cmaps(
+                ppq=ppq, minter=self._id_minter, measure_map=measure_map
+            ).values():
+                timeline.add_conversion_map(cmap)
         return timeline
 
     def _measure_map(self) -> MeasureMap:

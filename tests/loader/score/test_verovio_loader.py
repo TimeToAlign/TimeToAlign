@@ -27,6 +27,7 @@ from timetoalign.timelines import (  # noqa: E402
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
     MeasureMap,
+    Timeline,
 )
 from timetoalign.timelines.flow import measure_ranges  # noqa: E402
 from timetoalign.timelines.flow.engine import play  # noqa: E402
@@ -587,6 +588,33 @@ class TestUnnumberedMeasures:
             ("ux", 3, "3"),
             ("m2", 2, "2"),
         ]
+
+
+def _structure_tree(timeline: Timeline, offset: object = None) -> list[tuple]:
+    """Each timeline of the tree: id, name, offset, length and lock, depth first."""
+    nodes = [(timeline.id, timeline.name, offset, timeline.length, timeline.is_locked)]
+    for child_id in timeline.list_children():
+        child = timeline.get_child(child_id)
+        nodes += _structure_tree(child, timeline.get_child_offset(child_id))
+    return nodes
+
+
+class TestWithoutEvents:
+    """``create_timeline(events=False)`` (README: "Without events")."""
+
+    @pytest.mark.parametrize(
+        ("name", "n_events"), [("basic", 13), ("unnumbered", 4), ("named", 2)]
+    )
+    def test_the_structure_without_the_events(
+        self, mei: dict[str, Path], name: str, n_events: int
+    ) -> None:
+        full = VerovioLoader.from_file(mei[name], seed=0).create_timeline()
+        bare = VerovioLoader.from_file(mei[name], seed=0).create_timeline(events=False)
+        assert len(full.get_events(include_children=True)) == n_events
+        assert len(bare.get_events(include_children=True)) == 0
+        assert _structure_tree(bare) == _structure_tree(full)
+        assert bare.measure_map == full.measure_map
+        assert bare.n_conversion_maps == full.n_conversion_maps == 1
 
 
 class TestIdsAndOnsets:

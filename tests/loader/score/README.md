@@ -967,6 +967,14 @@ the measures are read as stated and not numbered by position:
   `m1`, `ux`, `m2` state number and name 1 / `"1"`, 1 / `"1"`, 3 / `"3"`, 2 / `"2"`. A map read
   back from them is numbered, so it is not equal to the loaded one.
 
+**Without events** (`create_timeline(events=False)`, on `basic.mei`, `unnumbered.mei` and
+`named.mei`): the timeline is the one `create_timeline()` gives with its events left out. Each
+is compared with the full timeline of a fresh loader of the same seed, so the ids are comparable:
+the same root id, the same tree (child ids, names, offsets, lengths), the same length and lock,
+the equal `MeasureMap`, the same number of C-Maps; and no event anywhere in the tree
+(`get_events(include_children=True)` is empty), while the full timeline holds 13, 4 and 2. A
+loader that built the structure from the events would lose the length or the children here.
+
 **`fast.mei`**: three 256th notes at `midi.bpm="2000"`, 1/64 quarter apart, then rests to the end
 of the 2/4 measure; Verovio rounds the first four entries to the milliseconds 0, 0, 1, 1.
 `create_timeline()` works (length 2; the C-Map only needs increasing quarters); `create_physical_timeline()` raises, naming the coinciding entries, because their

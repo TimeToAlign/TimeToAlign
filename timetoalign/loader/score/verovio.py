@@ -863,6 +863,8 @@ class VerovioLoader(ScoreLoader):
         uid: str | None = None,
         name: str | None = None,
         attach_cmap: bool = True,
+        *,
+        events: bool = True,
     ) -> ContinuousLogicalTimeline:
         """Create the score's logical timeline in quarters.
 
@@ -876,6 +878,9 @@ class VerovioLoader(ScoreLoader):
             uid: The timeline id. ``None`` mints ``score:clt_…``.
             name: The timeline's display name.
             attach_cmap: If True, attach the quarters → seconds C-Map.
+            events: If True (default), the timelines hold the score's
+                events; if False, none: the tree, its lengths, the
+                measures, the flow control and the C-Map stay as they are.
 
         Returns:
             A ``ContinuousLogicalTimeline`` in quarters, number type
@@ -894,6 +899,7 @@ class VerovioLoader(ScoreLoader):
             name=name,
             role="score",
             meta=None,
+            events=events,
         )
         if rendering.expanded:
             self._attach_rendered_structure(timeline, rendering)
@@ -969,6 +975,7 @@ class VerovioLoader(ScoreLoader):
         name: str | None,
         role: str,
         meta: dict[str, Any] | None,
+        events: bool = True,
     ) -> Any:
         """Build the root and one child per named movement, holding its events.
 
@@ -979,6 +986,8 @@ class VerovioLoader(ScoreLoader):
             name: The root's display name.
             role: The role of the minted ids.
             meta: The root's metadata.
+            events: Whether the timelines hold their events; without them,
+                the tree and its spans are the same.
 
         Every timeline ID the tree needs is minted ``{role}:{prefix}_…``
         from the loader's minter, the root first (unless *uid* names it),
@@ -991,7 +1000,7 @@ class VerovioLoader(ScoreLoader):
         if uid is None:
             uid = mint_timeline_id(unit, self._id_minter, role=role)
         by_movement: dict[int | None, list[dict[str, Any]]] = {}
-        for row in rendering.rows:
+        for row in rendering.rows if events else ():
             by_movement.setdefault(rendering.movement[row["id"]], []).append(row)
 
         def build(

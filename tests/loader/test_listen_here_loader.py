@@ -208,11 +208,8 @@ def test_repr_html_shows_claims_not_zero_events(loader: ListenHereLoader) -> Non
 
 def test_negative_coordinate_kept(loader: ListenHereLoader) -> None:
     field = loader.get_field(MatchClaim)
-    anchor = field.table.column("start_anchor").combine_chunks()
-    minimum = min(
-        pc.min(anchor.field("coordinate_a").field("value")).as_py(),
-        pc.min(anchor.field("coordinate_b").field("value")).as_py(),
-    )
+    nodes = pc.list_flatten(field.table.column("nodes").combine_chunks())
+    minimum = pc.min(nodes.field("start").field("value")).as_py()
     # rec-b's first grid column is -0.01 (pre-onset extrapolation); the
     # loader keeps it, neither clamped nor dropped.
     assert minimum == -0.01
@@ -326,11 +323,11 @@ def test_grid_seconds_are_kept_exactly(tmp_path: Path) -> None:
     path = _write_spec(tmp_path, _two_recordings([0.0, 0.001, 0.1]))
     loader = ListenHereLoader.from_file(path)
     claims = list(loader.get_field(MatchClaim))
-    assert [c.start_anchor.coordinates for c in claims] == [
+    assert [tuple(node.start for node in c.nodes) for c in claims] == [
         (Coordinate(value, TimeUnit.seconds), Coordinate(value, TimeUnit.seconds))
         for value in (0.0, 0.001, 0.1)
     ]
-    assert [type(c.start_anchor.coordinate_a.value) for c in claims] == [float] * 3
+    assert [type(c.nodes[0].start.value) for c in claims] == [float] * 3
     bundle = loader.create_bundle()
     assert [len(timeline.events) for timeline in bundle.timelines.values()] == [0, 0]
 
@@ -483,12 +480,12 @@ def test_claims_are_chunk_on_both_sides(loader: ListenHereLoader) -> None:
     claims = list(loader.get_field(MatchClaim))
     pairs = [("rec-a", "rec-b"), ("rec-a", "rec-ref"), ("rec-b", "rec-ref")]
     assert [
-        (c.timeline_a_id, c.event_a_id, c.timeline_b_id, c.event_b_id) for c in claims
-    ] == [(REC[a], CHUNK, REC[b], CHUNK) for a, b in pairs for _ in range(5)]
-    assert [c.chunk_sides for c in claims] == [
+        tuple((node.timeline_id, node.event_id) for node in c.nodes) for c in claims
+    ] == [((REC[a], CHUNK), (REC[b], CHUNK)) for a, b in pairs for _ in range(5)]
+    assert [tuple(node.timeline_id for node in c.chunk_nodes) for c in claims] == [
         (REC[a], REC[b]) for a, b in pairs for _ in range(5)
     ]
-    assert [c.start_anchor.coordinates for c in claims] == [
+    assert [tuple(node.start for node in c.nodes) for c in claims] == [
         (
             Coordinate(SECONDS[a][column], TimeUnit.seconds),
             Coordinate(SECONDS[b][column], TimeUnit.seconds),
@@ -496,7 +493,7 @@ def test_claims_are_chunk_on_both_sides(loader: ListenHereLoader) -> None:
         for a, b in pairs
         for column in range(5)
     ]
-    assert all(c.end_anchor is None for c in claims)
+    assert all(node.end is None for c in claims for node in c.nodes)
 
 
 # endregion

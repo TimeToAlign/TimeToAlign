@@ -175,20 +175,22 @@ class MatchGraph:
         Build a graph from two claims between notes of a score and onsets
         of a recording:
 
+        >>> from timetoalign.alignment.claims import ClaimNode
         >>> from timetoalign.timelines import Timeline, TimelineGroup
         >>> def claim(quarters, seconds):
         ...     return MatchClaim(
-        ...         timeline_a_id="score",
-        ...         timeline_b_id="audio",
-        ...         event_a_id=f"note_{quarters}",
-        ...         event_b_id=f"onset_{quarters}",
-        ...         start_anchor=AlignmentAnchor(
-        ...             timeline_a_id="score",
-        ...             coordinate_a=Coordinate(quarters, TimeUnit.quarters),
-        ...             timeline_b_id="audio",
-        ...             coordinate_b=Coordinate(seconds, TimeUnit.seconds),
+        ...         nodes=(
+        ...             ClaimNode(
+        ...                 timeline_id="score",
+        ...                 event_id=f"note_{quarters}",
+        ...                 start=Coordinate(quarters, TimeUnit.quarters),
+        ...             ),
+        ...             ClaimNode(
+        ...                 timeline_id="audio",
+        ...                 event_id=f"onset_{quarters}",
+        ...                 start=Coordinate(seconds, TimeUnit.seconds),
+        ...             ),
         ...         ),
-        ...         is_synchronous=True,
         ...     )
         >>> graph = MatchGraph(claims=[claim(0, 0.0), claim(4, 2.0)])
         >>> graph.n_nodes, graph.n_edges, graph.n_components
@@ -204,7 +206,7 @@ class MatchGraph:
         (6, 4, 2)
         >>> extended.inferred_edges[0].group_id == group.id
         True
-        >>> extended.inferred_edges[0].source_claim.event_a_id
+        >>> extended.inferred_edges[0].source_claim.nodes[0].event_id
         'note_0'
 
         One stamp per synchronized position:
@@ -324,21 +326,16 @@ class MatchGraph:
         G = nx.Graph()
 
         for claim in self._claims:
-            if not claim.is_synchronous or claim.start_anchor is None:
-                continue
-
-            # Add start anchor edge
-            self._add_anchor_edge(G, claim.start_anchor, claim)
-
-            # Add end anchor edge if interval
-            if claim.end_anchor:
-                self._add_anchor_edge(G, claim.end_anchor, claim)
+            # A claim of many nodes acts as the set of its pairs: each pair's
+            # start anchor and, on an interval claim, its end anchor.
+            for anchor in claim.anchors():
+                self._add_anchor_edge(G, anchor, claim)
 
         return G
 
     def _anchors(self) -> list[AlignmentAnchor]:
         """Every anchor of the graph: its claims', then its inferred edges'."""
-        return [anchor for claim in self._claims for anchor in claim.anchors] + [
+        return [anchor for claim in self._claims for anchor in claim.anchors()] + [
             edge.anchor for edge in self._inferred
         ]
 
@@ -872,12 +869,8 @@ class MatchGraph:
         """
         timeline_id, coord = node
         for claim in self._claims:
-            if not claim.is_synchronous:
-                continue
-            if claim.start_anchor is None:
-                continue
             # Check if this claim's anchors touch this node
-            for anchor in claim.anchors:
+            for anchor in claim.anchors():
                 if (
                     anchor.timeline_a_id == timeline_id
                     and anchor.coordinate_a.value == coord
@@ -1066,21 +1059,11 @@ class MatchGraph:
             # Find claims whose anchors are entirely within this component
             component_claims = []
             component_tl_ids = {node[0] for node in component}
+            # A claim, synchronous or not, every node of which lies on a
+            # timeline of this component.
             for c in self._claims:
-                if c.is_synchronous:
-                    if (
-                        c.timeline_a_id in component_tl_ids
-                        and c.timeline_b_id in component_tl_ids
-                    ):
-                        component_claims.append(c)
-                else:
-                    # Non-synchronous claims: include if both timelines
-                    # are in this component
-                    if (
-                        c.timeline_a_id in component_tl_ids
-                        and c.timeline_b_id in component_tl_ids
-                    ):
-                        component_claims.append(c)
+                if component_tl_ids.issuperset(c.timelines):
+                    component_claims.append(c)
 
             component_edges = {
                 id(data["inferred"])

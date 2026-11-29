@@ -14,6 +14,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, TypeGuard
 
 import pandas as pd
+import pyarrow.compute as pc
 from timetoshare import DEFAULT_BELIEFS, BeliefState, check_belief_filter
 
 from timetoalign.alignment.claim_store import _ALL_BELIEFS, _belief_key, _BeliefKey
@@ -399,7 +400,12 @@ def _interval_readings(
     def names_interval_claims(member_id: str) -> bool:
         """Return whether a claim naming *member_id* under the belief filter is an interval."""
         rows = self._claims_naming(member_id, belief_key)._struct_array()
-        return rows.field("end_anchor").null_count < len(rows)
+        if len(rows) == 0:
+            return False
+        # A synchronous claim is an interval when its nodes have ends.
+        first_ends = pc.struct_field(pc.list_element(rows.field("nodes"), 0), "end")
+        intervals = pc.and_(rows.field("is_synchronous"), pc.is_valid(first_ends))
+        return bool(pc.any(intervals).as_py())
 
     positions: dict[str, Coordinate] = {timeline_id: query}
     if any(
@@ -429,10 +435,11 @@ def _interval_claim_candidate(
     if not claim.is_interval or queried_timeline_id not in claim.timelines:
         raise ValueError("Interval claim does not contain the queried timeline")
     queried_interval = claim.get_interval_for(queried_timeline_id)
-    counterpart_id = (
-        claim.timeline_b_id
-        if queried_timeline_id == claim.timeline_a_id
-        else claim.timeline_a_id
+    # The counterpart is the first node on another timeline.
+    counterpart_id = next(
+        node.timeline_id
+        for node in claim.nodes
+        if node.timeline_id != queried_timeline_id
     )
     counterpart_interval = claim.get_interval_for(counterpart_id)
     query_value = query.value
@@ -1202,23 +1209,20 @@ def _assemble_matchstamp(
         for claim in self._relevant_claims_at(node_id, query, belief_key):
             if claim.is_interval:
                 continue
-            anchor = claim.start_anchor
-            assert anchor is not None
-            if anchor.timeline_a_id == node_id:
+            # A claim of many nodes reaches every other node it pairs with
+            # the queried timeline's.
+            for anchor in claim.anchors(node_id):
                 target_id = anchor.timeline_b_id
                 target_coordinate = anchor.coordinate_b.value
-            else:
-                target_id = anchor.timeline_a_id
-                target_coordinate = anchor.coordinate_a.value
-            if (node_id, target_id) not in stated_pairs and (
-                target_id,
-                node_id,
-            ) not in stated_pairs:
-                stated_pairs.append((node_id, target_id))
-            if target_id in coordinates:
-                continue
-            coordinates[target_id] = target_coordinate
-            worklist.append(target_id)
+                if (node_id, target_id) not in stated_pairs and (
+                    target_id,
+                    node_id,
+                ) not in stated_pairs:
+                    stated_pairs.append((node_id, target_id))
+                if target_id in coordinates:
+                    continue
+                coordinates[target_id] = target_coordinate
+                worklist.append(target_id)
 
         # Every timeline reaches the others of its manifest tree (its root
         # and the root's descendants) by exact offsets. A timeline given
@@ -1299,7 +1303,7 @@ def _get_matchstamps(
 
     stamps = []
     for claim in claims:
-        if not claim.is_synchronous or claim.start_anchor is None:
+        if not claim.is_synchronous:
             continue
         if not from_graph:
             stamp = claim.get_matchstamp(
@@ -1307,7 +1311,7 @@ def _get_matchstamps(
             )
         else:
             stamp = self.get_matchstamp_at(
-                claim.start_anchor.get_coordinate_for(claim.timeline_a_id),
+                claim.get_coordinates_for([claim.nodes[0].timeline_id])[0],
                 conversion_maps=conversion_maps,
                 believer=believer,
                 beliefs=beliefs,

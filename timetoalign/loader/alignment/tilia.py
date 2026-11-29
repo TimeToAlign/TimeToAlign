@@ -851,15 +851,16 @@ class TiliaJsonLoader(JsonLoader):
                 f"beats (beats_in_measure), but it lists {len(times)}"
             )
         labels = [label for length in lengths for label in range(1, length + 1)]
-        basis = f"beat timeline '{spec['name']}'"
+        provenance: dict[str, Any] = {"method": "imported"}
         if self._sources:
-            basis = f"{self._sources[-1].name}, {basis}"
+            provenance["basis"] = [self._sources[-1].name]
+        provenance["note"] = f"the beat timeline '{spec['name']}'"
         return metric_map_from_beats(
             times,
             labels,
             timeline=spec["id"],
             unit=self._media_unit,
-            provenance={"method": "imported", "basis": basis},
+            provenance=provenance,
         )
 
     def create_bundle(self) -> "AlignmentBundle":

@@ -1503,7 +1503,7 @@ class MetricMap(_MetricValue):
                         name="default reading of the time signatures",
                         provenance={
                             "method": "inferred",
-                            "basis": "the default beats of the time signatures of "
+                            "note": "the default beats of the time signatures of "
                             f"measure map {measure_map.id}",
                         },
                         oscillators=tuple(oscillators),

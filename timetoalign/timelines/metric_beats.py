@@ -36,12 +36,12 @@ only the first beat is listed as a measure of one beat.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
 from timetoalign.core import Coordinate, NumberType, TimeUnit
+from timetoalign.core.provenance import Provenance
 from timetoalign.timelines.metric import (
     UNKNOWN_PULSE,
     DefinitionReference,
@@ -89,7 +89,9 @@ def metric_map_from_beats(
     timeline: str,
     unit: TimeUnit = TimeUnit.seconds,
     number_type: NumberType | None = None,
-    provenance: Mapping[str, Any] | None = None,
+    provenance: (
+        Provenance | Mapping[str, Any] | Sequence[Provenance | Mapping[str, Any]] | None
+    ) = None,
 ) -> MetricMap:
     """Read a list of beats, each a time and its label in its measure, as a metric map.
 
@@ -102,8 +104,11 @@ def metric_map_from_beats(
         timeline: The ID of the timeline the map belongs to.
         unit: The unit of that timeline.
         number_type: Its number type; left out, the one *unit* uses.
-        provenance: Who states the reading and on what basis, as the format
-            writes it (``{"method": "imported", "basis": "…"}``).
+        provenance: Who states the reading and on what basis: its provenance
+            entries, or one entry, each a
+            :class:`~timetoalign.core.provenance.Provenance` or its
+            dictionary (``{"method": "imported", "basis": ["beats.csv"],
+            "note": "the beat labels"}``).
 
     Returns:
         The metric map.
@@ -175,7 +180,7 @@ def metric_map_from_beats(
         meters=meters,
         readings=(
             Reading(
-                provenance=None if provenance is None else deepcopy(dict(provenance)),
+                provenance=provenance,
                 oscillators=tuple(oscillators),
             ),
         ),

@@ -647,7 +647,7 @@ meters:
       - {pulse: [1, 4], role: beat}       # Metro="4/4": a quarter is the beat
       - {grouping: 4, role: measure}
 readings:
-  - provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+  - provenance: [{method: imported, basis: [rekordbox.xml], note: "the TEMPO row"}]
     oscillators:
       - meter: {use: "4/4", start_beat: 3}                 # Battito="3"
         from: 0.082                                        # Inizio
@@ -658,8 +658,9 @@ tempo_maps:
 ```
 
 ``Battito`` is the label of the first beat (``start_beat``), never a shift; a
-``Battito 1`` row names the meter alone. The basis names the export's file
-name and says ``TEMPO rows`` for a track of several. The IDs are minted from
+``Battito 1`` row names the meter alone. The one provenance entry's basis
+lists the export's file name, and its note says ``the TEMPO rows`` for a track
+of several. The IDs are minted from
 the loader's minter: the timeline the map names first (a ``cpt`` ID), then the
 map, the reading, each oscillator and the tempo map; ``seed=`` fixes them.
 

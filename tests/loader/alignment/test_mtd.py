@@ -633,7 +633,7 @@ class TestGroups:
         with pytest.raises(UnknownLengthError, match=found["EDM-alig CSV"].id):
             alig.get_timestamp_at(1.0, found["excerpt"].id)
         bundle = loader.create_bundle()
-        corr_id = claims_of(loader)[0]["timeline_a_id"]
+        corr_id = claims_of(loader)[0]["nodes"][0]["timeline_id"]
         with pytest.raises(UnknownLengthError, match="is unknown"):
             bundle.get_matchstamp_at(3200, corr_id)
 
@@ -850,10 +850,12 @@ class TestNotes:
         assert table.column("velocity").to_pylist() == [60] * 10
         assert table.column("event_type").to_pylist() == ["MidiNote"] * 10
         rows = claims_of(loader)
-        assert [row["event_a_id"] for row in rows] == table.column("id").to_pylist()
-        assert exact(
-            pa.array([row["start_anchor"]["coordinate_a"] for row in rows])
-        ) == exact(table.column("start"))
+        assert [row["nodes"][0]["event_id"] for row in rows] == table.column(
+            "id"
+        ).to_pylist()
+        assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == exact(
+            table.column("start")
+        )
 
     def test_sixths_of_mtd1044(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD1044"])
@@ -1069,23 +1071,23 @@ class TestClaims:
         found = by_label(loader.create_timelines())
         score, excerpt = found["EDM-corr MIDI"], found["excerpt"]
         rows = claims_of(loader)
-        assert [row["timeline_a_id"] for row in rows] == [score.id] * 10
-        assert [row["timeline_b_id"] for row in rows] == [excerpt.id] * 10
-        assert [row["event_b_id"] for row in rows] == [CHUNK] * 10
+        assert [row["nodes"][0]["timeline_id"] for row in rows] == [score.id] * 10
+        assert [row["nodes"][1]["timeline_id"] for row in rows] == [excerpt.id] * 10
+        assert [row["nodes"][1]["event_id"] for row in rows] == [CHUNK] * 10
         assert [row["is_synchronous"] for row in rows] == [True] * 10
         ticks = [
             Fraction(
-                row["start_anchor"]["coordinate_a"]["numerator"],
-                row["start_anchor"]["coordinate_a"]["denominator"],
+                row["nodes"][0]["start"]["numerator"],
+                row["nodes"][0]["start"]["denominator"],
             )
             for row in rows
         ]
-        seconds = [row["start_anchor"]["coordinate_b"]["value"] for row in rows]
+        seconds = [row["nodes"][1]["start"]["value"] for row in rows]
         assert ticks == TICKS_0807
         assert {
             (
-                row["start_anchor"]["coordinate_a"]["unit"],
-                row["start_anchor"]["coordinate_a"]["number_type"],
+                row["nodes"][0]["start"]["unit"],
+                row["nodes"][0]["start"]["number_type"],
             )
             for row in rows
         } == {("ticks", "int")}
@@ -1102,9 +1104,13 @@ class TestClaims:
             2.35321,
         ]
         notes = score.get_events().table
-        assert [row["event_a_id"] for row in rows] == notes.column("id").to_pylist()
+        assert [row["nodes"][0]["event_id"] for row in rows] == notes.column(
+            "id"
+        ).to_pylist()
         triplet = rows[7]
-        note = notes.filter(pc.equal(notes.column("id"), triplet["event_a_id"]))
+        note = notes.filter(
+            pc.equal(notes.column("id"), triplet["nodes"][0]["event_id"])
+        )
         assert note.column("midi_pitch").to_pylist() == [77]
 
     def test_the_score_midi_when_chosen(self, archive: Path) -> None:
@@ -1114,9 +1120,11 @@ class TestClaims:
         assert loader.theme_midi == "data_SCORE_MID"
         score = by_label(loader.create_timelines())["SCORE MIDI"]
         rows = claims_of(loader)
-        assert [row["timeline_a_id"] for row in rows] == [score.id] * 10
+        assert [row["nodes"][0]["timeline_id"] for row in rows] == [score.id] * 10
         notes = score.get_events().table
-        assert [row["event_a_id"] for row in rows] == notes.column("id").to_pylist()
+        assert [row["nodes"][0]["event_id"] for row in rows] == notes.column(
+            "id"
+        ).to_pylist()
         assert exact(notes.column("start")) == TICKS_0807
         assert notes.column("velocity").to_pylist() == [80] * 10
 
@@ -1126,7 +1134,7 @@ class TestClaims:
         assert claim.provenance == Provenance(
             method="imported", basis=(DOI,), note="MTD 1.0.0 data_ALIGNMENT"
         )
-        assert claim.start_anchor.coordinate_a.value == 1520
+        assert claim.nodes[0].start.value == 1520
 
     def test_get_field_refuses_other_selectors(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
@@ -1152,8 +1160,8 @@ class TestSecondsOutsideTheExcerpt:
         track_id = loader.create_timelines()[0].id
         score_id, excerpt_id = found["EDM-corr MIDI"].id, found["excerpt"].id
         first = claims_of(loader)[0]
-        assert first["start_anchor"]["coordinate_b"]["value"] == -0.1
-        assert exact(pa.array([first["start_anchor"]["coordinate_a"]])) == [0]
+        assert first["nodes"][1]["start"]["value"] == -0.1
+        assert exact(pa.array([first["nodes"][0]["start"]])) == [0]
         stamp = bundle.get_matchstamp_at(0, score_id)
         assert sorted(stamp.present_timelines) == sorted([score_id, excerpt_id])
         assert stamp.get_coordinate_for(excerpt_id, format="float") == -0.1
@@ -1169,7 +1177,7 @@ class TestSecondsOutsideTheExcerpt:
         found = by_label(loader.create_timelines())
         score_id, excerpt_id = found["EDM-corr MIDI"].id, found["excerpt"].id
         last = claims_of(loader)[-1]
-        assert last["start_anchor"]["coordinate_b"]["value"] == 2.9
+        assert last["nodes"][1]["start"]["value"] == 2.9
         stamp = bundle.get_matchstamp_at(3360, score_id)
         assert sorted(stamp.present_timelines) == sorted([score_id, excerpt_id])
         assert stamp.get_coordinate_for(excerpt_id, format="float") == 2.9

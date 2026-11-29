@@ -519,9 +519,11 @@ class TestMatchfileLocatorsAndIds:
         assert by_locator["note=1, key=n2"].startswith("midinote_")
         assert not set(by_locator.values()) & score_ids
         claim = next(
-            claim for claim in bundle.get_match_claims() if claim.event_a_id == "n2"
+            claim
+            for claim in bundle.get_match_claims()
+            if claim.nodes[0].event_id == "n2"
         )
-        assert claim.event_b_id == by_locator["note=1, key=n2"]
+        assert claim.nodes[1].event_id == by_locator["note=1, key=n2"]
 
     def test_a_second_performance_mints_what_the_first_holds(self) -> None:
         second = VIENNA_DATA_DIR / "Chopin_op10_no3_p02.match"
@@ -560,8 +562,8 @@ class TestMatchfileLocatorsAndIds:
             )
         )
         assert first["note=0, key=p0"] == "p0"
-        (claim,) = [c for c in bundle.get_match_claims() if c.event_a_id == "n1"]
-        assert claim.event_b_id == "p0"
+        (claim,) = [c for c in bundle.get_match_claims() if c.nodes[0].event_id == "n1"]
+        assert claim.nodes[1].event_id == "p0"
 
     def test_the_bundle_writes_and_reads_back(
         self, bundle: AlignmentBundle, tmp_path: Path

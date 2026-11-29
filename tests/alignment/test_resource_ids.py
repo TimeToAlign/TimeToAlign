@@ -25,6 +25,7 @@ from timetoalign.timelines.types import (
 
 #: The minted IDs, computed once by the library and pinned.
 _REGISTRY = "resource_1auef5glhs223"
+_PACKAGE_REGISTRY = "resource_0cprpm28xccl7"
 _PACKAGE_CLAIMS = "resource_2xt5fayr5nrbh"
 _LONE_CLAIMS = "resource_0098a12gcnbwe"
 #: ``Resource.of_file`` without an ID: type ``Registry`` at ``registry.parquet``.
@@ -109,11 +110,11 @@ class TestMintedResourceIds:
         )
 
         assert first == {
-            "Registry": (_REGISTRY, "registry.parquet", _SMALLER),
+            "Registry": (_PACKAGE_REGISTRY, "registry/", _SMALLER),
             "MatchClaim": (_PACKAGE_CLAIMS, "tables/MatchClaim/", _SMALLER),
         }
         assert second == {
-            "Registry": (_REGISTRY, "registry.parquet", _LARGER),
+            "Registry": (_PACKAGE_REGISTRY, "registry/", _LARGER),
             "MatchClaim": (_PACKAGE_CLAIMS, "tables/MatchClaim/", _LARGER),
         }
 

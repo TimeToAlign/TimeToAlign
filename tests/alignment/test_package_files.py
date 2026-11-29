@@ -263,6 +263,13 @@ def _parts(directory: Path, kind: str) -> list[str]:
     return sorted(path.name for path in (directory / "tables" / kind).iterdir())
 
 
+def _one_part(directory: Path, folder: str) -> Path:
+    """The one part of the table *folder* (``registry``, ``tables/parses``)
+    of the package lying in *directory*."""
+    (part,) = (directory / folder).glob("*.parquet")
+    return part
+
+
 class TestTablesBesideAManifest:
     def test_every_event_is_written_the_manifest_naming_none(
         self, tmp_path: Path
@@ -687,7 +694,8 @@ class TestTablesBesideAManifest:
         package.write_bundle(_a(), "a.tts.yaml")
         package.to_file(tmp_path / "package" / "package.yaml")
 
-        assert pq.read_schema(tmp_path / "package" / "registry.parquet").metadata == {
+        registry = _one_part(tmp_path / "package", "registry")
+        assert pq.read_schema(registry).metadata == {
             b"timetoshare:type": b"Registry",
             b"timetoshare:version": b"0.2.0",
         }
@@ -1115,7 +1123,7 @@ class TestParseSources:
 
         path = package.to_file(root / "package.yaml")
 
-        table = root / "tables" / "parses.parquet"
+        table = _one_part(root, "tables/parses")
         (row,) = pq.read_table(table).to_pylist()
         assert (row["id"], row["source"]) == (parse.id, "sources/notes.csv")
         opened = Package.from_file(path)
@@ -1282,23 +1290,31 @@ class TestPackage:
 
         files = _files(tmp_path)
         parses = [_tool(root) for root in ("a_score", "a_pcm", "a_seg", "b_score")]
+        registry_part = _one_part(tmp_path, "registry")
         assert [name for name in files if not name.startswith("tables/")] == [
             "a.tts.yaml",
             "b.tts.yaml",
             "package.yaml",
-            "registry.parquet",
+            f"registry/{registry_part.name}",
         ]
-        parts = {kind: _parts(tmp_path, kind) for kind in ("Box", "MatchClaim", "Note")}
+        parts = {
+            kind: _parts(tmp_path, kind)
+            for kind in ("Box", "MatchClaim", "Note", "parses")
+        }
         assert {kind: len(names) for kind, names in parts.items()} == dict.fromkeys(
             parts, 1
         )
-        assert all(_PART.fullmatch(name) for names in parts.values() for name in names)
+        assert all(
+            _PART.fullmatch(name)
+            for names in (*parts.values(), [registry_part.name])
+            for name in names
+        )
         # Beats and Projections hold nothing but their IDs: no folder of theirs.
         assert sorted(p.name for p in (tmp_path / "tables").iterdir()) == [
             "Box",
             "MatchClaim",
             "Note",
-            "parses.parquet",
+            "parses",
         ]
         assert len(files) == 4 + 3 + 1
         assert package_problems(path) == []
@@ -1306,12 +1322,12 @@ class TestPackage:
             {
                 "media_type": PARQUET_MEDIA_TYPE,
                 "type": "Registry",
-                "url": "registry.parquet",
+                "url": "registry/",
             },
             {
                 "media_type": PARQUET_MEDIA_TYPE,
                 "type": "Parse",
-                "url": "tables/parses.parquet",
+                "url": "tables/parses/",
             },
             *(
                 {
@@ -1349,14 +1365,14 @@ class TestPackage:
                     (
                         "Registry",
                         ("a_bar", "a_pcm", "a_score", "a_seg"),
-                        "registry.parquet",
+                        "registry/",
                     ),
                 ],
             ),
             (
                 b,
                 "b.tts.yaml",
-                [("Registry", ("b_score",), "registry.parquet")],
+                [("Registry", ("b_score",), "registry/")],
             ),
         ):
             assert sorted(
@@ -1377,20 +1393,20 @@ class TestPackage:
             assert _rows(read) == _rows(bundle)
             assert read.match_claim_table == bundle.match_claim_table
         for name in files:
-            if name.startswith("tables/") or name == "registry.parquet":
+            if name.startswith(("tables/", "registry/")):
                 metadata = pq.read_schema(tmp_path / name).metadata
                 kind = (
                     "Registry"
-                    if name == "registry.parquet"
+                    if name.startswith("registry/")
                     else (
                         "Parse"
-                        if name == "tables/parses.parquet"
+                        if name.startswith("tables/parses/")
                         else name.split("/")[1]
                     )
                 )
                 assert metadata[b"timetoshare:type"] == kind.encode()
                 assert metadata[b"timetoshare:version"] == b"0.2.0"
-        registry = pq.read_table(tmp_path / "registry.parquet")
+        registry = pq.read_table(registry_part)
         events = _event_rows(registry)
         # The non-event rows first, then the event rows.
         starts = registry.column("start").to_pylist()
@@ -1416,9 +1432,7 @@ class TestPackage:
         ]
         assert events[0]["start"] == _number(17, 2)
         assert sorted(
-            pq.read_table(tmp_path / "tables" / "parses.parquet")
-            .column("id")
-            .to_pylist()
+            pq.read_table(_one_part(tmp_path, "tables/parses")).column("id").to_pylist()
         ) == sorted(parses)
         (claims,) = parts["MatchClaim"]
         claim_file = pq.read_table(tmp_path / "tables" / "MatchClaim" / claims)
@@ -1451,17 +1465,18 @@ class TestPackage:
 
         path = package.to_file(tmp_path / "package.yaml")
 
+        registry_part = _one_part(tmp_path, "registry")
         assert sorted(_files(tmp_path)) == [
             "o.tts.yaml",
             "package.yaml",
-            "registry.parquet",
-            "tables/parses.parquet",
+            f"registry/{registry_part.name}",
+            f"tables/parses/{_one_part(tmp_path, 'tables/parses').name}",
         ]
         assert [
             (table["type"], table["url"])
             for table in timetoshare.loads(path.read_text(encoding="utf-8"))["tables"]
-        ] == [("Registry", "registry.parquet"), ("Parse", "tables/parses.parquet")]
-        registry = pq.read_table(tmp_path / "registry.parquet")
+        ] == [("Registry", "registry/"), ("Parse", "tables/parses/")]
+        registry = pq.read_table(registry_part)
         assert [
             (row["id"], row["kind"], row["location"], row["start"], row["duration"])
             for row in _event_rows(registry)
@@ -1502,20 +1517,18 @@ class TestPackage:
         assert not (tmp_path / "tables" / "Beat").exists()
         assert not (tmp_path / "tables" / "Projection").exists()
         roots = ("a_score", "a_pcm", "a_seg", "b_score", "e_score")
-        assert not (tmp_path / "registry").exists()
-        registry = pq.read_table(tmp_path / "registry.parquet")
+        registry = pq.read_table(_one_part(tmp_path, "registry"))
         assert sorted({row["parse_id"] for row in _event_rows(registry)}) == sorted(
             _tool(root) for root in roots
         )
         notes = pq.read_table(tmp_path / "tables" / "Note" / parts["Note"][0])
-        # The bundles in the order staged, each in its registry's order; e's
-        # Note holds nothing but its ID, so e writes no Note table.
+        # In the order of the events' registry rows, by timeline and start;
+        # e's Note holds nothing but its ID, so e writes no Note table.
         assert notes.column("id").to_pylist() == [
-            *(
-                ["a_n3", "a_n1", "a_n2", "a_o1"]
-                if _tool("a_score") < _tool("a_pcm")
-                else ["a_o1", "a_n3", "a_n1", "a_n2"]
-            ),
+            "a_n3",
+            "a_o1",
+            "a_n1",
+            "a_n2",
             "b_n1",
         ]
         unstored = sorted(
@@ -1540,11 +1553,10 @@ class TestPackage:
         )
         path.write_text(timetoshare.dumps(stated), encoding="utf-8")
         before = _files(tmp_path)
-        # b's Beat holds nothing but its ID: b shares the Note file alone.
-        shared = {name for name in before if name.startswith("tables/Note/")}
+        (registry_name,) = [name for name in before if name.startswith("registry/")]
 
         def b_rows() -> list[dict[str, Any]]:
-            registry = pq.read_table(tmp_path / "registry.parquet")
+            registry = pq.read_table(_one_part(tmp_path, "registry"))
             return [r for r in _event_rows(registry) if r["timeline_id"] == "b_score"]
 
         b_before = b_rows()
@@ -1557,42 +1569,36 @@ class TestPackage:
         package.write_bundle(changed, "a.tts.yaml")
 
         after = _files(tmp_path)
-        pre_parsed = {
-            name
-            for name in before
-            if name.startswith("tables/") and name != "tables/parses.parquet"
-        }
-        assert len(pre_parsed) == 3
-        assert len(shared) == 1
-        assert shared <= after.keys()
-        assert (pre_parsed - shared).isdisjoint(after)
-        assert sorted(_ids(pq.read_table(tmp_path / name))[0] for name in shared) == [
-            "b_n1"
+        # The registry's and the Note table's one parts keep their names; the
+        # other tables' rows are given back unchanged.
+        assert [name for name in after if name.startswith("registry/")] == [
+            registry_name
         ]
-        for name in shared:
-            assert pq.read_table(tmp_path / name).num_rows == 1
-        assert (
-            len(
-                [
-                    name
-                    for name in after
-                    if name.startswith("tables/") and name != "tables/parses.parquet"
-                ]
-            )
-            == 4
-        )
+        assert after[registry_name] != before[registry_name]
+        tables = sorted(name for name in before if name.startswith("tables/"))
+        assert len(tables) == 4
+        assert sorted(name for name in after if name.startswith("tables/")) == tables
+        (notes,) = [name for name in tables if name.startswith("tables/Note/")]
+        for name in tables:
+            assert (after[name] == before[name]) is (name != notes)
+        assert _ids(pq.read_table(tmp_path / notes)) == [
+            "a_n3",
+            "a_o1",
+            "a_n1",
+            "a_n2",
+            "a_n4",
+            "b_n1",
+        ]
         assert [row["id"] for row in b_before] == ["b_n1", "b_b1"]
         assert b_rows() == b_before
-        registry = pq.read_table(tmp_path / "registry.parquet")
+        registry = pq.read_table(_one_part(tmp_path, "registry"))
         assert [
             row["id"]
             for row in _event_rows(registry)
             if row["timeline_id"] == "a_score" and row["kind"] != "Projection"
         ] == ["a_n1", "a_b1", "a_n2", "a_n4"]
         assert sorted(
-            pq.read_table(tmp_path / "tables" / "parses.parquet")
-            .column("id")
-            .to_pylist()
+            pq.read_table(_one_part(tmp_path, "tables/parses")).column("id").to_pylist()
         ) == sorted(_tool(root) for root in ("a_score", "a_pcm", "a_seg", "b_score"))
         assert package_problems(path) == []
         data = (tmp_path / "a.tts.yaml").read_bytes()
@@ -1620,21 +1626,25 @@ class TestPackage:
     def test_a_shared_file_is_rewritten_its_other_rows_kept(
         self, tmp_path: Path
     ) -> None:
-        copy = shutil.copytree(_SHARED, tmp_path / "shared")
+        copy = Path(shutil.copytree(_SHARED, tmp_path / "shared"))
 
         def rows_of(parse: str) -> list[dict[str, Any]]:
-            registry = pq.read_table(copy / "registry.parquet")
+            registry = read_table(
+                copy
+                / ("registry" if (copy / "registry").is_dir() else "registry.parquet"),
+                type="Registry",
+            )
             return [row for row in _event_rows(registry) if row["parse_id"] == parse]
 
         handel_rows = rows_of("parse_2")
+        before = _files(copy)
+        handel_before = timetoshare.loads(before["handel.tts.yaml"].decode("utf-8"))
         package = Package.from_file(copy / "package.yaml")
         bach = package.bundle("bach.tts.yaml")
 
         package.write_bundle(bach, "bach.tts.yaml")
 
-        def ids(name: str) -> list[str]:
-            return _ids(pq.read_table(copy / name))
-
+        after = _files(copy)
         assert [row["id"] for row in rows_of("parse_1")] == [
             "projection_1",
             "projection_2",
@@ -1649,34 +1659,38 @@ class TestPackage:
         ]
         assert len(handel_rows) == 8
         assert rows_of("parse_2") == handel_rows
-        # The Projections lie in the registry alone; the Note files keep
-        # handel's rows in their order.
+        # The registry and the Parse table are moved into folders of one part;
+        # the Note and MatchClaim parts, whose rows the write gives back, keep
+        # their bytes; the Projections lie in the registry alone.
+        assert "registry.parquet" not in after
+        assert "tables/parses.parquet" not in after
+        _one_part(copy, "registry")
+        assert _ids(pq.read_table(_one_part(copy, "tables/parses"))) == [
+            "parse_1",
+            "parse_2",
+            "parse_3",
+        ]
+        for name in before:
+            if name.startswith(("tables/Note/", "tables/MatchClaim/")):
+                assert after[name] == before[name]
         assert not (copy / "tables" / "Projection").exists()
-        assert ids("tables/Note/part_a.parquet") == ["note_5", "note_6"]
-        assert ids("tables/Note/part_b.parquet") == ["note_7"]
-        assert ids("tables/MatchClaim/part_a.parquet") == ["claim_3", "claim_4"]
-        assert ids("tables/parses.parquet") == ["parse_1", "parse_2", "parse_3"]
-        claims = pq.read_table(copy / "tables" / "MatchClaim" / "part_a.parquet")
-        assert b"timetoshare:provenance" not in claims.schema.metadata
-        assert (
-            claims.column("provenance").to_pylist()
-            == [
-                {
-                    "basis": None,
-                    "beliefs": None,
-                    "date": "2026-11-20",
-                    "match": None,
-                    "method": "imported",
-                    "note": None,
-                    "service": "https://example.org/aligner",
-                    "stated_by": None,
-                }
-            ]
-            * 2
+        assert [(table["type"], table["url"]) for table in package.tables] == [
+            ("Registry", "registry/"),
+            ("Parse", "tables/parses/"),
+            ("MatchClaim", "tables/MatchClaim/"),
+            ("Note", "tables/Note/"),
+        ]
+        handel = timetoshare.loads(
+            (copy / "handel.tts.yaml").read_text(encoding="utf-8")
         )
-        for kind, rows in (("MatchClaim", 3), ("Note", 4)):
-            (new,) = [n for n in _parts(copy, kind) if _PART.fullmatch(n)]
-            assert pq.read_table(copy / "tables" / kind / new).num_rows == rows
+        assert [
+            (r["type"], r["url"])
+            for r in handel["resources"]
+            if r["type"] == "Registry"
+        ] == [("Registry", "registry/")]
+        assert [r for r in handel["resources"] if r["type"] != "Registry"] == [
+            r for r in handel_before["resources"] if r["type"] != "Registry"
+        ]
         assert package_problems(copy / "package.yaml") == []
         _assert_expected_reads(Package.from_file(copy / "package.yaml"))
 
@@ -1792,7 +1806,7 @@ class TestPackage:
         package.write_bundle(a, "a.tts.yaml")
         package.to_file(tmp_path / "package.yaml")
         before = _files(tmp_path)
-        note_file = "registry.parquet"
+        note_file = f"registry/{_one_part(tmp_path, 'registry').name}"
         (claim_file,) = _parts(tmp_path, "MatchClaim")
         (claim,) = a.get_match_claims()
 
@@ -2092,8 +2106,8 @@ class TestPackage:
             (table["type"], table["url"])
             for table in timetoshare.loads(path.read_text(encoding="utf-8"))["tables"]
         ] == [
-            ("Registry", "registry.parquet"),
-            ("Parse", "tables/parses.parquet"),
+            ("Registry", "registry/"),
+            ("Parse", "tables/parses/"),
             ("Note", "tables/Note/"),
             ("Scan", "tables/Scan/"),
         ]
@@ -2326,17 +2340,27 @@ class TestPackage:
         )
         assert (package.manifests, package.path) == ([], None)
 
-    def test_a_write_cut_short_leaves_no_hidden_file(self, tmp_path: Path) -> None:
-        package = Package()
+    @pytest.mark.parametrize("layout", ["folders", "file"])
+    def test_a_write_cut_short_leaves_no_hidden_file(
+        self, tmp_path: Path, layout: str
+    ) -> None:
+        package = Package() if layout == "folders" else Package(parquet_layout="file")
         package.write_bundle(_a(), "a.tts.yaml")
         path = package.to_file(tmp_path / "package.yaml")
         before = _files(tmp_path)
-        hidden = [
-            tmp_path / "tables" / "Note" / ".part_0000000000001.parquet",
-            tmp_path / "tables" / "Chord" / ".part_0000000000002.parquet",
-            tmp_path / ".registry.parquet",
-            tmp_path / "..registry.parquet",
-        ]
+        hidden = (
+            [
+                tmp_path / "tables" / "Note" / ".part_0000000000001.parquet",
+                tmp_path / "registry" / ".part_0000000000002.parquet",
+                tmp_path / "tables" / "Chord" / ".part_0000000000003.parquet",
+            ]
+            if layout == "folders"
+            else [
+                tmp_path / ".registry.parquet",
+                tmp_path / "..registry.parquet",
+                tmp_path / "tables" / ".Note.parquet",
+            ]
+        )
         for stray in hidden:
             stray.parent.mkdir(parents=True, exist_ok=True)
             stray.write_bytes(b"cut short")
@@ -2363,8 +2387,8 @@ class TestPackage:
 
             (first,) = bundle.resources
             assert str(refused.value) == (
-                f"The resource '{first.id}' names the package table "
-                f"'registry.parquet' for its {first.type} rows: "
+                f"The resource '{first.id}' names the folder "
+                f"'registry/' for its {first.type} rows: "
                 "AlignmentBundle.to_file writes a manifest's tables as single files "
                 "beside it and does not write into a package's tables, which other "
                 "manifests may share; write the bundle into its package with "

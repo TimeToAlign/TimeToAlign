@@ -28,6 +28,7 @@ from timetoshare.tables import (
     fixture_path,
     match_claim_problems,
     package_fixture_path,
+    package_problems,
     registry_problems,
 )
 
@@ -2530,15 +2531,8 @@ class TestFolderResources:
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
         assert list(target.iterdir()) == []
 
-    def test_a_registry_in_parts_is_read_never_written(self, tmp_path: Path) -> None:
-        copy = shutil.copytree(_IN_PARTS, tmp_path / "old")
-
-        def message(url: str) -> str:
-            return (
-                f"The registry '{url}' names a folder of parts: a bundle reads such "
-                "a registry, and writes a registry as one Parquet file only."
-            )
-
+    def test_a_registry_in_parts_is_read_and_written(self, tmp_path: Path) -> None:
+        copy = Path(shutil.copytree(_IN_PARTS, tmp_path / "old"))
         package = Package.from_file(copy / "package.yaml")
         read = package.bundle("bach.tts.yaml")
         alone = AlignmentBundle.from_file(copy / "bach.tts.yaml")
@@ -2555,29 +2549,72 @@ class TestFolderResources:
                 "projection_9",
                 "projection_7",
             ]
-        before = {
-            path.relative_to(copy).as_posix(): path.read_bytes()
-            for path in sorted(copy.rglob("*"))
-            if path.is_file()
+
+        def files() -> dict[str, bytes]:
+            return {
+                path.relative_to(copy).as_posix(): path.read_bytes()
+                for path in sorted(copy.rglob("*"))
+                if path.is_file()
+            }
+
+        def ids(name: str) -> list[str]:
+            return pq.read_table(copy / name, columns=["id"]).column("id").to_pylist()
+
+        before = files()
+        held = {
+            name: ids(name)
+            for name in ("registry/part_a.parquet", "registry/part_b.parquet")
         }
         score = ContinuousLogicalTimeline(length=Fraction(4), uid="new_score")
         score.add_events([{"id": "new_n1", "event_type": "Note", "start": 0}])
         bundle = AlignmentBundle(id="new")
         bundle.add_timeline(score)
-        with pytest.raises(ValueError) as refused:
-            package.write_bundle(bundle, "new.tts.yaml")
-        assert str(refused.value) == message("registry/")
-        assert package.manifests == ["bach.tts.yaml", "handel.tts.yaml"]
-        after = {
-            path.relative_to(copy).as_posix(): path.read_bytes()
-            for path in sorted(copy.rglob("*"))
-            if path.is_file()
-        }
-        assert after == before
-        # A bundle built in code naming a registry folder.
+
+        package.write_bundle(bundle, "new.tts.yaml")
+
+        after = files()
+        assert sorted(name for name in after if name.startswith("registry/")) == [
+            "registry/part_a.parquet",
+            "registry/part_b.parquet",
+        ]
+        # The event row joins the one part holding event rows (in the order of
+        # the format: by timeline), the non-event rows the first part.
+        (parse,) = bundle.registry.parses
+        assert ids("registry/part_b.parquet") == [
+            *held["registry/part_b.parquet"],
+            "new_n1",
+        ]
+        part_a = ids("registry/part_a.parquet")
+        assert sorted(part_a) == sorted(
+            [*held["registry/part_a.parquet"], "new", "new_score", parse.id]
+            + [r.id for r in bundle.resources if r.type == "Registry"]
+        )
+        assert "tables/parses.parquet" not in after
+        (parses,) = [name for name in after if name.startswith("tables/parses/")]
+        assert ids(parses) == sorted(["parse_1", "parse_2", "parse_3", parse.id])
+        for name in before:
+            if name.startswith(("tables/Note/", "tables/MatchClaim/")) or name.endswith(
+                ".tts.yaml"
+            ):
+                assert after[name] == before[name]
+        assert package_problems(copy / "package.yaml") == []
+        reopened = Package.from_file(copy / "package.yaml")
+        assert reopened.bundle("new.tts.yaml").get_timeline(
+            "new_score"
+        ).events.table.column("id").to_pylist() == ["new_n1"]
+        assert self._notes(reopened.bundle("bach.tts.yaml"), "clt_1") == self._notes(
+            read, "clt_1"
+        )
+        # A lone manifest's writer writes its tables as files beside it.
         bundle.resources = [Resource("registry", "Registry", ("new_score",), "reg/")]
         (tmp_path / "alone").mkdir()
-        with pytest.raises(ValueError) as refused:
+        with pytest.raises(NotImplementedError) as refused:
             bundle.to_file(tmp_path / "alone" / "new.tts.yaml", events=True)
-        assert str(refused.value) == message("reg/")
+        assert str(refused.value) == (
+            "The resource 'registry' names the folder 'reg/' for its Registry rows: "
+            "AlignmentBundle.to_file writes a manifest's tables as single files "
+            "beside it and does not write into a package's tables, which other "
+            "manifests may share; write the bundle into its package with "
+            "Package.write_bundle."
+        )
         assert list((tmp_path / "alone").iterdir()) == []

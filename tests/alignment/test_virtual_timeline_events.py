@@ -561,7 +561,7 @@ class TestFloatingMeasures:
         path = package.to_file(tmp_path / "package.yaml")
         assert package_problems(path) == []
         ((*head, start, duration, _parse),) = _registry_rows(
-            tmp_path / "registry.parquet", "measures"
+            tmp_path / "registry", "measures"
         )
         assert head == [
             "key_1",
@@ -597,7 +597,7 @@ def _written_by_package(
     assert package_problems(path) == []
     return (
         Package.from_file(path).bundle("performance.tts.yaml"),
-        folder / "registry.parquet",
+        folder / "registry",
     )
 
 

@@ -15,9 +15,11 @@ import os
 import posixpath
 import shutil
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import url2pathname
 
@@ -29,6 +31,7 @@ import timetoshare
 from timetoshare import loads
 from timetoshare.tables import (
     ELEMENT_KINDS,
+    MATCH_CLAIM_SCHEMA,
     NON_EVENT_KINDS,
     PACKAGE_FILE,
     PARSE_SCHEMA,
@@ -55,7 +58,6 @@ from timetoalign.core.fields import _filled
 from timetoalign.core.ids import (
     IdMinter,
     _refuse_held_ids,
-    content_minter,
     quote_id,
     seed_from,
     table_seed_part,
@@ -224,13 +226,8 @@ def _from_bundles(
 #: a table resource of any other type is carried as it stands.
 _READ_TYPES = ("Registry", "MatchClaim")
 
-
-def _registry_folder(url: str) -> ValueError:
-    """The refusal of writing a registry whose URL *url* names a folder."""
-    return ValueError(
-        f"The registry {url!r} names a folder of parts: a bundle reads such a "
-        f"registry, and writes a registry as one Parquet file only."
-    )
+#: The table types the format defines, which are no pre-parsed table.
+_OWN_TYPES = ("Registry", "Parse", "MatchClaim")
 
 
 def _package_root(manifest: Path) -> tuple[Path, bool]:
@@ -839,8 +836,6 @@ def _write_tables(
     for resource in tabled:
         if resource.type not in kinds:
             continue
-        if resource.type == "Registry" and resource.names_folder:
-            raise _registry_folder(resource.url)
         if resource.names_folder or resource.id in self._shared_tables:
             held = "folder" if resource.names_folder else "package table"
             raise NotImplementedError(
@@ -1032,26 +1027,120 @@ _TABLES_FOLDER = "tables"
 #: The prefix of the names of the files the package writer mints.
 _PART_PREFIX = "part"
 
-#: The URL of a package's registry in ``package.yaml``: one file at its root.
-_REGISTRY_URL = REGISTRY_FILE_NAME
-
-#: The URL of a package's Parse table in ``package.yaml``.
-_PARSES_URL = f"{_TABLES_FOLDER}/{PARSES_FILE_NAME}"
-
-#: The table types of a package that are no pre-parsed table.
-_PACKAGE_TYPES = frozenset({"Registry", "Parse", "MatchClaim"})
-
 #: The columns naming a row's timelines in a MatchClaim table.
 _CLAIM_TIMELINES = ("timeline_a_id", "timeline_b_id")
 
 #: The sorting columns of a written MatchClaim file.
 _CLAIM_ORDER = ("timeline_a_id", "timeline_b_id", "id")
 
+#: The bytes of a mebibyte, the unit of :attr:`Chunks.max_mb` (GitHub's
+#: limits are stated in it).
+_MEBIBYTE = 2**20
+
+
+@dataclass(frozen=True)
+class Chunks:
+    """The ``parquet_layout`` of size-based parts: each table a folder of
+    Parquet files of at most *max_mb* mebibytes each.
+
+    A table's parts are cut along its sort order (:class:`Package`), so a
+    later write keeps the existing cuts: new rows go into the part whose
+    key range holds them, and only a part that grows past the limit is
+    split, at key boundaries. A part whose rows do not change is not
+    written, so git stores nothing new for it. The default limit is 50
+    mebibytes, where GitHub starts warning about a file (it refuses one of
+    100).
+
+    Args:
+        max_mb: The largest size of a part on disk, in mebibytes (2**20
+            bytes).
+
+    Raises:
+        ValueError: If *max_mb* is not above zero.
+
+    Examples:
+        >>> Chunks()
+        Chunks(max_mb=50)
+        >>> Chunks(max_mb=0)
+        Traceback (most recent call last):
+        ...
+        ValueError: A part's size limit is a number of mebibytes above zero, not 0.
+    """
+
+    max_mb: float = 50
+
+    def __post_init__(self) -> None:
+        if not self.max_mb > 0:
+            raise ValueError(
+                f"A part's size limit is a number of mebibytes above zero, not "
+                f"{self.max_mb!r}."
+            )
+
+    @property
+    def max_bytes(self) -> int:
+        """The limit in bytes."""
+        return max(1, int(self.max_mb * _MEBIBYTE))
+
+
+#: How a package writes its Parquet tables (:class:`Package`): one file per
+#: table, one new part per write, or parts of at most a size.
+ParquetLayout = Literal["file", "per_write"] | Chunks
+
+
+def _checked_layout(layout: object) -> ParquetLayout:
+    """*layout* as a :data:`ParquetLayout`.
+
+    Raises:
+        ValueError: If it is none.
+    """
+    if isinstance(layout, Chunks):
+        return layout
+    if layout == "file":
+        return "file"
+    if layout == "per_write":
+        return "per_write"
+    raise ValueError(
+        f"A package's parquet_layout is 'file', 'per_write' or Chunks(max_mb=...), "
+        f"not {layout!r}."
+    )
+
+
+def _layout_url(kind: str, layout: ParquetLayout) -> str:
+    """The URL from the package's root at which a package of *layout*
+    writes its table of *kind*: a file, or a folder (ending in ``/``).
+
+    Examples:
+        >>> [_layout_url(kind, "file") for kind in ("Registry", "Parse", "Note")]
+        ['registry.parquet', 'tables/parses.parquet', 'tables/Note.parquet']
+        >>> [_layout_url(kind, Chunks()) for kind in ("Registry", "MatchClaim")]
+        ['registry/', 'tables/MatchClaim/']
+    """
+    if kind == "Registry":
+        name = REGISTRY_FILE_NAME
+    elif kind == "Parse":
+        name = f"{_TABLES_FOLDER}/{PARSES_FILE_NAME}"
+    else:
+        name = f"{_TABLES_FOLDER}/{quote(kind)}.parquet"
+    return name if layout == "file" else f"{name.removesuffix('.parquet')}/"
+
+
+def _relative_url(url: str, folder: str) -> str:
+    """The URL *url* (from the package's root, a folder's ending in ``/``)
+    relative to *folder* (a path from the root): what a manifest lying
+    there names."""
+    path = unquote(urlsplit(url).path)
+    relative = posixpath.relpath(path.rstrip("/"), folder)
+    return quote(relative + ("/" if path.endswith("/") else ""), safe="/.")
+
 
 def _sorted_by(kind: str) -> tuple[str, ...]:
     """The columns a package file of *kind* is sorted by and declares: a
-    MatchClaim file's timelines and IDs, none for a pre-parsed table."""
-    return _CLAIM_ORDER if kind == "MatchClaim" else ()
+    MatchClaim file's timelines and IDs, a Parse table's IDs, none for a
+    pre-parsed table (sorted by its events' registry rows, no column of its
+    own)."""
+    if kind == "MatchClaim":
+        return _CLAIM_ORDER
+    return ("id",) if kind == "Parse" else ()
 
 
 def _claim_file_table(claims: MatchClaimField) -> pa.Table:
@@ -1125,9 +1214,7 @@ class _Copy:
     def location(self, folder: str) -> str:
         """The URL of the entry holding it, relative to *folder* (a path
         from the package's root): what a manifest lying there names."""
-        path = self.entry_path
-        relative = posixpath.relpath(path.rstrip("/"), folder)
-        return quote(relative + ("/" if path.endswith("/") else ""), safe="/.")
+        return _relative_url(self.entry["url"], folder)
 
 
 @dataclass(frozen=True)
@@ -1156,7 +1243,7 @@ class _Written:
 
     Attributes:
         rows: Its registry's event rows, each pre-parsed row's location the
-            folder of its kind's pre-parsed table.
+            URL of its kind's pre-parsed table (:meth:`Package._url`).
         contents: Its pre-parsed table of each kind.
         parses: The parses its rows name.
         claims: Its MatchClaim table as a package file holds it, or None.
@@ -1513,23 +1600,609 @@ class _Undo:
                 pass
 
 
+# The parts of a package's tables. One mechanism places the rows of every
+# table type the package writes (the registry, the Parse table, the
+# MatchClaim table, each pre-parsed table) in the parts of its layout; the
+# types differ only in the key their parts are cut along and how a part is
+# written.
+
+#: The columns of a part read to place its rows, by table type: what names
+#: a row, its timelines and, in the registry, its location and position;
+#: a pre-parsed table's IDs alone.
+_INDEX_COLUMNS = {
+    "Registry": ("id", "kind", "location", "timeline_id", "start"),
+    "MatchClaim": ("id", *_CLAIM_TIMELINES),
+    "Parse": ("id",),
+}
+
+
+def _strings_of(table: pa.Table, name: str) -> pa.Array:
+    """The column *name* of *table* as strings, all null where it lacks it."""
+    if name not in table.column_names:
+        return pa.nulls(table.num_rows, pa.string())
+    return _flat(table.column(name)).cast(pa.string())
+
+
+def _start_doubles(table: pa.Table) -> pa.Array:
+    """Row for row, the ``start`` of a registry's rows (package numbers) as a
+    double, as the format's writer orders starts wherever two doubles
+    differ (``timetoshare.tables.write_registry``): a float's value, an
+    int's or a fraction's quotient; null where the row holds none."""
+    if "start" not in table.column_names:
+        return pa.nulls(table.num_rows, pa.float64())
+    starts = _flat(table.column("start"))
+    kind = starts.type
+    if not pa.types.is_struct(kind) or any(
+        kind.get_field_index(name) < 0 for name in ("numerator", "denominator", "value")
+    ):
+        return pa.nulls(table.num_rows, pa.float64())
+    numerator = pc.cast(pc.struct_field(starts, "numerator"), pa.float64(), safe=False)
+    denominator = pc.cast(
+        pc.struct_field(starts, "denominator"), pa.float64(), safe=False
+    )
+    quotient = pc.divide(numerator, pc.coalesce(denominator, pa.scalar(1.0)))
+    value = pc.cast(pc.struct_field(starts, "value"), pa.float64(), safe=False)
+    return _flat(pc.coalesce(value, quotient))
+
+
+@dataclass(frozen=True)
+class _Positions:
+    """Event IDs with the registry's key of each: its timeline and its
+    start as a double (:func:`_start_doubles`)."""
+
+    ids: pa.Array
+    timelines: pa.Array
+    starts: pa.Array
+
+    @classmethod
+    def of(cls, rows: Sequence[pa.Table]) -> _Positions:
+        """The positions of the event rows of the registry rows *rows*."""
+        events = [table.filter(pc.invert(_is_non_event(table))) for table in rows]
+        return cls(
+            _joined([_strings_of(table, "id") for table in events], pa.string()),
+            _joined(
+                [_strings_of(table, "timeline_id") for table in events], pa.string()
+            ),
+            _joined([_start_doubles(table) for table in events], pa.float64()),
+        )
+
+    def keys(self, ids: pa.Array) -> pa.Table:
+        """The key of each event of *ids*, null where it holds none."""
+        at = pc.index_in(ids, value_set=self.ids)
+        return pa.table(
+            {"timeline": self.timelines.take(at), "start": self.starts.take(at)}
+        )
+
+
+def _joined(arrays: Sequence[pa.Array], type_: pa.DataType) -> pa.Array:
+    """*arrays* in one, of *type_*."""
+    return pa.concat_arrays([pa.array([], type_), *arrays])
+
+
+def _keys(
+    kind: str, index: pa.Table, positions: _Positions | None
+) -> tuple[pa.Table, np.ndarray]:
+    """The key each row of *index* (a part's index columns, or rows the write
+    adds) is placed by, and row for row whether it has one.
+
+    The registry's event rows by ``timeline_id`` and start (a non-event row
+    has none: they come first, in the part holding them); the MatchClaim
+    table by ``timeline_a_id``, ``timeline_b_id`` and ``id``; the Parse
+    table by ``id``; a pre-parsed table, whose rows name no timeline, by
+    the registry's key of its event (*positions*), so that each timeline's
+    rows lie together, in the registry's order.
+    """
+    if kind == "Registry":
+        keys = pa.table(
+            {
+                "timeline": _strings_of(index, "timeline_id"),
+                "start": _start_doubles(index),
+            }
+        )
+        keyed = (
+            pc.invert(_is_non_event(index)) if "kind" in index.column_names else None
+        )
+        mask = (
+            np.ones(index.num_rows, dtype=bool)
+            if keyed is None
+            else np.asarray(_flat(keyed).to_numpy(zero_copy_only=False), dtype=bool)
+        )
+        return keys, mask
+    if kind == "MatchClaim":
+        keys = pa.table({name: _strings_of(index, name) for name in _CLAIM_ORDER})
+    elif kind == "Parse":
+        keys = pa.table({"id": _strings_of(index, "id")})
+    else:
+        assert positions is not None
+        keys = positions.keys(_strings_of(index, "id"))
+    return keys, np.ones(index.num_rows, dtype=bool)
+
+
+def _dense_ranks(keys: Sequence[pa.Table]) -> list[np.ndarray]:
+    """The rank of each row of *keys* (tables of one schema) in their joint
+    order, equal keys one rank, nulls last."""
+    lengths = [table.num_rows for table in keys]
+    joined = pa.concat_tables(keys)
+    n = joined.num_rows
+    if not n:
+        return [np.zeros(0, dtype=np.int64) for _ in keys]
+    order = pc.sort_indices(
+        joined, sort_keys=[(name, "ascending") for name in joined.column_names]
+    )
+    ordered = joined.take(order)
+    change = np.zeros(n, dtype=bool)
+    for name in ordered.column_names:
+        column = _flat(ordered.column(name))
+        after, before = column.slice(1), column.slice(0, n - 1)
+        differs = pc.or_(
+            _filled(pc.not_equal(after, before), pa.scalar(False)),
+            pc.xor(pc.is_null(after), pc.is_null(before)),
+        )
+        change[1:] |= np.asarray(differs.to_numpy(zero_copy_only=False), dtype=bool)
+    ranks = np.empty(n, dtype=np.int64)
+    ranks[order.to_numpy()] = np.cumsum(change)
+    return list(np.split(ranks, np.cumsum(lengths)[:-1]))
+
+
+@dataclass
+class _Part:
+    """A part of a package table as the package holds it, while a write
+    places rows in it.
+
+    Attributes:
+        path: Its file.
+        index: Its index columns (:data:`_INDEX_COLUMNS`).
+        keyed: Row for row, whether the row has a key (:func:`_keys`).
+        rank: Row for row, the rank of its key among the table's, -1 for a
+            row without one.
+        removed: Row for row, whether the write removes it.
+        relocated: Whether a row of it names a table the write moves.
+    """
+
+    path: Path
+    index: pa.Table
+    keyed: np.ndarray
+    rank: np.ndarray
+    removed: np.ndarray
+    relocated: bool = False
+    _full: pa.Table | None = None
+
+    @classmethod
+    def of(cls, kind: str, path: Path) -> _Part:
+        """The part lying at *path*, its index read."""
+        names = pq.read_schema(path).names
+        wanted = _INDEX_COLUMNS.get(kind, ("id",))
+        index = pq.read_table(path, columns=[name for name in wanted if name in names])
+        n = index.num_rows
+        return cls(
+            path,
+            index,
+            np.ones(n, dtype=bool),
+            np.zeros(n, dtype=np.int64),
+            np.zeros(n, dtype=bool),
+        )
+
+    @property
+    def full(self) -> pa.Table:
+        """Every row and column of the part, read once."""
+        if self._full is None:
+            self._full = pq.read_table(self.path)
+        return self._full
+
+    @property
+    def touched(self) -> bool:
+        """Whether the write removes or moves a row of it."""
+        return bool(self.removed.any()) or self.relocated
+
+
+@dataclass
+class _Change:
+    """One table of a package as a write changes it.
+
+    Attributes:
+        kind: Its type.
+        url: The URL from the package's root it lies at once written.
+        held: The URL ``package.yaml`` lists it at now, None where it lists
+            none.
+        parts: Its parts as the package holds them, in file-name order.
+        added: The rows the write adds.
+        added_rank: Row for row, the rank of their keys among the table's.
+        relocations: In the registry, each location naming a table the
+            write moves, with the URL it lies at once written.
+    """
+
+    kind: str
+    url: str
+    held: str | None
+    parts: list[_Part]
+    added: pa.Table
+    added_rank: np.ndarray = dataclass_field(default_factory=lambda: np.zeros(0))
+    relocations: dict[str, str] = dataclass_field(default_factory=dict)
+
+    @property
+    def converted(self) -> bool:
+        """Whether the write converts it between a file and a folder."""
+        return self.held is not None and self.held.endswith("/") != self.url.endswith(
+            "/"
+        )
+
+    def ranked(self, positions: tuple[_Positions, _Positions] | None) -> None:
+        """Rank the keys of its held rows and of its rows added
+        (*positions*: the held events' and the added events'), each part
+        flagged where a row of it names a table the write moves."""
+        held, new = positions if positions is not None else (None, None)
+        keys = [_keys(self.kind, part.index, held) for part in self.parts]
+        added = _keys(self.kind, self.added, new)
+        ranks = _dense_ranks([key for key, _ in keys] + [added[0]])
+        for part, (_, keyed), rank in zip(self.parts, keys, ranks[:-1], strict=True):
+            part.keyed = keyed
+            part.rank = np.where(keyed, rank, -1)
+            if self.relocations and "location" in part.index.column_names:
+                part.relocated = bool(
+                    pc.any(
+                        _filled(
+                            pc.is_in(
+                                part.index.column("location"),
+                                value_set=pa.array(list(self.relocations), pa.string()),
+                            ),
+                            pa.scalar(False),
+                        )
+                    ).as_py()
+                )
+        self.added_rank = np.where(added[1], ranks[-1], -1)
+
+
+def _relocated(table: pa.Table, relocations: Mapping[str, str]) -> pa.Table:
+    """*table*, registry rows, each event row's ``location`` naming a table
+    the write moves (*relocations*) replaced by the URL it lies at once
+    written."""
+    if not relocations or "location" not in table.column_names:
+        return table
+    locations = _strings_of(table, "location")
+    at = pc.index_in(locations, value_set=pa.array(list(relocations), pa.string()))
+    moved = pc.and_(pc.is_valid(at), pc.invert(_is_non_event(table)))
+    replaced = pc.if_else(
+        moved, pa.array(list(relocations.values()), pa.string()).take(at), locations
+    )
+    index = table.schema.get_field_index("location")
+    return table.set_column(
+        index, pa.field("location", pa.string()), pa.chunked_array([replaced])
+    )
+
+
+def _ordering(kind: str, table: pa.Table, rank: np.ndarray) -> pa.Array:
+    """The order of *table*'s rows in a part: by the rank of their keys,
+    then ``id`` (and, in the registry, ``location``: a non-event row's ID is
+    held once per manifest or table)."""
+    keys = {"rank": pa.array(rank, pa.int64()), "id": _strings_of(table, "id")}
+    if kind == "Registry":
+        keys["location"] = _strings_of(table, "location")
+    return pc.sort_indices(
+        pa.table(keys), sort_keys=[(name, "ascending") for name in keys]
+    )
+
+
+def _same_rows(
+    kind: str, held: pa.Table, held_rank: np.ndarray, table: pa.Table, rank: np.ndarray
+) -> bool:
+    """Whether *table* holds the rows of *held*, value for value (ranked as
+    *held_rank* and *rank*): a column one lacks is null throughout in the
+    other; a column both hold is compared in *held*'s type."""
+    if held.num_rows != table.num_rows:
+        return False
+    held = held.take(_ordering(kind, held, held_rank))
+    table = table.take(_ordering(kind, table, rank))
+    for one, other in ((held, table), (table, held)):
+        for name in one.column_names:
+            if name not in other.column_names and (
+                one.column(name).null_count != one.num_rows
+            ):
+                return False
+    names = [name for name in held.column_names if name in table.column_names]
+    held = held.select(names).replace_schema_metadata(None)
+    try:
+        table = table.select(names).cast(held.schema)
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError):
+        return False
+    return held == table
+
+
+def _composed(
+    kind: str, pieces: Sequence[tuple[str, pa.Table, np.ndarray]]
+) -> tuple[pa.Table, np.ndarray]:
+    """The rows of *pieces* (each with its holder, as a message names it,
+    and its ranks) in one table of *kind*
+    (:func:`~timetoalign.timelines.manifest.joined_parts`: a column two
+    pieces hold in two integer widths widened, never in a type that may
+    change a value), stating its type alone."""
+    present = [piece for piece in pieces if piece[1].num_rows] or list(pieces[:1])
+    table = joined_parts([(holder, rows) for holder, rows, _ in present], kind)
+    rank = np.concatenate([np.zeros(0, dtype=np.int64)] + [r for _, _, r in present])
+    return table.replace_schema_metadata({TYPE_METADATA_KEY: kind}), rank
+
+
+def _write_part(kind: str, table: pa.Table, path: Path) -> None:
+    """Write a part of a table of *kind* at *path*: the registry's by
+    ``timetoshare.tables.write_registry``, in the order of the format; any
+    other by :func:`~timetoalign.timelines.manifest._write_package_file`,
+    declaring its sorting columns (:func:`_sorted_by`)."""
+    if kind == "Registry":
+        write_registry(table, path)
+    else:
+        _write_package_file(table, path, _sorted_by(kind))
+
+
+def _cuts(rank: np.ndarray, size: int, limit: int) -> list[int]:
+    """Where to cut the rows of a part of *size* bytes, ranked *rank* (in
+    order), into parts under *limit*: about evenly by rows, each cut moved
+    to the next key boundary, never inside a key and never before the
+    first row with a key."""
+    n = len(rank)
+    allowed = np.flatnonzero((rank[1:] != rank[:-1]) & (rank[:-1] >= 0)) + 1
+    if not allowed.size:
+        return []
+    pieces = -(-size // limit)
+    targets = (np.arange(1, pieces) * n) // pieces
+    at = np.searchsorted(allowed, targets, side="left")
+    return sorted({int(allowed[i]) for i in at if i < allowed.size})
+
+
+def _file_name(kind: str, table: pa.Table, folder: Path, taken: set[str]) -> str:
+    """The name of a new part of *table* in *folder*: ``part_`` and 13
+    base-36 characters minted from the type and the table's content by a
+    minter of that seed alone, so that equal content is given one name in
+    every run; drawn again where a part of that name lies there, is being
+    written there (``.<name>``) or is *taken* by another part this write
+    names."""
+    minter = IdMinter(seed_from(_PART_PREFIX, kind, table_seed_part(table)))
+    while True:
+        name = f"{minter.mint(_PART_PREFIX)}.parquet"
+        if name in taken or (folder / name).exists() or (folder / f".{name}").exists():
+            continue
+        taken.add(name)
+        return name
+
+
+def _written_parts(
+    kind: str,
+    table: pa.Table,
+    rank: np.ndarray,
+    final: Path | None,
+    folder: Path,
+    limit: int | None,
+    taken: set[str],
+    undo: _Undo,
+) -> list[tuple[Path, Path]]:
+    """Write *table* (ranked *rank*), in the order of a part
+    (:func:`_ordering`), as the part *final* in *folder* (a new one, named
+    from its content, where *final* is None), under its hidden name, and,
+    where *limit* is given and the file is larger, as parts under it: cut
+    at key boundaries (:func:`_cuts`), the first keeping the name of the
+    whole, each other named from its content, each verified on disk and
+    cut again while larger and holding more than one key.
+
+    Returns:
+        Each hidden file written with the part it becomes once renamed.
+    """
+    order = _ordering(kind, table, rank)
+    table, rank = table.take(order), rank[order.to_numpy()]
+    if final is None:
+        final = folder / _file_name(kind, table, folder, taken)
+    hidden = final.with_name(f".{final.name}")
+    undo.folder(final.parent)
+    undo.keep(hidden)
+    undo.keep(final)
+    _write_part(kind, table, hidden)
+    size = hidden.stat().st_size
+    cuts = [] if limit is None or size <= limit else _cuts(rank, size, limit)
+    if not cuts:
+        return [(hidden, final)]
+    hidden.unlink()
+    bounds = [0, *cuts, table.num_rows]
+    written: list[tuple[Path, Path]] = []
+    for at, (start, stop) in enumerate(zip(bounds[:-1], bounds[1:], strict=True)):
+        written.extend(
+            _written_parts(
+                kind,
+                table.slice(start, stop - start),
+                rank[start:stop],
+                final if at == 0 else None,
+                folder,
+                limit,
+                taken,
+                undo,
+            )
+        )
+    return written
+
+
+def _apply(
+    change: _Change, layout: ParquetLayout, root: Path, undo: _Undo
+) -> list[tuple[Path, Path]]:
+    """Write *change* in *layout* into the package lying at *root*, every
+    file changed recorded in *undo*: each part it writes under its hidden
+    name (renamed into place by the caller), each part left without a row
+    deleted.
+
+    A write giving back exactly the rows it takes, of a table it neither
+    converts nor moves a row of, writes nothing. A table converted between
+    a file and a folder has every part's rows written anew in *layout* and
+    its old files deleted. Then, by layout: ``"file"``: the one file, held
+    rows and added; ``"per_write"``: each part losing rows rewritten, and
+    one new part of the rows added; :class:`Chunks`: each row added placed
+    in the part whose key range holds it (the last part, in key order,
+    whose first key is not after it; the first part where none has a key),
+    each part changed rewritten and split where larger than the limit, and
+    a new part where the table has none. A part rewritten keeps its name; a
+    part whose rows do not change is not written.
+
+    Returns:
+        Each hidden file written with the part it becomes.
+    """
+    kind = change.kind
+    parts = change.parts
+    target = resource_path(root, change.url)
+    folder = target if change.url.endswith("/") else target.parent
+    taken: set[str] = set()
+
+    def kept(part: _Part) -> tuple[str, pa.Table, np.ndarray]:
+        rows = part.full.filter(pa.array(~part.removed))
+        return (
+            f"'{part.path.relative_to(root).as_posix()}'",
+            _relocated(rows, change.relocations),
+            part.rank[~part.removed],
+        )
+
+    def delete(part: _Part) -> None:
+        undo.keep(part.path)
+        part.path.unlink()
+
+    added = ("the manifests written", change.added, change.added_rank)
+    if not change.converted and not any(part.relocated for part in parts):
+        removed = [
+            (
+                "",
+                part.full.filter(pa.array(part.removed)),
+                part.rank[part.removed],
+            )
+            for part in parts
+            if part.removed.any()
+        ]
+        if not removed and not change.added.num_rows:
+            return []
+        if removed:
+            try:
+                rows, rank = _composed(kind, removed)
+            except ValueError:
+                # Rows of two parts holding a column in two types are no
+                # rows the write gives back.
+                pass
+            else:
+                if _same_rows(kind, rows, rank, change.added, change.added_rank):
+                    return []
+    if change.converted:
+        # Every row held joins the rows added, in the new layout.
+        pieces = [kept(part) for part in parts]
+        for part in parts:
+            delete(part)
+        rows, rank = _composed(kind, [*pieces, added])
+        added = (added[0], rows, rank)
+        parts = []
+    if layout == "file":
+        rows, rank = _composed(kind, [*(kept(part) for part in parts), added])
+        if parts and _same_rows(kind, parts[0].full, parts[0].rank, rows, rank):
+            return []
+        for part in parts:
+            if part.path != target:
+                delete(part)
+        return _written_parts(kind, rows, rank, target, folder, None, taken, undo)
+    written: list[tuple[Path, Path]] = []
+    limit = layout.max_bytes if isinstance(layout, Chunks) else None
+    taking = np.full(len(added[2]), -1)
+    if limit is not None:
+        taking = _taking(parts, added[2])
+    for index, part in enumerate(parts):
+        mine = taking == index
+        if not (part.touched or mine.any()):
+            continue
+        rows, rank = _composed(
+            kind,
+            [
+                kept(part),
+                (added[0], added[1].filter(pa.array(mine)), added[2][mine]),
+            ],
+        )
+        if not rows.num_rows:
+            delete(part)
+        elif not _same_rows(kind, part.full, part.rank, rows, rank):
+            written.extend(
+                _written_parts(kind, rows, rank, part.path, folder, limit, taken, undo)
+            )
+    rest = taking < 0
+    if rest.any():
+        rows = added[1].filter(pa.array(rest))
+        rows, rank = _composed(kind, [(added[0], rows, added[2][rest])])
+        written.extend(
+            _written_parts(kind, rows, rank, None, folder, limit, taken, undo)
+        )
+    return written
+
+
+def _taking(parts: Sequence[_Part], rank: np.ndarray) -> np.ndarray:
+    """Row for row of the ranks *rank* of rows added, the index of the part
+    of *parts* taking it: the last part, in the order of their first keys,
+    whose first key is not after the row's (the first such part where the
+    row's key comes before every part's); the first part where no part
+    holds a row with a key; -1 where there is no part."""
+    if not parts:
+        return np.full(len(rank), -1)
+    holding = [index for index, part in enumerate(parts) if part.keyed.any()]
+    if not holding:
+        return np.zeros(len(rank), dtype=np.int64)
+    firsts = np.array(
+        [parts[index].rank[parts[index].keyed].min() for index in holding]
+    )
+    order = np.argsort(firsts, kind="stable")
+    at = np.maximum(np.searchsorted(firsts[order], rank, side="right") - 1, 0)
+    return np.asarray(holding)[order[at]]
+
+
 class Package:
     """A TimeToShare package: a folder of manifests sharing their tables.
 
     ``package.yaml`` at the folder's root lists the package's manifests and
-    its tables: the **registry** (``registry.parquet`` at the root, as this
-    class writes it: one Parquet file holding every row, the non-event rows,
-    one per manifest element, MatchClaim and parse, then the event
-    rows, one per event, each position on the axis of its timeline's root),
-    the **Parse table**
-    (``tables/parses.parquet``), one **pre-parsed table** per kind of
-    event (``tables/<Kind>/``, each event's content keyed by its ID, without
-    positions) and the **MatchClaim table** (``tables/MatchClaim/``). A
-    manifest names the registry and the MatchClaim table in its
-    ``resources``, with the timelines whose rows it keeps; nothing in a file
-    names a manifest. An event ID is held once among all events of the
-    package, every kind; a MatchClaim ID once among its MatchClaims; a
-    timeline ID, as this class writes a package, by one manifest.
+    its tables: the **registry** (the non-event rows, one per manifest
+    element, MatchClaim and parse, and the event rows, one per event, each
+    position on the axis of its timeline's root), the **Parse table**, one
+    **pre-parsed table** per kind of event (each event's content keyed by
+    its ID, without positions) and the **MatchClaim table**. A manifest
+    names the registry and the MatchClaim table in its ``resources``, with
+    the timelines whose rows it keeps; nothing in a file names a manifest.
+    An event ID is held once among all events of the package, every kind; a
+    MatchClaim ID once among its MatchClaims; a timeline ID, as this class
+    writes a package, by one manifest.
+
+    Every table is a Parquet file or a folder of Parquet files (its parts),
+    read as one table; ``parquet_layout`` governs every Parquet file the
+    package writes, for every table it writes, and is the writer's choice
+    alone: nothing in a manifest or in ``package.yaml`` states it, beyond a
+    table's URL naming a file or a folder. Its values:
+
+    - ``"file"``: one file per table, rewritten whole: ``registry.parquet``,
+      ``tables/parses.parquet``, ``tables/<Kind>.parquet``,
+      ``tables/MatchClaim.parquet``.
+    - ``"per_write"``: a folder per table (``registry/``, ``tables/parses/``,
+      ``tables/<Kind>/``, ``tables/MatchClaim/``), each write adding one new
+      part holding the rows it adds, each part losing rows rewritten, one
+      left without a row deleted.
+    - :class:`Chunks` (the default, ``Chunks(max_mb=50)``): the same
+      folders, cut by size. A table's parts are cut along its sort order:
+      the registry's event rows by ``timeline_id`` and start (the order of
+      the format, ``timetoshare.tables.write_registry``, which writes each
+      registry part sorted), the MatchClaim table by ``timeline_a_id``,
+      ``timeline_b_id`` and ``id``, the Parse table by ``id``, a pre-parsed
+      table by the registry's key of each row's event, so that each
+      timeline's rows lie together. A later write keeps the existing cuts:
+      a new row goes into the part whose key range holds it, and only a
+      part that grows past the limit is split, at key boundaries (rows of
+      one timeline with one start never part), into parts under it,
+      measured on disk; parts are never merged, and a part left without a
+      row is deleted. The registry's non-event rows are written last into
+      the parts holding them, a new one into the first part in file-name
+      order (``timetoshare.tables.write_non_event_rows``), which may exceed
+      the limit by them.
+
+    In every layout a table whose rows a write does not change is not
+    written, and a part is rewritten only where its rows change, so that
+    writing the same bundles again leaves every file byte for byte as it
+    was, and rewriting one manifest leaves every part holding none of its
+    rows as it was. A package lying on disk in another layout than the
+    argument has each table a write concerns (the registry and the Parse
+    table always, the MatchClaim table and each pre-parsed table where the
+    write adds or removes rows of it) converted between a file and a
+    folder, ``package.yaml`` and every manifest naming the table rewritten
+    to name it where it then lies, with the rest of the write. Opening a
+    package never changes it.
 
     :meth:`from_file` opens a package; :meth:`bundle` reads one of its
     manifests as an :class:`~timetoalign.alignment.AlignmentBundle`, every
@@ -1542,6 +2215,11 @@ class Package:
         id: The package's IRI where it is published (its repository or
             DOI), or None.
         name: Its human-readable name, or None.
+        parquet_layout: How the package writes every Parquet file of its
+            tables: ``"file"``, ``"per_write"`` or :class:`Chunks`.
+
+    Raises:
+        ValueError: If *parquet_layout* is none of these.
 
     Examples:
         >>> import tempfile
@@ -1561,7 +2239,7 @@ class Package:
         >>> package.manifests
         ['piece.tts.yaml']
         >>> [(table["type"], table["url"]) for table in package.tables]
-        [('Registry', 'registry.parquet'), ('Parse', 'tables/parses.parquet'), ('ScoreNote', 'tables/ScoreNote/')]
+        [('Registry', 'registry/'), ('Parse', 'tables/parses/'), ('ScoreNote', 'tables/ScoreNote/')]
         >>> read = Package.from_file(path).bundle("piece.tts.yaml")
         >>> read.get_timeline("score").events.table.column("id").to_pylist()
         ['n1']
@@ -1571,7 +2249,10 @@ class Package:
         self,
         id: str | None = None,  # noqa: A002
         name: str | None = None,
+        *,
+        parquet_layout: ParquetLayout = Chunks(),  # noqa: B008
     ) -> None:
+        layout = _checked_layout(parquet_layout)
         document: dict[str, Any] = {
             "timetoshare": timetoshare.SCHEMA_VERSION,
             "manifests": [],
@@ -1583,46 +2264,62 @@ class Package:
             document["name"] = name
         timetoshare.validate_package(document)
         self._document = document
+        self._layout: ParquetLayout = layout
         self._path: Path | None = None
         self._pending: dict[str, _Written] = {}
         self._staged = _Staged()
         self._on_disk: dict[str, frozenset[str]] = {}
 
     @classmethod
-    def from_file(cls, path: str | os.PathLike[str]) -> Package:
+    def from_file(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        parquet_layout: ParquetLayout = Chunks(),  # noqa: B008
+    ) -> Package:
         """Open the package whose ``package.yaml`` lies at *path*.
 
         The file is read in any serialization of the format and validated
         (:func:`timetoshare.validate_package`); its manifests and tables
-        are read when asked for (:meth:`bundle`). A file a write cut short
-        left hidden beside the registry (its name with one or two ``.``
-        before it) or in a folder of ``tables/`` (a name starting with ``.``
-        and ending in ``.parquet``), which no reader reads, is removed.
+        are read when asked for (:meth:`bundle`). *parquet_layout* is how
+        the package writes from now on (:class:`Package`); opening it changes
+        nothing. A file a write cut short left hidden, which no reader
+        reads, is removed: beside a table that is a file (its name with one
+        or two ``.`` before it), in a table's folder or in a folder of
+        ``tables/`` (a name starting with ``.`` and ending in ``.parquet``).
 
         Raises:
             FileNotFoundError: If no file lies at *path*.
             timetoshare.SchemaValidationError: If the file is no valid
                 ``package.yaml``.
+            ValueError: If *parquet_layout* is none of the layouts.
         """
+        layout = _checked_layout(parquet_layout)
         path = Path(path)
         data = loads(path.read_text(encoding="utf-8"))
         timetoshare.validate_package(data)
         tables = path.parent / _TABLES_FOLDER
-        if tables.is_dir():
-            for folder in tables.iterdir():
-                if folder.is_dir():
-                    for stray in folder.glob(".*.parquet"):
-                        stray.unlink()
+        folders = (
+            [tables, *(f for f in tables.iterdir() if f.is_dir())]
+            if tables.is_dir()
+            else []
+        )
         for entry in data.get("tables") or ():
-            if entry.get("type") != "Registry" or entry["url"].endswith("/"):
+            target = _location_path(path.parent, entry["url"])
+            if target is None:
                 continue
-            registry = _location_path(path.parent, entry["url"])
-            if registry is None:
+            if entry["url"].endswith("/"):
+                folders.append(target)
                 continue
-            for hidden in (f".{registry.name}", f"..{registry.name}"):
-                registry.with_name(hidden).unlink(missing_ok=True)
+            for hidden in (f".{target.name}", f"..{target.name}"):
+                target.with_name(hidden).unlink(missing_ok=True)
+        for folder in folders:
+            if folder.is_dir():
+                for stray in folder.glob(".*.parquet"):
+                    stray.unlink()
         package = cls.__new__(cls)
         package._document = data
+        package._layout = layout
         package._path = path
         package._pending = {}
         package._staged = _Staged()
@@ -1650,6 +2347,11 @@ class Package:
         """Where the package's ``package.yaml`` lies, or None for a package
         not written yet."""
         return self._path
+
+    @property
+    def parquet_layout(self) -> ParquetLayout:
+        """How the package writes the Parquet files of its tables."""
+        return self._layout
 
     @property
     def manifests(self) -> list[str]:
@@ -1710,12 +2412,14 @@ class Package:
         """Write *bundle* into the package as its manifest at *url*.
 
         The manifest lies at *url* under the package's root, its resources
-        naming the registry (``registry.parquet`` at the package's root, or
-        where ``package.yaml`` places it, relative to the manifest, without
-        size or digest, since other manifests' rows share it) with the timelines
-        holding its events, and the MatchClaim table (``tables/MatchClaim/``)
-        with the timelines its MatchClaims name; a resource that is no table
-        (a recording) is kept. A table the bundle carries (a table resource
+        naming the registry and the MatchClaim table where the package's
+        layout places them (:class:`Package`; where ``package.yaml`` lists
+        the table already in the layout's form, there), relative to the
+        manifest and without size or digest, since other manifests' rows
+        share them: the registry with the timelines holding its events, the
+        MatchClaim table with the timelines its MatchClaims name; a resource
+        that is no table (a recording) is kept. A table the bundle carries
+        (a table resource
         of a type it does not read, or a MatchClaim table it holds no rows
         of) is copied into the package with its bytes, inside the one local
         table the package lists of its type (the folder ``package.yaml``
@@ -1724,7 +2428,8 @@ class Package:
         other content: one seeded from the type and the table's content);
         its resource names that one table, with the timelines it lists, and
         no size or digest. One lying in the package already stays where it
-        lies, and equal content lying at its name is that copy. A type the
+        lies, and equal content lying at its name is that copy; the layout
+        does not apply to it, and its rows are never rewritten. A type the
         package lists as a single file, of which the bundle carries another
         table, moves into the type's folder: the file is renamed into it,
         its entry replaced by the folder's, and every manifest naming it
@@ -1741,36 +2446,36 @@ class Package:
         the writer has no file to copy.
 
         Its events of every kind (:func:`~timetoalign.timelines.manifest.event_tables`)
-        go into the registry, one file holding the rows of every manifest,
-        rewritten whole with each write in the order of the format
+        go into the registry, in the order of the format
         (``timetoshare.tables.write_registry``: the non-event rows by
         ``location`` and ``id``, then the event rows by ``timeline_id``,
-        exact ``start`` and ``id``). Their parses go into the Parse table
-        (``tables/parses.parquet``, each parse once): a source that
-        *published* maps is written as its public URL, any other lying
-        under the package's root as its path from the root (read back, the
-        file's path again), and one lying elsewhere as its ``file:`` URI,
-        with one ``UserWarning`` per write naming every such source and the
-        argument: a ``file:`` URI names a path on the machine writing,
-        which a package published for others to read should not hold. Their
+        exact ``start`` and ``id``), each pre-parsed row naming the
+        pre-parsed table of its kind. Their parses go into the Parse table
+        (each parse once): a source that *published* maps is written as its
+        public URL, any other lying under the package's root as its path
+        from the root (read back, the file's path again), and one lying
+        elsewhere as its ``file:`` URI, with one ``UserWarning`` per write
+        naming every such source and the argument: a ``file:`` URI names a
+        path on the machine writing, which a package published for others
+        to read should not hold. Their
         content into the pre-parsed table of their kind and their
         MatchClaims (each row with its own provenance) into the MatchClaim
-        table: each write adds one new file per kind and one of MatchClaims,
-        ``tables/<Type>/part_<13 base-36 characters>.parquet``, holding the
-        rows of every bundle it writes (:meth:`to_file` writes every bundle
-        staged at once), named from its content through the library's ID
-        minter, so that a rebuild names its files again; a column two
-        bundles hold in two types is held in the one type holding both
-        exactly (an ``int8`` and an ``int64`` column as ``int64``), never
-        in a type that may change a value. Last, the
-        registry's non-event rows are written from the manifests and tables
-        (``timetoshare.tables.write_non_event_rows``, which rewrites the
-        registry whole once more, its event rows kept). A manifest the package holds
-        at *url* already is replaced: the rows of its timelines and of the
-        bundle's leave the files holding them (a pre-parsed row by the ID
-        of its event), each such file rewritten whole (one left without a
-        row removed), the other manifests' rows kept; its MatchClaims must
-        be kept by the bundle, as :meth:`MatchClaimField.to_parquet
+        table, each in the parts of the package's layout
+        (:class:`Package`), a new part named
+        ``part_<13 base-36 characters>.parquet`` from its type and content,
+        so that a rebuild names its parts again: the rows of every bundle a
+        write writes (:meth:`to_file` writes every bundle staged at once)
+        are placed together; a column two bundles hold in two types is held
+        in the one type holding both exactly (an ``int8`` and an ``int64``
+        column as ``int64``), never in a type that may change a value. Last,
+        the registry's non-event rows are written from the manifests and
+        tables (``timetoshare.tables.write_non_event_rows``). A manifest the
+        package holds at *url* already is replaced: the rows of its
+        timelines and of the bundle's leave the parts holding them (a
+        pre-parsed row by the ID of its event), each such part rewritten
+        (one left without a row deleted), the other manifests' rows kept;
+        its MatchClaims must be kept by the bundle, as
+        :meth:`MatchClaimField.to_parquet
         <timetoalign.alignment.MatchClaimField.to_parquet>` requires, so a
         bundle holding none while the package holds MatchClaims of that
         manifest is refused, and a parse once written stays in the
@@ -1786,9 +2491,11 @@ class Package:
         staging N bundles costs in the number of their rows. A package lying
         on disk (:meth:`from_file`, or written by :meth:`to_file`) is
         written at once, ``package.yaml`` with it, and each call reads the
-        ``id`` and timeline columns of every file of the package, rewrites
-        every file holding a row of the manifest replaced, and checks the
-        package whole (:func:`timetoshare.tables.package_problems`): its
+        ``id`` and timeline columns of every file of the package, the
+        locating and position columns of the registry's and the IDs of each
+        table it writes, rewrites every part holding a row it changes, and
+        checks the package whole
+        (:func:`timetoshare.tables.package_problems`): its
         cost grows with the package, so a package of many manifests is
         built new, staging every bundle and writing them with one
         :meth:`to_file`. Once written, the bundle's :attr:`resources
@@ -1798,12 +2505,12 @@ class Package:
         A refusal leaves the package as it was, on disk and in memory: what
         can be checked in memory is checked before any file is written (the
         IDs, the bundle's resources, an opened package's format version);
-        the new files are written under names readers skip and renamed into
-        place once the old rows are removed; and where the write or the
+        the new parts are written under names readers skip and renamed into
+        place once the old ones are removed; and where the write or the
         package check after it fails, every file rewritten gets its bytes
         back, every new file is removed. This holds for an exception, not
-        for a process killed between the removal of the old rows and the
-        renaming of the new files: the package then lacks the rows of the
+        for a process killed between the removal of the old parts and the
+        renaming of the new ones: the package then lacks the rows of the
         manifests written, until they are written again (:meth:`from_file`
         removes the new files left hidden).
 
@@ -1834,10 +2541,9 @@ class Package:
                 it does not carry or whose file no longer lies where it was
                 read (the writer has nothing to copy), or its
                 MatchClaims do not keep the ones the package holds for it,
-                or an opened package is of another format version or names
-                a folder for its registry, before anything is written; if
-                the package check refuses the package written, with
-                everything restored.
+                or an opened package is of another format version, before
+                anything is written; if the package check refuses the
+                package written, with everything restored.
 
         Warns:
             UserWarning: Once per write (here for an opened package, else
@@ -1874,11 +2580,12 @@ class Package:
         """Write the package: every bundle staged, then ``package.yaml``.
 
         ``package.yaml`` is written in canonical YAML, every manifest listed
-        explicitly and one table entry per type folder. Every bundle staged
-        is written in one go: one new file per type, holding the rows of
-        them all (:meth:`write_bundle`). Once written, the package is
-        checked whole (:func:`timetoshare.tables.package_problems`), and its
-        first problem is raised.
+        explicitly and one table entry per type, a file or a folder as the
+        package's layout places it (:class:`Package`). Every bundle staged
+        is written in one go, the rows of them all placed together in the
+        parts of the layout (:meth:`write_bundle`). Once written, the
+        package is checked whole (:func:`timetoshare.tables.package_problems`),
+        and its first problem is raised.
 
         A refusal leaves the package as it was: on disk, every file
         rewritten gets its bytes back and every file and folder created is
@@ -1996,19 +2703,11 @@ class Package:
             **bundle._scope_ids(),
             **{r.id: f"resource {quote_id(r.id)}" for r in resources},
         }
-        named = {
-            "Registry": (unquote(urlsplit(self._registry_url()).path), tables.timelines)
-        }
+        named = {"Registry": tables.timelines}
         if claim_table is not None:
-            named["MatchClaim"] = (
-                f"{_TABLES_FOLDER}/MatchClaim/",
-                _claim_timelines(claim_table),
-            )
-        for kind, (target, timelines) in named.items():
-            relative = posixpath.relpath(target, folder)
-            location = quote(
-                relative + ("/" if kind == "MatchClaim" else ""), safe="/."
-            )
+            named["MatchClaim"] = _claim_timelines(claim_table)
+        for kind, timelines in named.items():
+            location = _relative_url(self._url(kind), folder)
             resource_id = held.get(kind)
             if resource_id is None:
                 resource_id = Resource._table_id(kind, location)
@@ -2040,9 +2739,7 @@ class Package:
                 if form.serialization == "yaml"
                 else "application/json"
             ),
-            rows=tables.located(
-                {kind: f"{_TABLES_FOLDER}/{quote(kind)}/" for kind in tables.contents}
-            ),
+            rows=tables.located({kind: self._url(kind) for kind in tables.contents}),
             contents=dict(tables.contents),
             parses=tables.parses,
             claims=claim_table,
@@ -2059,24 +2756,16 @@ class Package:
             self._refuse_unless_succeeding(claims, before)
         return written
 
-    def _registry_url(self) -> str:
-        """The URL of the package's registry: its entry's in ``package.yaml``,
-        else ``registry.parquet`` at the root.
-
-        Raises:
-            ValueError: If the entry names a folder.
-        """
-        url = next(
-            (
-                entry["url"]
-                for entry in self._document["tables"]
-                if entry["type"] == "Registry"
-            ),
-            _REGISTRY_URL,
-        )
-        if url.endswith("/"):
-            raise _registry_folder(url)
-        return url
+    def _url(self, kind: str) -> str:
+        """The URL from the package's root at which the package's table of
+        *kind* lies once written: the local entry ``package.yaml`` lists for
+        it, where it is in the form of the package's layout (a file, or a
+        folder), else the layout's URL (:func:`_layout_url`)."""
+        target = _layout_url(kind, self._layout)
+        held = self._local_entry(kind)
+        if held is not None and held[0]["url"].endswith("/") == target.endswith("/"):
+            return held[0]["url"]
+        return target
 
     def _carried(
         self, bundle: AlignmentBundle, written: set[str], url: str
@@ -2403,24 +3092,28 @@ class Package:
 
     def _write(self) -> None:
         """Write every bundle staged, then ``package.yaml``, then the
-        registry's non-event rows, then check the package whole; restore the package
-        where anything fails.
+        registry's non-event rows, then check the package whole; restore the
+        package where anything fails.
 
-        In order: the format version of an opened package is checked; the
-        registry is written whole, losing the event rows of the timelines
-        replaced and taking the bundles' in (:meth:`_registry_events`), then
-        the Parse
-        table (:meth:`_parse_table`), then one new file per pre-parsed
-        kind and one of MatchClaims (:func:`_joined_tables`), each under a
-        name starting with ``.``, which readers skip; the rows of the
-        timelines replaced leave the pre-parsed and MatchClaim files holding
-        them (:meth:`_remove_rows`); the new files are renamed into place;
-        the tables the bundles carry are copied in and listed; the
-        manifests and ``package.yaml`` are written; the non-event rows are
-        written from them (``timetoshare.tables.write_non_event_rows``); the package
-        is checked. Where a step raises, every file changed gets its bytes
+        In order: the format version of an opened package is checked, and
+        the parses new to the package found (:meth:`_new_parses`); the
+        tables the write concerns are gathered, each with its parts, the
+        rows it removes from them and the rows it adds (:meth:`_changes`),
+        and each is written in the package's layout (:func:`_apply`), each
+        new part under a name starting with ``.``, which readers skip, each
+        part left without a row deleted; a registry folder left without a
+        part is given an empty one, which its non-event rows go into; the
+        new parts are renamed into place; ``package.yaml`` lists each table
+        where it then lies, and every manifest naming a table the write
+        moves between a file and a folder is rewritten to name it there
+        (:meth:`_listed`); the tables the bundles carry are copied in and
+        listed; the manifests and ``package.yaml`` are written; the
+        non-event rows are written from them
+        (``timetoshare.tables.write_non_event_rows``); the package is
+        checked. Where a step raises, every file changed gets its bytes
         back, every file and folder created is removed, and the package's
-        document is as it was; the bundles stay staged.
+        document is as it was; the bundles stay staged. Once written, a
+        folder a table was moved out of is removed where it is left empty.
 
         Raises:
             ValueError: If an opened package is of another format version,
@@ -2441,52 +3134,41 @@ class Package:
         removed = frozenset().union(*(written.removed for written in pending))
         document = copy.deepcopy(self._document)
         entries = document["tables"]
-
-        def listed(kind: str, url: str) -> None:
-            if not any(
-                entry["type"] == kind and entry["url"] == url for entry in entries
-            ):
-                entries.append(
-                    {"type": kind, "url": url, "media_type": PARQUET_MEDIA_TYPE}
-                )
-
-        registry_url = self._registry_url()
-        listed("Registry", registry_url)
-        parses = self._parse_table(pending, entries, root)
+        parses = self._new_parses(pending, root)
         undo = _Undo()
+        emptied: list[Path] = []
         try:
+            changes = self._changes(pending, removed, parses, root)
             placed: list[tuple[Path, Path]] = []
-            removed_ids = self._registry_events(
-                pending, resource_path(root, registry_url), removed, undo, placed
-            )
-            if parses is not None:
-                url, table = parses
-                listed("Parse", url)
-                target = resource_path(root, url)
-                if url.endswith("/"):
-                    undo.folder(target)
-                    target = target / _file_name("Parse", table, target)
-                undo.folder(target.parent)
-                hidden = target.with_name(f".{target.name}")
-                undo.keep(hidden)
-                undo.keep(target)
-                _write_package_file(table, hidden, ())
-                placed.append((hidden, target))
-            for kind, table in _joined_tables(pending).items():
-                folder_url = f"{_TABLES_FOLDER}/{quote(kind)}/"
-                folder = resource_path(root, folder_url)
-                undo.folder(folder)
-                final = folder / _file_name(kind, table, folder)
-                hidden = folder / f".{final.name}"
-                undo.keep(hidden)
-                undo.keep(final)
-                _write_package_file(table, hidden, _sorted_by(kind))
-                placed.append((hidden, final))
-                listed(kind, folder_url)
-            if removed:
-                self._remove_rows(removed, removed_ids, undo)
+            for change in changes:
+                placed.extend(_apply(change, self._layout, root, undo))
+            registry = changes[0]
+            folder = resource_path(root, registry.url)
+            if registry.url.endswith("/") and not (
+                any(final.parent == folder for _, final in placed)
+                or (folder.is_dir() and table_files(folder))
+            ):
+                empty = REGISTRY_SCHEMA.empty_table().replace_schema_metadata(
+                    {TYPE_METADATA_KEY: "Registry"}
+                )
+                placed.extend(
+                    _written_parts(
+                        "Registry",
+                        empty,
+                        np.zeros(0, np.int64),
+                        None,
+                        folder,
+                        None,
+                        set(),
+                        undo,
+                    )
+                )
             for hidden, final in placed:
                 os.replace(hidden, final)
+            for change in changes:
+                self._listed(change, document, pending, undo)
+                if change.converted and change.held is not None:
+                    emptied.append(resource_path(root, change.held))
             moved: set[str] = set()
             for written in pending:
                 for move in written.moved:
@@ -2524,6 +3206,10 @@ class Package:
             self._path.write_text(
                 timetoshare.dumps(document), encoding="utf-8", newline=""
             )
+            # The non-event rows are rewritten in the registry's parts holding
+            # them, a new one in its first part.
+            for file in table_files(folder) if folder.is_dir() else [folder]:
+                undo.keep(file)
             write_non_event_rows(root)
             problems = package_problems(self._path)
             if problems:
@@ -2537,6 +3223,12 @@ class Package:
         except BaseException:
             undo.restore()
             raise
+        for left in emptied:
+            if left.is_dir():
+                try:
+                    left.rmdir()
+                except OSError:
+                    pass
         self._document = document
         for written in pending:
             self._on_disk[written.url] = written.timelines
@@ -2553,6 +3245,281 @@ class Package:
         self._pending.clear()
         self._staged = _Staged()
 
+    def _held(self, kind: str, root: Path) -> tuple[str | None, list[_Part]]:
+        """The URL of the package's local table of *kind* as ``package.yaml``
+        lists it (None where it lists none), and its parts lying on disk, in
+        file-name order, their index read."""
+        held = self._local_entry(kind)
+        if held is None:
+            return None, []
+        url = held[0]["url"]
+        target = resource_path(root, url)
+        lies = target.is_dir() if url.endswith("/") else target.is_file()
+        return url, (
+            [_Part.of(kind, file) for file in table_files(target)] if lies else []
+        )
+
+    def _changes(
+        self,
+        pending: Sequence[_Written],
+        removed: frozenset[str],
+        parses: pa.Table,
+        root: Path,
+    ) -> list[_Change]:
+        """The tables a write of the bundles *pending* concerns, each with
+        its parts, the rows it removes from them (of the timelines
+        *removed*) and the rows it adds, ranked (:meth:`_Change.ranked`):
+        the registry (its event rows of the timelines removed; the bundles'
+        event rows), the Parse table (the parses new to the package,
+        *parses*; never a parse removed), each pre-parsed table the
+        registry's event rows removed or added locate (its rows of the
+        events removed; the bundles' content of its kind) and the MatchClaim
+        table (its rows naming a timeline removed; the bundles'
+        MatchClaims), the registry first, then the Parse table, the
+        pre-parsed tables in the order the bundles first hold their kinds,
+        the MatchClaim table last. Where the write converts a pre-parsed
+        table between a file and a folder, every event row of the registry
+        locating it is relocated."""
+        registry_url, registry_parts = self._held("Registry", root)
+        for part in registry_parts:
+            part.removed = np.asarray(
+                pc.and_(
+                    _rows_of(part.index, ("timeline_id",), removed),
+                    pc.invert(_is_non_event(part.index)),
+                ).to_numpy(zero_copy_only=False),
+                dtype=bool,
+            )
+        gone = [part.index.filter(pa.array(part.removed)) for part in registry_parts]
+        removed_ids = _joined([_strings_of(rows, "id") for rows in gone], pa.string())
+        rows = [
+            (f"the manifest {written.url!r}", written.rows, np.zeros(0))
+            for written in pending
+            if written.rows.num_rows
+        ]
+        added = (
+            _composed("Registry", rows)[0]
+            if rows
+            else REGISTRY_SCHEMA.empty_table().replace_schema_metadata(
+                {TYPE_METADATA_KEY: "Registry"}
+            )
+        )
+        positions = (
+            _Positions.of([part.index for part in registry_parts]),
+            _Positions.of([added]),
+        )
+        # The pre-parsed tables concerned: the bundles' kinds, then those the
+        # rows removed locate.
+        kinds = list(
+            dict.fromkeys(kind for written in pending for kind in written.contents)
+        )
+        located = {
+            path
+            for rows in gone
+            for location in distinct_strings(_strings_of(rows, "location"))
+            if (path := _url_path(location)) is not None
+        }
+        for entry in self._document["tables"]:
+            if entry["type"] in _OWN_TYPES or entry["type"] in kinds:
+                continue
+            if _entry_path(entry) in located:
+                kinds.append(entry["type"])
+        relocations: dict[str, str] = {}
+        held_locations = [
+            location
+            for part in registry_parts
+            for location in distinct_strings(
+                _strings_of(part.index, "location").filter(
+                    pc.invert(_is_non_event(part.index))
+                )
+            )
+        ]
+        for kind in kinds:
+            held = self._local_entry(kind)
+            url = self._url(kind)
+            if held is None or held[0]["url"] == url:
+                continue
+            for location in held_locations:
+                if _url_path(location) == held[1]:
+                    relocations[location] = url
+        changes = [
+            _Change(
+                "Registry",
+                self._url("Registry"),
+                registry_url,
+                registry_parts,
+                added,
+                relocations=relocations,
+            )
+        ]
+        parse_url, parse_parts = self._held("Parse", root)
+        if parse_url is not None or parses.num_rows:
+            changes.append(
+                _Change("Parse", self._url("Parse"), parse_url, parse_parts, parses)
+            )
+        for kind in kinds:
+            url, parts = self._held(kind, root)
+            for part in parts:
+                part.removed = np.asarray(
+                    _filled(
+                        pc.is_in(_strings_of(part.index, "id"), value_set=removed_ids),
+                        pa.scalar(False),
+                    ).to_numpy(zero_copy_only=False),
+                    dtype=bool,
+                )
+            contents = [
+                (f"the manifest {written.url!r}", written.contents[kind])
+                for written in pending
+                if kind in written.contents
+            ]
+            content = (
+                joined_parts(contents, kind)
+                if contents
+                else pre_parsed_schema(kind).empty_table()
+            )
+            changes.append(
+                _Change(
+                    kind,
+                    self._url(kind),
+                    url,
+                    parts,
+                    content.replace_schema_metadata({TYPE_METADATA_KEY: kind}),
+                )
+            )
+        claim_url, claim_parts = self._held("MatchClaim", root)
+        for part in claim_parts:
+            part.removed = np.asarray(
+                _rows_of(part.index, _CLAIM_TIMELINES, removed).to_numpy(
+                    zero_copy_only=False
+                ),
+                dtype=bool,
+            )
+        claims = [
+            (f"the manifest {written.url!r}", written.claims)
+            for written in pending
+            if written.claims is not None
+        ]
+        if claims or any(part.removed.any() for part in claim_parts):
+            table = (
+                joined_parts(claims, "MatchClaim")
+                if claims
+                else MATCH_CLAIM_SCHEMA.empty_table()
+            )
+            changes.append(
+                _Change(
+                    "MatchClaim",
+                    self._url("MatchClaim"),
+                    claim_url,
+                    claim_parts,
+                    table.replace_schema_metadata({TYPE_METADATA_KEY: "MatchClaim"}),
+                )
+            )
+        for change in changes:
+            change.ranked(positions)
+        return changes
+
+    def _listed(
+        self,
+        change: _Change,
+        document: dict[str, Any],
+        pending: Sequence[_Written],
+        undo: _Undo,
+    ) -> None:
+        """List the table *change* writes in *document* where it lies once
+        written, every file changed recorded in *undo*: a table moved
+        between a file and a folder has its entry replaced, in its place,
+        by one naming where it lies (a folder created where it holds no
+        part), and every manifest lying in the package that the write does
+        not write (*pending* are) naming it rewritten to name it there
+        (:meth:`_renamed`); a table listed nowhere yet is listed last where
+        it lies on disk (the registry always: its non-event rows are written
+        into it)."""
+        assert self._path is not None
+        entries = document["tables"]
+        root = self._path.parent
+        target = resource_path(root, change.url)
+        entry = {
+            "type": change.kind,
+            "url": change.url,
+            "media_type": PARQUET_MEDIA_TYPE,
+        }
+        if change.held is None:
+            lies = target.is_dir() if change.url.endswith("/") else target.is_file()
+            if lies or change.kind == "Registry":
+                entries.append(entry)
+            return
+        if not change.converted:
+            return
+        index = next(
+            at
+            for at, listed in enumerate(entries)
+            if listed["type"] == change.kind and listed["url"] == change.held
+        )
+        entries[index] = entry
+        if change.url.endswith("/"):
+            undo.folder(target)
+        if change.kind in _READ_TYPES:
+            old = _url_path(change.held)
+            assert old is not None
+            self._renamed(document, pending, change.kind, old, change.url, undo)
+
+    def _renamed(
+        self,
+        document: dict[str, Any],
+        pending: Sequence[_Written],
+        kind: str,
+        old: str,
+        url: str,
+        undo: _Undo,
+    ) -> None:
+        """Rewrite every manifest lying in the package that the write does
+        not write (*pending* are) whose resources of *kind* name the table at
+        *old* (a path from the package's root) to name *url* (from the root)
+        instead, in the file form it was read in, every file changed
+        recorded in *undo*; such a resource states no size and no digest
+        (a folder has none, and a file rewritten has others), and a
+        manifest's entry stating its bytes states its new ones."""
+        assert self._path is not None
+        root = self._path.parent
+        written = {w.url for w in pending}
+        for listed in document["manifests"]:
+            if listed["url"] in written:
+                continue
+            path = resource_path(root, listed["url"])
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            manifest = loads(text)
+            directory = posixpath.dirname(listed["url"]) or "."
+            changed = False
+            for resource in manifest.get("resources") or ():
+                named = resource.get("url")
+                if resource.get("type") != kind or not isinstance(named, str):
+                    continue
+                parts = urlsplit(named)
+                if parts.scheme or parts.netloc:
+                    continue
+                if (
+                    posixpath.normpath(posixpath.join(directory, unquote(parts.path)))
+                    != old
+                ):
+                    continue
+                resource["url"] = _relative_url(url, directory)
+                resource.pop("size", None)
+                resource.pop("integrity", None)
+                changed = True
+            if not changed:
+                continue
+            undo.keep(path)
+            path.write_text(
+                timetoshare.dumps_file(manifest, timetoshare.file_form(text)),
+                encoding="utf-8",
+                newline="",
+            )
+            if {"size", "integrity"} & listed.keys():
+                data = path.read_bytes()
+                listed["size"] = len(data)
+                listed["integrity"] = Integrity.of_bytes(data).to_dict()
+
     def _move(
         self,
         move: _Move,
@@ -2565,7 +3532,7 @@ class Package:
         entry in *document* replaced, in its place, by the folder's, and
         every manifest lying in the package that the write does not write
         (*pending* are) rewritten with its resources naming the file naming
-        the folder instead, in the file form it was read in."""
+        the folder instead (:meth:`_renamed`)."""
         assert self._path is not None
         root = self._path.parent
         old, new = root / move.old, root / move.copy.target
@@ -2588,57 +3555,14 @@ class Package:
             del entries[index]
         else:
             entries[index] = folder
-        written = {w.url for w in pending}
-        for listed in document["manifests"]:
-            if listed["url"] in written:
-                continue
-            path = resource_path(root, listed["url"])
-            if not path.is_file():
-                continue
-            text = path.read_text(encoding="utf-8")
-            manifest = loads(text)
-            directory = posixpath.dirname(listed["url"]) or "."
-            changed = False
-            for resource in manifest.get("resources") or ():
-                url = resource.get("url")
-                if resource.get("type") != move.type or not isinstance(url, str):
-                    continue
-                parts = urlsplit(url)
-                if parts.scheme or parts.netloc:
-                    continue
-                named = posixpath.normpath(
-                    posixpath.join(directory, unquote(parts.path))
-                )
-                if named != move.old:
-                    continue
-                resource["url"] = move.copy.location(directory)
-                # A folder states no size and no digest.
-                resource.pop("size", None)
-                resource.pop("integrity", None)
-                changed = True
-            if not changed:
-                continue
-            undo.keep(path)
-            path.write_text(
-                timetoshare.dumps_file(manifest, timetoshare.file_form(text)),
-                encoding="utf-8",
-                newline="",
-            )
-            if {"size", "integrity"} & listed.keys():
-                data = path.read_bytes()
-                listed["size"] = len(data)
-                listed["integrity"] = Integrity.of_bytes(data).to_dict()
+        self._renamed(document, pending, move.type, move.old, folder["url"], undo)
 
-    def _parse_table(
-        self,
-        pending: Sequence[_Written],
-        entries: Sequence[Mapping[str, Any]],
-        root: Path,
-    ) -> tuple[str, pa.Table] | None:
-        """The Parse table to write for the bundles *pending*, at its
-        URL: for a file (``tables/parses.parquet`` as this class writes
-        it), every parse it holds and every new one; for a folder, a new
-        part of the new ones alone; None where no parse is new.
+    def _new_parses(self, pending: Sequence[_Written], root: Path) -> pa.Table:
+        """The parses the bundles *pending* name that the package holds
+        none of, as a Parse table (stating its type), each source written
+        from the package's root (:func:`_source_written`); a parse the
+        package holds under its ID, of the same content but its date, is
+        that parse.
 
         Raises:
             ValueError: If a parse is held, on disk or by another
@@ -2649,15 +3573,13 @@ class Package:
             UserWarning: Once, naming each source written as its ``file:``
                 URI (:func:`_warn_local_sources`).
         """
-        url = next(
-            (entry["url"] for entry in entries if entry["type"] == "Parse"),
-            _PARSES_URL,
-        )
-        target = resource_path(root, url)
         held: dict[str, Parse] = {}
-        if target.exists():
-            for row in read_table(target, type="Parse").to_pylist():
-                held.setdefault(row["id"], Parse.from_row(row))
+        entry = self._local_entry("Parse")
+        if entry is not None:
+            target = resource_path(root, entry[0]["url"])
+            if target.exists():
+                for row in read_table(target, type="Parse").to_pylist():
+                    held.setdefault(row["id"], Parse.from_row(row))
         new: dict[str, Parse] = {}
         pairs = [
             (written, parse, _parse_written(parse, root, written.published))
@@ -2676,107 +3598,8 @@ class Package:
                     f"nothing is written."
                 )
         _warn_local_sources(((bundled, parse) for _, bundled, parse in pairs), root)
-        if not new:
-            return None
-        rows = (
-            list(new.values()) if url.endswith("/") else [*held.values(), *new.values()]
-        )
-        table = parse_table(rows).cast(PARSE_SCHEMA)
-        return url, table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
-
-    @staticmethod
-    def _registry_events(
-        pending: Sequence[_Written],
-        target: Path,
-        removed: frozenset[str],
-        undo: _Undo,
-        placed: list[tuple[Path, Path]],
-    ) -> pa.Array:
-        """Write the registry file lying at *target* for the bundles *pending*.
-
-        The file keeps every row it holds but the event rows of the timelines
-        *removed*; the bundles' event rows join them; the whole is written by
-        ``timetoshare.tables.write_registry``, in the order of the format,
-        under the hidden name of *target* (recorded in *placed*, renamed into
-        place later). Its non-event rows are kept as they stand until
-        ``write_non_event_rows`` rewrites them from the manifests written.
-
-        Returns:
-            The IDs of the event rows removed, whose pre-parsed rows go too.
-        """
-        held = (
-            read_table(target, type="Registry").replace_schema_metadata(None)
-            if target.is_file()
-            else REGISTRY_SCHEMA.empty_table()
-        )
-        gone = _flat(
-            pc.and_(
-                _rows_of(held, ("timeline_id",), removed),
-                pc.invert(_is_non_event(held)),
-            )
-        )
-        removed_ids = pc.filter(held.column("id").combine_chunks(), gone)
-        table = pa.concat_tables(
-            [
-                held.filter(pc.invert(gone)),
-                *(written.rows for written in pending if written.rows.num_rows),
-            ],
-            promote_options="default",
-        )
-        undo.folder(target.parent)
-        undo.keep(target)
-        hidden = target.with_name(f".{target.name}")
-        undo.keep(hidden)
-        write_registry(table, hidden)
-        placed.append((hidden, target))
-        return removed_ids
-
-    def _remove_rows(
-        self, removed: frozenset[str], removed_ids: pa.Array, undo: _Undo
-    ) -> None:
-        """Remove the rows of the timelines *removed* from every MatchClaim
-        file of the package holding one, and the rows of the events
-        *removed_ids* from every pre-parsed file holding one, each such file
-        recorded in *undo*, rewritten whole and a file left without a row
-        deleted; every other row is kept in its order. A MatchClaim file
-        stating a provenance its rows share is rewritten with that
-        provenance in each row kept, as the package writer writes
-        provenance. The registry is :meth:`_registry_events`'; the
-        Parse table keeps every parse."""
-        for kind, file, _ in list(self._files()):
-            if kind in ("Registry", "Parse"):
-                continue
-            names = pq.read_schema(file).names
-            if kind == "MatchClaim":
-                present = [name for name in _CLAIM_TIMELINES if name in names]
-                if not present:
-                    continue
-                mask = _rows_of(pq.read_table(file, columns=present), present, removed)
-            else:
-                if "id" not in names or not len(removed_ids):
-                    continue
-                mask = _filled(
-                    pc.is_in(
-                        pq.read_table(file, columns=["id"]).column("id"),
-                        value_set=removed_ids,
-                    ),
-                    pa.scalar(False),
-                )
-            if not pc.any(mask).as_py():
-                continue
-            undo.keep(file)
-            table = pq.read_table(file)
-            kept = table.filter(pc.invert(mask))
-            if kept.num_rows == 0:
-                file.unlink()
-                continue
-            metadata = dict(table.schema.metadata or {})
-            metadata.setdefault(TYPE_METADATA_KEY.encode(), kind.encode())
-            _write_package_file(
-                _sorted(kept.replace_schema_metadata(metadata), kind),
-                file,
-                _sorted_by(kind),
-            )
+        table = parse_table(list(new.values())).cast(PARSE_SCHEMA)
+        return table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
 
 
 def _undated(parse: Parse) -> dict[str, Any]:
@@ -2821,7 +3644,21 @@ def _entry_path(entry: Mapping[str, Any]) -> str | None:
     """The path from the package's root of the local table *entry* names (a
     folder's without its closing ``/``), None for an external entry (an
     absolute URI) or one leading outside the package."""
-    parts = urlsplit(entry["url"])
+    return _url_path(entry["url"])
+
+
+def _url_path(url: str) -> str | None:
+    """The path from the package's root that *url*, relative to it, names (a
+    folder's without its closing ``/``), None for an absolute URI or a URL
+    leading outside the package.
+
+    Examples:
+        >>> _url_path("tables/Note/"), _url_path("./registry.parquet")
+        ('tables/Note', 'registry.parquet')
+        >>> _url_path("https://example.org/t.parquet") is None
+        True
+    """
+    parts = urlsplit(url)
     if parts.scheme or parts.netloc or parts.query or not parts.path:
         return None
     path = posixpath.normpath(unquote(parts.path))
@@ -2859,58 +3696,6 @@ def _copy_into(carried: _Copy, root: Path, undo: _Undo) -> None:
             undo.folder(place.parent)
             undo.keep(place)
             shutil.copyfile(item, place)
-
-
-def _sorted(table: pa.Table, kind: str) -> pa.Table:
-    """*table* stable-sorted by the columns a package file of *kind* declares
-    (:func:`_sorted_by`), so each timeline's rows keep their order; a
-    pre-parsed table keeps its order."""
-    keys = _sorted_by(kind)
-    if not keys:
-        return table
-    return table.take(
-        pc.sort_indices(table, sort_keys=[(name, "ascending") for name in keys])
-    )
-
-
-def _joined_tables(pending: Sequence[_Written]) -> dict[str, pa.Table]:
-    """The pre-parsed table of each kind and the MatchClaim table a package
-    writes for the bundles *pending*: the rows of every bundle holding one,
-    in one table (:func:`~timetoalign.timelines.manifest.joined_parts`, a
-    column two bundles hold in two integer widths widened losslessly),
-    sorted (:func:`_sorted`). The timelines of two bundles are distinct, so
-    each timeline's rows keep the order its bundle's table gives them; a
-    further column joins the first bundle's in the order first met.
-
-    Raises:
-        ValueError: If two bundles hold a column of one name in two types no
-            type holds both of exactly, naming the column and both
-            manifests.
-    """
-    by_kind: dict[str, list[tuple[str, pa.Table]]] = {}
-    for written in pending:
-        tables = dict(written.contents)
-        if written.claims is not None:
-            tables["MatchClaim"] = written.claims
-        for kind, table in tables.items():
-            by_kind.setdefault(kind, []).append(
-                (f"the manifest {written.url!r}", table)
-            )
-    return {
-        kind: _sorted(joined_parts(parts, kind), kind)
-        for kind, parts in by_kind.items()
-    }
-
-
-def _file_name(kind: str, table: pa.Table, folder: Path) -> str:
-    """The name of a new file of *table* in *folder*: ``part_`` and 13 base-36
-    characters minted from the table's content, drawn again where a file of
-    that name, or of that name being written, lies there."""
-    minter = content_minter(_PART_PREFIX, kind, table_seed_part(table))
-    while True:
-        name = f"{minter.mint(_PART_PREFIX)}.parquet"
-        if not (folder / name).exists() and not (folder / f".{name}").exists():
-            return name
 
 
 # endregion

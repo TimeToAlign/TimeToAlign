@@ -7,6 +7,7 @@ synchronization. See the Conceptual Model documentation
 Public API:
 - AlignmentBundle: Primary entry point for alignment workflows
 - Package: A folder of manifests sharing their tables (package.yaml)
+- Chunks: The size-based parquet_layout of a Package's tables
 - resolve: Everything an ID names, through a manifest or a package root
 - AlignmentAnchor: Atomic coordinate pair claim
 - MatchClaim: Low-level match between two events
@@ -36,13 +37,14 @@ from .matching import (
     prepare_eep_notes_for_matching,
 )
 from .matchline import MatchLine
-from .package import Package
+from .package import Chunks, Package
 from .warpmap import WarpMap
 
 __all__ = [
     # Bundle (Primary Entry Point)
     "AlignmentBundle",
     "Package",
+    "Chunks",
     "resolve",
     # Anchors and Claims
     "AlignmentAnchor",

@@ -1,0 +1,1523 @@
+"""The metric map of a timeline: its meters, hypermeters, readings and tempo maps.
+
+A **meter** and a **hypermeter** are named definitions built the same way
+(:class:`MetricDefinition`): a list of layers (:class:`MetricLayer`), bottom-up.
+The first layer is the **pulse**, a note value in whole notes; every further
+layer groups units of the layer below. A layer ticks where one of its units
+begins, and the **weight** of a point is the sum of the weights of the layers
+ticking there, layers that tick at the same places counted once. Roles
+(``beat``, ``measure`` in a meter, ``hyperbeat``, ``hypermeasure`` in a
+hypermeter) tell which layer is counted as what.
+
+A **reading** (:class:`Reading`) is one interpreter's array of oscillators
+(:class:`Oscillator`): uses of a meter, a hypermeter or both over a stretch of
+the timeline. The first oscillator begins the reading; every later one starts
+at an **address** (:class:`MetricAddress`), counts on the layers of an earlier
+oscillator, and may stop at another. A reading may vary another, adding its
+oscillators to the other's and switching some of them off where it says
+``overrides``.
+
+A **tempo map** (:class:`TempoMap`) is a clock on one layer: it turns the
+reading's positions into seconds.
+
+:class:`MetricMap` holds all of these for one timeline. :meth:`MetricMap.resolve`
+places a reading's oscillators and answers the queries on it
+(:class:`~timetoalign.timelines.metric_reading.ResolvedReading`): the ticks of a layer, the weight and the labels at a
+position, an address's position and a position's address. Metric positions are
+exact: a fraction axis receives and returns ``Fraction`` values, never floats.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeAlias, get_args
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
+
+from timetoalign.core import Coordinate, Duration, NumberType, Tempo, TimeUnit
+from timetoalign.core.ids import content_minter, quote_id, validate_id
+from timetoalign.core.time import format_number, number_from_json, number_to_json
+from timetoalign.timelines.manifest import (
+    axis_value_from_json,
+    axis_value_to_json,
+    read_id,
+    read_name,
+    require_object,
+    spell,
+)
+
+if TYPE_CHECKING:
+    from timetoalign.timelines import metric_reading
+
+__all__ = [
+    "HYPERMETER_ROLES",
+    "METER_ROLES",
+    "METRIC_MAP_PREFIX",
+    "OSCILLATOR_PREFIX",
+    "READING_PREFIX",
+    "TEMPO_MAP_PREFIX",
+    "DefinitionReference",
+    "MetricAddress",
+    "MetricDefinition",
+    "MetricLayer",
+    "MetricMap",
+    "Oscillator",
+    "Reading",
+    "TempoEntry",
+    "TempoMap",
+]
+
+#: The prefix of a metric map's minted ID.
+METRIC_MAP_PREFIX = "metric_map"
+#: The prefix of a reading's minted ID.
+READING_PREFIX = "reading"
+#: The prefix of an oscillator's minted ID.
+OSCILLATOR_PREFIX = "oscillator"
+#: The prefix of a tempo map's minted ID.
+TEMPO_MAP_PREFIX = "tempo_map"
+
+MetricRole: TypeAlias = Literal["beat", "measure", "hyperbeat", "hypermeasure"]
+"""What a layer is counted as."""
+METER_ROLES: tuple[MetricRole, ...] = ("beat", "measure")
+"""The roles a layer of a meter may have."""
+HYPERMETER_ROLES: tuple[MetricRole, ...] = ("hyperbeat", "hypermeasure")
+"""The roles a layer of a hypermeter may have."""
+DefinitionKind: TypeAlias = Literal["meter", "hypermeter"]
+"""The two kinds of definition, which differ only in their roles."""
+TempoKind: TypeAlias = Literal["steady", "observed", "modelled", "tempo_indication"]
+"""The kinds of tempo map: a steady grid, observed times of a layer's ticks, a
+performance model with ramps, and a score's tempo indication."""
+
+UNKNOWN_PULSE = "unknown"
+"""The pulse of a source that counts beats without stating their note value."""
+
+ExactValue: TypeAlias = int | Fraction
+"""An exact number of the format: a JSON integer or a ``[n, d]`` pair."""
+Weight: TypeAlias = int | Fraction | float
+"""A layer's weight, any number."""
+
+_KINDS: tuple[DefinitionKind, ...] = ("meter", "hypermeter")
+
+_FROZEN = ConfigDict(
+    frozen=True, strict=True, arbitrary_types_allowed=True, populate_by_name=True
+)
+
+
+# region JSON helpers
+
+
+def _read_exact(value: object, what: str) -> ExactValue:
+    """Read an integer or a ``[n, d]`` fraction; refuse floats and booleans."""
+    if isinstance(value, bool) or not isinstance(value, int | list):
+        raise ValueError(
+            f"{what} must be an integer or a fraction [n, d], not {spell(value)}"
+        )
+    read = number_from_json(value)
+    return read if isinstance(read, int) else Fraction(read)
+
+
+def _read_number(value: object, what: str) -> Weight:
+    """Read any JSON number of the format (an integer, a pair or a float)."""
+    if isinstance(value, bool) or not isinstance(value, int | float | list):
+        raise ValueError(f"{what} must be a number, not {spell(value)}")
+    return number_from_json(value)
+
+
+def _write_rate(value: Fraction) -> int | list[int]:
+    """Write a rate held as a Fraction: an integer when it is one."""
+    if value.denominator == 1:
+        return value.numerator
+    return [value.numerator, value.denominator]
+
+
+def _check_exact(value: object, what: str) -> None:
+    """Refuse a value that is no int or Fraction (floats and booleans included)."""
+    if isinstance(value, bool) or not isinstance(value, int | Fraction):
+        raise ValueError(f"{what} must be an integer or a Fraction, not {value!r}")
+
+
+def _read_provenance(data: Mapping[str, Any], what: str) -> dict[str, Any] | None:
+    provenance = data.get("provenance")
+    if provenance is None:
+        return None
+    if not isinstance(provenance, dict):
+        raise ValueError(f"the provenance of {what} must be an object")
+    return deepcopy(provenance)
+
+
+def _mint(prefix: str, content: object) -> str:
+    return content_minter(prefix, content).mint(prefix)
+
+
+# endregion
+
+
+# region Values
+
+
+class _MetricValue(BaseModel):
+    """A frozen value of the metric map that keeps the keys its reader does not know."""
+
+    model_config = _FROZEN
+
+    _dict_keys: ClassVar[tuple[str, ...]] = ()
+    _unknown_keys: dict[str, Any] = PrivateAttr(default_factory=dict[str, Any])
+
+    def _keep_unknown(self, data: Mapping[str, Any]) -> Self:
+        self._unknown_keys = {
+            key: deepcopy(value)
+            for key, value in data.items()
+            if key not in self._dict_keys
+        }
+        return self
+
+    def _written(self, fields: dict[str, Any]) -> dict[str, Any]:
+        written = {key: value for key, value in fields.items() if value is not None}
+        written.update(deepcopy(self._unknown_keys))
+        return written
+
+
+class MetricLayer(_MetricValue):
+    """One layer of a meter or hypermeter.
+
+    The first layer of a definition states the ``pulse`` (a note value in whole
+    notes, or ``"unknown"`` for a source that counts beats without stating
+    one); every other layer states a ``grouping``: how many units of the layer
+    below make one of its units. A grouping is a positive integer, or a tuple
+    of sizes that cycles (``(3, 2)``: after three, then after two, then three
+    again); a size is a positive integer or a positive Fraction, which makes
+    the layer tick at that multiple of the unit below.
+
+    Attributes:
+        pulse: The note value of the lowest layer, in whole notes.
+        grouping: Units of the layer below per unit.
+        role: What the layer is counted as: one or more of ``beat`` and
+            ``measure`` in a meter, ``hyperbeat`` and ``hypermeasure`` in a
+            hypermeter.
+        name: A free name; a layer without a role is addressed by it.
+        weight: The layer's weight where it ticks, 1 unless stated.
+        phase_shift: Moves this layer's ticks by a note value, in whole notes
+            (in pulses under an unknown pulse); the layers above still group
+            the unshifted units.
+
+    Examples:
+        >>> MetricLayer(pulse=Fraction(1, 4), role=("beat",)).to_dict()
+        {'pulse': [1, 4], 'role': 'beat'}
+        >>> MetricLayer.from_dict({"grouping": [3, [3, 2]]}).grouping
+        (3, Fraction(3, 2))
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = (
+        "pulse",
+        "grouping",
+        "role",
+        "name",
+        "weight",
+        "phase_shift",
+    )
+
+    pulse: int | Fraction | Literal["unknown"] | None = None
+    grouping: int | tuple[int | Fraction, ...] | None = None
+    role: tuple[MetricRole, ...] = ()
+    name: str | None = None
+    weight: Weight = 1
+    phase_shift: int | Fraction | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MetricLayer:
+        """Read a layer from its JSON object.
+
+        Raises:
+            ValueError: If the object is malformed (see the class).
+        """
+        require_object(data, "a layer")
+        values: dict[str, Any] = {}
+        if "pulse" in data:
+            pulse = data["pulse"]
+            values["pulse"] = (
+                pulse if pulse == UNKNOWN_PULSE else _read_exact(pulse, "the pulse")
+            )
+        if "grouping" in data:
+            grouping = data["grouping"]
+            if isinstance(grouping, list):
+                values["grouping"] = tuple(
+                    _read_exact(size, "a grouping size") for size in grouping
+                )
+            else:
+                values["grouping"] = _read_exact(grouping, "a grouping")
+        if "role" in data:
+            role = data["role"]
+            values["role"] = tuple(role) if isinstance(role, list) else (role,)
+        if "name" in data:
+            values["name"] = read_name(data, "a layer")
+        if "weight" in data:
+            values["weight"] = _read_number(data["weight"], "a weight")
+        if "phase_shift" in data:
+            values["phase_shift"] = _read_exact(data["phase_shift"], "a phase_shift")
+        return cls(**values)._keep_unknown(data)
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _one_role_or_many(cls, value: object) -> object:
+        if isinstance(value, str):
+            return (value,)
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @field_validator("grouping", mode="before")
+    @classmethod
+    def _sizes_as_tuple(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> MetricLayer:
+        if (self.pulse is None) == (self.grouping is None):
+            raise ValueError(
+                "a layer states either a pulse (the first layer) or a grouping "
+                "(every other layer)"
+            )
+        if self.pulse is not None and self.pulse != UNKNOWN_PULSE:
+            _check_exact(self.pulse, "the pulse")
+            if self.pulse <= 0:
+                raise ValueError(f"the pulse must be positive, not {self.pulse}")
+        if self.grouping is not None:
+            sizes = (
+                self.grouping if isinstance(self.grouping, tuple) else (self.grouping,)
+            )
+            if not sizes:
+                raise ValueError("a grouping lists at least one size")
+            for size in sizes:
+                _check_exact(size, "a grouping size")
+                if size <= 0:
+                    raise ValueError(
+                        f"a grouping must be a positive number, not {format_number(size)}"
+                    )
+        if len(set(self.role)) != len(self.role):
+            raise ValueError(f"a layer states each role once, not {list(self.role)}")
+        if isinstance(self.weight, bool):
+            raise ValueError("a weight must be a number, not a boolean")
+        if self.phase_shift is not None:
+            _check_exact(self.phase_shift, "a phase_shift")
+        return self
+
+    @property
+    def is_pulse(self) -> bool:
+        """Whether this is a definition's first layer, the pulse."""
+        return self.pulse is not None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the layer's JSON object, defaults left out."""
+        grouping: Any = None
+        if isinstance(self.grouping, tuple):
+            grouping = [
+                size if isinstance(size, int) else number_to_json(size)
+                for size in self.grouping
+            ]
+        elif self.grouping is not None:
+            grouping = number_to_json(self.grouping)
+        pulse: Any = (
+            self.pulse
+            if self.pulse is None or self.pulse == UNKNOWN_PULSE
+            else number_to_json(self.pulse)
+        )
+        role: Any = None
+        if len(self.role) == 1:
+            role = self.role[0]
+        elif self.role:
+            role = list(self.role)
+        return self._written(
+            {
+                "pulse": pulse,
+                "grouping": grouping,
+                "role": role,
+                "name": self.name,
+                "weight": None if self.weight == 1 else number_to_json(self.weight),
+                "phase_shift": (
+                    None
+                    if self.phase_shift is None
+                    else number_to_json(self.phase_shift)
+                ),
+            }
+        )
+
+
+def _read_phase_keys(data: Mapping[str, Any], what: str) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    if "start_beat" in data:
+        values["start_beat"] = _read_exact(
+            data["start_beat"], f"the start_beat of {what}"
+        )
+    if "cycle_shift" in data:
+        values["cycle_shift"] = _read_exact(
+            data["cycle_shift"], f"the cycle_shift of {what}"
+        )
+    return values
+
+
+def _check_phase_keys(
+    start_beat: int | Fraction | None, cycle_shift: int | Fraction | None
+) -> None:
+    if start_beat is not None:
+        _check_exact(start_beat, "a start_beat")
+        if start_beat < 1:
+            raise ValueError(
+                f"a start_beat names a beat label, which counts from 1, not {start_beat}"
+            )
+    if cycle_shift is not None:
+        _check_exact(cycle_shift, "a cycle_shift")
+
+
+class MetricDefinition(_MetricValue):
+    """A meter or a hypermeter: a list of layers, bottom-up.
+
+    The first layer is the pulse, every further one a grouping of the layer
+    below. A meter and a hypermeter are built in exactly the same way and
+    differ in the roles their layers may have (:data:`METER_ROLES`,
+    :data:`HYPERMETER_ROLES`), which the container checks.
+
+    Attributes:
+        layers: The layers, the pulse first.
+        start_beat: The beat label the oscillator begins on when it does not
+            begin at a cycle start; a fraction is a share of the beat
+            (``Fraction(5, 3)``: two thirds through beat 1).
+        cycle_shift: Moves every tick of the list later against the cycle
+            start, in whole notes (an anacrusis when positive); under an
+            unknown pulse it counts pulses.
+
+    Examples:
+        A definition is built up layer by layer:
+
+        >>> meter = MetricDefinition(layers=(MetricLayer(pulse=Fraction(1, 4), role="beat"),))
+        >>> meter = meter.with_layer(MetricLayer(grouping=4, role="measure"))
+        >>> print(meter.plot(2))
+        measure  x . . . x . . .
+           beat  x x x x x x x x
+          beats |1 2 3 4|1 2 3 4
+         weight  2 1 1 1 2 1 1 1
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = ("layers", "start_beat", "cycle_shift")
+
+    layers: tuple[MetricLayer, ...]
+    start_beat: int | Fraction | None = None
+    cycle_shift: int | Fraction | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MetricDefinition:
+        """Read a definition from its JSON object.
+
+        Raises:
+            ValueError: If the object is malformed: no layer list, a list
+                whose first layer is no pulse or with a pulse later, or a
+                malformed layer.
+        """
+        require_object(data, "a definition", ("layers",))
+        layers = data["layers"]
+        if not isinstance(layers, list):
+            raise ValueError("the layers of a definition must be a list")
+        return cls(
+            layers=tuple(MetricLayer.from_dict(layer) for layer in layers),
+            **_read_phase_keys(data, "a definition"),
+        )._keep_unknown(data)
+
+    @field_validator("layers", mode="before")
+    @classmethod
+    def _layers_as_tuple(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> MetricDefinition:
+        if not self.layers:
+            raise ValueError("a definition lists at least one layer, the pulse")
+        if not self.layers[0].is_pulse:
+            raise ValueError("the first layer of a definition must state the pulse")
+        later = [
+            index for index, layer in enumerate(self.layers[1:], 2) if layer.is_pulse
+        ]
+        if later:
+            raise ValueError(
+                f"only the first layer of a definition states a pulse; layer {later[0]} "
+                "states one too"
+            )
+        _check_phase_keys(self.start_beat, self.cycle_shift)
+        return self
+
+    @property
+    def roles(self) -> tuple[MetricRole, ...]:
+        """Every role of the definition's layers, bottom-up."""
+        return tuple(role for layer in self.layers for role in layer.role)
+
+    @property
+    def pulse_is_unknown(self) -> bool:
+        """Whether the pulse is ``unknown``, so that shifts count pulses."""
+        return self.layers[0].pulse == UNKNOWN_PULSE
+
+    def check_roles(self, kind: DefinitionKind, what: str) -> None:
+        """Refuse a role that a definition of *kind* may not have.
+
+        Raises:
+            ValueError: Naming the role and *what*.
+        """
+        allowed = METER_ROLES if kind == "meter" else HYPERMETER_ROLES
+        for role in self.roles:
+            if role not in allowed:
+                raise ValueError(
+                    f"{what} is a {kind}, whose layers take the roles {list(allowed)}, "
+                    f"not {role!r}"
+                )
+
+    def with_layer(self, layer: MetricLayer) -> MetricDefinition:
+        """Return a copy with *layer* added on top."""
+        grown = MetricDefinition(
+            layers=(*self.layers, layer),
+            start_beat=self.start_beat,
+            cycle_shift=self.cycle_shift,
+        )
+        grown._unknown_keys = deepcopy(self._unknown_keys)
+        return grown
+
+    def plot(
+        self, length: ExactValue, *, by: str = "pulse", start: ExactValue = 0
+    ) -> str:
+        """Plot the definition alone, placed with its downbeat at 0.
+
+        Args:
+            length: The length of the stretch, in whole notes (pulses under
+                an unknown pulse).
+            by: The layer whose ticks give the columns: ``pulse``, a role or
+                a layer's name.
+            start: Where the stretch begins, in whole notes from the downbeat.
+
+        Returns:
+            The text plot: a row per layer (the top first), the counting rows
+            with ``|`` at every cycle start, and the weights.
+        """
+        from timetoalign.timelines.metric_reading import plot_definition
+
+        return plot_definition(self, length, by=by, start=start)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the definition's JSON object, defaults left out."""
+        return self._written(
+            {
+                "start_beat": _optional_json(self.start_beat),
+                "cycle_shift": _optional_json(self.cycle_shift),
+                "layers": [layer.to_dict() for layer in self.layers],
+            }
+        )
+
+
+def _optional_json(value: int | Fraction | float | None) -> Any:
+    return None if value is None else number_to_json(value)
+
+
+class DefinitionReference(_MetricValue):
+    """A use of a named definition with changes for one oscillator.
+
+    Attributes:
+        use: The name of the definition.
+        start_beat: Replaces the definition's ``start_beat``.
+        cycle_shift: Replaces the definition's ``cycle_shift``.
+        overrides: In a reading that varies another: ``True`` switches off,
+            for the oscillator's stretch, every meter (or hypermeter) of the
+            varied reading; a definition's name only those of its
+            oscillators that use that definition.
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = (
+        "use",
+        "start_beat",
+        "cycle_shift",
+        "overrides",
+    )
+
+    use: str
+    start_beat: int | Fraction | None = None
+    cycle_shift: int | Fraction | None = None
+    overrides: bool | str = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> DefinitionReference:
+        """Read a reference from its JSON object (``{use: name, …}``)."""
+        require_object(data, "a definition reference", ("use",))
+        values = _read_phase_keys(data, f"the reference to {data['use']!r}")
+        if "overrides" in data:
+            overrides = data["overrides"]
+            if not isinstance(overrides, bool | str):
+                raise ValueError(
+                    f"overrides is true or a definition's name, not {spell(overrides)}"
+                )
+            values["overrides"] = overrides
+        return cls(use=data["use"], **values)._keep_unknown(data)
+
+    @model_validator(mode="after")
+    def _check(self) -> DefinitionReference:
+        _check_phase_keys(self.start_beat, self.cycle_shift)
+        return self
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the reference's JSON object, defaults left out."""
+        return self._written(
+            {
+                "use": self.use,
+                "start_beat": _optional_json(self.start_beat),
+                "cycle_shift": _optional_json(self.cycle_shift),
+                "overrides": None if self.overrides is False else self.overrides,
+            }
+        )
+
+
+DefinitionUse: TypeAlias = str | DefinitionReference | MetricDefinition
+"""How an oscillator states a meter or hypermeter: a definition's name, a
+reference with changes, or a definition written in place."""
+
+
+def _read_use(value: object, what: str) -> DefinitionUse:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        if "use" in value:
+            return DefinitionReference.from_dict(value)
+        return MetricDefinition.from_dict(value)
+    raise ValueError(f"{what} is a definition's name or an object, not {spell(value)}")
+
+
+def _write_use(value: DefinitionUse | None) -> Any:
+    if value is None or isinstance(value, str):
+        return value
+    return value.to_dict()
+
+
+class MetricAddress(BaseModel):
+    """A place named by counts on an oscillator's layers ("measure 177, beat 3").
+
+    An address names an oscillator by its ID and counts on its layers, by role
+    or by name (``pulse`` names its first layer). The first count names a
+    unit of its layer, from one cycle start (``|``) to the next: 1 the unit
+    beginning at the first cycle start within the oscillator, 0 what lies
+    before it. Each further count is the label of a tick of its layer, counted
+    from 1 at the last tick of the layer named before it, as the plots count:
+    in a 4/4 entered on beat 4, measure 0 is ``{measure: 0, beat: 4}``. A
+    count may run past the oscillator's own ``until``. Without an oscillator,
+    an address counts on the oscillator it is written in (allowed for
+    ``until``).
+
+    An address is distinct from a coordinate, a number on the timeline's axis.
+    It is not one of the :class:`~timetoalign.core.events.Address` positions,
+    which name a measure by its printed label and resolve through a measure
+    map: this one counts units of a reading's layers and resolves through the
+    reading, and has no text spelling.
+
+    Attributes:
+        oscillator: The ID of the oscillator counted on, or ``None``.
+        counts: ``(layer, count)`` pairs, the unit first.
+
+    Examples:
+        >>> address = MetricAddress.of({"measure": 177, "beat": 3}, "oscillator_1")
+        >>> address.to_dict()
+        {'oscillator_1': {'measure': 177, 'beat': 3}}
+        >>> MetricAddress.from_dict({"measure": 3}).oscillator is None
+        True
+    """
+
+    model_config = _FROZEN
+
+    oscillator: str | None = None
+    counts: tuple[tuple[str, int], ...]
+
+    @classmethod
+    def of(
+        cls, counts: Mapping[str, int], oscillator: str | None = None
+    ) -> MetricAddress:
+        """Build an address from a mapping of layers to counts, in order."""
+        return cls(oscillator=oscillator, counts=tuple(counts.items()))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MetricAddress:
+        """Read an address: ``{oscillator: {layer: count, …}}`` or ``{layer: count, …}``.
+
+        Raises:
+            ValueError: If the object is neither form.
+        """
+        require_object(data, "an address")
+        if len(data) == 1 and isinstance(next(iter(data.values())), dict):
+            oscillator, counts = next(iter(data.items()))
+            return cls(
+                oscillator=read_id(oscillator, "an address's oscillator"),
+                counts=_counts(counts),
+            )
+        return cls(counts=_counts(data))
+
+    @field_validator("counts", mode="before")
+    @classmethod
+    def _counts_as_tuples(cls, value: object) -> object:
+        if isinstance(value, list | tuple):
+            return tuple(
+                tuple(item) if isinstance(item, list) else item for item in value
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> MetricAddress:
+        if not self.counts:
+            raise ValueError("an address counts on at least one layer")
+        keys = [key for key, _ in self.counts]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"an address counts on each layer once, not {keys}")
+        for position, (key, count) in enumerate(self.counts):
+            least = 0 if position == 0 else 1
+            if count < least:
+                raise ValueError(
+                    f"the count of {key!r} in an address must be at least {least}, not {count}"
+                )
+        if self.oscillator is not None:
+            validate_id(self.oscillator)
+        return self
+
+    @property
+    def layers(self) -> tuple[str, ...]:
+        """The layers counted on, the unit first."""
+        return tuple(key for key, _ in self.counts)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the address's JSON object."""
+        counts = dict(self.counts)
+        return counts if self.oscillator is None else {self.oscillator: counts}
+
+
+def _counts(data: object) -> tuple[tuple[str, int], ...]:
+    if not isinstance(data, dict) or not data:
+        raise ValueError(
+            f"an address counts on layers: {{layer: count}}, not {spell(data)}"
+        )
+    counts: list[tuple[str, int]] = []
+    for key, count in data.items():
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise ValueError(
+                f"the count of {key!r} in an address must be an integer, not {spell(count)}"
+            )
+        counts.append((str(key), count))
+    return tuple(counts)
+
+
+def _read_place(
+    value: object, key: str, owner: str, unit: TimeUnit, number_type: NumberType
+) -> MetricAddress | Coordinate:
+    """Read an address (an object) or a coordinate on the timeline's axis."""
+    if isinstance(value, dict):
+        return MetricAddress.from_dict(value)
+    return axis_value_from_json(
+        value, key=key, owner=owner, unit=unit, number_type=number_type
+    )
+
+
+def _write_place(value: MetricAddress | Coordinate | None) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, MetricAddress):
+        return value.to_dict()
+    return axis_value_to_json(value)
+
+
+class Oscillator(_MetricValue):
+    """One use of a meter, a hypermeter or both over a stretch of the timeline.
+
+    Attributes:
+        id: The oscillator's ID, unique in the manifest; minted from the
+            content (prefix ``oscillator``) when none is given.
+        meter: The meter: a definition's name, a reference with changes or
+            a definition written in place.
+        hypermeter: The hypermeter, stated alike. At least one of the two.
+        from_: Where it starts (written ``from``): an address on an earlier
+            oscillator; on the first oscillator of a reading absent (where
+            the timeline starts) or a coordinate on the timeline's axis.
+        until: Where it stops, an address; absent, it runs on.
+        provenance: Who states it and on what basis, as the format writes it.
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = (
+        "id",
+        "meter",
+        "hypermeter",
+        "from",
+        "until",
+        "provenance",
+    )
+
+    id: str = ""
+    meter: DefinitionUse | None = None
+    hypermeter: DefinitionUse | None = None
+    from_: MetricAddress | Coordinate | None = Field(default=None, alias="from")
+    until: MetricAddress | None = None
+    provenance: dict[str, Any] | None = None
+
+    @classmethod
+    def from_dict(
+        cls, data: Mapping[str, Any], *, unit: TimeUnit, number_type: NumberType
+    ) -> Oscillator:
+        """Read an oscillator from its JSON object.
+
+        Args:
+            data: The oscillator object.
+            unit: The unit of the timeline the metric map belongs to.
+            number_type: The number type of that timeline.
+        """
+        require_object(data, "an oscillator", ("id",))
+        oscillator_id = read_id(data["id"], "an oscillator")
+        what = f"oscillator {quote_id(oscillator_id)}"
+        values: dict[str, Any] = {"id": oscillator_id}
+        for kind in _KINDS:
+            if kind in data:
+                values[kind] = _read_use(data[kind], f"the {kind} of {what}")
+        if "from" in data:
+            values["from_"] = _read_place(
+                data["from"], "from", oscillator_id, unit, number_type
+            )
+        if "until" in data:
+            values["until"] = MetricAddress.from_dict(
+                require_object(data["until"], f"the until of {what}")
+            )
+        values["provenance"] = _read_provenance(data, what)
+        return cls(**values)._keep_unknown(data)
+
+    @model_validator(mode="after")
+    def _check(self) -> Oscillator:
+        if self.meter is None and self.hypermeter is None:
+            raise ValueError(
+                f"oscillator {quote_id(self.id)} states neither a meter nor a hypermeter"
+            )
+        for kind in _KINDS:
+            use = self.uses(kind)
+            if isinstance(use, MetricDefinition):
+                use.check_roles(
+                    kind, f"the {kind} written in oscillator {quote_id(self.id)}"
+                )
+        if not self.id:
+            object.__setattr__(self, "id", _mint(OSCILLATOR_PREFIX, self._fields()))
+        else:
+            validate_id(self.id)
+        return self
+
+    def uses(self, kind: DefinitionKind) -> DefinitionUse | None:
+        """The meter or the hypermeter, by *kind*."""
+        return self.meter if kind == "meter" else self.hypermeter
+
+    def _fields(self) -> dict[str, Any]:
+        return {
+            "meter": _write_use(self.meter),
+            "hypermeter": _write_use(self.hypermeter),
+            "from": _write_place(self.from_),
+            "until": _write_place(self.until),
+            "provenance": deepcopy(self.provenance),
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the oscillator's JSON object, absent keys left out."""
+        return self._written({"id": self.id, **self._fields()})
+
+
+class Reading(_MetricValue):
+    """One interpreter's array of oscillators.
+
+    Attributes:
+        id: The reading's ID; minted (prefix ``reading``) when none is given.
+        name: A free name.
+        provenance: Who states the whole reading, as the format writes it.
+        varies: The ID of a reading this one varies: its oscillators are added
+            to that reading's, whose meters or hypermeters a reference marked
+            ``overrides`` switches off for its stretch.
+        oscillators: The oscillators, the one beginning the reading first.
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = (
+        "id",
+        "name",
+        "provenance",
+        "varies",
+        "oscillators",
+    )
+
+    id: str = ""
+    name: str | None = None
+    provenance: dict[str, Any] | None = None
+    varies: str | None = None
+    oscillators: tuple[Oscillator, ...] = ()
+
+    @classmethod
+    def from_dict(
+        cls, data: Mapping[str, Any], *, unit: TimeUnit, number_type: NumberType
+    ) -> Reading:
+        """Read a reading from its JSON object.
+
+        Args:
+            data: The reading object.
+            unit: The unit of the timeline the metric map belongs to.
+            number_type: The number type of that timeline.
+        """
+        require_object(data, "a reading", ("id",))
+        reading_id = read_id(data["id"], "a reading")
+        what = f"reading {quote_id(reading_id)}"
+        oscillators = data.get("oscillators", [])
+        if not isinstance(oscillators, list):
+            raise ValueError(f"the oscillators of {what} must be a list")
+        return cls(
+            id=reading_id,
+            name=read_name(data, what),
+            provenance=_read_provenance(data, what),
+            varies=(
+                None
+                if data.get("varies") is None
+                else read_id(data["varies"], f"the reading {what} varies")
+            ),
+            oscillators=tuple(
+                Oscillator.from_dict(item, unit=unit, number_type=number_type)
+                for item in oscillators
+            ),
+        )._keep_unknown(data)
+
+    @field_validator("oscillators", mode="before")
+    @classmethod
+    def _oscillators_as_tuple(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> Reading:
+        if not self.id:
+            object.__setattr__(self, "id", _mint(READING_PREFIX, self._fields()))
+        else:
+            validate_id(self.id)
+        if self.varies is None and not self.oscillators:
+            raise ValueError(
+                f"reading {quote_id(self.id)} varies no other reading and lists no "
+                "oscillator to begin it"
+            )
+        return self
+
+    def _fields(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "provenance": deepcopy(self.provenance),
+            "varies": self.varies,
+            "oscillators": [oscillator.to_dict() for oscillator in self.oscillators],
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the reading's JSON object, absent keys left out."""
+        return self._written({"id": self.id, **self._fields()})
+
+
+class TempoEntry(BaseModel):
+    """One statement of a tempo map: a tempo from a place on.
+
+    Attributes:
+        at: Where the tempo holds from: an address, or a coordinate on the
+            timeline's axis.
+        tempo: The rate (:class:`~timetoalign.core.Tempo`): ``bpm``, its
+            ``beat`` (written ``per``, the note value the rate is stated for),
+            ``to_bpm`` and ``mean_at`` of a ramp, and ``text``.
+    """
+
+    model_config = _FROZEN
+
+    at: MetricAddress | Coordinate
+    tempo: Tempo
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        owner: str,
+        unit: TimeUnit,
+        number_type: NumberType,
+    ) -> TempoEntry:
+        """Read an entry: ``{at, bpm, per, to_bpm?, mean_at?, text?}``."""
+        require_object(data, f"an entry of tempo map {quote_id(owner)}", ("at",))
+        per = data.get("per")
+        rates = Tempo.from_dict(
+            {key: data.get(key) for key in ("bpm", "to_bpm", "mean_at", "text")}
+        )
+        tempo = Tempo(
+            bpm=rates.bpm,
+            beat=(
+                None
+                if per is None
+                else Duration(Fraction(_read_exact(per, "per")), TimeUnit.whole_notes)
+            ),
+            to_bpm=rates.to_bpm,
+            mean_at=rates.mean_at,
+            text=rates.text,
+        )
+        return cls(
+            at=_read_place(data["at"], "at", owner, unit, number_type), tempo=tempo
+        )
+
+    @property
+    def per(self) -> Fraction | None:
+        """The note value the rate is stated for, in whole notes."""
+        beat = self.tempo.beat
+        if beat is None:
+            return None
+        if beat.unit is TimeUnit.whole_notes:
+            return Fraction(beat.value)
+        if beat.unit is TimeUnit.quarters:
+            return Fraction(beat.value) / 4
+        raise ValueError(
+            f"a tempo's beat is a note value, not a duration in {beat.unit.value}"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the entry's JSON object, absent keys left out."""
+        tempo = self.tempo
+        written = {
+            "at": _write_place(self.at),
+            "bpm": None if tempo.bpm is None else _write_rate(tempo.bpm),
+            "to_bpm": None if tempo.to_bpm is None else _write_rate(tempo.to_bpm),
+            "mean_at": _optional_json(tempo.mean_at),
+            "per": _optional_json(self.per),
+            "text": tempo.text,
+        }
+        return {key: value for key, value in written.items() if value is not None}
+
+
+class TempoMap(_MetricValue):
+    """A clock on one layer: it places a reading's positions in seconds.
+
+    The kinds: ``steady`` (a DJ's or a sequencer's grid: a constant rate from
+    each entry on), ``observed`` (annotated beats: one time per tick of the
+    layer ``per`` names, linear between ticks), ``modelled`` (a performance
+    model with ramps, stored and written back, not converted yet) and
+    ``tempo_indication`` (a score's marking, turned into seconds only when
+    asked for).
+
+    A tempo map belongs to the metric map. It clocks the reading it is asked
+    for (:meth:`MetricMap.resolve`): an entry's address resolves on that
+    reading's oscillators, and ``per`` of an observed map names a layer of
+    that reading's first oscillator, whose ticks from the oscillator's start
+    on are the times in order. A coordinate ``at`` is a time on a recording's
+    axis; metric position 0 sounds at the first oscillator's ``from`` (0
+    where it states none), and before the first entry the first entry's rate
+    holds.
+
+    Attributes:
+        id: The tempo map's ID; minted (prefix ``tempo_map``) when none is given.
+        kind: The kind, see above.
+        entries: The statements of a ``steady``, ``modelled`` or
+            ``tempo_indication`` map.
+        per: The layer an ``observed`` map times (``pulse``, a role or a name).
+        times: The times of an ``observed`` map, on the timeline's axis.
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = ("id", "kind", "entries", "per", "times")
+
+    id: str = ""
+    kind: TempoKind
+    entries: tuple[TempoEntry, ...] = ()
+    per: str | None = None
+    times: tuple[Coordinate, ...] = ()
+
+    @classmethod
+    def from_dict(
+        cls, data: Mapping[str, Any], *, unit: TimeUnit, number_type: NumberType
+    ) -> TempoMap:
+        """Read a tempo map from its JSON object.
+
+        Args:
+            data: The tempo map object.
+            unit: The unit of the timeline the metric map belongs to.
+            number_type: The number type of that timeline.
+        """
+        require_object(data, "a tempo map", ("id", "kind"))
+        tempo_map_id = read_id(data["id"], "a tempo map")
+        kind = data["kind"]
+        if kind not in get_args(TempoKind):
+            raise ValueError(
+                f"the kind of tempo map {quote_id(tempo_map_id)} is one of "
+                f"{list(get_args(TempoKind))}, not {spell(kind)}"
+            )
+        entries = data.get("entries", [])
+        times = data.get("times", [])
+        if not isinstance(entries, list) or not isinstance(times, list):
+            raise ValueError(
+                f"the entries and times of tempo map {quote_id(tempo_map_id)} are lists"
+            )
+        return cls(
+            id=tempo_map_id,
+            kind=kind,
+            entries=tuple(
+                TempoEntry.from_dict(
+                    entry, owner=tempo_map_id, unit=unit, number_type=number_type
+                )
+                for entry in entries
+            ),
+            per=data.get("per"),
+            times=tuple(
+                axis_value_from_json(
+                    time,
+                    key="times",
+                    owner=tempo_map_id,
+                    unit=unit,
+                    number_type=number_type,
+                )
+                for time in times
+            ),
+        )._keep_unknown(data)
+
+    @field_validator("entries", "times", mode="before")
+    @classmethod
+    def _as_tuple(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> TempoMap:
+        if not self.id:
+            object.__setattr__(self, "id", _mint(TEMPO_MAP_PREFIX, self._fields()))
+        else:
+            validate_id(self.id)
+        what = f"tempo map {quote_id(self.id)}"
+        if self.kind == "observed":
+            if self.entries or self.per is None or not self.times:
+                raise ValueError(
+                    f"{what} is observed: it states per and times, and no entries"
+                )
+            values = [Fraction(time.value) for time in self.times]
+            if any(later <= earlier for earlier, later in zip(values, values[1:])):
+                raise ValueError(f"the times of {what} must increase")
+        else:
+            if not self.entries or self.per is not None or self.times:
+                raise ValueError(
+                    f"{what} is {self.kind}: it states entries, and no per or times"
+                )
+            for entry in self.entries:
+                if self.kind != "tempo_indication" and (
+                    entry.tempo.bpm is None or entry.per is None
+                ):
+                    raise ValueError(f"every entry of {what} states bpm and per")
+        return self
+
+    def _fields(self) -> dict[str, Any]:
+        if self.kind == "observed":
+            return {
+                "kind": self.kind,
+                "per": self.per,
+                "times": [axis_value_to_json(time) for time in self.times],
+            }
+        return {
+            "kind": self.kind,
+            "entries": [entry.to_dict() for entry in self.entries],
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the tempo map's JSON object."""
+        return self._written({"id": self.id, **self._fields()})
+
+
+class MetricMap(_MetricValue):
+    """One timeline's meters, hypermeters, readings and tempo maps.
+
+    The metric map refers to no measure map: its measures are those of its
+    readings. Positions on the timeline's axis (a first oscillator's
+    ``from``, a tempo entry's ``at``, observed times) are coordinates in the
+    timeline's unit and number type, which the map holds for reading them and
+    for answering in them; it does not write them.
+
+    Every reference is checked on construction: a role in the wrong kind of
+    definition, a ``use`` or ``overrides`` naming no definition, ``varies``
+    naming no reading (or a chain of readings varying each other in a
+    circle), an address naming no oscillator of the reading and its varied
+    chain or one listed later than the oscillator using it, an address
+    counting on a layer its oscillator does not have, a later oscillator
+    without an address ``from``, and two elements holding one ID.
+
+    Attributes:
+        id: The map's ID; minted (prefix ``metric_map``) when none is given.
+        timeline: The ID of the timeline the map belongs to.
+        unit: The unit of that timeline.
+        number_type: The number type of that timeline.
+        meters: The named meters.
+        hypermeters: The named hypermeters.
+        readings: The readings.
+        tempo_maps: The tempo maps.
+    """
+
+    _dict_keys: ClassVar[tuple[str, ...]] = (
+        "id",
+        "timeline",
+        "meters",
+        "hypermeters",
+        "readings",
+        "tempo_maps",
+    )
+
+    id: str = ""
+    timeline: str
+    unit: TimeUnit
+    number_type: NumberType
+    meters: dict[str, MetricDefinition] = Field(
+        default_factory=dict[str, MetricDefinition]
+    )
+    hypermeters: dict[str, MetricDefinition] = Field(
+        default_factory=dict[str, MetricDefinition]
+    )
+    readings: tuple[Reading, ...] = ()
+    tempo_maps: tuple[TempoMap, ...] = ()
+
+    @classmethod
+    def from_dict(
+        cls, data: Mapping[str, Any], *, unit: TimeUnit, number_type: NumberType
+    ) -> MetricMap:
+        """Read a metric map from its entry of ``metric_maps``.
+
+        Args:
+            data: The entry.
+            unit: The unit of the timeline it names.
+            number_type: The number type of that timeline.
+
+        Raises:
+            ValueError: If the entry is malformed or a reference names
+                nothing (see the class).
+        """
+        require_object(data, "a metric map", ("id", "timeline"))
+        metric_map_id = read_id(data["id"], "a metric map")
+        definitions: dict[str, dict[str, MetricDefinition]] = {}
+        for kind in ("meters", "hypermeters"):
+            named = data.get(kind, {})
+            if not isinstance(named, dict):
+                raise ValueError(
+                    f"the {kind} of a metric map are an object of named definitions"
+                )
+            definitions[kind] = {
+                str(name): MetricDefinition.from_dict(
+                    require_object(value, f"{kind[:-1]} {name!r}")
+                )
+                for name, value in named.items()
+            }
+        readings = data.get("readings", [])
+        tempo_maps = data.get("tempo_maps", [])
+        if not isinstance(readings, list) or not isinstance(tempo_maps, list):
+            raise ValueError("the readings and tempo maps of a metric map are lists")
+        return cls(
+            id=metric_map_id,
+            timeline=read_id(data["timeline"], "a metric map's timeline"),
+            unit=unit,
+            number_type=number_type,
+            meters=definitions["meters"],
+            hypermeters=definitions["hypermeters"],
+            readings=tuple(
+                Reading.from_dict(item, unit=unit, number_type=number_type)
+                for item in readings
+            ),
+            tempo_maps=tuple(
+                TempoMap.from_dict(item, unit=unit, number_type=number_type)
+                for item in tempo_maps
+            ),
+        )._keep_unknown(data)
+
+    @field_validator("readings", "tempo_maps", mode="before")
+    @classmethod
+    def _as_tuple(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> MetricMap:
+        validate_id(self.timeline)
+        if not self.id:
+            object.__setattr__(self, "id", _mint(METRIC_MAP_PREFIX, self._fields()))
+        else:
+            validate_id(self.id)
+        for kind in _KINDS:
+            for name, definition in self.named(kind).items():
+                definition.check_roles(kind, f"{kind} {name!r}")
+        self._check_ids()
+        layers_of: dict[str, set[str]] = {}
+        for reading in self.readings:
+            self._check_reading(reading, layers_of)
+        for tempo_map in self.tempo_maps:
+            for entry in tempo_map.entries:
+                self._check_place(
+                    entry.at,
+                    f"an entry of tempo map {quote_id(tempo_map.id)}",
+                    layers_of,
+                    None,
+                )
+            for time in tempo_map.times:
+                self._check_unit(time, f"tempo map {quote_id(tempo_map.id)}")
+        return self
+
+    def _check_ids(self) -> None:
+        held: dict[str, str] = {self.id: "the metric map"}
+        elements = [
+            (reading.id, f"reading {quote_id(reading.id)}") for reading in self.readings
+        ]
+        elements += [
+            (oscillator.id, f"an oscillator of reading {quote_id(reading.id)}")
+            for reading in self.readings
+            for oscillator in reading.oscillators
+        ]
+        elements += [(tempo_map.id, "a tempo map") for tempo_map in self.tempo_maps]
+        for element_id, element in elements:
+            if element_id in held:
+                raise ValueError(
+                    f"the ID {quote_id(element_id)} of {element} is already held by "
+                    f"{held[element_id]} in metric map {quote_id(self.id)}"
+                )
+            held[element_id] = element
+
+    def _check_unit(self, value: Coordinate, what: str) -> None:
+        if value.unit is not self.unit:
+            raise ValueError(
+                f"{what} states a coordinate in {value.unit.value}, but the timeline's "
+                f"axis is in {self.unit.value}"
+            )
+
+    def varied_chain(self, reading: Reading) -> list[Reading]:
+        """*reading* and the readings it varies, the one varying none first.
+
+        Raises:
+            ValueError: If a reading varies one that is not in the map, or
+                the readings vary one another in a circle.
+        """
+        readings = {item.id: item for item in self.readings}
+        chain = [reading]
+        while chain[0].varies is not None:
+            varied = readings.get(chain[0].varies)
+            if varied is None:
+                raise ValueError(
+                    f"reading {quote_id(chain[0].id)} varies {quote_id(chain[0].varies)}, "
+                    f"which is no reading of metric map {quote_id(self.id)}. Available "
+                    f"readings: {list(readings)}"
+                )
+            if varied in chain:
+                raise ValueError(
+                    f"readings {[item.id for item in chain]} vary one another in a circle"
+                )
+            chain.insert(0, varied)
+        return chain
+
+    def _check_reading(self, reading: Reading, layers_of: dict[str, set[str]]) -> None:
+        chain = self.varied_chain(reading)
+        earlier: dict[str, set[str]] = {
+            oscillator.id: self._layer_keys(oscillator)
+            for varied in chain[:-1]
+            for oscillator in varied.oscillators
+        }
+        for position, oscillator in enumerate(reading.oscillators):
+            what = f"oscillator {quote_id(oscillator.id)}"
+            for kind in _KINDS:
+                self._check_use(oscillator.uses(kind), kind, what)
+            begins = position == 0 and reading.varies is None
+            place = oscillator.from_
+            if begins:
+                if isinstance(place, MetricAddress):
+                    raise ValueError(
+                        f"{what} begins reading {quote_id(reading.id)}: its from is absent "
+                        "or a coordinate, not an address"
+                    )
+                if place is not None:
+                    self._check_unit(place, what)
+            else:
+                if not isinstance(place, MetricAddress) or place.oscillator is None:
+                    raise ValueError(
+                        f"{what} does not begin reading {quote_id(reading.id)}: its from must "
+                        "be an address naming an earlier oscillator"
+                    )
+                self._check_place(place, f"the from of {what}", earlier, None)
+            own = self._layer_keys(oscillator)
+            if oscillator.until is not None:
+                self._check_place(
+                    oscillator.until,
+                    f"the until of {what}",
+                    earlier,
+                    (oscillator.id, own),
+                )
+            earlier[oscillator.id] = own
+            layers_of[oscillator.id] = own
+
+    def _check_use(
+        self, use: DefinitionUse | None, kind: DefinitionKind, what: str
+    ) -> None:
+        named = self.named(kind)
+        names: list[str] = []
+        if isinstance(use, str):
+            names.append(use)
+        elif isinstance(use, DefinitionReference):
+            names.append(use.use)
+            if isinstance(use.overrides, str):
+                names.append(use.overrides)
+        for name in names:
+            if name not in named:
+                raise ValueError(
+                    f"the {kind} of {what} names {name!r}, which is no {kind} of metric map "
+                    f"{quote_id(self.id)}. Available {kind}s: {list(named)}"
+                )
+
+    def _check_place(
+        self,
+        place: MetricAddress | Coordinate,
+        what: str,
+        earlier: Mapping[str, set[str]],
+        own: tuple[str, set[str]] | None,
+    ) -> None:
+        if isinstance(place, Coordinate):
+            self._check_unit(place, what)
+            return
+        if place.oscillator is None:
+            if own is None:
+                raise ValueError(f"{what} names no oscillator")
+            name, keys = own
+        else:
+            name = place.oscillator
+            if own is not None and name == own[0]:
+                keys = own[1]
+            elif name in earlier:
+                keys = earlier[name]
+            else:
+                raise ValueError(
+                    f"{what} names oscillator {quote_id(name)}, which is no earlier "
+                    f"oscillator of the reading or of a reading it varies. Available "
+                    f"oscillators: {list(earlier)}"
+                )
+        for key in place.layers:
+            if key not in keys:
+                raise ValueError(
+                    f"{what} counts on {key!r}, which is no layer of oscillator "
+                    f"{quote_id(name)}. Available layers: {sorted(keys)}"
+                )
+
+    def _layer_keys(self, oscillator: Oscillator) -> set[str]:
+        keys: set[str] = set()
+        for kind in _KINDS:
+            definition = self.definition(oscillator.uses(kind), kind)
+            if definition is not None:
+                keys.add("pulse")
+                for layer in definition.layers:
+                    keys.update(layer.role)
+                    if layer.name is not None:
+                        keys.add(layer.name)
+        return keys
+
+    def definition(
+        self, use: DefinitionUse | None, kind: DefinitionKind
+    ) -> MetricDefinition | None:
+        """The definition *use* states: named, referenced or written in place."""
+        if use is None or isinstance(use, MetricDefinition):
+            return use
+        return self.named(kind).get(use if isinstance(use, str) else use.use)
+
+    def named(self, kind: DefinitionKind) -> dict[str, MetricDefinition]:
+        """The named meters or hypermeters, by *kind*."""
+        return self.meters if kind == "meter" else self.hypermeters
+
+    def reading(self, reading_id: str) -> Reading:
+        """The reading of the ID *reading_id*.
+
+        Raises:
+            KeyError: Naming the available readings.
+        """
+        for reading in self.readings:
+            if reading.id == reading_id:
+                return reading
+        raise KeyError(
+            f"No reading {quote_id(reading_id)} in metric map {quote_id(self.id)}. "
+            f"Available readings: {[reading.id for reading in self.readings]}"
+        )
+
+    def tempo_map(self, tempo_map_id: str) -> TempoMap:
+        """The tempo map of the ID *tempo_map_id*.
+
+        Raises:
+            KeyError: Naming the available tempo maps.
+        """
+        for tempo_map in self.tempo_maps:
+            if tempo_map.id == tempo_map_id:
+                return tempo_map
+        raise KeyError(
+            f"No tempo map {quote_id(tempo_map_id)} in metric map {quote_id(self.id)}. "
+            f"Available tempo maps: {[tempo_map.id for tempo_map in self.tempo_maps]}"
+        )
+
+    def resolve(
+        self, reading: str | None = None, *, tempo_map: str | None = None
+    ) -> metric_reading.ResolvedReading:
+        """Place a reading's oscillators and return the queries on it.
+
+        Args:
+            reading: The reading's ID; may be left out when the map holds one.
+            tempo_map: The tempo map placing positions on a recording's axis;
+                left out, the map's one tempo map that is no tempo indication.
+
+        Raises:
+            KeyError: If the reading or the tempo map is none of the map's,
+                or the map holds several readings and none is named.
+
+        Examples:
+            >>> three_four = MetricDefinition.from_dict(
+            ...     {"layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 3, "role": "measure"}]}
+            ... )
+            >>> metric_map = MetricMap(
+            ...     id="metric_map_1",
+            ...     timeline="clt_1",
+            ...     unit=TimeUnit.quarters,
+            ...     number_type=NumberType.fraction,
+            ...     meters={"three_four": three_four},
+            ...     readings=(
+            ...         Reading(id="reading_1", oscillators=(Oscillator(id="oscillator_1", meter="three_four"),)),
+            ...     ),
+            ... )
+            >>> reading = metric_map.resolve()
+            >>> reading.get_coordinate_for(MetricAddress.of({"measure": 300, "beat": 2}, "oscillator_1"))
+            Coordinate(Fraction(898, 1), quarters)
+            >>> reading.get_address_at(898).to_dict()
+            {'oscillator_1': {'measure': 300, 'beat': 2}}
+        """
+        from timetoalign.timelines.metric_reading import ResolvedReading
+
+        if reading is None:
+            if len(self.readings) != 1:
+                raise KeyError(
+                    f"metric map {quote_id(self.id)} holds {len(self.readings)} readings; "
+                    f"name one. Available readings: {[item.id for item in self.readings]}"
+                )
+            reading = self.readings[0].id
+        return ResolvedReading(self, self.reading(reading), tempo_map=tempo_map)
+
+    def _fields(self) -> dict[str, Any]:
+        return {
+            "timeline": self.timeline,
+            "meters": {name: value.to_dict() for name, value in self.meters.items()}
+            or None,
+            "hypermeters": {
+                name: value.to_dict() for name, value in self.hypermeters.items()
+            }
+            or None,
+            "readings": [reading.to_dict() for reading in self.readings],
+            "tempo_maps": [tempo_map.to_dict() for tempo_map in self.tempo_maps]
+            or None,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the map's entry of ``metric_maps``, empty collections left out."""
+        return self._written({"id": self.id, **self._fields()})
+
+
+# endregion

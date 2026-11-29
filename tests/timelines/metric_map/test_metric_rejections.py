@@ -1,0 +1,430 @@
+"""Every malformed metric map is refused on construction, naming what is wrong.
+
+The test strategy is in this folder's README, section 2.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import pytest
+
+from tests.timelines.metric_map.examples import SCORE
+from timetoalign.timelines.metric import MetricDefinition, MetricMap
+
+FOUR_FOUR = {
+    "layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 4, "role": "measure"}]
+}
+FOUR_BARS = {
+    "layers": [
+        {"pulse": [1, 1], "role": "hyperbeat"},
+        {"grouping": 4, "role": "hypermeasure"},
+    ]
+}
+
+MAP: dict[str, Any] = {
+    "id": "metric_map_1",
+    "timeline": "clt_1",
+    "meters": {"four_four": FOUR_FOUR},
+    "hypermeters": {"four_bars": FOUR_BARS},
+    "readings": [
+        {
+            "id": "reading_1",
+            "oscillators": [
+                {"id": "oscillator_1", "meter": "four_four"},
+                {
+                    "id": "oscillator_2",
+                    "hypermeter": "four_bars",
+                    "from": {"oscillator_1": {"measure": 2}},
+                    "until": {"hypermeasure": 3},
+                },
+            ],
+        }
+    ],
+}
+
+
+def _read(data: dict[str, Any]) -> MetricMap:
+    return MetricMap.from_dict(data, unit=SCORE[0], number_type=SCORE[1])
+
+
+def _changed(change: Any) -> dict[str, Any]:
+    data = copy.deepcopy(MAP)
+    change(data)
+    return data
+
+
+def test_the_map_without_a_change_is_accepted() -> None:
+    assert _read(copy.deepcopy(MAP)).to_dict() == MAP
+
+
+@pytest.mark.parametrize(
+    ("layers", "message"),
+    [
+        ([{"grouping": 2}], "the first layer of a definition must state the pulse"),
+        (
+            [{"pulse": [1, 4]}, {"pulse": [1, 8]}],
+            "only the first layer of a definition states a pulse; layer 2 states one too",
+        ),
+        ([], "a definition lists at least one layer, the pulse"),
+        ([{"pulse": [1, 4], "grouping": 2}], "a layer states either a pulse"),
+        ([{"pulse": [0, 1]}], "the pulse must be positive, not 0"),
+    ],
+)
+def test_a_layer_list_without_a_pulse_first_or_with_one_later_is_refused(
+    layers: list[Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MetricDefinition.from_dict({"layers": layers})
+
+
+@pytest.mark.parametrize(
+    ("grouping", "message"),
+    [
+        (0, "a grouping must be a positive number, not 0"),
+        (-2, "a grouping must be a positive number, not -2"),
+        ([3, -2], "a grouping must be a positive number, not -2"),
+        ([[0, 1]], "a grouping must be a positive number, not 0"),
+        ([], "a grouping lists at least one size"),
+        (2.5, r"a grouping must be an integer or a fraction \[n, d\], not 2.5"),
+        (True, r"a grouping must be an integer or a fraction \[n, d\], not true"),
+        ("two", r"a grouping must be an integer or a fraction \[n, d\], not \"two\""),
+    ],
+)
+def test_a_grouping_that_is_no_positive_number_is_refused(
+    grouping: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MetricDefinition.from_dict(
+            {"layers": [{"pulse": [1, 4]}, {"grouping": grouping}]}
+        )
+
+
+def test_a_beat_role_in_a_hypermeter_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["hypermeters"]["four_bars"]["layers"][0]["role"] = "beat"
+
+    with pytest.raises(
+        ValueError,
+        match=r"hypermeter 'four_bars' is a hypermeter, whose layers take the roles "
+        r"\['hyperbeat', 'hypermeasure'\], not 'beat'",
+    ):
+        _read(_changed(change))
+
+
+def test_a_hyperbeat_role_in_a_meter_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["meters"]["four_four"]["layers"][1]["role"] = ["measure", "hyperbeat"]
+
+    with pytest.raises(
+        ValueError, match=r"meter 'four_four' is a meter, .* not 'hyperbeat'"
+    ):
+        _read(_changed(change))
+
+
+def test_a_role_in_a_definition_written_in_place_is_checked_too() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][0]["meter"] = FOUR_BARS
+
+    with pytest.raises(
+        ValueError,
+        match=r"the meter written in oscillator 'oscillator_1' is a meter, .* not 'hyperbeat'",
+    ):
+        _read(_changed(change))
+
+
+def test_an_address_naming_no_oscillator_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["from"] = {"oscillator_9": {"measure": 2}}
+
+    with pytest.raises(
+        ValueError,
+        match=r"the from of oscillator 'oscillator_2' names oscillator 'oscillator_9', which is "
+        r"no earlier oscillator of the reading or of a reading it varies\. Available "
+        r"oscillators: \['oscillator_1'\]",
+    ):
+        _read(_changed(change))
+
+
+def test_an_address_naming_an_oscillator_of_another_reading_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"].append(
+            {
+                "id": "reading_2",
+                "oscillators": [
+                    {"id": "oscillator_3", "meter": "four_four"},
+                    {
+                        "id": "oscillator_4",
+                        "hypermeter": "four_bars",
+                        "from": {"oscillator_1": {"measure": 2}},
+                    },
+                ],
+            }
+        )
+
+    with pytest.raises(
+        ValueError,
+        match=r"oscillator 'oscillator_4' names oscillator 'oscillator_1', which is no",
+    ):
+        _read(_changed(change))
+
+
+def test_an_address_naming_a_later_oscillator_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        oscillators = data["readings"][0]["oscillators"]
+        oscillators.append(
+            {
+                "id": "oscillator_3",
+                "meter": "four_four",
+                "from": {"oscillator_1": {"measure": 5}},
+            }
+        )
+        oscillators[1]["from"] = {"oscillator_3": {"measure": 2}}
+
+    with pytest.raises(
+        ValueError,
+        match=r"the from of oscillator 'oscillator_2' names oscillator 'oscillator_3', which is "
+        r"no earlier oscillator",
+    ):
+        _read(_changed(change))
+
+
+def test_an_until_naming_a_later_oscillator_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        oscillators = data["readings"][0]["oscillators"]
+        oscillators.append(
+            {
+                "id": "oscillator_3",
+                "meter": "four_four",
+                "from": {"oscillator_1": {"measure": 5}},
+            }
+        )
+        oscillators[1]["until"] = {"oscillator_3": {"measure": 2}}
+
+    with pytest.raises(
+        ValueError,
+        match=r"the until of oscillator 'oscillator_2' names oscillator 'oscillator_3'",
+    ):
+        _read(_changed(change))
+
+
+def test_an_address_counting_on_a_layer_its_oscillator_lacks_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["from"] = {
+            "oscillator_1": {"hypermeasure": 2}
+        }
+
+    with pytest.raises(
+        ValueError,
+        match=r"counts on 'hypermeasure', which is no layer of oscillator 'oscillator_1'\. "
+        r"Available layers: \['beat', 'measure', 'pulse'\]",
+    ):
+        _read(_changed(change))
+
+
+def test_an_address_counting_on_a_layer_of_the_varied_chain_is_accepted() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"].append(
+            {
+                "id": "reading_2",
+                "varies": "reading_1",
+                "oscillators": [
+                    {
+                        "id": "oscillator_3",
+                        "hypermeter": {"use": "four_bars", "overrides": True},
+                        "from": {"oscillator_2": {"hypermeasure": 1}},
+                    }
+                ],
+            }
+        )
+
+    data = _changed(change)
+    assert _read(data).to_dict() == data
+
+
+def test_varies_naming_no_reading_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"].append({"id": "reading_2", "varies": "reading_9"})
+
+    with pytest.raises(
+        ValueError,
+        match=r"reading 'reading_2' varies 'reading_9', which is no reading of metric map "
+        r"'metric_map_1'\. Available readings: \['reading_1', 'reading_2'\]",
+    ):
+        _read(_changed(change))
+
+
+def test_readings_varying_one_another_in_a_circle_are_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"].append({"id": "reading_2", "varies": "reading_3"})
+        data["readings"].append({"id": "reading_3", "varies": "reading_2"})
+
+    with pytest.raises(ValueError, match=r"vary one another in a circle"):
+        _read(_changed(change))
+
+
+def test_use_naming_no_definition_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][0]["meter"] = {
+            "use": "three_four",
+            "start_beat": 2,
+        }
+
+    with pytest.raises(
+        ValueError,
+        match=r"the meter of oscillator 'oscillator_1' names 'three_four', which is no meter of "
+        r"metric map 'metric_map_1'\. Available meters: \['four_four'\]",
+    ):
+        _read(_changed(change))
+
+
+def test_a_name_naming_no_definition_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["hypermeter"] = "four_four"
+
+    with pytest.raises(
+        ValueError,
+        match=r"the hypermeter of oscillator 'oscillator_2' names 'four_four', which is no "
+        r"hypermeter",
+    ):
+        _read(_changed(change))
+
+
+def test_overrides_naming_no_definition_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["hypermeter"] = {
+            "use": "four_bars",
+            "overrides": "eight_bars",
+        }
+
+    with pytest.raises(
+        ValueError,
+        match=r"the hypermeter of oscillator 'oscillator_2' names 'eight_bars', which is no "
+        r"hypermeter",
+    ):
+        _read(_changed(change))
+
+
+@pytest.mark.parametrize(
+    ("place", "message"),
+    [
+        (
+            "first",
+            r"oscillator 'oscillator_1' begins reading 'reading_1': its from is absent or a "
+            r"coordinate, not an address",
+        ),
+        (
+            "later",
+            r"oscillator 'oscillator_2' does not begin reading 'reading_1': its from must be "
+            r"an address naming an earlier oscillator",
+        ),
+        ("own", r"oscillator 'oscillator_2' does not begin reading 'reading_1'"),
+    ],
+)
+def test_a_from_out_of_its_place_is_refused(place: str, message: str) -> None:
+    def change(data: dict[str, Any]) -> None:
+        oscillators = data["readings"][0]["oscillators"]
+        if place == "first":
+            oscillators[0]["from"] = {"oscillator_1": {"measure": 2}}
+        elif place == "later":
+            del oscillators[1]["from"]
+        else:
+            oscillators[1]["from"] = {"measure": 2}
+
+    with pytest.raises(ValueError, match=message):
+        _read(_changed(change))
+
+
+def test_an_oscillator_without_meter_and_hypermeter_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        del data["readings"][0]["oscillators"][0]["meter"]
+
+    with pytest.raises(
+        ValueError,
+        match="oscillator 'oscillator_1' states neither a meter nor a hypermeter",
+    ):
+        _read(_changed(change))
+
+
+@pytest.mark.parametrize(
+    ("element", "message"),
+    [
+        (
+            "oscillator",
+            r"the ID 'oscillator_1' of an oscillator of reading 'reading_1' is already "
+            r"held by an oscillator of reading 'reading_1'",
+        ),
+        (
+            "reading",
+            r"the ID 'oscillator_1' of an oscillator of reading 'oscillator_1' is already "
+            r"held by reading 'oscillator_1'",
+        ),
+        (
+            "map",
+            r"the ID 'metric_map_1' of reading 'metric_map_1' is already held by the metric "
+            r"map",
+        ),
+        (
+            "tempo map",
+            r"the ID 'oscillator_1' of a tempo map is already held by an oscillator",
+        ),
+    ],
+)
+def test_two_elements_with_one_id_are_refused(element: str, message: str) -> None:
+    def change(data: dict[str, Any]) -> None:
+        reading = data["readings"][0]
+        if element == "oscillator":
+            reading["oscillators"][1]["id"] = "oscillator_1"
+            reading["oscillators"][1]["from"] = {"oscillator_1": {"measure": 2}}
+        elif element == "reading":
+            reading["id"] = "oscillator_1"
+        elif element == "map":
+            reading["id"] = "metric_map_1"
+        else:
+            data["tempo_maps"] = [
+                {
+                    "id": "oscillator_1",
+                    "kind": "steady",
+                    "entries": [{"at": [0, 1], "bpm": 60, "per": [1, 4]}],
+                }
+            ]
+
+    with pytest.raises(ValueError, match=message):
+        _read(_changed(change))
+
+
+def test_a_tempo_entry_naming_no_oscillator_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["tempo_maps"] = [
+            {
+                "id": "tempo_map_1",
+                "kind": "tempo_indication",
+                "entries": [
+                    {"at": {"oscillator_9": {"measure": 1}}, "bpm": 60, "per": [1, 4]}
+                ],
+            }
+        ]
+
+    with pytest.raises(
+        ValueError,
+        match=r"an entry of tempo map 'tempo_map_1' names oscillator 'oscillator_9'",
+    ):
+        _read(_changed(change))
+
+
+def test_observed_times_that_do_not_increase_are_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["tempo_maps"] = [
+            {
+                "id": "tempo_map_1",
+                "kind": "observed",
+                "per": "pulse",
+                "times": [[1, 2], [1, 2]],
+            }
+        ]
+
+    with pytest.raises(
+        ValueError, match=r"the times of tempo map 'tempo_map_1' must increase"
+    ):
+        _read(_changed(change))

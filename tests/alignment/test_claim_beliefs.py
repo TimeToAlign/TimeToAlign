@@ -265,7 +265,8 @@ class TestAddBelief:
             Provenance(beliefs=(Belief(actor=Q42, belief="false", date="2026-11-21"),)),
         ]
         assert [
-            claim.timeline_a_id for claim in merged.get_match_claims(believer=Q42)
+            claim.nodes[0].timeline_id
+            for claim in merged.get_match_claims(believer=Q42)
         ] == ["a_score"]
 
     def test_the_package_written_again_succeeds_itself(self, tmp_path: Path) -> None:

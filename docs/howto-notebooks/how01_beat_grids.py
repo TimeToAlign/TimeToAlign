@@ -20,344 +20,305 @@
 # beat sounds. You want the beat and measure times, and you want them in a file
 # an annotation program can open.
 #
-# A {{< glossary BeatGrid >}} is the arithmetic for that. It stores only what a
-# source states — where an anchor beat sits, how fast the music runs, how beats
-# group into bars, and which beat of a bar the anchor is — and generates every
-# beat from those facts. It is not a {{< glossary Timeline >}}: nothing is
-# stored per beat, so a grid can cover a whole DJ set as cheaply as a bar.
+# A beat grid is a meter, a start beat and a tempo map. All three belong to a
+# timeline's **metric map**: the meter says how beats group into measures, the
+# start beat which beat of a measure the grid begins on, and the tempo map
+# where each beat sounds in seconds. The grid itself is never stored: it is
+# one layer of one reading of the map, rendered on the timeline's axis, each
+# beat with its **address** (measure, beat in measure). Beats are not events
+# and have no IDs; an address names a beat. Nothing is stored per beat, so a
+# grid can cover a whole DJ set as cheaply as a bar.
 
 # %%
-from fractions import Fraction
+import csv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from timetoalign import BeatGrid, BeatGridSegment, BeatPolicy
+import pandas as pd
+
+from timetoalign import NumberType, RekordboxLoader, TimeUnit
+from timetoalign.testdata import ensure_data
+from timetoalign.timelines.metric import MetricAddress, MetricMap
+
+
+def grid_table(ticks):
+    """The rendered ticks of a layer as a table: seconds, measure, beat."""
+    return pd.DataFrame(
+        [{"seconds": time.value, **dict(address.counts)} for time, address in ticks]
+    )
+
 
 # %% [markdown]
 # ## One tempo statement, one grid
 #
-# `BeatGrid.from_tempo()` states a tempo in beats per minute, the meter as the
-# source spells it, the second at which the anchor beat sounds, and which beat
-# of the bar that anchor is. `extent` bounds the grid — for a recording, its
-# duration.
+# A metric map is written as the manifest writes it and read with
+# `MetricMap.from_dict()`, given the unit and number type of the timeline it
+# belongs to (here a recording: seconds, floats). It holds:
 #
-# Positions are read **exactly**. A decimal string spells the decimal it looks
-# like; a float contributes the exact binary value it holds, which is a
-# different and much longer rational. Pass a string or a `Fraction` wherever
-# the decimal is the fact.
+# - a **meter** `four_four`: a pulse of a quarter note (`[1, 4]` of a whole
+#   note) that is counted as the beat, and a measure grouping four of them;
+# - a **reading** with one **oscillator**, one use of that meter. It starts at
+#   0.5 s (`from`) on beat 3 of its measure (`start_beat`);
+# - a **steady tempo map**: 160 quarters a minute from 0.5 s on.
+#
+# The IDs are yours to choose; addresses name the oscillator by its ID.
 
 # %%
-grid = BeatGrid.from_tempo(160, metro="4/4", start="0.092", extent="212.48")
-grid
+metric_map = MetricMap.from_dict(
+    {
+        "id": "beats",
+        "timeline": "recording",
+        "meters": {
+            "four_four": {
+                "layers": [
+                    {"pulse": [1, 4], "role": "beat"},
+                    {"grouping": 4, "role": "measure"},
+                ]
+            }
+        },
+        "readings": [
+            {
+                "id": "grid",
+                "oscillators": [
+                    {
+                        "id": "meter",
+                        "meter": {"use": "four_four", "start_beat": 3},
+                        "from": 0.5,
+                    }
+                ],
+            }
+        ],
+        "tempo_maps": [
+            {
+                "id": "clock",
+                "kind": "steady",
+                "entries": [{"at": 0.5, "bpm": 160, "per": [1, 4]}],
+            }
+        ],
+    },
+    unit=TimeUnit.seconds,
+    number_type=NumberType.float,
+)
+print(metric_map.meters["four_four"].plot(1))
 
 # %% [markdown]
-# The grid holds one segment: the four stated facts, plus the `end` the grid
-# gave it from `extent`.
+# The plot is the meter alone, one measure long: a row per layer (`x` where it
+# ticks), the beat labels with `|` where a measure starts, and the metric
+# weight of each beat. `resolve()` places the reading's oscillators and
+# answers the queries on it.
 
 # %%
-segment = grid.segments[0]
-segment
+reading = metric_map.resolve()
+print(reading.plot(2))
 
 # %% [markdown]
-# Beat length, bar length and the first downbeat are **derived** from those
-# facts rather than stored beside them, so they cannot fall out of step with
-# the tempo. `metro="4/4"` reads as four beats of one quarter each; the grid's
-# lattice ticks once per counted value, so `"6/8"` would be six beats of an
-# eighth, not two dotted ones.
-#
-# The derived values come back as exact rationals — `23/250` *is* 0.092, and
-# `3/8` of a second *is* one beat at 160 BPM.
-
-# %%
-{
-    "beat length (s)": segment.beat_seconds,
-    "bar length (s)": segment.bar_seconds,
-    "quarters per second": segment.quarters_per_second,
-    "first downbeat (s)": segment.first_downbeat,
-    "measures in the grid": grid.n_measures,
-}
+# Two measures from where the reading begins: it opens on beat 3, so the
+# first two beats are measure 0, the part of a bar before the first downbeat,
+# and measure 1 opens on the third.
 
 # %% [markdown]
-# ## The beat table
+# ## The beat grid
 #
-# `get_beat_table()` renders every beat the grid generates, one row each. It is
-# the only table the grid builds; the export formats below are renderings of
-# it.
+# `get_addressed_ticks()` renders one layer of an oscillator in a stretch, each
+# tick with its address. The beat layer from where the reading begins to 6 s
+# is the beat grid:
 
 # %%
-beats = grid.get_beat_table()
+beats = grid_table(reading.get_addressed_ticks("beat", end=6.0))
 beats.head(8)
 
 # %% [markdown]
-# `seconds` is the beat's instant, `segment_seconds` the same instant measured
-# from the start of its segment, `measure` and `beat` its label. **Downbeats
-# are the rows whose `beat` is 1** — there is no separate downbeat lane,
-# because there is nothing a second one could know.
+# **Downbeats are the ticks of the measure layer**, rendered the same way;
+# there is nothing a separate downbeat list could know.
 
 # %%
-downbeats = beats[beats["beat"] == 1]
-downbeats.head(4)
-
-# %%
-{
-    "beats": len(beats),
-    "downbeats": len(downbeats),
-    "measures the grid counts": grid.n_measures,
-}
+downbeats = grid_table(
+    reading.get_addressed_ticks("measure", layers=("measure",), end=6.0)
+)
+{"beats": len(beats), "downbeats": downbeats["seconds"].tolist()}
 
 # %% [markdown]
 # ## Asking in both directions
 #
-# `seconds_at(measure, beat)` goes from a label to an instant and returns a
-# {{< glossary Coordinate >}} in seconds. A fractional beat interpolates
-# between the two beats around it.
+# `get_coordinate_for(address)` goes from an address to a
+# `Coordinate` in seconds; `get_address_at(seconds)` goes the other way.
 
 # %%
 {
-    "measure 2, beat 1": grid.seconds_at(2),
-    "measure 2, beat 3": grid.seconds_at(2, 3),
-    "measure 2, beat 2 1/2": grid.seconds_at(2, Fraction(5, 2)),
+    "measure 2": reading.get_coordinate_for(MetricAddress.of({"measure": 2}, "meter")),
+    "measure 2, beat 3": reading.get_coordinate_for(
+        MetricAddress.of({"measure": 2, "beat": 3}, "meter")
+    ),
+    "the beat at 2.375 s": reading.get_address_at(2.375).to_dict(),
+    "the measure 2.4 s lies in": reading.get_address_at(
+        2.4, layers=("measure",)
+    ).to_dict(),
 }
 
 # %% [markdown]
-# `position_at(seconds)` goes the other way and returns a `GridBeat`: the beat
-# whose span contains the position, that is the last beat at or before it. It
-# holds the exact ratio the grid computed on `seconds`.
-
-# %%
-here = grid.position_at(60)
-here
+# An address counts on layers: the first count names a unit (measure 2), each
+# further one a tick inside it (its beat 3). A position between two beats lies
+# in a measure but is no beat, so asked for measure and beat it is refused
+# rather than rounded; asked for the measure alone it answers.
+#
+# The reading knows more than the grid: the beat label and the metric weight
+# of a position, and its time through the tempo map.
 
 # %%
 {
-    "queried second": 60,
-    "beat sounding there": here.instant,
-    "measure": here.measure,
-    "beat": here.beat,
-    "opens a measure": here.is_downbeat,
-    "label back to seconds": grid.seconds_at(here.measure, here.beat),
-    "the two directions agree": here.instant
-    == grid.seconds_at(here.measure, here.beat),
+    "beat label at 2.375 s": reading.get_label_at(2.375),
+    "weight at the downbeat 1.25 s": reading.get_weight_at(1.25),
+    "weight at 2.375 s": reading.get_weight_at(2.375),
 }
 
 # %% [markdown]
-# The label round-trips: `position_at` names a beat, `seconds_at` on that
-# beat's label returns the same {{< glossary Coordinate >}}, and the two
-# compare equal. A beat keeps both readings and they are for different jobs:
-# `instant` is the published seconds coordinate you display and compare, while
-# `seconds` is the exact `Fraction` the grid computed with — reach for it when
-# a position feeds further arithmetic.
+# ## A tempo change
 #
-# `quarters_between()` answers the notated question instead of the clock one —
-# how many quarter notes sound between two instants:
+# A tempo map holds as many entries as the source states. An entry is placed
+# at a time on the recording, or at an address: here 128 quarters a minute
+# from measure 9 on. Measures before it last 1.5 s, measures after it 1.875 s.
 
 # %%
-grid.quarters_between("0.092", "212.48")
-
-# %% [markdown]
-# ## Counting the bar differently
-#
-# The grid counts in its own lattice. Pass a {{< glossary BeatPolicy >}} to
-# read the same instant under another counting: the beat index becomes a
-# quarter-note offset from the downbeat, converted back through the segments'
-# tempi. The measure numbering is unaffected.
-#
-# A 4/4 lattice beat is one quarter, so the grid's beat 3 sits two quarters
-# after the downbeat — which a counting in eighths calls beat 5. Both spellings
-# name the same instant.
-#
-# `BeatPolicy.uniform(division, count)` counts `count` beats of `division`
-# quarters each; the name is for display.
-
-# %%
-eighths = BeatPolicy.uniform(Fraction(1, 2), 8, name="eighths")
+form = metric_map.to_dict()
+form["tempo_maps"][0]["entries"].append(
+    {"at": {"meter": {"measure": 9}}, "bpm": 128, "per": [1, 4]}
+)
+changing = MetricMap.from_dict(
+    form, unit=TimeUnit.seconds, number_type=NumberType.float
+).resolve()
 {
-    "grid's own beat index at 60 s": grid.position_at(60).beat,
-    "same instant counted in eighths": grid.position_at(60, policy=eighths).beat,
-    "measure 2, beat 3 of the grid": grid.seconds_at(2, 3),
-    "measure 2, eighth 5": grid.seconds_at(2, 5, policy=eighths),
+    f"measure {measure}": changing.get_coordinate_for(
+        MetricAddress.of({"measure": measure}, "meter")
+    )
+    for measure in (8, 9, 10, 11)
 }
 
 # %% [markdown]
-# ## A tempo change mid-recording
+# ## A re-anchor that breaks the count
 #
-# One segment states one tempo. A recording that changes tempo — a live set, a
-# DJ transition, an analyst re-anchoring a drifting grid — is several segments
-# in **one** grid. Build each `BeatGridSegment` from what that stretch states
-# and hand them to `BeatGrid` together.
-#
-# Each segment carries the policy its own stretch is counted under.
-# `BeatPolicy.from_time_signature()` reads a meter string as notated meter, so
-# `6/8` counts two dotted beats; `.as_divisions()` turns that into the grid's
-# lattice, one beat per counted value — the same reading `from_tempo(metro=…)`
-# applies.
+# A source may restart the count mid-recording: a beat grid re-anchored on
+# beat 3 where the running count says beat 1. That is a second oscillator. It
+# starts at an address on the first (`from`), the first stops there
+# (`until`), and the second states its own start beat. Measures 1 to 3 below
+# run on the first; at its measure 4 the second takes over on beat 3.
 
 # %%
-four_four = BeatPolicy.from_time_signature("4/4").as_divisions()
-opening = BeatGridSegment(start=0, bpm=120, policy=four_four, battito=1)
-faster = BeatGridSegment(start=30, bpm=128, policy=four_four, battito=3)
-
-live = BeatGrid([opening, faster], extent=60)
-live
-
-# %% [markdown]
-# You state segments without an end; the grid orders them and bounds each one
-# by the next one's start, the last by `extent`.
-
-# %%
-live.segments
-
-# %% [markdown]
-# ### Two readings of one lattice
-#
-# `numbering="set"` counts measures across the whole grid; `numbering="segment"`
-# restarts the count at each segment. They are two labellings of the same
-# beats, so they can be read side by side.
-
-# %%
-whole_grid = live.get_beat_table()
-per_segment = live.get_beat_table(numbering="segment")
-both = whole_grid.assign(segment_measure=per_segment["measure"])
-both[(both["seconds"] >= 28.5) & (both["seconds"] <= 33)]
+form = metric_map.to_dict()
+(first,) = form["readings"][0]["oscillators"]
+first["until"] = {"meter": {"measure": 4}}
+form["readings"][0]["oscillators"].append(
+    {
+        "id": "re-anchored",
+        "meter": {"use": "four_four", "start_beat": 3},
+        "from": {"meter": {"measure": 4}},
+    }
+)
+re_anchored = MetricMap.from_dict(
+    form, unit=TimeUnit.seconds, number_type=NumberType.float
+).resolve()
+grid_table(
+    re_anchored.get_addressed_ticks("beat", oscillator="re-anchored", end=8.0)
+).head(4)
 
 # %% [markdown]
-# The second segment anchors at 30 s on **beat 3**. Under `"set"` numbering
-# those two beats finish measure 15, the measure the first segment opened —
-# the count never restarts. Under `"segment"` numbering they are that segment's
-# measure **0**, the partial bar before its own first downbeat, and measure 1
-# opens at 30.9375 s.
-#
-# A measure interrupted this way states some beat indices twice, once on either
-# side of the re-anchor: measure 15 sounds a beat 3 at 29 s under the first
-# segment and another at 30 s under the second. That label therefore names no
-# single instant, and `seconds_at` refuses it rather than picking one — it
-# names the candidates instead, so you can choose which count you meant.
-
-# %%
-try:
-    live.seconds_at(15, 3)
-except ValueError as error:
-    ambiguous = str(error)
-ambiguous
-
-# %% [markdown]
-# Read such a stretch from the table, where both rows are visible. The
-# unambiguous labels around it answer as usual, and `segment=` restricts the
-# table to one segment's beats:
-
-# %%
-live.get_beat_table(segment=1, numbering="segment").head(6)
-
-# %% [markdown]
-# ### Where one segment stops and the next begins
-#
-# `position_at` reports which segment is sounding, and `segment_seconds_at`
-# gives an instant relative to its segment's start rather than to the
-# recording:
+# The second oscillator counts its own measures: its first two beats are its
+# measure 0. Each beat keeps one address on the oscillator that sounds it,
+# so beat 3 of the first oscillator's measure 3 and beat 3 of the second's
+# measure 0 are two instants, named apart:
 
 # %%
 {
-    "just before the change": live.position_at(29.9),
-    "at the change": live.position_at(30),
-    "segment sounding at 45 s": live.segment_at(45),
-    "measure 20 in the recording": live.seconds_at(20),
-    "measure 20 within its segment": live.segment_seconds_at(20),
+    "beat 3 of measure 3, first oscillator": re_anchored.get_coordinate_for(
+        MetricAddress.of({"measure": 3, "beat": 3}, "meter")
+    ),
+    "beat 3 of measure 0, second oscillator": re_anchored.get_coordinate_for(
+        MetricAddress.of({"measure": 0, "beat": 3}, "re-anchored")
+    ),
 }
 
 # %% [markdown]
-# `quarters_between()` integrates each segment's own tempo rather than
-# averaging them, so it stays exact across the change. The second before the
-# change carries 2 quarters at 120 BPM and the second after carries 32/15 at
-# 128 BPM — a total no single tempo produces:
+# ## From a Rekordbox export
+#
+# You rarely write a grid by hand: a loader states the grid its source holds.
+# `RekordboxLoader.create_metric_maps()` returns one metric map per track of a
+# Rekordbox collection (`create_metric_map()` the only track's). Each
+# `<TEMPO Inizio=… Bpm=… Metro=… Battito=…>` row is a meter (`Metro`), a start
+# beat (`Battito`) and a tempo entry at `Inizio`.
 
 # %%
+loader = RekordboxLoader.from_file(
+    ensure_data("audio") / "moriero_dj_set" / "rekordbox.xml"
+)
+tracks = {track.name: index for index, track in enumerate(loader.tracks)}
+loaded = loader.create_metric_maps()
+see_me_coming = loaded[tracks["See Me Coming"]]
+see_me_coming.to_dict()
+
+# %% [markdown]
+# The map names a seconds timeline and every ID is minted. Its one row says:
+# 4/4, the first beat at 0.082 s is beat 3, 160 BPM. Rendered to the track's
+# end, it is the track's beat grid, 683 beats:
+
+# %%
+oscillator = see_me_coming.readings[0].oscillators[0]
+rendered = see_me_coming.resolve().get_addressed_ticks(
+    "beat", oscillator=oscillator.id, end=256.0
+)
 {
-    "29 s to 31 s, across the change": live.quarters_between(29, 31),
-    "29 s to 30 s, at 120 BPM": live.quarters_between(29, 30),
-    "30 s to 31 s, at 128 BPM": live.quarters_between(30, 31),
+    "beats": len(rendered),
+    "first": grid_table(rendered[:3]),
+    "last": grid_table(rendered[-2:]),
 }
 
 # %% [markdown]
-# A generated beat that falls within **half a beat** before the next segment's
-# start is that segment's anchor beat displaced, not a beat of its own, so the
-# grid drops it. Exports that round an anchor to milliseconds would otherwise
-# produce a phantom bar at every re-anchor. At exactly half a beat the beat is
-# kept, and the rule never applies at the end of the grid.
+# A track with several rows keeps one tempo entry per row. Rekordbox rounds an
+# anchor to milliseconds and, when a later row moves its anchor, freezes the
+# beats before it, so the beat a row would sound just before the next anchor
+# is that anchor, displaced. The loader reads a beat within half a beat of the
+# next row's `Inizio` as that anchor, and holds the last beat before it until
+# the anchor: an entry at that beat states the rate of the one longer (or
+# shorter) beat. *Fkn Raw* has four rows; each later one is 0.376 s after the
+# last beat before it, one millisecond more than a beat at 160 BPM:
 
 # %%
-nudged = BeatGridSegment(start="30.02", bpm=120, policy=four_four, battito=1)
-snapped = BeatGrid([opening, nudged], extent=32).get_beat_table()
-snapped[(snapped["seconds"] >= 29) & (snapped["seconds"] <= 31)]
+loaded[tracks["Fkn Raw"]].to_dict()["tempo_maps"][0]["entries"]
 
 # %% [markdown]
-# The beat the first segment would have generated at 30.0 s is 0.02 s before
-# the re-anchor, well within half of its 0.5 s beat, so measure 16 opens at
-# 30.02 s and no bar is invented.
-
-# %% [markdown]
-# ## Exporting to an annotation program
+# ## Writing an annotation file
 #
-# `export_to_csv()` writes the beat table in the shape a program expects and
-# returns the number of rows written.
-#
-# | `format` | Opens in | Columns |
-# |---|---|---|
-# | `"sonic_visualiser"` | Sonic Visualiser, Audacity | `TIME`, `LABEL` |
-# | `"tilia"` | TiLiA | `time`, `measure`, `beat`, `is_first_in_measure` |
-#
-# For the label track, `labels=` chooses what gets marked: every beat
-# (`"beats"`, the default, labelled `M1B2`), only the downbeats (`"measures"`,
-# labelled `M1`), or `"both"`.
+# An annotation program reads a beat track as rows of time, measure and beat.
+# The rendered grid is those rows; write them with the `csv` module in the
+# columns the program expects (TiLiA's beat track here).
 
 # %%
 with TemporaryDirectory() as export_dir:
-    label_track = Path(export_dir) / "live_beats.csv"
-    downbeat_track = Path(export_dir) / "live_downbeats.csv"
-    tilia_track = Path(export_dir) / "live_tilia.csv"
-
-    rows_written = {
-        "every beat": live.export_to_csv(label_track, format="sonic_visualiser"),
-        "downbeats only": live.export_to_csv(
-            downbeat_track, format="sonic_visualiser", labels="measures"
-        ),
-        "TiLiA beat track": live.export_to_csv(tilia_track, format="tilia"),
-    }
-    label_lines = label_track.read_text(encoding="utf-8").splitlines()[:4]
-    downbeat_lines = downbeat_track.read_text(encoding="utf-8").splitlines()[:4]
-    tilia_lines = tilia_track.read_text(encoding="utf-8").splitlines()[:4]
-
-{
-    "rows written": rows_written,
-    "label track": label_lines,
-    "downbeat track": downbeat_lines,
-    "TiLiA track": tilia_lines,
-}
+    beat_track = Path(export_dir) / "see_me_coming_beats.csv"
+    with beat_track.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time", "measure", "beat", "is_first_in_measure"])
+        for time, address in rendered:
+            counts = dict(address.counts)
+            writer.writerow(
+                [
+                    f"{time.value:.3f}",
+                    counts["measure"],
+                    counts["beat"],
+                    counts["beat"] == 1,
+                ]
+            )
+    written = beat_track.read_text(encoding="utf-8").splitlines()
+{"rows written": len(written) - 1, "first lines": written[:4]}
 
 # %% [markdown]
-# The files are written for real and read back here; the temporary directory
-# leaves nothing behind.
-
-# %% [markdown]
-# ## A grid without an extent
+# ## A reading that runs on
 #
-# `extent` is optional. Left out, the grid generates beats without end — the
-# case for a live feed, or for a tempo you want to project past the material
-# you have. Consume it with `iter_beats(stop=…)`.
-
-# %%
-open_ended = BeatGrid.from_tempo(120, metro="4/4")
-{
-    "extent": open_ended.extent,
-    "first six beats (s)": [beat.seconds for beat in open_ended.iter_beats(stop=3)],
-}
-
-# %% [markdown]
-# Questions that need every beat — `get_beat_table()` and `n_measures` — cannot
-# be answered without an end, and say so rather than guessing one:
+# An oscillator without `until` runs on: the grid has no end of its own, and a
+# rendering names the end of its stretch. Asked without one, it says so
+# rather than guessing.
 
 # %%
 try:
-    open_ended.get_beat_table()
+    reading.get_ticks("beat")
 except ValueError as error:
     message = str(error)
 message
@@ -367,22 +328,15 @@ message
 #
 # | Task | Call |
 # |---|---|
-# | Grid from one tempo statement | `BeatGrid.from_tempo(bpm, metro=…, start=…, extent=…)` |
-# | Grid from several tempo statements | `BeatGrid([segment, …], extent=…)` |
-# | One stated stretch | `BeatGridSegment(start=…, bpm=…, policy=…, battito=…)` |
-# | A policy for the meter a source spells | `BeatPolicy.from_time_signature("4/4").as_divisions()` |
-# | Every beat as a table | `grid.get_beat_table(segment=…, numbering=…)` |
-# | Downbeats | the table's rows where `beat == 1` |
-# | Label to instant | `grid.seconds_at(measure, beat)` |
-# | Label to instant within its segment | `grid.segment_seconds_at(measure, beat)` |
-# | Instant to label | `grid.position_at(seconds)` |
-# | Notated distance across tempo changes | `grid.quarters_between(a, b)` |
-# | Another counting of the bar | the `policy=` argument, a `BeatPolicy` |
-# | Beats of an unbounded grid | `grid.iter_beats(stop=…)` |
-# | Annotation file | `grid.export_to_csv(path, format=…, labels=…)` |
-#
-# A grid does not have to be written by hand. Where a loader reads tempo
-# statements out of a file, it builds the grid for you:
-# `RekordboxLoader.create_beatgrid()` returns the grid of the loaded track (and
-# `create_beatgrids()` one per track of a collection), a `BeatGrid` with the
-# same surface as everything above.
+# | A metric map from its written form | `MetricMap.from_dict(form, unit=…, number_type=…)` |
+# | A meter at a glance | `metric_map.meters[name].plot(length)` |
+# | The queries on a reading | `metric_map.resolve()` |
+# | The beat grid | `reading.get_addressed_ticks("beat", end=…)` |
+# | Downbeats | `reading.get_addressed_ticks("measure", layers=("measure",), end=…)` |
+# | Address to seconds | `reading.get_coordinate_for(MetricAddress.of({...}, oscillator))` |
+# | Seconds to address | `reading.get_address_at(seconds, layers=…)` |
+# | Beat label, metric weight | `reading.get_label_at(at)`, `reading.get_weight_at(at)` |
+# | A stretch of the reading as text | `reading.plot(length)` |
+# | A tempo change | another tempo entry, at a time or an address |
+# | A count that restarts | a second oscillator `from` an address on the first |
+# | A Rekordbox collection's grids | `RekordboxLoader.create_metric_maps()` |

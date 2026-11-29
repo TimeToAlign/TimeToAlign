@@ -22,9 +22,9 @@
 # You will build a folded {{< glossary Timeline >}}, describe its played order
 # as a {{< glossary FlowMap >}}, and convert positions between the page and the
 # performance. You will read the flow control a score loader writes, play it,
-# and check the result. You will also build a {{< glossary BeatGrid >}} whose
-# measures and beats can be queried in either direction, survive a tempo
-# change, and be exported for annotation software.
+# and check the result. You will also build a beat grid from a recording's
+# metric map, whose measures and beats can be queried in either direction,
+# survive a tempo change, and be exported for annotation software.
 
 # %% [markdown]
 # ## Before you start
@@ -36,21 +36,17 @@
 # not depend on its bundles or claims.
 
 # %%
+import csv
 import warnings
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from timetoalign import (
-    BeatGrid,
-    BeatGridSegment,
-    BeatPolicy,
-    ContinuousLogicalTimeline,
-    Ms3Loader,
-)
+from timetoalign import ContinuousLogicalTimeline, Ms3Loader, NumberType, TimeUnit
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines import FlowMap
 from timetoalign.timelines.flow import measure_ranges
+from timetoalign.timelines.metric import MetricAddress, MetricMap
 
 score_data = ensure_data("score")
 
@@ -362,139 +358,137 @@ segment_report
 # %% [markdown]
 # ## Beats as a queryable grid
 #
-# A {{< glossary BeatGrid >}} answers where beats and measures fall in a
-# recording. It is not a timeline: it stores one tempo statement — the anchor
-# instant, the tempo, the meter, and which beat of a bar the anchor is — and
-# generates every beat from it. `extent` bounds the grid, normally with the
-# length of the audio.
+# A beat grid answers where beats and measures fall in a recording. It is not
+# a timeline and stores no beat: it is a meter, a start beat and a tempo map,
+# held in the recording timeline's **metric map**. A meter is a list of
+# layers, bottom-up: a pulse (a note value) counted as the beat, and a measure
+# grouping three of them. A reading places it on the timeline as an
+# oscillator, and a steady tempo map says how fast it runs. `MetricMap.from_dict`
+# reads the map as a manifest writes it, given the timeline's unit and number
+# type.
 
 # %%
-grid = BeatGrid.from_tempo(120, metro="3/4", start=0, extent=12)
-grid_overview = {
-    "the grid": grid,
-    "one stated segment": grid.segments[0],
-    "beat length in seconds": grid.segments[0].beat_seconds,
-    "measures generated": grid.n_measures,
-}
-grid_overview
+waltz = MetricMap.from_dict(
+    {
+        "id": "beats",
+        "timeline": "recording",
+        "meters": {
+            "three_four": {
+                "layers": [
+                    {"pulse": [1, 4], "role": "beat"},
+                    {"grouping": 3, "role": "measure"},
+                ]
+            }
+        },
+        "readings": [
+            {"id": "grid", "oscillators": [{"id": "meter", "meter": "three_four"}]}
+        ],
+        "tempo_maps": [
+            {
+                "id": "clock",
+                "kind": "steady",
+                "entries": [{"at": 0.0, "bpm": 120, "per": [1, 4]}],
+            }
+        ],
+    },
+    unit=TimeUnit.seconds,
+    number_type=NumberType.float,
+)
+grid = waltz.resolve()
+print(grid.plot(Fraction(3, 2)))
 
 # %% [markdown]
-# At 120 BPM a beat lasts half a second, so a 3/4 bar lasts one and a half and
-# twelve seconds hold eight measures. Nothing was stored per beat to say so.
+# `resolve()` places the reading and answers the queries on it; `plot` draws
+# two measures of it as text: the beat and measure layers (`x` where each
+# ticks), the beat labels with `|` where a measure starts, and each beat's
+# metric weight. At 120 BPM a beat lasts half a second, so a 3/4 bar lasts one
+# and a half. Nothing was stored per beat to say so.
 
 # %% [markdown]
 # ## Both directions
 #
-# `seconds_at(measure, beat)` turns a label into a
-# {{< glossary Coordinate >}} in seconds; `position_at(seconds)` turns a
-# position into the beat sounding there.
+# A beat is named by an **address**: counts on the layers of an oscillator,
+# "measure 3, beat 2". `get_coordinate_for(address)` turns an address into a
+# {{< glossary Coordinate >}} in seconds; `get_address_at(seconds)` turns a
+# position into its address.
 
 # %%
-labelled_instant = grid.seconds_at(3, 2)
-sounding_beat = grid.position_at(6.25)
 direction_report = {
-    "measure 3, beat 2": labelled_instant,
-    "beat sounding at 6.25 seconds": sounding_beat,
-    "that beat's own instant": sounding_beat.instant,
-    "its measure": sounding_beat.measure,
-    "it opens a measure": sounding_beat.is_downbeat,
-    "quarters in the whole grid": grid.quarters_between(0, 12),
+    "measure 3, beat 2": grid.get_coordinate_for(
+        MetricAddress.of({"measure": 3, "beat": 2}, "meter")
+    ),
+    "the beat at 6 seconds": grid.get_address_at(6.0).to_dict(),
+    "the measure 6.25 seconds lies in": grid.get_address_at(
+        6.25, layers=("measure",)
+    ).to_dict(),
 }
 direction_report
 
 # %% [markdown]
-# `position_at` names the last beat at or before the position, so a query
-# between two beats answers with the earlier one — 6.25 seconds sounds within
-# the downbeat of measure 5. `quarters_between` measures notated length rather
-# than clock time.
-#
-# A beat carries its position twice, for two jobs. `seconds` is the exact ratio
-# the grid computed with, which is what the beat's display leads with; `instant`
-# is that position as a seconds {{< glossary Coordinate >}} — the same value
-# `seconds_at` returns for the beat's own label, so the two directions meet.
+# Six seconds is the downbeat of measure 5. 6.25 seconds lies inside that
+# measure but on no beat, so it is asked for its measure alone; asked for a
+# beat too, the query is refused rather than rounded to a neighbour.
 
 # %% [markdown]
-# ## The beat table and its exports
+# ## The grid and an export
 #
-# `get_beat_table()` renders every beat the grid states. It is the only table
-# the grid builds, and the annotation-file exports are renderings of it.
-# Downbeats are the rows whose `beat` is 1.
+# `get_addressed_ticks()` renders one layer of the reading in a stretch, each
+# tick with its address: the beat layer is the beat grid, the measure layer
+# its downbeats. An annotation file is that rendering written out.
 
 # %%
-beat_table = grid.get_beat_table()
-downbeat_rows = beat_table[beat_table["beat"] == 1]
+beat_grid = grid.get_addressed_ticks("beat", end=12.0)
+downbeats = grid.get_addressed_ticks("measure", layers=("measure",), end=12.0)
 with TemporaryDirectory() as temporary_dir:
     export_path = Path(temporary_dir) / "beats.csv"
-    exported_rows = grid.export_to_csv(
-        export_path,
-        format="sonic_visualiser",
-    )
-    exported_text = export_path.read_text(encoding="utf-8")
-    first_export_lines = exported_text.splitlines()[:4]
+    with export_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["TIME", "LABEL"])
+        for time, address in beat_grid:
+            counts = dict(address.counts)
+            writer.writerow([time.value, f"M{counts['measure']}B{counts['beat']}"])
+    first_export_lines = export_path.read_text(encoding="utf-8").splitlines()[:4]
 table_report = {
-    "first beats": beat_table.head(4),
-    "beats": len(beat_table),
-    "downbeats": len(downbeat_rows),
-    "rows written": exported_rows,
+    "first beats": [(time.value, address.to_dict()) for time, address in beat_grid[:3]],
+    "beats": len(beat_grid),
+    "downbeats": len(downbeats),
     "first CSV lines": first_export_lines,
 }
 table_report
 
 # %% [markdown]
-# The exported first column is measured in seconds, matching the annotation
-# file's own convention. The temporary export is genuinely written and read
-# back; it leaves no tutorial artefact behind.
+# Twelve seconds hold 24 beats and eight measures. The exported first column
+# is measured in seconds, matching the annotation file's own convention. The
+# temporary export is genuinely written and read back; it leaves no tutorial
+# artefact behind.
 
 # %% [markdown]
 # ## When the tempo changes
 #
-# One segment states one tempo. A recording that changes tempo is several
-# `BeatGridSegment`s in one grid: you state each segment without an end, and
-# the grid orders them and bounds each by the next one's start. A
-# `BeatPolicy` says how the lattice beats group into bars.
+# A recording that changes tempo has a tempo map with several entries, each
+# holding from where it is placed: at a time on the recording, or at an
+# address. Here the waltz runs at 180 BPM from measure 5 on.
 
 # %%
-three_four = BeatPolicy.uniform(Fraction(1), 3, name="3/4")
-opening = BeatGridSegment(start=0, bpm=120, policy=three_four, battito=1)
-faster = BeatGridSegment(start=6, bpm=180, policy=three_four, battito=1)
-changing = BeatGrid([opening, faster], extent=12)
-across_the_change = changing.get_beat_table()
+written = waltz.to_dict()
+written["tempo_maps"][0]["entries"].append(
+    {"at": {"meter": {"measure": 5}}, "bpm": 180, "per": [1, 4]}
+)
+changing = MetricMap.from_dict(
+    written, unit=TimeUnit.seconds, number_type=NumberType.float
+).resolve()
 change_report = {
-    "bounded segments": changing.segments,
-    "measures generated": changing.n_measures,
-    "around the change": across_the_change[
-        (across_the_change["seconds"] >= 5) & (across_the_change["seconds"] <= 7)
-    ],
-    "quarters from 5 to 7 seconds": changing.quarters_between(5, 7),
+    f"measure {measure}": changing.get_coordinate_for(
+        MetricAddress.of({"measure": measure}, "meter")
+    )
+    for measure in (3, 4, 5, 6, 7)
 }
 change_report
 
 # %% [markdown]
-# The grid gave the first segment the second one's start as its end. Beats last
-# half a second before six seconds and a third of a second after, so the two
-# seconds around the change hold five quarters — a count no single tempo
-# produces, because `quarters_between` integrates each segment's own tempo
-# instead of averaging them.
-
-# %% [markdown]
-# ## Two numberings of one lattice
-#
-# `numbering="set"` counts measures across the whole grid; `numbering="segment"`
-# restarts the count at each segment. They label the same beats, so you can read
-# them side by side.
-
-# %%
-per_segment = changing.get_beat_table(numbering="segment")
-both_numberings = across_the_change.assign(segment_measure=per_segment["measure"])
-numbering_report = both_numberings[
-    (both_numberings["seconds"] >= 5) & (both_numberings["seconds"] <= 7)
-]
-numbering_report
-
-# %% [markdown]
-# The faster segment opens measure 5 of the recording and measure 1 of its own
-# count. Use whichever the receiving tool expects: a whole-recording annotation
-# wants the running count, a per-section analysis the restarted one.
+# Bars last one and a half seconds up to measure 5 and one second after it:
+# the beats are the same, counted the same; only the clock that places them
+# changed.
 
 # %% [markdown]
 # ## What you learned
@@ -508,11 +502,10 @@ numbering_report
 # - You can inspect the repeat signs of a score and the flow control a loader writes from them.
 # - You can compute a score's route and read what playing it found.
 # - You can write a score's atomic sections and create a segment line from them.
-# - You can build a beat grid from one tempo statement and bound it with an extent.
-# - You can turn a measure and beat into an instant, and an instant back into a beat.
-# - You can render every beat as a table and export a real annotation CSV.
-# - You can combine several tempo segments into one grid that changes tempo.
-# - You can read a grid's measures counted across the whole grid or per segment.
+# - You can state a beat grid as a meter, a reading and a steady tempo map.
+# - You can turn a measure and beat into an instant, and an instant back into its address.
+# - You can render the beats and downbeats of a stretch and export a real annotation CSV.
+# - You can give a grid a tempo change with a second tempo entry.
 
 # %% [markdown]
 # ## Next

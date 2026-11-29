@@ -7,6 +7,7 @@ timeline (and C-Map), as an Arrow table of coordinate cells or a DataFrame.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -47,10 +48,12 @@ def _table_anchors(
 ) -> list[tuple[str, Coordinate, str, Coordinate]]:
     """The alignment anchors of a MatchClaim table, read column by column.
 
-    Per row its start anchor, then its end anchor where it has one; a row
-    without anchors gives none. Each coordinate is read from its cell
-    (:func:`~timetoalign.core.time.cell_coordinate`) in the number type the
-    cell declares, on its row's timeline of that side; no claim is
+    Per synchronous row, per pair of its nodes in node order (as
+    :meth:`~timetoalign.alignment.claims.MatchClaim.anchors`), the pair's
+    start anchor, then its end anchor where the nodes have ends; a row
+    that is not synchronous gives none. Each coordinate is read from its
+    cell (:func:`~timetoalign.core.time.cell_coordinate`) in the number
+    type the cell declares, on its node's timeline; no claim is
     materialised.
 
     Returns:
@@ -59,24 +62,25 @@ def _table_anchors(
     """
     data = rows._struct_array()
     anchors: list[tuple[str, Coordinate, str, Coordinate]] = []
-    for timeline_a_id, timeline_b_id, start, end in zip(
-        data.field("timeline_a_id").to_pylist(),
-        data.field("timeline_b_id").to_pylist(),
-        data.field("start_anchor").to_pylist(),
-        data.field("end_anchor").to_pylist(),
+    for synchronous, nodes in zip(
+        data.field("is_synchronous").to_pylist(),
+        data.field("nodes").to_pylist(),
         strict=True,
     ):
-        for anchor in (start, end):
-            if anchor is None:
-                continue
-            anchors.append(
-                (
-                    timeline_a_id,
-                    cell_coordinate(anchor["coordinate_a"]),
-                    timeline_b_id,
-                    cell_coordinate(anchor["coordinate_b"]),
+        if not synchronous:
+            continue
+        for first, second in itertools.combinations(nodes, 2):
+            for name in ("start", "end"):
+                if first[name] is None or second[name] is None:
+                    continue
+                anchors.append(
+                    (
+                        first["timeline_id"],
+                        cell_coordinate(first[name]),
+                        second["timeline_id"],
+                        cell_coordinate(second[name]),
+                    )
                 )
-            )
     return anchors
 
 
@@ -158,7 +162,7 @@ def _get_matchstamp_table(
             for claim in believed(
                 claims, believer, beliefs, context=belief_context(self)
             )
-            for anchor in claim.anchors
+            for anchor in claim.anchors()
         ]
     )
     if from_graph:

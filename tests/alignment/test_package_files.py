@@ -318,7 +318,7 @@ class TestTablesBesideAManifest:
                 ("a_n2", "Note", "a_score", fraction, _number(3, 2), None),
                 ("a_b1", "Beat", "a_score", fraction, _number(1, 3), None),
                 (
-                    claim.event_a_id,
+                    claim.nodes[0].event_id,
                     "Projection",
                     "a_score",
                     fraction,
@@ -350,7 +350,7 @@ class TestTablesBesideAManifest:
         }
         # Beats and Projections hold nothing but their IDs: no pre-parsed table.
         locations = {"Note": "Note.parquet", "Box": "boxes.parquet"}
-        of = {claim.event_a_id: {"timeline_id": "a_pcm", "event_id": "a_o1"}}
+        of = {claim.nodes[0].event_id: {"timeline_id": "a_pcm", "event_id": "a_o1"}}
         registry = pq.read_table(tmp_path / "registry.parquet")
         assert _event_rows(registry) == [
             {

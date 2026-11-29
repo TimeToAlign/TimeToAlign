@@ -53,6 +53,7 @@ from timetoalign.core import (
     StringField,
     TimeUnit,
 )
+from timetoalign.core.events import MidiNote
 from timetoalign.loader._sources import readable
 
 from .csv import CsvLoader
@@ -104,7 +105,7 @@ class SoloLoader(CsvLoader):
     duration_column: ClassVar[str | None] = "duration"
     event_type_column: ClassVar[str | None] = None
     # A .solo row states a MIDI pitch, velocity and channel, no spelling.
-    default_event_type: ClassVar[str] = "MidiNote"
+    default_event_type: ClassVar[str] = MidiNote.__name__
 
     # Quarter notes as fractions.
     _default_unit: ClassVar[TimeUnit] = TimeUnit.quarters

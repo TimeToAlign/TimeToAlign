@@ -87,6 +87,7 @@ from typing_extensions import Self
 
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import Provenance, TimeUnit
+from timetoalign.core.events import MidiNote
 from timetoalign.core.ids import CLAIM_PREFIX, CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
@@ -335,7 +336,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": Fraction(str(row["onset_quarter"])),
                     # part.csv states a MIDI pitch and a voice, no spelling.
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     # Number-only source: the most-expressive faithful pitch
                     # type is EnharmonicPitch, carried as its {midi_number}
                     # struct so the timeline affords the EP semantic field.
@@ -359,7 +360,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": int(row["onset_div"]),
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     "pitch": {"midi_number": int(row["pitch"])},
                     "voice": int(row["voice"]),
                     **self._stamp(part, [("row", i)], row["id"]),
@@ -430,7 +431,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": float(row["onset_sec"]),
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, [("row", i)], row["id"]),
@@ -457,7 +458,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": int(round(float(row["onset_sec"]) * sample_rate)),
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, [("row", i)], row["id"]),

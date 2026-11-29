@@ -89,6 +89,7 @@ from typing_extensions import Self
 
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import Provenance, TimeUnit
+from timetoalign.core.events import MidiNote
 from timetoalign.core.ids import CLAIM_PREFIX, CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
@@ -432,7 +433,7 @@ class MpmLoader(AlignmentLoader):
             "start": start,
             # The MSM states a MIDI pitch; its spelling has no reliable
             # octave, so no specific pitch is stated (see above).
-            "event_type": "MidiNote",
+            "event_type": MidiNote.__name__,
             # Default semantic pitch field: EnharmonicPitch over the bare
             # MIDI pitch (the most-expressive faithful type here).
             "pitch": {"midi_number": note["pitch"]},
@@ -989,7 +990,7 @@ class MpmLoader(AlignmentLoader):
                 {
                     "id": note["ref"],
                     "start": note["milliseconds_date"] / 1000.0,
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     **self._stamp(self._sources[0], note[LOCATOR]),
                     # Observed onsets carry a bare MIDI pitch: afford
                     # EnharmonicPitch via its {midi_number} struct.
@@ -1014,7 +1015,7 @@ class MpmLoader(AlignmentLoader):
                     "start": int(
                         round(note["milliseconds_date"] / 1000.0 * sample_rate)
                     ),
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     **self._stamp(self._sources[0], note[LOCATOR]),
                     "pitch": {"midi_number": note["pitch"]},
                     "velocity": note["velocity"],

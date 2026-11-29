@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from timetoalign.core.events import MidiNote, ScoreNote
 
-#: The suffixes of a MIDI file, which partitura and music21 read as a score.
-MIDI_SUFFIXES = frozenset({".mid", ".midi"})
+#: The suffixes of a Standard MIDI File (``.kar`` a karaoke one), which
+#: partitura and music21 read as a score.
+MIDI_SUFFIXES = frozenset({".mid", ".midi", ".smf", ".kar"})
 
 
 class ScoreEventType:

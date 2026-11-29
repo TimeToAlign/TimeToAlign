@@ -34,9 +34,6 @@ _SMF_DEFAULT_TEMPO = 500_000
 #: The time signature of a Standard MIDI File before its first ``time_signature``.
 _SMF_DEFAULT_TIME_SIGNATURE = "4/4"
 
-# Event types that belong to "notes" category: a MIDI file's notes are MidiNotes
-NOTE_EVENT_TYPES: frozenset[str] = frozenset({MidiEventType.NOTE})
-
 # Event types that belong to "controls" category
 CONTROL_EVENT_TYPES: frozenset[str] = frozenset(
     {

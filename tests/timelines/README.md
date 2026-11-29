@@ -3227,8 +3227,9 @@ and the number of rows the timeline holds afterwards, never a count of calls:
   `{timeline_id: clt_6, event_id: n1}`, null, and null for `n9` (a column
   every other kind leaves null); the timeline's events hold the same
   three values. `registry.counts("projection_of")` is
-  refused (`No registry column 'projection_of' to count by. ...`, the
-  columns listed being those without numbers, lists or structs).
+  refused (`The registry column 'projection_of' cannot be counted by: it
+  holds no string per row. ...`, the columns listed being those without
+  numbers, lists or structs).
 
 ---
 
@@ -3732,8 +3733,9 @@ data as absent, so these are the cases that would show it broken:
   table"` (`'ScoreNoteField'` for the ScoreNote), `has_field(NoteField)`
   `False`. *EEP*, `score`, `beethoven_op18-4iv_multimodal/
   StringQuartetEEP_I_Normal/StringQuartetEEP_I_Normal_align_vln1.notes`
-  (`EepNotesLoader`): 1,266 rows, every one a `ScoreNote` (the source
-  spells its pitches), `pitch` a string column (the first
+  (`EepNotesLoader`): 1,227 rows, every one a `ScoreNote` (the source
+  spells its pitches; the file's 1,266 rows less its 39 rests, each a
+  `Rest`, no `Note`), `pitch` a string column (the first
   row's value read from the file's first note line); *IEEE 1599*,
   `ieee1599/bach_artefuga_01.xml` (`Ieee1599Loader`), the timeline named
   "Logically organised symbols": 1,038 rows, every one a `ScoreNote`, read by

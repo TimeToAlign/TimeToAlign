@@ -247,9 +247,11 @@ the same files through this loader.
   loaded `pitch` column holds exactly 837 `♭` and 118 `♯`, and no `#` and no `b` after a step
   letter.
 
-* **Note type.** A `.notes` row spells its pitch by name and states no MIDI pitch: every row is
-  a `ScoreNote` (rests and chords included, as the file writes them). The synthetic file counts
-  exactly `{"ScoreNote": 5}` by event type, the recording `{"ScoreNote": 4026}`.
+* **Event type.** A `.notes` row spells its pitch by name and states no MIDI pitch: it is a
+  `ScoreNote`, a chord one row as the file writes it; a `rest` row is a `Rest`, the library's
+  type of a rest (no pitch). The synthetic file counts exactly `{"Rest": 1, "ScoreNote": 4}` by
+  event type, the recording `{"Rest": 453, "ScoreNote": 3573}` (453 rows of the four files
+  read `rest`, counted with `awk` over their third column; 181 rows are chords).
 
 ### `test_repovizz_loader.py` (28 tests)
 

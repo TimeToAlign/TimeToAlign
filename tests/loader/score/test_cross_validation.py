@@ -39,6 +39,7 @@ import pyarrow as pa
 import pytest
 
 from timetoalign.core.events import EnharmonicPitch, MidiPitch
+from timetoalign.loader.score.events import ScoreEventType
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.score.music21 import Music21Loader
 from timetoalign.loader.score.partitura import PartituraLoader
@@ -237,6 +238,20 @@ def _kept_as_notes(store: ScoreStore) -> Counter:
 
 class TestNoteTypes:
     """Every note names the type its source states (README "The type of a note")."""
+
+    def test_every_midi_suffix_states_midi_notes(self):
+        assert {
+            suffix: ScoreEventType.note_for(suffix)
+            for suffix in (".mid", ".midi", ".smf", ".kar", ".MID", ".musicxml", ".mei")
+        } == {
+            ".mid": "MidiNote",
+            ".midi": "MidiNote",
+            ".smf": "MidiNote",
+            ".kar": "MidiNote",
+            ".MID": "MidiNote",
+            ".musicxml": "ScoreNote",
+            ".mei": "ScoreNote",
+        }
 
     @pytest.mark.parametrize(
         ("loader_class", "source"),

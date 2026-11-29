@@ -53,7 +53,7 @@ class Music21Loader(ScoreLoader):
     in force (``timesig``), its position and its length.
 
     A note is a ``ScoreNote``. The notes of a MIDI file (``.mid``,
-    ``.midi``) are ``MidiNote`` s: the file states their MIDI pitches, and
+    ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI pitches, and
     the spelling music21 gives them is its own estimate.
 
     All TTA timelines start at coordinate 0.  When music21 reports negative

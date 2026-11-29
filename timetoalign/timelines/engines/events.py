@@ -485,7 +485,7 @@ class EventsMixin(_Host):
         Missing fields are filled in automatically:
 
         - **id**: minted (:func:`~timetoalign.storage.events.mint_event_ids`),
-          its prefix the event type in lower case: ``note_…``, ``beat_…``,
+          its prefix the event type in lower case: ``scorenote_…``, ``beat_…``,
           ``projection_…``; from ``IdMinter(seed)`` when *seed* is given,
           else from the content minter of the timeline's ID, the number of
           events it holds and the event types of the rows without an ID.
@@ -571,7 +571,7 @@ class EventsMixin(_Host):
             ...     {"event_type": "Beat", "instant": 0.0},
             ...     {"event_type": "ScoreNote", "start": 0.0, "end": 0.5},
             ... ], seed=0)
-            ['beat_1be6k8ij6dzad', 'note_3cccv6pc7fclm']
+            ['beat_1be6k8ij6dzad', 'scorenote_3cccv6pc7fclm']
         """
         # A shape is never converted: refused before any position of the rows
         # is converted, so the refusal names the shape, not a missing C-Map.

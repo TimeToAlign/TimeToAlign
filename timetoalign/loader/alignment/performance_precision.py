@@ -68,6 +68,7 @@ from typing_extensions import Self
 from timetoalign.alignment.claim_events import ClaimSide
 from timetoalign.alignment.claims import NOMATCH
 from timetoalign.core import Provenance, TimeUnit
+from timetoalign.core.events import MidiNote
 from timetoalign.core.ids import CMAP_PREFIX, MEASURE_MAP_PREFIX
 from timetoalign.loader._ids import give_event_ids
 from timetoalign.loader._sources import (
@@ -418,7 +419,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
                 {
                     "start": q,
                     # The .solo states a MIDI pitch and velocity, no spelling.
-                    "event_type": "MidiNote",
+                    "event_type": MidiNote.__name__,
                     "pitch": pitches[i],
                     "velocity": velocities[i],
                     "note_id": note_ids[i],
@@ -495,7 +496,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
             {
                 "start": float(time_str),
                 # A performed note: its onset, its pitch unstated.
-                "event_type": "MidiNote",
+                "event_type": MidiNote.__name__,
                 **self._stamp(note_file, [("row", i)], label),
             }
             for i, (_m, _off, time_str, label) in enumerate(granularity_rows["note"])

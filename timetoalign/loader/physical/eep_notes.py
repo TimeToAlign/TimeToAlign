@@ -34,11 +34,13 @@ from __future__ import annotations
 import logging
 from typing import ClassVar
 
+import numpy as np
 import pandas as pd
 
 from timetoalign.core import TimeUnit
-from timetoalign.core.events import canonical_pitch_names
+from timetoalign.core.events import ScoreNote, canonical_pitch_names
 from timetoalign.loader._sources import Source, readable
+from timetoalign.loader.score.events import ScoreEventType
 from timetoalign.loader.tabular.csv import CsvLoader
 
 module_logger = logging.getLogger(__name__)
@@ -65,7 +67,9 @@ class EepNotesLoader(CsvLoader):
     - Respells every note name's accidentals as ``♯``/``♭`` (``Eb5`` ->
       ``E♭5``), the spelling of the library's score loaders, so names
       compare equal across loaders
-    - Preserves "rest" entries and comma-separated chords
+    - Preserves "rest" entries and comma-separated chords; a ``rest`` row is
+      a ``Rest`` event, every other row a ``ScoreNote`` (a chord one row, as
+      the file writes it)
 
     Chord explosion (splitting ``G3,D4,B4,F5`` into separate rows) is left to
     post-processing, typically during note matching.
@@ -92,9 +96,10 @@ class EepNotesLoader(CsvLoader):
     end_column = "end"
     id_column: ClassVar[str | None] = None  # Auto-generate
     name_column: ClassVar[str | None] = "pitch"
-    event_type_column: ClassVar[str | None] = None
-    # A .notes row spells its pitch (a note name), states no MIDI pitch.
-    default_event_type: ClassVar[str] = "ScoreNote"
+    # A rest row is a Rest; every other row spells its pitch (a note name,
+    # or a chord's names) and states no MIDI pitch: a ScoreNote.
+    event_type_column: ClassVar[str | None] = "event_type"
+    default_event_type: ClassVar[str] = ScoreNote.__name__
 
     # Coordinate configuration -- the representation follows the unit.
     _default_unit: ClassVar[TimeUnit] = TimeUnit.seconds
@@ -113,7 +118,8 @@ class EepNotesLoader(CsvLoader):
 
         Returns:
             DataFrame with columns: start, end, pitch (accidentals
-            respelled ``♯``/``♭``), staff.
+            respelled ``♯``/``♭``), staff, event_type (``Rest`` for a
+            ``rest`` row, else ``ScoreNote``).
         """
         with readable(source) as table:
             df = pd.read_csv(
@@ -135,4 +141,7 @@ class EepNotesLoader(CsvLoader):
                 break
 
         df["staff"] = staff
+        df["event_type"] = np.where(
+            df["pitch"] == "rest", ScoreEventType.REST, ScoreNote.__name__
+        )
         return df

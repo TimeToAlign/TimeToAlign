@@ -84,7 +84,7 @@ class PartituraLoader(ScoreLoader):
     Returns ScoreStore with category-specific data.
 
     A note is a ``ScoreNote``, a rest a ``Rest``. The notes of a MIDI file
-    (``.mid``, ``.midi``) are ``MidiNote`` s: the file states their MIDI
+    (``.mid``, ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI
     pitches, and the spelling Partitura gives them is its own estimate.
 
     A note keeps the ID its file states (MusicXML ``id``, MEI ``xml:id``, a

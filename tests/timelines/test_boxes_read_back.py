@@ -654,7 +654,7 @@ class TestTypesNotHeld:
     @pytest.mark.parametrize(
         ("load", "rows"),
         [
-            pytest.param("_eep_notes", 1266, id="EEP pitch names"),
+            pytest.param("_eep_notes", 1227, id="EEP pitch names"),
             pytest.param("_ieee_notes", 1038, id="IEEE 1599 raw spelling"),
         ],
     )

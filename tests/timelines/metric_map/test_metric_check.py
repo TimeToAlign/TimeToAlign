@@ -1,0 +1,461 @@
+"""The comparison of a reading's measures with a MeasureMap.
+
+The test strategy is in this folder's README, section 7.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from timetoalign.core import (
+    Coordinate,
+    Duration,
+    IrregularMeasure,
+    MeasureConstituent,
+    NumberType,
+    RegularMeasure,
+    TimeUnit,
+)
+from timetoalign.loader.alignment.performance_precision import (
+    PerformancePrecisionLoader,
+)
+from timetoalign.testdata import ensure_data
+from timetoalign.timelines.metric import MetricAddress, MetricMap
+from timetoalign.timelines.metric_check import (
+    CheckedMeasure,
+    UncheckedMeasure,
+    compare_with_measure_map,
+)
+from timetoalign.timelines.structure import MeasureMap
+
+_SPECIMEN = ensure_data("performance_precision")
+assert isinstance(_SPECIMEN, Path)
+PERFORMANCE_PRECISION: Path = _SPECIMEN
+
+FIRST = "oscillator_0k3f9a2m7xq1b"
+SECOND = "oscillator_1c8v5n0r4hd2e"
+THIRD = "oscillator_2m6t1z9w3yp7s"
+FOURTH = "oscillator_3h0b7g5k2uj8x"
+
+METERS: dict[str, Any] = {
+    "four_four": {
+        "layers": [
+            {"pulse": [1, 4], "role": "beat"},
+            {"grouping": 4, "role": "measure"},
+        ]
+    },
+    "three_four": {
+        "layers": [
+            {"pulse": [1, 4], "role": "beat"},
+            {"grouping": 3, "role": "measure"},
+        ]
+    },
+    "two_four": {
+        "layers": [
+            {"pulse": [1, 4], "role": "beat"},
+            {"grouping": 2, "role": "measure"},
+        ]
+    },
+    "three_two": {
+        "layers": [
+            {"pulse": [1, 4]},
+            {"grouping": 2, "role": "beat", "name": "half"},
+            {"grouping": 3, "role": "measure", "name": "3/2 measure"},
+        ]
+    },
+    "twelve_eight": {
+        "layers": [
+            {"pulse": [1, 8]},
+            {"grouping": 3, "role": "beat"},
+            {"grouping": 4, "role": "measure"},
+        ]
+    },
+}
+
+HYPERMETERS: dict[str, Any] = {
+    "four_bars": {
+        "layers": [
+            {"pulse": [3, 4], "role": "hyperbeat"},
+            {"grouping": 4, "role": "hypermeasure"},
+        ]
+    }
+}
+
+
+def _metric_map(*oscillators: dict[str, Any]) -> MetricMap:
+    return MetricMap.from_dict(
+        {
+            "id": "metric_map_check",
+            "timeline": "clt_check",
+            "meters": METERS,
+            "hypermeters": HYPERMETERS,
+            "readings": [{"id": "reading_check", "oscillators": list(oscillators)}],
+        },
+        unit=TimeUnit.quarters,
+        number_type=NumberType.fraction,
+    )
+
+
+def _q(value: int | Fraction) -> Coordinate:
+    return Coordinate(Fraction(value), TimeUnit.quarters)
+
+
+def _d(value: int | Fraction) -> Duration:
+    return Duration(Fraction(value), TimeUnit.quarters)
+
+
+def _at(oscillator: str, measure: int) -> MetricAddress:
+    return MetricAddress.of({"measure": measure}, oscillator)
+
+
+def _pickup_four_then_three() -> MeasureMap:
+    """A pickup of a quarter, two bars of 4/4, three bars of 3/4."""
+    return MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4", "actual_length": 1},
+            {"count": 2, "number": 1},
+            {"count": 4, "number": 3, "time_signature": "3/4"},
+            {"count": 6, "number": 5},
+        ]
+    )
+
+
+def _change_of_meter(
+    four_four: Any = None, three_four_until: dict[str, int] | None = None
+) -> MetricMap:
+    """The change of meter of the format: a 4/4 until its bar 3, then a 3/4."""
+    second: dict[str, Any] = {
+        "id": SECOND,
+        "meter": "three_four",
+        "from": {FIRST: {"measure": 3}},
+    }
+    if three_four_until is not None:
+        second["until"] = three_four_until
+    return _metric_map(
+        {
+            "id": FIRST,
+            "meter": four_four or {"use": "four_four", "start_beat": 4},
+            "until": {"measure": 3},
+        },
+        second,
+    )
+
+
+def _pairs(items: tuple[CheckedMeasure, ...]) -> list[tuple[Any, ...]]:
+    """Each pair as (count, number, address, starts, lengths); None where absent."""
+    return [
+        (
+            None if item.measure is None else item.measure.count,
+            None if item.measure is None else item.measure.number,
+            None if item.address is None else item.address.to_dict(),
+            item.expected_start,
+            item.found_start,
+            item.expected_length,
+            item.found_length,
+        )
+        for item in items
+    ]
+
+
+def _unchecked(items: tuple[UncheckedMeasure, ...]) -> list[tuple[int | None, str]]:
+    return [(item.measure.count, item.reason) for item in items]
+
+
+# region 1. Agreement
+
+
+def test_a_reading_with_a_pickup_and_a_change_of_meter_agrees() -> None:
+    measure_map = _pickup_four_then_three()
+    metric_map = _change_of_meter()
+    measures_before, metric_before = list(measure_map), metric_map.to_dict()
+
+    check = compare_with_measure_map(metric_map, measure_map)
+
+    assert check.is_consistent is True
+    assert check.differences == ()
+    assert check.not_checked == ()
+    assert check.oscillators == (FIRST, SECOND)
+    assert check.reading == "reading_check"
+    assert check.measure_map == measure_map.id
+    assert (check.measure_count, check.reading_measure_count) == (6, 6)
+    assert _pairs(check.matches) == [
+        (1, 0, {FIRST: {"measure": 0}}, _q(0), _q(0), _d(1), _d(1)),
+        (2, 1, {FIRST: {"measure": 1}}, _q(1), _q(1), _d(4), _d(4)),
+        (3, 2, {FIRST: {"measure": 2}}, _q(5), _q(5), _d(4), _d(4)),
+        (4, 3, {SECOND: {"measure": 1}}, _q(9), _q(9), _d(3), _d(3)),
+        (5, 4, {SECOND: {"measure": 2}}, _q(12), _q(12), _d(3), _d(3)),
+        (6, 5, {SECOND: {"measure": 3}}, _q(15), _q(15), _d(3), _d(3)),
+    ]
+    for item in check.matches:
+        assert isinstance(item.found_start, Coordinate)
+        assert isinstance(item.found_start.value, Fraction)
+        assert isinstance(item.found_length, Duration)
+        assert isinstance(item.found_length.value, Fraction)
+    # Neither object is changed.
+    assert list(measure_map) == measures_before
+    assert metric_map.to_dict() == metric_before
+
+
+def test_the_pickup_is_compared_with_measure_zero() -> None:
+    check = compare_with_measure_map(
+        _change_of_meter(four_four="four_four"), _pickup_four_then_three()
+    )
+    assert check.is_consistent is False
+    assert check.matches == ()
+    assert _pairs(check.differences) == [
+        (1, 0, {FIRST: {"measure": 1}}, _q(0), _q(0), _d(1), _d(4)),
+        (2, 1, {FIRST: {"measure": 2}}, _q(1), _q(4), _d(4), _d(4)),
+        (3, 2, {SECOND: {"measure": 1}}, _q(5), _q(8), _d(4), _d(3)),
+        (4, 3, {SECOND: {"measure": 2}}, _q(9), _q(11), _d(3), _d(3)),
+        (5, 4, {SECOND: {"measure": 3}}, _q(12), _q(14), _d(3), _d(3)),
+        (6, 5, {SECOND: {"measure": 4}}, _q(15), _q(17), _d(3), _d(1)),
+    ]
+    assert (check.measure_count, check.reading_measure_count) == (6, 6)
+
+
+# endregion
+
+# region 2. Differences
+
+
+def test_a_measure_the_reading_lacks_is_a_difference() -> None:
+    check = compare_with_measure_map(
+        _change_of_meter(three_four_until={"measure": 3}), _pickup_four_then_three()
+    )
+    assert check.is_consistent is False
+    assert len(check.matches) == 5
+    assert _pairs(check.differences) == [(6, 5, None, _q(15), None, _d(3), None)]
+    assert (check.measure_count, check.reading_measure_count) == (6, 5)
+
+
+def test_every_wrong_length_is_listed_with_exact_values() -> None:
+    measure_map = MeasureMap.from_rows(
+        [{"count": 1, "time_signature": "4/4"}, {"count": 3}]
+    )
+    check = compare_with_measure_map(
+        _metric_map({"id": FIRST, "meter": "three_four"}), measure_map
+    )
+    assert check.matches == ()
+    assert _pairs(check.differences) == [
+        (1, 1, {FIRST: {"measure": 1}}, _q(0), _q(0), _d(4), _d(3)),
+        (2, 2, {FIRST: {"measure": 2}}, _q(4), _q(3), _d(4), _d(3)),
+        (3, 3, {FIRST: {"measure": 3}}, _q(8), _q(6), _d(4), _d(3)),
+        (None, None, {FIRST: {"measure": 4}}, None, _q(9), None, _d(3)),
+    ]
+    assert (check.measure_count, check.reading_measure_count) == (3, 4)
+
+
+def test_measures_past_the_measure_map_count_where_the_reading_ends() -> None:
+    measure_map = MeasureMap.from_rows(
+        [{"count": 1, "time_signature": "3/4"}, {"count": 2}]
+    )
+    check = compare_with_measure_map(
+        _metric_map({"id": FIRST, "meter": "three_four", "until": {"measure": 4}}),
+        measure_map,
+    )
+    assert len(check.matches) == 2
+    assert _pairs(check.differences) == [
+        (None, None, {FIRST: {"measure": 3}}, None, _q(6), None, _d(3)),
+    ]
+
+
+# endregion
+
+# region 3. Measures not checked
+
+
+def test_a_split_measure_is_not_checked_and_the_comparison_resumes() -> None:
+    measure_map = MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2},
+            {"count": 3, "actual_length": 2},
+            {"count": 4, "number": 3, "actual_length": 2, "offset_within_measure": 2},
+            {"count": 5, "number": 4},
+            {"count": 6, "number": 5},
+        ]
+    )
+    assert isinstance(measure_map[2], IrregularMeasure)
+    assert isinstance(measure_map[3], MeasureConstituent)
+    check = compare_with_measure_map(
+        _metric_map({"id": FIRST, "meter": "four_four"}), measure_map
+    )
+    assert check.is_consistent is True
+    assert _unchecked(check.not_checked) == [
+        (3, "irregular_length"),
+        (4, "split_measure"),
+    ]
+    assert [item.description for item in check.not_checked] == [
+        "its actual length of 2 quarters differs from its nominal length of 4",
+        "a part of a split measure, at offset 2 quarters of its nominal measure",
+    ]
+    assert _pairs(check.matches) == [
+        (1, 1, {FIRST: {"measure": 1}}, _q(0), _q(0), _d(4), _d(4)),
+        (2, 2, {FIRST: {"measure": 2}}, _q(4), _q(4), _d(4), _d(4)),
+        (5, 4, {FIRST: {"measure": 4}}, _q(12), _q(12), _d(4), _d(4)),
+        (6, 5, {FIRST: {"measure": 5}}, _q(16), _q(16), _d(4), _d(4)),
+    ]
+    assert (check.measure_count, check.reading_measure_count) == (6, 5)
+
+
+def test_an_odd_bar_is_not_checked_and_the_two_never_meet_again() -> None:
+    measure_map = MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2},
+            {"count": 3, "actual_length": [19, 4]},
+            {"count": 4},
+            {"count": 5},
+        ]
+    )
+    assert isinstance(measure_map[3], RegularMeasure)
+    check = compare_with_measure_map(
+        _metric_map({"id": FIRST, "meter": "four_four"}), measure_map
+    )
+    assert check.is_consistent is True
+    assert len(check.matches) == 2
+    assert _unchecked(check.not_checked) == [
+        (3, "irregular_length"),
+        (4, "not_met"),
+        (5, "not_met"),
+    ]
+    assert check.not_checked[0].description == (
+        "its actual length of 19/4 quarters differs from its nominal length of 4"
+    )
+    assert check.not_checked[1].description == (
+        "it follows a measure not checked, and the reading has no barline at its start"
+    )
+
+
+# endregion
+
+# region 4. Overlap and hypermeter
+
+
+def test_an_overlapping_meter_and_a_hypermeter_are_not_compared() -> None:
+    measure_map = MeasureMap.from_rows(
+        [{"count": 1, "time_signature": "3/4"}, {"count": 4}]
+    )
+    metric_map = _metric_map(
+        {"id": FIRST, "meter": "three_four"},
+        {
+            "id": SECOND,
+            "meter": "three_two",
+            "from": {FIRST: {"measure": 2}},
+            "until": {"measure": 2},
+        },
+        {"id": THIRD, "hypermeter": "four_bars", "from": {FIRST: {"measure": 1}}},
+    )
+    check = compare_with_measure_map(metric_map, measure_map)
+    assert check.oscillators == (FIRST,)
+    assert check.is_consistent is True
+    assert [item.address for item in check.matches] == [
+        _at(FIRST, measure) for measure in (1, 2, 3, 4)
+    ]
+
+
+def test_the_first_successor_listed_continues_the_chain() -> None:
+    measure_map = MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2},
+            {"count": 3, "time_signature": "3/4"},
+            {"count": 4},
+        ]
+    )
+    metric_map = _metric_map(
+        {"id": FIRST, "meter": "four_four", "until": {"measure": 3}},
+        {"id": SECOND, "meter": "three_four", "from": {FIRST: {"measure": 3}}},
+        {"id": THIRD, "meter": "three_two", "from": {FIRST: {"measure": 3}}},
+    )
+    check = compare_with_measure_map(metric_map, measure_map)
+    assert check.oscillators == (FIRST, SECOND)
+    assert check.is_consistent is True
+
+
+# endregion
+
+# region 5. Performance Precision
+
+
+def test_the_chopin_reading_agrees_with_the_performance_precision_measures() -> None:
+    measure_map = PerformancePrecisionLoader().load(PERFORMANCE_PRECISION).measure_map
+    metric_map = _metric_map(
+        {
+            "id": FIRST,
+            "meter": {"use": "twelve_eight", "start_beat": [14, 3]},
+            "until": {"measure": 33},
+        },
+        {
+            "id": SECOND,
+            "meter": "three_four",
+            "from": {FIRST: {"measure": 33}},
+            "until": {"measure": 3},
+        },
+        {
+            "id": THIRD,
+            "meter": "two_four",
+            "from": {SECOND: {"measure": 3}},
+            "until": {"measure": 2},
+        },
+        {"id": FOURTH, "meter": "twelve_eight", "from": {THIRD: {"measure": 2}}},
+    )
+    check = compare_with_measure_map(metric_map, measure_map)
+    assert check.is_consistent is True
+    assert check.differences == ()
+    assert check.not_checked == ()
+    assert check.oscillators == (FIRST, SECOND, THIRD, FOURTH)
+    assert (check.measure_count, check.reading_measure_count) == (38, 38)
+    lengths = [Fraction(1, 2)] + [Fraction(6)] * 32 + [Fraction(3)] * 2
+    lengths += [Fraction(2)] + [Fraction(6)] * 2
+    assert [item.found_length for item in check.matches] == [
+        _d(value) for value in lengths
+    ]
+    starts = [sum(lengths[:index], Fraction(0)) for index in range(38)]
+    assert [item.found_start for item in check.matches] == [
+        _q(value) for value in starts
+    ]
+    assert [item.address for item in check.matches] == [
+        *(_at(FIRST, measure) for measure in range(33)),
+        _at(SECOND, 1),
+        _at(SECOND, 2),
+        _at(THIRD, 1),
+        _at(FOURTH, 1),
+        _at(FOURTH, 2),
+    ]
+    assert [item.measure.count for item in check.matches if item.measure] == list(
+        range(1, 39)
+    )
+
+
+# endregion
+
+
+def test_a_recording_axis_is_refused() -> None:
+    metric_map = MetricMap.from_dict(
+        {
+            "id": "metric_map_check",
+            "timeline": "cpt_check",
+            "meters": METERS,
+            "readings": [
+                {
+                    "id": "reading_check",
+                    "oscillators": [{"id": FIRST, "meter": "four_four"}],
+                }
+            ],
+        },
+        unit=TimeUnit.seconds,
+        number_type=NumberType.float,
+    )
+    with pytest.raises(
+        ValueError,
+        match="compared with a MeasureMap on a score's axis, in quarters or whole "
+        "notes, not in seconds",
+    ):
+        compare_with_measure_map(
+            metric_map, MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}])
+        )

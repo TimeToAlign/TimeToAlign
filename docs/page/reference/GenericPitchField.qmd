@@ -1,0 +1,42 @@
+# GenericPitchField { #timetoalign.core.GenericPitchField }
+
+```python
+core.GenericPitchField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``GenericPitch`` (paired Field).
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [convert_to](#timetoalign.core.GenericPitchField.convert_to) | Vectorized mirror of ``GenericPitch.to(target_scalar_cls)``. |
+| [get](#timetoalign.core.GenericPitchField.get) | Vectorized step-name + octave string concatenation. |
+| [to](#timetoalign.core.GenericPitchField.to) | Parity alias for :meth:`convert_to`. |
+
+### convert_to { #timetoalign.core.GenericPitchField.convert_to }
+
+```python
+core.GenericPitchField.convert_to(target_scalar_cls)
+```
+
+Vectorized mirror of ``GenericPitch.to(target_scalar_cls)``.
+
+Supports ``GenericPitch`` (identity) and ``GenericPitchClass``
+(drops the ``octave`` sub-field).
+
+### get { #timetoalign.core.GenericPitchField.get }
+
+```python
+core.GenericPitchField.get(format=None)
+```
+
+Vectorized step-name + octave string concatenation.
+
+### to { #timetoalign.core.GenericPitchField.to }
+
+```python
+core.GenericPitchField.to(target_scalar_cls)
+```
+
+Parity alias for :meth:`convert_to`.

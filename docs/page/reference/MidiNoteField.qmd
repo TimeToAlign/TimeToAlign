@@ -1,0 +1,10 @@
+# MidiNoteField { #timetoalign.core.MidiNoteField }
+
+```python
+core.MidiNoteField(raw=None, unit=None, number_type=None, *, source_fields=None)
+```
+
+Paired Field for :class:`MidiNote`.
+
+A ``NoteField`` whose struct adds ``channel`` and ``track``; the
+vectorized members are NoteField's own.

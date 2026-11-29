@@ -2,10 +2,7 @@
 
 ```python
 loader.midi.score.ScoreMidiLoader(
-    part_voice_assign_mode=0,
     quantization_unit=None,
-    estimate_voice_info=False,
-    estimate_key=False,
     assign_note_ids=True,
     parser='partitura',
     unit=None,
@@ -16,24 +13,31 @@ loader.midi.score.ScoreMidiLoader(
 
 Load score MIDI files using partitura or a mido fast path.
 
-This loader uses partitura's sophisticated MIDI parsing to extract structural
-information like voices, parts, and specific pitches (optional). It is ideal
-for quantized MIDI files representing scores.
+A MIDI file of a score states its notes as any MIDI file does: a MIDI
+pitch, a velocity, the channel of the note-on and the track it is in.
+Both parsers store exactly that, in :class:`MidiEventData`
+(``midi_pitch``, ``velocity``, ``channel``, ``track``). Partitura's
+score parse adds a spelling, a staff, a voice and a part that the file
+does not state (its pitch-spelling estimate, a default staff, and voices
+and parts numbered from the tracks and channels); none of them is
+stored. The default partitura path keeps the notes as Partitura pairs
+them, quantized where ``quantization_unit`` asks; ``parser="mido"``
+pairs the messages itself.
 
-The default partitura parser emits :class:`ScoreMidiEventData`, the wider
-schema containing ``voice``, ``staff``, and ``part_id``. ``parser="mido"``
-parses only MIDI messages and emits the base :class:`MidiEventData` schema;
-it is appropriate when structural score information is not required.
-Both parsers write each note's ``velocity`` as its note-on message states
-it; partitura's score parse keeps none, so the default path reads the
-velocities from the same file and joins them to partitura's notes by
-partitura's note number, checking onset, pitch and duration. A note that
-cannot be joined that way (a partitura release numbering its notes
-otherwise) keeps an empty velocity, and one ``UserWarning`` per file names
-the first such note; ``parser="mido"`` reads every velocity.
+Partitura's score parse keeps no velocity, channel or track, so the
+default path reads them from the same file and joins them to
+partitura's notes by partitura's note number, checking onset, pitch and
+duration. A note that cannot be joined that way (a partitura release
+numbering its notes otherwise) keeps an empty velocity, channel and
+track, and one ``UserWarning`` per file names the first such note;
+``parser="mido"`` reads every one.
 
 A MIDI file states no note IDs, so every event ID is minted by the
-loader's minter (``note_…``), whichever parser reads the file.
+loader's minter (``note_…``), whichever parser reads the file. Each
+note's ``locator`` names its note-on message (its steps ``track`` and
+``message``, see :class:`MidiLoader`); a note the default path cannot join to the
+file's messages, as for its velocity, names none (null), nor does any
+note read with ``assign_note_ids=False``.
 
 ## Attributes
 

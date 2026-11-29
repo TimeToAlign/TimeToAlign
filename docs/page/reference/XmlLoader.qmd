@@ -27,10 +27,12 @@ nested element structures into flat PyArrow tables stored in a
 Each element's attributes become fields.  Nested child elements are
 flattened with dot-separated field names.  Ancestor attributes are
 propagated downward with ``parent_<tag>_<attr>`` prefixes. A row's
-``locator`` is its element's path in the document (``/root/item[2]``:
-local names, a position among same-named siblings where there are
-several), followed by ``key:<key>`` where the element states a key of
-its own, its ``xml:id``, else its ``id`` (``/root/item[2] key:i2``); a
+``locator`` is its element's place in the document, one step per
+element from the root, its local name and its position among
+same-named siblings from 1 (``/root/item[2]`` is ``root=1, item=2``),
+followed by a step naming the key the element states of its own, its
+``xml:id`` as ``xml:id``, else its ``id`` as ``id``
+(``root=1, item=2, id=i2``); a
 row read from a file names that file's parse (:attr:`parses`),
 one read from a string or an element none.
 
@@ -257,13 +259,13 @@ comes from the loader's minter.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name           | Type                                                                                        | Description                                                                                           | Default   |
-|----------------|---------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|-----------|
-| uid            | [str](`str`) \| None                                                                        | Unique ID for the parent timeline. Auto-generated if None.                                            | `None`    |
-| store_filters  | [dict](`dict`)\[[str](`str`), [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] \| None | Per-data filter kwargs to apply before timeline creation. Example: {"notes": {"event_type": "Note"}}. | `None`    |
-| include_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Only include these data (default: all non-empty).                                                     | `None`    |
-| exclude_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Exclude these data from the timeline.                                                                 | `None`    |
-| flatten        | [bool](`bool`)                                                                              | If True, merge all events into a single parent timeline.                                              | `False`   |
+| Name           | Type                                                                                        | Description                                                                                                                                                  | Default   |
+|----------------|---------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
+| uid            | [str](`str`) \| None                                                                        | Unique ID for the parent timeline. Auto-generated if None.                                                                                                   | `None`    |
+| store_filters  | [dict](`dict`)\[[str](`str`), [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] \| None | Per-data filter kwargs to apply before timeline creation. Example: {"notes": {"event_type": "Note"}}, the notes of every type (``ScoreNote``, ``MidiNote``). | `None`    |
+| include_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Only include these data (default: all non-empty).                                                                                                            | `None`    |
+| exclude_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Exclude these data from the timeline.                                                                                                                        | `None`    |
+| flatten        | [bool](`bool`)                                                                              | If True, merge all events into a single parent timeline.                                                                                                     | `False`   |
 
 #### Returns {.doc-section .doc-section-returns}
 
@@ -583,10 +585,22 @@ name (else the one of its ID), one parse at a time
 (:meth:`EventRegistry.update <timetoalign.storage.EventRegistry.update>`):
 a row found again by its locator keeps its ID and takes the new
 content, position and parse; a new row is added with the ID
-it was given (minted from the content, as at every ``load``); a
-row of the source no longer found is kept and marked vanished in
-the new parse. Nothing is deleted. Rows that name no locator
-(a child's place, events made in code) are left as they are.
+it was given (minted from the content, as at every ``load``), and
+so is every row the source gives no place (no locator); a
+row of the source whose locator is no longer found is removed from
+the registry, its content with it, and so is every row of the source
+that names no locator. A registry timeline holding rows of a source
+read again that no timeline built updates (the run gives it no rows
+any more) has its rows of that source removed. Rows of no source
+file's parse (a child's place, events made in code) are left as
+they are.
+
+A MatchClaim or a Projection naming an event removed is left as it
+is: the IDs returned name every event removed, and a bundle whose
+MatchClaim or Projection names an event its timeline does not hold
+refuses to be written (:meth:`AlignmentBundle.to_file
+<timetoalign.alignment.AlignmentBundle.to_file>`, a package's
+write).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -596,9 +610,10 @@ the new parse. Nothing is deleted. Rows that name no locator
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                           | Description                                            |
-|--------|--------------------------------|--------------------------------------------------------|
-|        | [list](`list`)\[[str](`str`)\] | The IDs of the registry's timelines updated, in order. |
+| Name   | Type                                                           | Description                                                    |
+|--------|----------------------------------------------------------------|----------------------------------------------------------------|
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | The registry's timelines updated, in order, each mapped to the |
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | IDs of the events removed from it, in the order it held them.  |
 
 #### Raises {.doc-section .doc-section-raises}
 

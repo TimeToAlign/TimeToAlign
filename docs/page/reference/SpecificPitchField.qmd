@@ -1,0 +1,56 @@
+# SpecificPitchField { #timetoalign.core.SpecificPitchField }
+
+```python
+core.SpecificPitchField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``SpecificPitch`` (paired Field).
+
+Pa schema: ``{fifths: int64, octave: int64}``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [fifths](#timetoalign.core.SpecificPitchField.fifths) | The stored line-of-fifths positions (C = 0), null on a null row. |
+| [midi_number](#timetoalign.core.SpecificPitchField.midi_number) | Vectorized MIDI pitch, ``(octave + 1) * 12`` plus the spelling's semitones. |
+| [octave](#timetoalign.core.SpecificPitchField.octave) | The stored octaves of the written notes, null on a null row. |
+| [pitch_class](#timetoalign.core.SpecificPitchField.pitch_class) | Vectorized chromatic pitch class, ``7 * fifths mod 12``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [convert_to](#timetoalign.core.SpecificPitchField.convert_to) | Vectorized mirror of ``SpecificPitch.to(target_scalar_cls)``. |
+| [get](#timetoalign.core.SpecificPitchField.get) | Vectorized names with octave (:func:`spelled_pitch_name`), or MIDI pitches. |
+| [to](#timetoalign.core.SpecificPitchField.to) | Parity alias for :meth:`convert_to`. |
+
+### convert_to { #timetoalign.core.SpecificPitchField.convert_to }
+
+```python
+core.SpecificPitchField.convert_to(target_scalar_cls)
+```
+
+Vectorized mirror of ``SpecificPitch.to(target_scalar_cls)``.
+
+Supports identity, ``MidiPitch``, ``EnharmonicPitchClass``,
+``SpecificPitchClass`` — matching the scalar method's supported
+targets.  ``EnharmonicPitch`` is intentionally NOT supported
+here (the scalar ``to`` does not support it either; users go
+through ``MidiPitch`` as a thin alias).
+
+### get { #timetoalign.core.SpecificPitchField.get }
+
+```python
+core.SpecificPitchField.get(format=None)
+```
+
+Vectorized names with octave (:func:`spelled_pitch_name`), or MIDI pitches.
+
+### to { #timetoalign.core.SpecificPitchField.to }
+
+```python
+core.SpecificPitchField.to(target_scalar_cls)
+```
+
+Parity alias for :meth:`convert_to`.

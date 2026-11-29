@@ -1,0 +1,33 @@
+# MidiNote { #timetoalign.core.MidiNote }
+
+```python
+core.MidiNote()
+```
+
+A note given by its MIDI pitch: a :class:`Note` as a MIDI source states it.
+
+A MIDI note-on states a pitch number, a velocity and the channel it is
+sent on, in a track of the file; it states no spelling.  Its ``pitch``
+is therefore an :class:`EnharmonicPitch` (or ``None`` where the source
+states none), and a :class:`SpecificPitch` is refused: a spelling is
+never inferred from a MIDI pitch.  A MIDI file of a score gives
+``MidiNote`` too, since that is all it states.
+
+``channel`` and ``track`` are the source's numbers (a MIDI channel,
+0–15, and the index of the file's track, from 0), ``None`` where the
+source states none.  Every other member, and the represent-once storage
+of the pitch, is the Note's.
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [to_dict](#timetoalign.core.MidiNote.to_dict) | Return the Note's JSON-safe dictionary with ``channel`` and ``track``. |
+
+### to_dict { #timetoalign.core.MidiNote.to_dict }
+
+```python
+core.MidiNote.to_dict()
+```
+
+Return the Note's JSON-safe dictionary with ``channel`` and ``track``.

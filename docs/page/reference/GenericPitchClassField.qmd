@@ -1,0 +1,21 @@
+# GenericPitchClassField { #timetoalign.core.GenericPitchClassField }
+
+```python
+core.GenericPitchClassField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``GenericPitchClass`` (paired Field).
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [get](#timetoalign.core.GenericPitchClassField.get) | Vectorized step-index → step-name lookup via a take table. |
+
+### get { #timetoalign.core.GenericPitchClassField.get }
+
+```python
+core.GenericPitchClassField.get(format=None)
+```
+
+Vectorized step-index → step-name lookup via a take table.

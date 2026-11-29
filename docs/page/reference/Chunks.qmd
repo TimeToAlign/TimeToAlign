@@ -1,0 +1,56 @@
+# Chunks { #timetoalign.alignment.Chunks }
+
+```python
+alignment.Chunks(max_mb=50)
+```
+
+The ``parquet_layout`` of size-based parts: each table a folder of
+Parquet files, each part a write rewrites cut to at most *max_mb*
+mebibytes.
+
+A table's parts are cut along its sort order (:class:`Package`), so a
+later write keeps the existing cuts: new rows go into the part whose
+key range holds them, and only a part that grows past the limit is
+split, at key boundaries. A part whose rows do not change is not
+written, so git stores nothing new for it. The default limit is 50
+mebibytes, where GitHub starts warning about a file (it refuses one of
+100).
+
+The limit applies to the parts a write rewrites, never to the others: a
+part written in another layout or under a larger limit, or of a table
+the write does not concern, keeps its size until a write rewrites it.
+A part may exceed the limit where it holds the rows of one key alone
+(rows of one timeline at one start are never parted), and where the
+limit leaves no room beside the bytes every part takes (those of a part
+of one row: its footer, statistics and page index): a part is cut only
+while cutting it shrinks its pieces meaningfully, never into a part per
+row.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type             | Description                                                     | Default   |
+|--------|------------------|-----------------------------------------------------------------|-----------|
+| max_mb | [float](`float`) | The largest size of a part on disk, in mebibytes (2**20 bytes). | `50`      |
+
+## Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                    |
+|--------|----------------------------|------------------------------------------------|
+|        | [ValueError](`ValueError`) | If *max_mb* is not a finite number above zero. |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> Chunks()
+Chunks(max_mb=50)
+>>> Chunks(max_mb=0)
+Traceback (most recent call last):
+...
+ValueError: A part's size limit is a number of mebibytes above zero, not 0.
+```
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [max_bytes](#timetoalign.alignment.Chunks.max_bytes) | The limit in bytes. |

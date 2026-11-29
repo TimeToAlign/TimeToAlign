@@ -1,0 +1,109 @@
+# GenericPitch { #timetoalign.core.GenericPitch }
+
+```python
+core.GenericPitch(step=None, octave=None, /, **data)
+```
+
+Generic pitch scalar -- diatonic step + octave.
+
+Pydantic v2 ``BaseModel``, frozen.  Storage struct (derived):
+``{step: int64, octave: int64}``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [pitch_class](#timetoalign.core.GenericPitch.pitch_class) | The diatonic step without the octave, 0 (C) to 6 (B). |
+| [semantic_type](#timetoalign.core.GenericPitch.semantic_type) | The semantic type name, ``"GenericPitch"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_row](#timetoalign.core.GenericPitch.from_row) | Read a generic pitch from a storage row. |
+| [get](#timetoalign.core.GenericPitch.get) | Return the step's letter followed by the octave, such as ``"D4"``. |
+| [metadata_dict](#timetoalign.core.GenericPitch.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"gp"``. |
+| [to](#timetoalign.core.GenericPitch.to) | Convert to another pitch type. |
+| [to_dict](#timetoalign.core.GenericPitch.to_dict) | Return ``{"pitch_class": step, "octave": octave}``. |
+
+### from_row { #timetoalign.core.GenericPitch.from_row }
+
+```python
+core.GenericPitch.from_row(row)
+```
+
+Read a generic pitch from a storage row.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                | Description                                                                                                                                        | Default    |
+|--------|-----------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|------------|
+| row    | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\] | The row, holding the step under ``pitch_class`` or, failing that, ``step``, and the ``octave``; a row without an ``octave`` key reads as octave 4. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                           | Description                                        |
+|--------|----------------------------------------------------------------|----------------------------------------------------|
+|        | [GenericPitch](`timetoalign.core.events.GenericPitch`) \| None | The pitch, or ``None`` when the row holds no step. |
+
+### get { #timetoalign.core.GenericPitch.get }
+
+```python
+core.GenericPitch.get(format=None)
+```
+
+Return the step's letter followed by the octave, such as ``"D4"``.
+
+A step outside 0 to 6 is returned as ``"step=…, oct=…"``.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description   | Default   |
+|--------|----------------------|---------------|-----------|
+| format | [str](`str`) \| None | Unused.       | `None`    |
+
+### metadata_dict { #timetoalign.core.GenericPitch.metadata_dict }
+
+```python
+core.GenericPitch.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"gp"``.
+
+### to { #timetoalign.core.GenericPitch.to }
+
+```python
+core.GenericPitch.to(target_type, *, format=None)
+```
+
+Convert to another pitch type.
+
+Reachable are ``GenericPitch`` itself and :class:`GenericPitchClass`,
+which drops the octave.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                 | Description                   | Default    |
+|-------------|----------------------|-------------------------------|------------|
+| target_type | [type](`type`)       | The pitch type to convert to. | _required_ |
+| format      | [str](`str`) \| None | Unused.                       | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                    | Description          |
+|--------|-------------------------|----------------------|
+|        | \'TwelveTETPitchMixin\' | The converted pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                     | Description                                                  |
+|--------|--------------------------|--------------------------------------------------------------|
+|        | [TypeError](`TypeError`) | For any other target: a generic pitch carries no accidental. |
+
+### to_dict { #timetoalign.core.GenericPitch.to_dict }
+
+```python
+core.GenericPitch.to_dict()
+```
+
+Return ``{"pitch_class": step, "octave": octave}``.

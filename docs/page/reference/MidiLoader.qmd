@@ -16,10 +16,87 @@ Subclasses must implement:
 - _load_source(): Parse MIDI file into event rows
 - ticks_per_beat: Property returning PPQ
 
+Every parse records, in the source's metadata, the facts the file states
+about its time axis: ``ticks_per_beat`` (the header's resolution),
+``end_of_track`` (:attr:`end_of_track`), ``tempo_events`` and
+``time_signatures`` (see :func:`_stated_meter_and_tempo`). The timeline
+:meth:`create_timeline` builds stays on ticks and carries them as its
+conversion maps and its measure map (:meth:`MidiStore.create_timeline`).
+Every event names its file's parse and, as its ``locator``, the
+MIDI message it was read from: the steps ``track`` and ``message``,
+the track's index in the file and the message's in the track, both from
+0 (a note's note-on message), as in ``[{name: track, value: 1}, {name:
+message, value: 4}]``.
+
 ## Attributes
 
 | Name | Description |
 | --- | --- |
+| [end_of_track](#timetoalign.loader.midi.MidiLoader.end_of_track) | The end of track of the MIDI file read last, in ticks. |
 | [events](#timetoalign.loader.midi.MidiLoader.events) | The MidiEventData containing all loaded events. |
 | [store](#timetoalign.loader.midi.MidiLoader.store) | Return a MidiStore wrapping the loader's events. |
 | [ticks_per_beat](#timetoalign.loader.midi.MidiLoader.ticks_per_beat) | Return the ticks per beat (PPQ) if available. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [clear](#timetoalign.loader.midi.MidiLoader.clear) | Clear all loaded sources and events, and the file read last's state. |
+| [create_timeline](#timetoalign.loader.midi.MidiLoader.create_timeline) | Create the ticks timeline of the loaded file, with its stated axis. |
+
+### clear { #timetoalign.loader.midi.MidiLoader.clear }
+
+```python
+loader.midi.MidiLoader.clear()
+```
+
+Clear all loaded sources and events, and the file read last's state.
+
+:attr:`ticks_per_beat` and :attr:`end_of_track` answer None again,
+as before a file is read.
+
+### create_timeline { #timetoalign.loader.midi.MidiLoader.create_timeline }
+
+```python
+loader.midi.MidiLoader.create_timeline(
+    uid=None,
+    store_filters=None,
+    include_stores=None,
+    exclude_stores=None,
+    flatten=False,
+    *,
+    attach_cmaps=True,
+)
+```
+
+Create the ticks timeline of the loaded file, with its stated axis.
+
+The timeline stays on ticks, the file's own unit, and reaches the
+units the file states through what it states
+(:meth:`MidiStore.create_timeline`): quarters at the file's
+resolution, seconds from its tempo map, and its bars as a measure
+map. It is as long as the file states, its end of track, and
+locked. Every ID it mints comes from the loader's minter.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name           | Type                                                                                        | Description                                                                                        | Default   |
+|----------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-----------|
+| uid            | [str](`str`) \| None                                                                        | Unique ID for the parent timeline. Auto-generated if None.                                         | `None`    |
+| store_filters  | [dict](`dict`)\[[str](`str`), [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] \| None | Per-data filter kwargs to apply before timeline creation.                                          | `None`    |
+| include_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Only include these data (default: all non-empty).                                                  | `None`    |
+| exclude_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | Exclude these data from the timeline.                                                              | `None`    |
+| flatten        | [bool](`bool`)                                                                              | If True, merge all events into a single parent timeline.                                           | `False`   |
+| attach_cmaps   | [bool](`bool`)                                                                              | If True (default), attach the conversion maps and the measure map the file states; if False, none. | `True`    |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                         | Description         |
+|--------|----------------------------------------------|---------------------|
+|        | [Timeline](`timetoalign.timelines.Timeline`) | The ticks timeline. |
+
+#### Warns {.doc-section .doc-section-warns}
+
+| Name   | Type        | Description                                                                                                                            |
+|--------|-------------|----------------------------------------------------------------------------------------------------------------------------------------|
+|        | UserWarning | If several sources state a fact of the axis differently, so that the timeline carries none for it (:meth:`MidiStore.create_timeline`). |

@@ -1,0 +1,21 @@
+# EnharmonicPitchClassField { #timetoalign.core.EnharmonicPitchClassField }
+
+```python
+core.EnharmonicPitchClassField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``EnharmonicPitchClass`` (paired Field).
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [get](#timetoalign.core.EnharmonicPitchClassField.get) | Vectorized cast of ``pitch_class`` to string. |
+
+### get { #timetoalign.core.EnharmonicPitchClassField.get }
+
+```python
+core.EnharmonicPitchClassField.get(format=None)
+```
+
+Vectorized cast of ``pitch_class`` to string.

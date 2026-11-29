@@ -67,6 +67,8 @@ through :meth:`Timeline.add_events
 | [content](#timetoalign.EventRegistry.content) | The content of this view's events of *kind*, keyed by ``id``. |
 | [counts](#timetoalign.EventRegistry.counts) | The number of rows per value of the column *by*, sorted by value. |
 | [filter](#timetoalign.EventRegistry.filter) | A view of the rows of this one meeting every condition given. |
+| [removed](#timetoalign.EventRegistry.removed) | The events an update removed from this registry's timelines, by timeline. |
+| [timelines_of_source](#timetoalign.EventRegistry.timelines_of_source) | The timelines of this registry holding rows made by a parse of *source*. |
 | [update](#timetoalign.EventRegistry.update) | Update the rows of a timeline of this registry from *data*, a parser's new run. |
 | [update_target](#timetoalign.EventRegistry.update_target) | The timeline :meth:`update` would update from *data*, or None. |
 | [written](#timetoalign.EventRegistry.written) | What a writer stores of the events of the families this view reads. |
@@ -171,6 +173,13 @@ EventRegistry.counts(by='kind')
 
 The number of rows per value of the column *by*, sorted by value.
 
+*by* is a registry column holding one string per row: ``id``,
+``kind``, ``location``, ``timeline_id``, ``unit``, ``number_type``
+or ``parse_id``. The other registry columns are not counted by:
+``start`` and ``duration`` hold numbers (a count per position is a
+query of positions), ``locator`` a list of steps and
+``projection_of`` a struct.
+
 #### Returns {.doc-section .doc-section-returns}
 
 | Name   | Type                                     | Description                                                   |
@@ -180,9 +189,9 @@ The number of rows per value of the column *by*, sorted by value.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                   | Description                    |
-|--------|------------------------|--------------------------------|
-|        | [KeyError](`KeyError`) | If *by* is no registry column. |
+| Name   | Type                   | Description                                                   |
+|--------|------------------------|---------------------------------------------------------------|
+|        | [KeyError](`KeyError`) | If *by* is no registry column, or one that is not counted by. |
 
 ### filter { #timetoalign.EventRegistry.filter }
 
@@ -191,7 +200,6 @@ EventRegistry.filter(
     within=None,
     kinds=None,
     parses=None,
-    vanished=None,
     min_coord=None,
     max_coord=None,
 )
@@ -206,7 +214,6 @@ A view of the rows of this one meeting every condition given.
 | within    | [str](`str`) \| [Iterable](`collections.abc.Iterable`)\[[str](`str`)\] \| None | Keep the rows of these timelines (IDs).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `None`    |
 | kinds     | [str](`str`) \| [Iterable](`collections.abc.Iterable`)\[[str](`str`)\] \| None | Keep the rows of these kinds (event types).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `None`    |
 | parses    | [str](`str`) \| [Iterable](`collections.abc.Iterable`)\[[str](`str`)\] \| None | Keep the rows made by these parses (IDs).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `None`    |
-| vanished  | [bool](`bool`) \| None                                                         | True keeps the rows an update no longer found, False the others; None keeps both.                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `None`    |
 | min_coord | [Any](`typing.Any`)                                                            | Keep the rows starting at or after this position (inclusive), compared as :meth:`EventData.filter` compares a bound: exactly where it is exact and the axis ``int`` or ``fraction``, as a key where it is a float. A bare number lies on each family's root axis; a ``Coordinate`` keeps rows of the families in its unit only (no row of a family on another unit lies at it); an ``IdCoordinate`` lies on the timeline it names, moved onto that timeline's root by the offsets of its ancestors, and keeps rows of that family only. | `None`    |
 | max_coord | [Any](`typing.Any`)                                                            | Keep the rows starting before this position (exclusive), read as *min_coord*.                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `None`    |
 
@@ -215,6 +222,33 @@ A view of the rows of this one meeting every condition given.
 | Name   | Type                       | Description                                |
 |--------|----------------------------|--------------------------------------------|
 |        | [ValueError](`ValueError`) | If a bound is NaN, when the rows are read. |
+
+### removed { #timetoalign.EventRegistry.removed }
+
+```python
+EventRegistry.removed()
+```
+
+The events an update removed from this registry's timelines, by timeline.
+
+Columns ``timeline_id`` and ``id``, a row per event an update
+(:meth:`update`) removed whose ID no timeline of its family holds
+again, in the order of the timelines and of their removal. A
+MatchClaim or a Projection still naming one names an event that is
+gone: an :class:`~timetoalign.alignment.AlignmentBundle` naming one
+refuses to be written.
+
+### timelines_of_source { #timetoalign.EventRegistry.timelines_of_source }
+
+```python
+EventRegistry.timelines_of_source(source)
+```
+
+The timelines of this registry holding rows made by a parse of *source*.
+
+In the order of the registry's rows; ``None`` names the tool's runs
+(no source file). Column-wise: the parses of *source*, then one set
+lookup over the rows' ``parse_id``.
 
 ### update { #timetoalign.EventRegistry.update }
 
@@ -225,35 +259,45 @@ EventRegistry.update(data, parse, *, timeline_id=None)
 Update the rows of a timeline of this registry from *data*, a parser's new run.
 
 *data* holds the rows of one parse, local to the timeline they
-were read for, each with its ``locator`` (a column). The timeline
-updated is :meth:`update_target`'s. Its rows are matched by the full
-``locator`` among the rows made by parses of the same source as
-*parse*: a matched row keeps its ID and takes the new row's
-content, position and *parse*; a new row matching none is
-added; an old row of that source no longer found is kept, naming
-*parse* in ``vanished_in``. Nothing is deleted. A view (a
-timeline's, a group's, a bundle's) updates the family holding the
-timeline.
+were read for, each with its ``locator`` (a column; null for a row
+the source gives no place); ``None`` where the run gives the
+timeline *timeline_id* no rows, so that its every row of that
+source is removed. The timeline updated is :meth:`update_target`'s. Its rows are matched by the full
+``locator``, step for step, among the rows made by parses of the
+same source as *parse*: a matched row keeps its ID and takes the new
+row's content, position and *parse*; a new row matching none, or
+naming no locator, is added; an old row of that source that no new
+row matches, or naming no locator, is removed from the registry, its
+content with it. Rows of no parse of that source (a tool's, a
+Segment) are left as they are. A view (a timeline's, a group's, a
+bundle's) updates the family holding the timeline.
+
+A MatchClaim or a Projection naming a removed event is not changed:
+the IDs returned say which events are gone, and a bundle that still
+names one refuses to be written.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name        | Type                                                | Description                                    | Default    |
-|-------------|-----------------------------------------------------|------------------------------------------------|------------|
-| data        | [EventData](`timetoalign.storage.events.EventData`) | The rows read again, with their locators.      | _required_ |
-| parse       | [Parse](`timetoalign.storage.registry.Parse`)       | The run that read them.                        | _required_ |
-| timeline_id | [str](`str`) \| None                                | The timeline updated where no locator matches. | `None`     |
+| Name        | Type                                                        | Description                                                                               | Default    |
+|-------------|-------------------------------------------------------------|-------------------------------------------------------------------------------------------|------------|
+| data        | [EventData](`timetoalign.storage.events.EventData`) \| None | The rows read again, with their locators; ``None`` for none.                              | _required_ |
+| parse       | [Parse](`timetoalign.storage.registry.Parse`)               | The run that read them.                                                                   | _required_ |
+| timeline_id | [str](`str`) \| None                                        | The timeline updated where no locator matches (the one updated where *data* is ``None``). | `None`     |
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type         | Description                     |
-|--------|--------------|---------------------------------|
-|        | [str](`str`) | The ID of the timeline updated. |
+| Name   | Type                                                           | Description                                                   |
+|--------|----------------------------------------------------------------|---------------------------------------------------------------|
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | The timeline updated, mapped to the IDs of the events removed |
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | from it, in the order it held them (one entry, as             |
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | meth:`Loader.update <timetoalign.loader.base.Loader.update>`  |
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | returns one per timeline).                                    |
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                             |
-|--------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If *data* gives no locators or one locator twice, matches no timeline of this registry (by locator or by ID), lies on another axis, or an added row's ID is held; nothing changes then. |
+| Name   | Type                       | Description                                                                                                                                                                                                                                                         |
+|--------|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If *data* gives no locators or one locator twice, matches no timeline of this registry (by locator or by ID), lies on another axis, or an added row's ID is held, or *data* is ``None`` and *timeline_id* names no timeline of this registry; nothing changes then. |
 
 ### update_target { #timetoalign.EventRegistry.update_target }
 
@@ -267,8 +311,10 @@ The timeline of this registry holding most of the rows that *data*'s
 locators name among the rows made by parses of the same source
 file as *parse* (ties: the timeline met first); where they name
 none, the timeline *timeline_id* (else the one *data* is a table of)
-if a family of this registry holds it. Read column-wise: one table
-of each held parse's ID and source, and set lookups.
+if a family of this registry holds it; else the timeline holding
+most of the rows made by parses of that source file (a source whose
+rows name no locator). Read column-wise: one table of each held
+parse's ID and source, and set lookups.
 
 #### Raises {.doc-section .doc-section-raises}
 

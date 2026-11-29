@@ -222,6 +222,37 @@ quartodoc:
         - TimeStamp
         - TimeIntervalStamp
 
+    - title: Pitch
+      desc: Pitch scalars and their Fields, typed by what a source states. A spelled pitch is its position on the line of fifths and its octave (SpecificPitch); a pitch without spelling is a MIDI pitch (EnharmonicPitch, MidiPitch); a letter without accidental is a GenericPitch. Each has a class without octave.
+      contents:
+        - name: GenericPitch
+          package: timetoalign.core
+        - name: GenericPitchField
+          package: timetoalign.core
+        - name: GenericPitchClass
+          package: timetoalign.core
+        - name: GenericPitchClassField
+          package: timetoalign.core
+        - name: EnharmonicPitch
+          package: timetoalign.core
+        - name: EnharmonicPitchField
+          package: timetoalign.core
+        - name: EnharmonicPitchClass
+          package: timetoalign.core
+        - name: EnharmonicPitchClassField
+          package: timetoalign.core
+        - name: MidiPitch
+          package: timetoalign.core
+        - name: MidiPitchField
+          package: timetoalign.core
+        - name: SpecificPitch
+          package: timetoalign.core
+        - name: SpecificPitchField
+          package: timetoalign.core
+        - name: SpecificPitchClass
+          package: timetoalign.core
+        - name: SpecificPitchClassField
+          package: timetoalign.core
     - title: Timelines
       desc: Timeline classes for all six domain/modality combinations.
       contents:

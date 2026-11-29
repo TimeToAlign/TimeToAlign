@@ -1,0 +1,50 @@
+# MidiPitchField { #timetoalign.core.MidiPitchField }
+
+```python
+core.MidiPitchField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``MidiPitch`` (paired Field).
+
+Same struct as ``EnharmonicPitchField`` (``MidiPitch`` is a subclass
+of ``EnharmonicPitch``), but with distinct ``scalar_cls`` so
+``__getitem__`` yields ``MidiPitch`` instances.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [octave](#timetoalign.core.MidiPitchField.octave) | Vectorized ``(midi_number // 12) - 1``, one octave per row. |
+| [pitch_class](#timetoalign.core.MidiPitchField.pitch_class) | Vectorized ``midi_number mod 12``, one pitch class per row. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [convert_to](#timetoalign.core.MidiPitchField.convert_to) | Vectorized mirror of ``EnharmonicPitch.to`` for the MidiPitch view. |
+| [get](#timetoalign.core.MidiPitchField.get) | Vectorized cast of ``midi_number`` to string (default format). |
+| [to](#timetoalign.core.MidiPitchField.to) | Parity alias for :meth:`convert_to`. |
+
+### convert_to { #timetoalign.core.MidiPitchField.convert_to }
+
+```python
+core.MidiPitchField.convert_to(target_scalar_cls)
+```
+
+Vectorized mirror of ``EnharmonicPitch.to`` for the MidiPitch view.
+
+### get { #timetoalign.core.MidiPitchField.get }
+
+```python
+core.MidiPitchField.get(format=None)
+```
+
+Vectorized cast of ``midi_number`` to string (default format).
+
+### to { #timetoalign.core.MidiPitchField.to }
+
+```python
+core.MidiPitchField.to(target_scalar_cls)
+```
+
+Parity alias for :meth:`convert_to`.

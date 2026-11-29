@@ -1,0 +1,149 @@
+# SpecificPitch { #timetoalign.core.SpecificPitch }
+
+```python
+core.SpecificPitch()
+```
+
+Spelled pitch: a position on the line of fifths and an octave.
+
+Pydantic v2 ``BaseModel``, frozen.  Storage struct: ``{fifths: int64,
+octave: int64}``; ``fifths`` is the position on the line of fifths, C = 0,
+G = 1, F = -1 (D 2, B♭ -2, F♯ 6, C♯ 7), and ``octave`` the scientific-pitch
+octave of the written note (middle C is C4; B♯3 lies in octave 3, C♭5 in
+octave 5).  The name, ``midi_number`` and ``pitch_class`` are derived.
+:func:`spelled_pitch` converts a letter, its accidentals and an octave;
+:meth:`from_string` a name.  A deviation from equal temperament is not a
+member of the pitch: it is a note's ``cents``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [midi_number](#timetoalign.core.SpecificPitch.midi_number) | The MIDI pitch (C4 is 60, B♯3 60, C♭5 71). |
+| [pitch_class](#timetoalign.core.SpecificPitch.pitch_class) | The chromatic pitch class, 0 to 11 (C♯ and D♭ are both 1). |
+| [semantic_type](#timetoalign.core.SpecificPitch.semantic_type) | The semantic type name, ``"SpecificPitch"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_row](#timetoalign.core.SpecificPitch.from_row) | Read a spelled pitch from a storage row. |
+| [from_string](#timetoalign.core.SpecificPitch.from_string) | Construct a spelled pitch from its written name. |
+| [get](#timetoalign.core.SpecificPitch.get) | Return the spelling and octave, such as ``"C♯4"``, or the MIDI pitch. |
+| [metadata_dict](#timetoalign.core.SpecificPitch.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"sp"``. |
+| [to](#timetoalign.core.SpecificPitch.to) | Convert to a less specific pitch type. |
+| [to_dict](#timetoalign.core.SpecificPitch.to_dict) | Return the stored ``fifths`` and ``octave`` with the derived |
+
+### from_row { #timetoalign.core.SpecificPitch.from_row }
+
+```python
+core.SpecificPitch.from_row(row)
+```
+
+Read a spelled pitch from a storage row.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                | Description                                                                                 | Default    |
+|--------|-----------------------------------------------------|---------------------------------------------------------------------------------------------|------------|
+| row    | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\] | The row, with the line-of-fifths position under ``fifths`` and the octave under ``octave``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                      | Description                                                         |
+|--------|---------------------------|---------------------------------------------------------------------|
+|        | \'SpecificPitch \| None\' | The pitch, or ``None`` when the row holds no position or no octave. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                            |
+|--------|----------------------------|----------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the row holds the former members (``step`` and no ``fifths``): re-parse the source. |
+
+### from_string { #timetoalign.core.SpecificPitch.from_string }
+
+```python
+core.SpecificPitch.from_string(value)
+```
+
+Construct a spelled pitch from its written name.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type         | Description                                                                 | Default    |
+|--------|--------------|-----------------------------------------------------------------------------|------------|
+| value  | [str](`str`) | Pitch name including its octave, such as ``"C♯4"``, ``"Bb3"`` or ``"C-1"``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                     | Description                |
+|--------|----------------------------------------------------------|----------------------------|
+|        | [SpecificPitch](`timetoalign.core.events.SpecificPitch`) | The parsed specific pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                    |
+|--------|----------------------------|------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the name is no pitch name or has no octave. |
+
+### get { #timetoalign.core.SpecificPitch.get }
+
+```python
+core.SpecificPitch.get(format=None)
+```
+
+Return the spelling and octave, such as ``"C♯4"``, or the MIDI pitch.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description                                                                                             | Default   |
+|--------|----------------------|---------------------------------------------------------------------------------------------------------|-----------|
+| format | [str](`str`) \| None | ``"midi"`` for the MIDI pitch as a string, anything else for the spelling (:func:`spelled_pitch_name`). | `None`    |
+
+### metadata_dict { #timetoalign.core.SpecificPitch.metadata_dict }
+
+```python
+core.SpecificPitch.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"sp"``.
+
+### to { #timetoalign.core.SpecificPitch.to }
+
+```python
+core.SpecificPitch.to(target_type, *, format=None)
+```
+
+Convert to a less specific pitch type.
+
+Reachable are ``SpecificPitch`` itself, :class:`MidiPitch`,
+:class:`SpecificPitchClass` (drops the octave) and
+:class:`EnharmonicPitchClass` (drops octave and spelling).
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                 | Description                   | Default    |
+|-------------|----------------------|-------------------------------|------------|
+| target_type | [type](`type`)       | The pitch type to convert to. | _required_ |
+| format      | [str](`str`) \| None | Unused.                       | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                    | Description          |
+|--------|-------------------------|----------------------|
+|        | \'TwelveTETPitchMixin\' | The converted pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                     | Description                                              |
+|--------|--------------------------|----------------------------------------------------------|
+|        | [TypeError](`TypeError`) | For any other target, :class:`EnharmonicPitch` included. |
+
+### to_dict { #timetoalign.core.SpecificPitch.to_dict }
+
+```python
+core.SpecificPitch.to_dict()
+```
+
+Return the stored ``fifths`` and ``octave`` with the derived
+``midi_number``, ``pitch_class`` and ``label`` (the :meth:`get` string).

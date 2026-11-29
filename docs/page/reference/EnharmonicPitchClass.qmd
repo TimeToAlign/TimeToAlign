@@ -1,0 +1,106 @@
+# EnharmonicPitchClass { #timetoalign.core.EnharmonicPitchClass }
+
+```python
+core.EnharmonicPitchClass(pitch_class=None, /, **data)
+```
+
+Enharmonic pitch class scalar -- chromatic pitch class (0-11).
+
+Pydantic v2 ``BaseModel``, frozen.  Storage struct (derived):
+``{pitch_class: int64}``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [semantic_type](#timetoalign.core.EnharmonicPitchClass.semantic_type) | The semantic type name, ``"EnharmonicPitchClass"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_row](#timetoalign.core.EnharmonicPitchClass.from_row) | Read a pitch class from a storage row. |
+| [get](#timetoalign.core.EnharmonicPitchClass.get) | Return the pitch class as the string of its number, such as ``"1"``. |
+| [metadata_dict](#timetoalign.core.EnharmonicPitchClass.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"epc"``. |
+| [to](#timetoalign.core.EnharmonicPitchClass.to) | Convert to another pitch type. |
+| [to_dict](#timetoalign.core.EnharmonicPitchClass.to_dict) | Return the stored field, ``{"pitch_class": int}``. |
+
+### from_row { #timetoalign.core.EnharmonicPitchClass.from_row }
+
+```python
+core.EnharmonicPitchClass.from_row(row)
+```
+
+Read a pitch class from a storage row.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                | Description                       | Default    |
+|--------|-----------------------------------------------------|-----------------------------------|------------|
+| row    | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\] | The row, holding ``pitch_class``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                           | Description                                                          |
+|--------|--------------------------------------------------------------------------------|----------------------------------------------------------------------|
+|        | [EnharmonicPitchClass](`timetoalign.core.events.EnharmonicPitchClass`) \| None | The pitch class, or ``None`` when ``pitch_class`` is absent or null. |
+
+### get { #timetoalign.core.EnharmonicPitchClass.get }
+
+```python
+core.EnharmonicPitchClass.get(format=None)
+```
+
+Return the pitch class as the string of its number, such as ``"1"``.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description   | Default   |
+|--------|----------------------|---------------|-----------|
+| format | [str](`str`) \| None | Unused.       | `None`    |
+
+### metadata_dict { #timetoalign.core.EnharmonicPitchClass.metadata_dict }
+
+```python
+core.EnharmonicPitchClass.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"epc"``.
+
+### to { #timetoalign.core.EnharmonicPitchClass.to }
+
+```python
+core.EnharmonicPitchClass.to(target_type, *, format=None)
+```
+
+Convert to another pitch type.
+
+Only ``EnharmonicPitchClass`` itself is reachable: a pitch class
+carries neither octave nor spelling.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                 | Description                   | Default    |
+|-------------|----------------------|-------------------------------|------------|
+| target_type | [type](`type`)       | The pitch type to convert to. | _required_ |
+| format      | [str](`str`) \| None | Unused.                       | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                     | Description          |
+|--------|--------------------------|----------------------|
+|        | \'EnharmonicPitchClass\' | The converted pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                     | Description                         |
+|--------|--------------------------|-------------------------------------|
+|        | [TypeError](`TypeError`) | If *target_type* is any other type. |
+
+### to_dict { #timetoalign.core.EnharmonicPitchClass.to_dict }
+
+```python
+core.EnharmonicPitchClass.to_dict()
+```
+
+Return the stored field, ``{"pitch_class": int}``.

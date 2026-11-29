@@ -27,6 +27,8 @@ website:
       - reference/NoteField.qmd
       - reference/ScoreNote.qmd
       - reference/ScoreNoteField.qmd
+      - reference/MidiNote.qmd
+      - reference/MidiNoteField.qmd
       - reference/OptionalCoordinate.qmd
       - reference/ResolvedCoordinate.qmd
       - reference/resolve_coordinate_spec.qmd
@@ -39,6 +41,22 @@ website:
       - reference/TimeStamp.qmd
       - reference/TimeIntervalStamp.qmd
       section: Core Types
+    - contents:
+      - reference/GenericPitch.qmd
+      - reference/GenericPitchField.qmd
+      - reference/GenericPitchClass.qmd
+      - reference/GenericPitchClassField.qmd
+      - reference/EnharmonicPitch.qmd
+      - reference/EnharmonicPitchField.qmd
+      - reference/EnharmonicPitchClass.qmd
+      - reference/EnharmonicPitchClassField.qmd
+      - reference/MidiPitch.qmd
+      - reference/MidiPitchField.qmd
+      - reference/SpecificPitch.qmd
+      - reference/SpecificPitchField.qmd
+      - reference/SpecificPitchClass.qmd
+      - reference/SpecificPitchClassField.qmd
+      section: Pitch
     - contents:
       - reference/Timeline.qmd
       - reference/ContinuousLogicalTimeline.qmd
@@ -147,6 +165,7 @@ website:
       - reference/Resource.qmd
       - reference/Integrity.qmd
       - reference/Package.qmd
+      - reference/Chunks.qmd
       - reference/resolve.qmd
       - reference/MatchGraph.qmd
       - reference/MatchStamp.qmd

@@ -1,0 +1,51 @@
+# SpecificPitchClassField { #timetoalign.core.SpecificPitchClassField }
+
+```python
+core.SpecificPitchClassField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``SpecificPitchClass`` (paired Field).
+
+Pa schema: ``{fifths: int64}``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [fifths](#timetoalign.core.SpecificPitchClassField.fifths) | The stored line-of-fifths positions (C = 0), null on a null row. |
+| [pitch_class](#timetoalign.core.SpecificPitchClassField.pitch_class) | Vectorized chromatic pitch class, ``7 * fifths mod 12``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [convert_to](#timetoalign.core.SpecificPitchClassField.convert_to) | Vectorized mirror of ``SpecificPitchClass.to(target_scalar_cls)``. |
+| [get](#timetoalign.core.SpecificPitchClassField.get) | Vectorized spelling names (:func:`spelled_pitch_name`), null on a null row. |
+| [to](#timetoalign.core.SpecificPitchClassField.to) | Parity alias for :meth:`convert_to`. |
+
+### convert_to { #timetoalign.core.SpecificPitchClassField.convert_to }
+
+```python
+core.SpecificPitchClassField.convert_to(target_scalar_cls)
+```
+
+Vectorized mirror of ``SpecificPitchClass.to(target_scalar_cls)``.
+
+Supports identity, and ``EnharmonicPitchClass`` (collapses spelling
+to the chromatic pitch-class).
+
+### get { #timetoalign.core.SpecificPitchClassField.get }
+
+```python
+core.SpecificPitchClassField.get(format=None)
+```
+
+Vectorized spelling names (:func:`spelled_pitch_name`), null on a null row.
+
+### to { #timetoalign.core.SpecificPitchClassField.to }
+
+```python
+core.SpecificPitchClassField.to(target_scalar_cls)
+```
+
+Parity alias for :meth:`convert_to`.

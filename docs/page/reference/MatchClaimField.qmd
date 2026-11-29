@@ -27,11 +27,14 @@ Like every paired Field, its struct schema is derived from the scalar by
 exactly ``MatchClaimField.pa_schema``. Its :attr:`table` (and the
 Parquet file :meth:`to_parquet` writes, ``match_claims.parquet``) has
 one column per top-level property of :class:`MatchClaim`, each nested as
-the property is. A provenance shared by every row is held once at field
-level (or ``None``) and **injected on read**: the ``provenance`` column
-is left null, and :meth:`__getitem__` gives each materialised claim the
-field's provenance. Claims whose provenance differs, given to
-:meth:`from_claims`, carry it per row.
+the property is. In memory, a provenance shared by every row may be held
+once at field level (or ``None``) and **injected on read**: the
+``provenance`` column is left null, and :meth:`__getitem__` gives each
+materialised claim the field's provenance. Claims whose provenance
+differs, given to :meth:`from_claims`, carry it per row. A table written
+(:attr:`table`, :meth:`to_parquet`) states every row's provenance in
+that row's ``provenance`` cell, as TimeToShare's MatchClaim table does;
+no file states a provenance for all its rows.
 
 A MatchClaim is addressed by its id alone: an id held twice is refused,
 and an id never changes. A field never holds a row without an id: every
@@ -503,13 +506,14 @@ Further columns (any other name, such as a ``scope`` column a
 package written by an earlier tool holds) are kept as they stand,
 after the properties, and never read: :attr:`table` and the file
 :meth:`to_parquet` writes hold them again, and the field's own
-queries carry them row for row. The field-level provenance travels
-in the table's schema metadata under TimeToShare's key
-``timetoshare:provenance`` (the JSON of
-:meth:`~timetoalign.core.provenance.Provenance.to_dict`); a table
-without that key gives a field whose provenance is ``None``. Every
-row is kept as stored; a row without an id is minted one
-(:class:`MatchClaimField`).
+queries carry them row for row. Each row's provenance is its
+``provenance`` cell, null where the row states none; the field read
+holds no field-level provenance, and the table's schema metadata is
+not read: a table stating one provenance for all its rows there
+(the key ``timetoshare:provenance`` of an earlier format) is read
+with a warning naming the key, its rows' provenance their own
+cells. Every row is kept as stored; a row without an id is
+minted one (:class:`MatchClaimField`).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -527,10 +531,10 @@ row is kept as stored; a row without an id is minted one
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                 |
-|--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [TypeError](`TypeError`)   | If both *seed* and *minter* are given.                                                                                                                                                                                                                                                                      |
-|        | [ValueError](`ValueError`) | If the table lacks a column of a ``MatchClaim`` property, or a column's type is not the property's; if a row is not a MatchClaim (:meth:`_read`); if the table carries provenance both in its schema metadata and in its rows; or if two rows hold the same id (a MatchClaim is addressed by its id alone). |
+| Name   | Type                       | Description                                                                                                                                                                                                                    |
+|--------|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [TypeError](`TypeError`)   | If both *seed* and *minter* are given.                                                                                                                                                                                         |
+|        | [ValueError](`ValueError`) | If the table lacks a column of a ``MatchClaim`` property, or a column's type is not the property's; if a row is not a MatchClaim (:meth:`_read`); or if two rows hold the same id (a MatchClaim is addressed by its id alone). |
 
 ### to_claims { #timetoalign.alignment.MatchClaimField.to_claims }
 
@@ -604,9 +608,9 @@ alignment.MatchClaimField.to_parquet(path)
 Write the MatchClaim table to its Parquet file.
 
 The file holds :attr:`package_table` (each anchor coordinate's
-number written once, by its number type), the field-level
-provenance in its schema metadata, so :meth:`from_parquet` reads
-back every value exactly; further columns of a table read follow
+number written once, by its number type), every row's provenance
+in its own cell, so :meth:`from_parquet` reads back every value
+exactly; further columns of a table read follow
 the properties (:meth:`from_table`). Where the file exists, the new
 table must succeed it: every MatchClaim of the existing table, by
 its id, is in this one, with the same timelines, events, anchors and

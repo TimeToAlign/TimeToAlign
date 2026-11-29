@@ -1,0 +1,109 @@
+# GenericPitchClass { #timetoalign.core.GenericPitchClass }
+
+```python
+core.GenericPitchClass(step=None, /, **data)
+```
+
+Generic pitch class scalar -- diatonic step (0-6).
+
+Pydantic v2 ``BaseModel``, frozen.  Storage struct (derived):
+``{step: int64}``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [pitch_class](#timetoalign.core.GenericPitchClass.pitch_class) | The diatonic step, 0 (C) to 6 (B): the pitch class in step space. |
+| [semantic_type](#timetoalign.core.GenericPitchClass.semantic_type) | The semantic type name, ``"GenericPitchClass"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_row](#timetoalign.core.GenericPitchClass.from_row) | Read a generic pitch class from a storage row. |
+| [get](#timetoalign.core.GenericPitchClass.get) | Return the step's letter, ``"C"`` to ``"B"``. |
+| [metadata_dict](#timetoalign.core.GenericPitchClass.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"gpc"``. |
+| [to](#timetoalign.core.GenericPitchClass.to) | Convert to another pitch type. |
+| [to_dict](#timetoalign.core.GenericPitchClass.to_dict) | Return the step under the key ``pitch_class``, ``{"pitch_class": int}``. |
+
+### from_row { #timetoalign.core.GenericPitchClass.from_row }
+
+```python
+core.GenericPitchClass.from_row(row)
+```
+
+Read a generic pitch class from a storage row.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                | Description                                                                 | Default    |
+|--------|-----------------------------------------------------|-----------------------------------------------------------------------------|------------|
+| row    | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\] | The row, holding the step under ``pitch_class`` or, failing that, ``step``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                     | Description                                              |
+|--------|--------------------------------------------------------------------------|----------------------------------------------------------|
+|        | [GenericPitchClass](`timetoalign.core.events.GenericPitchClass`) \| None | The pitch class, or ``None`` when the row holds no step. |
+
+### get { #timetoalign.core.GenericPitchClass.get }
+
+```python
+core.GenericPitchClass.get(format=None)
+```
+
+Return the step's letter, ``"C"`` to ``"B"``.
+
+A step outside 0 to 6 is returned as its number.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description   | Default   |
+|--------|----------------------|---------------|-----------|
+| format | [str](`str`) \| None | Unused.       | `None`    |
+
+### metadata_dict { #timetoalign.core.GenericPitchClass.metadata_dict }
+
+```python
+core.GenericPitchClass.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"gpc"``.
+
+### to { #timetoalign.core.GenericPitchClass.to }
+
+```python
+core.GenericPitchClass.to(target_type, *, format=None)
+```
+
+Convert to another pitch type.
+
+Only ``GenericPitchClass`` itself is reachable: a diatonic step
+carries neither octave nor accidental.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                 | Description                   | Default    |
+|-------------|----------------------|-------------------------------|------------|
+| target_type | [type](`type`)       | The pitch type to convert to. | _required_ |
+| format      | [str](`str`) \| None | Unused.                       | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                  | Description          |
+|--------|-----------------------|----------------------|
+|        | \'GenericPitchClass\' | The converted pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                     | Description                         |
+|--------|--------------------------|-------------------------------------|
+|        | [TypeError](`TypeError`) | If *target_type* is any other type. |
+
+### to_dict { #timetoalign.core.GenericPitchClass.to_dict }
+
+```python
+core.GenericPitchClass.to_dict()
+```
+
+Return the step under the key ``pitch_class``, ``{"pitch_class": int}``.

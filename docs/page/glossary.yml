@@ -568,9 +568,9 @@ MetricMap: |
 
 MidiNote: |
   A note given by its MIDI pitch: a Note as a MIDI source states it, its
-  pitch an EnharmonicPitch (a spelling is refused, never inferred), with the
-  source's velocity, channel (0–15) and track (the index of the file's
-  track). The MIDI loaders, SoloLoader and the MIDI-pitch sides of
+  pitch an EnharmonicPitch read from the column midi_pitch (a spelling is
+  refused, never inferred), with the source's velocity, channel (0–15) and
+  track (the index of the file's track). The MIDI loaders, SoloLoader and the MIDI-pitch sides of
   ParangonadaLoader, PerformancePrecisionLoader and MpmLoader write rows of
   event type MidiNote (minted IDs midinote_…); a MIDI file of a score gives
   MidiNotes too. get_field(Note) and a filter event_type="Note" take them
@@ -884,7 +884,10 @@ ScoreNote: |
   A note or rest of a score: a Note written on a staff and in a voice. staff
   and voice are the source's numbers (an MEI <staff> and <layer>, a MuseScore
   staff and voice); a performance states neither, so a Note has no staff and
-  no voice. Every other member, the pitch among them, is the Note's. No
+  no voice. Every other member, the pitch among them, is the Note's. A
+  ScoreNote's pitch is spelled: specific_pitch, its position on the line of
+  fifths (fifths, C = 0, each sharp +7, each flat −7) and its octave; a cents
+  column holds a deviation only where the source states one. No
   source states a bare Note, the abstract type of every note: the score
   loaders write their notes as rows of event type ScoreNote (minted IDs
   scorenote_…), get_field(ScoreNote) reads them, and get_field(Note) and a

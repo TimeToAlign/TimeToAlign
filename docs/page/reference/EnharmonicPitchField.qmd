@@ -1,0 +1,56 @@
+# EnharmonicPitchField { #timetoalign.core.EnharmonicPitchField }
+
+```python
+core.EnharmonicPitchField(raw=None, *, source_fields=None, name=None)
+```
+
+Columnar wrapper for ``EnharmonicPitch`` (paired Field).
+
+The on-disk struct shape is the pydantic-derived
+``{midi_number: int64}``; cached on the class as ``pa_schema``.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [octave](#timetoalign.core.EnharmonicPitchField.octave) | Vectorized ``(midi_number // 12) - 1``. |
+| [pitch_class](#timetoalign.core.EnharmonicPitchField.pitch_class) | Vectorized ``midi_number mod 12``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [convert_to](#timetoalign.core.EnharmonicPitchField.convert_to) | Vectorized mirror of ``EnharmonicPitch.to(target_scalar_cls)``. |
+| [get](#timetoalign.core.EnharmonicPitchField.get) | Vectorized label + octave string concatenation. |
+| [to](#timetoalign.core.EnharmonicPitchField.to) | Parity alias for :meth:`convert_to`. |
+
+### convert_to { #timetoalign.core.EnharmonicPitchField.convert_to }
+
+```python
+core.EnharmonicPitchField.convert_to(target_scalar_cls)
+```
+
+Vectorized mirror of ``EnharmonicPitch.to(target_scalar_cls)``.
+
+Supports identity, ``MidiPitch`` (metadata-only retype), and
+``EnharmonicPitchClass`` (``pc.mod(midi_number, 12)``).
+
+### get { #timetoalign.core.EnharmonicPitchField.get }
+
+```python
+core.EnharmonicPitchField.get(format=None)
+```
+
+Vectorized label + octave string concatenation.
+
+Implementation: pitch-class → label via ``pc.take`` from the
+12-element ``_EP_LABELS`` lookup table, then concat with the
+string-cast octave.
+
+### to { #timetoalign.core.EnharmonicPitchField.to }
+
+```python
+core.EnharmonicPitchField.to(target_scalar_cls)
+```
+
+Parity alias for :meth:`convert_to`.

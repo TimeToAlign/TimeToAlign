@@ -26,10 +26,12 @@ Fundamental types for coordinates, units, domains, and cross-section timestamps.
 | [EventField](EventField.qmd#timetoalign.EventField) | Paired Field for :class:`Event`: ``{id, start, duration}`` on one axis. |
 | [Box](Box.qmd#timetoalign.Box) | An area of an image as an interval event of a timeline along its x. |
 | [BoxField](BoxField.qmd#timetoalign.BoxField) | Paired Field for :class:`Box`: every number on one declared axis. |
-| [Note](Note.qmd#timetoalign.core.Note) | A single note or rest event. |
+| [Note](Note.qmd#timetoalign.core.Note) | A single note or rest event: what every note has. |
 | [NoteField](NoteField.qmd#timetoalign.core.NoteField) | Paired Field for :class:`Note`: every position on one axis, declared once. |
 | [ScoreNote](ScoreNote.qmd#timetoalign.core.ScoreNote) | A note or rest of a score: a :class:`Note` written on a staff, in a voice. |
 | [ScoreNoteField](ScoreNoteField.qmd#timetoalign.core.ScoreNoteField) | Paired Field for :class:`ScoreNote`. |
+| [MidiNote](MidiNote.qmd#timetoalign.core.MidiNote) | A note given by its MIDI pitch: a :class:`Note` as a MIDI source states it. |
+| [MidiNoteField](MidiNoteField.qmd#timetoalign.core.MidiNoteField) | Paired Field for :class:`MidiNote`. |
 | [OptionalCoordinate](OptionalCoordinate.qmd#timetoalign.OptionalCoordinate) |  |
 | [ResolvedCoordinate](ResolvedCoordinate.qmd#timetoalign.ResolvedCoordinate) | Decomposed form of a CoordinateSpec input. |
 | [resolve_coordinate_spec](resolve_coordinate_spec.qmd#timetoalign.resolve_coordinate_spec) | Decompose a coordinate specification without converting its unit. |
@@ -41,6 +43,27 @@ Fundamental types for coordinates, units, domains, and cross-section timestamps.
 | [ColumnRole](ColumnRole.qmd#timetoalign.ColumnRole) | Semantic role of a column in the table. |
 | [TimeStamp](TimeStamp.qmd#timetoalign.TimeStamp) | A synchronized instant across a timeline hierarchy. |
 | [TimeIntervalStamp](TimeIntervalStamp.qmd#timetoalign.TimeIntervalStamp) | A synchronized collection of canonical typed timeline intervals. |
+
+## Pitch
+
+Pitch scalars and their Fields, typed by what a source states. A spelled pitch is its position on the line of fifths and its octave (SpecificPitch); a pitch without spelling is a MIDI pitch (EnharmonicPitch, MidiPitch); a letter without accidental is a GenericPitch. Each has a class without octave.
+
+| | |
+| --- | --- |
+| [GenericPitch](GenericPitch.qmd#timetoalign.core.GenericPitch) | Generic pitch scalar -- diatonic step + octave. |
+| [GenericPitchField](GenericPitchField.qmd#timetoalign.core.GenericPitchField) | Columnar wrapper for ``GenericPitch`` (paired Field). |
+| [GenericPitchClass](GenericPitchClass.qmd#timetoalign.core.GenericPitchClass) | Generic pitch class scalar -- diatonic step (0-6). |
+| [GenericPitchClassField](GenericPitchClassField.qmd#timetoalign.core.GenericPitchClassField) | Columnar wrapper for ``GenericPitchClass`` (paired Field). |
+| [EnharmonicPitch](EnharmonicPitch.qmd#timetoalign.core.EnharmonicPitch) | Enharmonic pitch scalar -- MIDI pitch with pitch-name display. |
+| [EnharmonicPitchField](EnharmonicPitchField.qmd#timetoalign.core.EnharmonicPitchField) | Columnar wrapper for ``EnharmonicPitch`` (paired Field). |
+| [EnharmonicPitchClass](EnharmonicPitchClass.qmd#timetoalign.core.EnharmonicPitchClass) | Enharmonic pitch class scalar -- chromatic pitch class (0-11). |
+| [EnharmonicPitchClassField](EnharmonicPitchClassField.qmd#timetoalign.core.EnharmonicPitchClassField) | Columnar wrapper for ``EnharmonicPitchClass`` (paired Field). |
+| [MidiPitch](MidiPitch.qmd#timetoalign.core.MidiPitch) | Display alias of :class:`EnharmonicPitch` reserved for ``MidiPitchField``. |
+| [MidiPitchField](MidiPitchField.qmd#timetoalign.core.MidiPitchField) | Columnar wrapper for ``MidiPitch`` (paired Field). |
+| [SpecificPitch](SpecificPitch.qmd#timetoalign.core.SpecificPitch) | Spelled pitch: a position on the line of fifths and an octave. |
+| [SpecificPitchField](SpecificPitchField.qmd#timetoalign.core.SpecificPitchField) | Columnar wrapper for ``SpecificPitch`` (paired Field). |
+| [SpecificPitchClass](SpecificPitchClass.qmd#timetoalign.core.SpecificPitchClass) | Spelled pitch class: a position on the line of fifths. |
+| [SpecificPitchClassField](SpecificPitchClassField.qmd#timetoalign.core.SpecificPitchClassField) | Columnar wrapper for ``SpecificPitchClass`` (paired Field). |
 
 ## Timelines
 
@@ -175,6 +198,7 @@ Classes for connecting and aligning timelines.
 | [Resource](Resource.qmd#timetoalign.timelines.Resource) | A file or a folder of files the manifest names: one entry of its ``resources``. |
 | [Integrity](Integrity.qmd#timetoalign.timelines.Integrity) | The digest of a resource's raw bytes and the hash function computing it. |
 | [Package](Package.qmd#timetoalign.alignment.Package) | A TimeToShare package: a folder of manifests sharing their tables. |
+| [Chunks](Chunks.qmd#timetoalign.alignment.Chunks) | The ``parquet_layout`` of size-based parts: each table a folder of |
 | [resolve](resolve.qmd#timetoalign.alignment.resolve) | Everything an ID names, through a manifest or a package root. |
 | [MatchGraph](MatchGraph.qmd#timetoalign.alignment.MatchGraph) | A graph of MatchClaims connecting events across timelines/groups. |
 | [MatchStamp](MatchStamp.qmd#timetoalign.alignment.MatchStamp) | A synchronized timestamp across multiple timelines. |

@@ -1,0 +1,47 @@
+# MidiPitch { #timetoalign.core.MidiPitch }
+
+```python
+core.MidiPitch(midi_number=None, /, **data)
+```
+
+Display alias of :class:`EnharmonicPitch` reserved for ``MidiPitchField``.
+
+Identical data, storage struct, conversions, and protocol conformance.
+Differs only in ``__repr__``, ``semantic_type``, and the default
+``get()`` format.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [semantic_type](#timetoalign.core.MidiPitch.semantic_type) | The semantic type name, ``"MidiPitch"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [get](#timetoalign.core.MidiPitch.get) | Return the MIDI pitch as a string, such as ``"60"``. |
+| [metadata_dict](#timetoalign.core.MidiPitch.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"ep"``, as for |
+
+### get { #timetoalign.core.MidiPitch.get }
+
+```python
+core.MidiPitch.get(format=None)
+```
+
+Return the MIDI pitch as a string, such as ``"60"``.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description                                                                                                              | Default   |
+|--------|----------------------|--------------------------------------------------------------------------------------------------------------------------|-----------|
+| format | [str](`str`) \| None | ``None`` or ``"midi"`` for the MIDI pitch; any other value for the pitch name and octave of :meth:`EnharmonicPitch.get`. | `None`    |
+
+### metadata_dict { #timetoalign.core.MidiPitch.metadata_dict }
+
+```python
+core.MidiPitch.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"ep"``, as for
+:class:`EnharmonicPitch`.

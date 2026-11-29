@@ -4,12 +4,15 @@
 core.Note()
 ```
 
-A single note or rest event.
+A single note or rest event: what every note has.
 
 A note holds what every note has, whether a score writes it or a
-performance plays it.  The staff and the voice a score writes a note
-on and in belong to :class:`ScoreNote`; a keyword this model does not
-declare is refused rather than dropped.
+performance plays it.  No source states a bare ``Note``: an event
+table names the type of what its source states, :class:`ScoreNote`
+(a spelled note, written on a staff, in a voice) or :class:`MidiNote`
+(a note given by its MIDI pitch), and ``Note`` is the type reading
+either (``get_field(Note)`` takes the rows of every subtype).  A
+keyword this model does not declare is refused rather than dropped.
 
 ``Note.pitch`` is annotated ``EnharmonicPitch | SpecificPitch | None``
 for materialised scalars — both are legitimate pitch representations
@@ -19,16 +22,24 @@ represented exactly once on the EventData.  ``NoteEventData`` (a
 spelled score source) stores ``specific_pitch`` as the sole default
 semantic pitch field and keeps the source MIDI pitch as a
 non-default raw ``midi`` int that affords an ``EnharmonicPitch`` view
-on request.  Number-only sources store the bare number instead (as a
-raw ``pitch`` int or an ``EnharmonicPitch`` ``{midi_number}`` struct).
+on request.  Number-only sources store the bare number instead, as the
+raw ``midi_pitch`` int every MIDI pitch column of the library holds.
 See Contributing → §2.4 Architectural decision log
 (union-of-BaseModels rejected; columnar separation).
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [is_rest](#timetoalign.core.Note.is_rest) | Whether the note has no pitch, that is, is a rest. |
+| [semantic_type](#timetoalign.core.Note.semantic_type) | The name of the concrete class, such as ``"ScoreNote"`` or ``"MidiNote"``. |
 
 ## Methods
 
 | Name | Description |
 | --- | --- |
 | [from_row](#timetoalign.core.Note.from_row) | Construct from a row of an event table whose numbers lie on one axis. |
+| [metadata_dict](#timetoalign.core.Note.metadata_dict) | Return the scalar's metadata with ``has_pitch`` (``"true"`` or |
 | [to_dict](#timetoalign.core.Note.to_dict) | Return a JSON-safe dictionary. |
 
 ### from_row { #timetoalign.core.Note.from_row }
@@ -44,7 +55,7 @@ number struct on the axis given, in *number_type*, exactly as a
 :class:`Box` reads its numbers; a position given as a coordinate
 dict (``to_dict``) or a scalar keeps the unit it states.  The pitch
 is read from the column representing it (``specific_pitch``, else
-``midi``, else ``pitch``).  Every column this type does not declare
+``midi_pitch``, else ``midi``).  Every column this type does not declare
 is ignored, so a row of a score is read as a plain ``Note`` as well
 as a :class:`ScoreNote`.
 
@@ -62,6 +73,15 @@ as a :class:`ScoreNote`.
 |--------|-------------------------------|-----------------------------------------------------------------|
 |        | [Self](`typing.Self`) \| None | The note, or ``None`` for a null cell or a row without a start. |
 
+### metadata_dict { #timetoalign.core.Note.metadata_dict }
+
+```python
+core.Note.metadata_dict()
+```
+
+Return the scalar's metadata with ``has_pitch`` (``"true"`` or
+``"false"``).
+
 ### to_dict { #timetoalign.core.Note.to_dict }
 
 ```python
@@ -71,4 +91,5 @@ core.Note.to_dict()
 Return a JSON-safe dictionary.
 
 Pitch is intentionally absent — it is stored in a separate field
-on ``NoteEventData`` (columnar separation).
+on ``NoteEventData`` (columnar separation).  ``cents`` is present
+only where the note states a deviation.

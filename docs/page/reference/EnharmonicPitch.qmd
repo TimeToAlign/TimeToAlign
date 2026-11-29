@@ -1,0 +1,111 @@
+# EnharmonicPitch { #timetoalign.core.EnharmonicPitch }
+
+```python
+core.EnharmonicPitch(midi_number=None, /, **data)
+```
+
+Enharmonic pitch scalar -- MIDI pitch with pitch-name display.
+
+Pydantic v2 ``BaseModel``, frozen.  Storage struct (derived):
+``{midi_number: int64}``.  ``pitch_class`` and ``octave`` are
+properties, not stored.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [octave](#timetoalign.core.EnharmonicPitch.octave) | The octave, counted so that MIDI pitch 60 lies in octave 4. |
+| [pitch_class](#timetoalign.core.EnharmonicPitch.pitch_class) | The chromatic pitch class, ``midi_number`` mod 12. |
+| [semantic_type](#timetoalign.core.EnharmonicPitch.semantic_type) | The semantic type name, ``"EnharmonicPitch"``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_row](#timetoalign.core.EnharmonicPitch.from_row) | Read a pitch from a storage row. |
+| [get](#timetoalign.core.EnharmonicPitch.get) | Return the pitch name and octave, such as ``"F♯4"``, or the MIDI pitch. |
+| [metadata_dict](#timetoalign.core.EnharmonicPitch.metadata_dict) | Return the scalar's metadata with ``pitch_type`` ``"ep"``. |
+| [to](#timetoalign.core.EnharmonicPitch.to) | Convert to another pitch type. |
+| [to_dict](#timetoalign.core.EnharmonicPitch.to_dict) | Return the stored field, ``{"midi_number": int}``. |
+
+### from_row { #timetoalign.core.EnharmonicPitch.from_row }
+
+```python
+core.EnharmonicPitch.from_row(row)
+```
+
+Read a pitch from a storage row.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                | Description                       | Default    |
+|--------|-----------------------------------------------------|-----------------------------------|------------|
+| row    | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\] | The row, holding ``midi_number``. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                 | Description                                                    |
+|--------|----------------------------------------------------------------------|----------------------------------------------------------------|
+|        | [EnharmonicPitch](`timetoalign.core.events.EnharmonicPitch`) \| None | The pitch, or ``None`` when ``midi_number`` is absent or null. |
+
+### get { #timetoalign.core.EnharmonicPitch.get }
+
+```python
+core.EnharmonicPitch.get(format=None)
+```
+
+Return the pitch name and octave, such as ``"F♯4"``, or the MIDI pitch.
+
+Each black key has one fixed spelling: C♯, E♭, F♯, A♭, B♭.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description                                                                  | Default   |
+|--------|----------------------|------------------------------------------------------------------------------|-----------|
+| format | [str](`str`) \| None | ``"midi"`` for the MIDI pitch as a string, anything else for the pitch name. | `None`    |
+
+### metadata_dict { #timetoalign.core.EnharmonicPitch.metadata_dict }
+
+```python
+core.EnharmonicPitch.metadata_dict()
+```
+
+Return the scalar's metadata with ``pitch_type`` ``"ep"``.
+
+### to { #timetoalign.core.EnharmonicPitch.to }
+
+```python
+core.EnharmonicPitch.to(target_type, *, format=None)
+```
+
+Convert to another pitch type.
+
+Reachable are the pitch's own type, :class:`MidiPitch` and
+:class:`EnharmonicPitchClass`.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                 | Description                   | Default    |
+|-------------|----------------------|-------------------------------|------------|
+| target_type | [type](`type`)       | The pitch type to convert to. | _required_ |
+| format      | [str](`str`) \| None | Unused.                       | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                    | Description          |
+|--------|-------------------------|----------------------|
+|        | \'TwelveTETPitchMixin\' | The converted pitch. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                     | Description                                                                                                |
+|--------|--------------------------|------------------------------------------------------------------------------------------------------------|
+|        | [TypeError](`TypeError`) | For any other target: the spelled and the generic pitch types need a letter the MIDI pitch does not carry. |
+
+### to_dict { #timetoalign.core.EnharmonicPitch.to_dict }
+
+```python
+core.EnharmonicPitch.to_dict()
+```
+
+Return the stored field, ``{"midi_number": int}``.

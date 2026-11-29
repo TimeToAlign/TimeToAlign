@@ -192,10 +192,22 @@ name (else the one of its ID), one parse at a time
 (:meth:`EventRegistry.update <timetoalign.storage.EventRegistry.update>`):
 a row found again by its locator keeps its ID and takes the new
 content, position and parse; a new row is added with the ID
-it was given (minted from the content, as at every ``load``); a
-row of the source no longer found is kept and marked vanished in
-the new parse. Nothing is deleted. Rows that name no locator
-(a child's place, events made in code) are left as they are.
+it was given (minted from the content, as at every ``load``), and
+so is every row the source gives no place (no locator); a
+row of the source whose locator is no longer found is removed from
+the registry, its content with it, and so is every row of the source
+that names no locator. A registry timeline holding rows of a source
+read again that no timeline built updates (the run gives it no rows
+any more) has its rows of that source removed. Rows of no source
+file's parse (a child's place, events made in code) are left as
+they are.
+
+A MatchClaim or a Projection naming an event removed is left as it
+is: the IDs returned name every event removed, and a bundle whose
+MatchClaim or Projection names an event its timeline does not hold
+refuses to be written (:meth:`AlignmentBundle.to_file
+<timetoalign.alignment.AlignmentBundle.to_file>`, a package's
+write).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -205,9 +217,10 @@ the new parse. Nothing is deleted. Rows that name no locator
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                           | Description                                            |
-|--------|--------------------------------|--------------------------------------------------------|
-|        | [list](`list`)\[[str](`str`)\] | The IDs of the registry's timelines updated, in order. |
+| Name   | Type                                                           | Description                                                    |
+|--------|----------------------------------------------------------------|----------------------------------------------------------------|
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | The registry's timelines updated, in order, each mapped to the |
+|        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[str](`str`)\]\] | IDs of the events removed from it, in the order it held them.  |
 
 #### Raises {.doc-section .doc-section-raises}
 

@@ -246,9 +246,6 @@ _DEFERRED_EXPORTS = {
     "TiliaDictStore": ("timetoalign.loader", "TiliaDictStore"),
     "TiliaJsonLoader": ("timetoalign.loader", "TiliaJsonLoader"),
     # Timeline layer
-    "BeatGrid": ("timetoalign.timelines", "BeatGrid"),
-    "BeatGridSegment": ("timetoalign.timelines", "BeatGridSegment"),
-    "GridBeat": ("timetoalign.timelines", "GridBeat"),
     "Integrity": ("timetoalign.timelines", "Integrity"),
     "Resource": ("timetoalign.timelines", "Resource"),
     "ContinuousGraphicalTimeline": (
@@ -453,9 +450,6 @@ __all__ = [
     "DiscretePhysicalTimeline",
     "ContinuousGraphicalTimeline",
     "DiscreteGraphicalTimeline",
-    "BeatGrid",
-    "BeatGridSegment",
-    "GridBeat",
     # Maps
     "ConstantMap",
     "ConversionMap",

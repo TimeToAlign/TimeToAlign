@@ -1,25 +1,38 @@
 # Rekordbox Loader Tests - Validation Strategy
 
-This document explains **how** the upcoming tests prove the Rekordbox loader
-correct under the TimeToAlign! Zero Tolerance Validation Policy. Every anchor is
-derived directly from the two ground-truth data files and stated as an exact value
-with no range or approximation.
+This document explains **how** the tests prove the Rekordbox loader correct
+under the TimeToAlign! Zero Tolerance Validation Policy. Every anchor is derived
+directly from the ground-truth data files and stated as an exact value with no
+range or approximation.
 
-## The seconds timeline and the loader's grid and measure map
+## The seconds timeline, the metric map and the measure map
 
 The loader keeps the two-phase contract: ``load()`` reads the XML, and every
 ``create_*`` method builds from the parsed tracks without a file path. Besides
 the timelines it creates two structures per track, in the same pairing as
 ``create_timeline()`` / ``create_timelines()``:
 
-- ``create_beatgrids()`` / ``create_measure_maps()`` return one ``BeatGrid`` /
-  ``MeasureMap`` per collection track, in XML order, so index ``i`` belongs to
+- ``create_metric_maps()`` / ``create_measure_maps()`` return one ``MetricMap``
+  / ``MeasureMap`` per collection track, in XML order, so index ``i`` belongs to
   ``tracks[i]`` and to ``create_timelines()[i]``.
-- ``create_beatgrid()`` / ``create_measure_map()`` return the only loaded
+- ``create_metric_map()`` / ``create_measure_map()`` return the only loaded
   track's, and refuse an ambiguous collection with the message
   ``create_timeline()`` gives, naming every available track.
 - With nothing loaded, the plural methods raise ``RuntimeError`` as
   ``create_timelines()`` does.
+
+**The beat grid is the metric map, rendered.** A track's ``TEMPO`` rows are a
+meter, a start beat and a tempo map (section (i)); the beats of the grid are
+the beat layer of the map's one reading, rendered on the seconds axis with
+their addresses (measure, beat in measure). Beats are not events and have no
+IDs. The measure map and the timeline's floating-measure (``fm``) anchors are
+built from that rendering, so the three must agree exactly: for every
+downbeat ``m`` of the rendering, the measure map holds measure ``m`` and the
+timeline's ``fm`` conversion reads ``float(m)`` at the downbeat's seconds. A
+loader that built either from a second walk over the ``TEMPO`` tags, with a
+boundary rule of its own, breaks the agreement at a grid change. Each call
+builds anew from the parsed tracks, so two calls return equal objects, and the
+plural method's only entry equals the singular result.
 
 **The measure map stays off the seconds timeline.** Its measures are anchored
 in quarter notes, which a seconds axis cannot carry: the seconds timeline's
@@ -32,37 +45,28 @@ reproduce its payload exactly. The synthetic single-track fixture fixes the
 measure map ``create_measure_map()`` returns from its TEMPO grids: exactly four
 measures, row IDs ``"1"`` to ``"4"``.
 
-**The grid is the source's facts, nothing added.** The proof does not compare
-the loader's grid with itself: the test builds the expected ``BeatGrid`` by
-hand from the TEMPO attributes (``Inizio`` as start, ``Bpm``, ``Battito``, one
-beat per ``Metro`` numerator unit) bounded by ``TotalTime``, and the loader's
-grid must equal it (``BeatGrid`` equality compares segments and extent). A
-loader that dropped a segment, rounded an ``Inizio`` through a float, or read
-``4/4`` as two half-note beats fails it.
+**A measure's length in quarters is its stretch at the stated rates.** A
+measure runs from its first rendered beat to the next measure's first beat
+(the last one to ``TotalTime``), and its length is that stretch of seconds
+read at the rate of the ``TEMPO`` row in force at each moment (``Bpm`` beats of
+``1/denominator`` a minute). A bar across which a row moves its anchor is
+therefore a few thousandths of a quarter over or under its four beats (the
+specimen's mix holds such bars, e.g. `1507/375` quarters in a 4/4 bar), while
+the metric map counts four beats in it, the last held until the next anchor
+(section (i)).
 
-**Grid, measure map and floating-measure axis are one derivation.** The
-measure records and the timeline's ``fm`` anchors are generated from the same
-grid, so three readings must agree exactly: ``grid.n_measures`` equals the
-measure map's length, and for every downbeat ``m`` the grid states,
-``seconds_at(m)`` read through the timeline's ``fm`` conversion answers
-``float(m)``. A loader that built either from a second walk over the TEMPO
-tags, with a boundary rule of its own, breaks the agreement at a grid change.
-Each call builds anew from the parsed tracks, so two calls return equal
-objects, and the plural method's only entry equals the singular result.
-
-**No measures, no map.** A track whose grids reach no downbeat states no
-measures: ``create_measure_map()`` and ``create_timeline()`` (whose ``fm``
-anchors need the map) both raise ``grids state no measures``, while
-``create_beatgrid()`` still returns the grid, which is a true statement of the
-source.
+**Grids that sound no beat state no measures.** A track whose rendering holds
+no beat before ``TotalTime`` states no measures: ``create_measure_map()`` and
+``create_timeline()`` (whose ``fm`` anchors need the map) both raise ``grids
+state no measures``, while ``create_metric_map()`` still returns the map,
+which is a true statement of the source.
 
 **A beat grid raises no notation warnings.** Building a floating-measure
 lattice from a score warns about bars that do not add up to their nominal
 length. A Rekordbox track's bars are cut from a DJ beat grid: where a grid
-changes tempo inside a bar, that bar is a few thousandths of a quarter over
-or under four quarters (the specimen's mix holds such bars, e.g. `3001/750`
-quarters in a 4/4 bar), which says nothing doubtful about the source. Loading
-the specimen and building its bundle, measure maps and beat grids therefore
+changes tempo inside a bar, that bar is a few thousandths of a quarter over or
+under four quarters, which says nothing doubtful about the source. Loading the
+specimen and building its bundle, measure maps and metric maps therefore
 records no `UserWarning` at all; a loader that built its `fm` anchors through
 the public, warning lattice constructor lists those bars and fails.
 
@@ -89,7 +93,7 @@ onto the last downbeat's.
 
 ## Ground-truth data files
 
-**`rekordbox.xml`** — a Rekordbox library export.
+**`rekordbox.xml`** (`ensure_data("audio")/moriero_dj_set/`) — a Rekordbox library export.
 
 | Fact | Value |
 |------|-------|
@@ -101,6 +105,26 @@ onto the last downbeat's.
 | Mix ``TotalTime`` | **5277** (seconds) |
 | Mix ``TEMPO`` tag count | **14** |
 | Mix first ``TEMPO`` | ``Inizio 0.333``, ``Bpm 160.00``, ``Metro 4/4``, ``Battito 4`` |
+
+**`rekordbox_data.xml`** (`ensure_data("audio")/hard_techno/`) — the Rekordbox
+grids of three hard-techno tracks, one ``TEMPO`` row each, all ``Bpm 160.00``,
+``Metro 4/4``, ``Battito 1``: *Ao Céu* (``Inizio 0.092``, ``TotalTime 279``),
+*Bye Bye* (``0.035``, ``294``), *Bass Kick* (``0.061``, ``231``). **The file is
+not well-formed XML**: the ``COLLECTION`` element is never closed (``</COLLECTION>``
+is missing before ``</DJ_PLAYLISTS>``), so the XML parser refuses it as it is.
+The tests read a copy written to ``tmp_path`` with the one missing end tag
+added and nothing else changed; that the loader refuses the file as shipped is
+asserted too, so the test notices when the corpus file is repaired.
+
+**`01. See Me Coming.beats.csv`** (`ensure_data("metric")/techno_corpus/`) —
+the grid of the track ``See Me Coming`` as a table of 683 beats (``time``,
+``beat_str``, ``beat``, ``beat_in_measure``, ``is_first_in_measure``,
+``measure``, ``tempo``).
+
+**The TiLiA beat timelines** (`ensure_data("metric")/tilia_analyses/`,
+``bass_kick.tla``, ``ao_céu.tla``, ``bye_bye.tla``): 613, 741 and 781 beats from
+0.061 s, 0.092 s and 0.035 s, 0.375 s apart, four to a measure, measures 1 to
+154, 186 and 196 (the last holds one beat).
 
 **`tracks-to-mix.csv`** — an authored mapping of source tracks onto the mix.
 
@@ -463,11 +487,19 @@ and ``48000`` occur), so the absence branch has synthetic coverage only.
 
 ---
 
-## (h) Synthetic grids: the boundary rule and mid-measure re-anchoring
+## (h) Synthetic grids: the boundary rule, re-anchoring and broken counts
 
-The specimen proves the rule at scale; two synthetic collections prove it at
-the places a specimen cannot isolate. Every value below is derived from the
-``TEMPO`` attributes alone.
+The specimen proves the rule at scale; synthetic collections prove it at the
+places a specimen cannot isolate. Every value below is derived from the
+``TEMPO`` attributes alone. A beat is written ``m|b`` (measure, beat in
+measure). In the measure map, measures are numbered across the reading's
+oscillators; an address counts on one oscillator, from 0 before its first
+downbeat. The map's form is compared key for key; its rendered times are
+compared written with ten significant digits, more than any exact time here
+has: on the float axis a time computed from float anchors can lie a few units
+in the last place beside its decimal (the beat at ``5.3`` below renders as
+``5.300000000000001``, grid 3's anchor in the first study as
+``20.310000000000002``).
 
 ### Phantom suppression on both sides of the threshold
 
@@ -477,16 +509,21 @@ half a beat ``0.25`` s.
 
 - Grid 1's beats run ``0.5, 1.0, …``. Its 21st beat would fall at ``10.5``,
   ``0.01`` s before grid 2's anchor — **below** half a beat, so it is the
-  displaced anchor and is dropped. Grid 1 therefore contributes 20 beats and
-  its downbeats are ``0.5, 2.5, 4.5, 6.5, 8.5``.
+  displaced anchor and is dropped. Grid 1 therefore contributes 20 beats, the
+  last at ``10.0``, and its downbeats are ``0.5, 2.5, 4.5, 6.5, 8.5``. No beat
+  is rendered at ``10.5``.
 - Grid 2's last beat falls at ``10.51 + 19 × 0.5 = 20.01``, ``0.30`` s before
   grid 3's anchor — **above** half a beat, so it is kept. The same rule
   therefore has one case dropping and one keeping in the same file.
 - Grid 3 is the last grid: it stops at ``TotalTime``, keeping every beat
-  strictly below ``30``; its last is ``20.31 + 19 × 0.5 = 29.81``.
+  strictly below ``30``; its last is ``20.31 + 19 × 0.5 = 29.81``, 19/100 s
+  before the end, within half a beat and kept.
 
-Fifteen downbeats, so **15 measure records** and no pickup (``Battito 1``).
-Three of them are irregular, one per grid boundary and one at the track end:
+60 beats, fifteen downbeats, so **15 measure records** and no pickup
+(``Battito 1``). Measure 6 opens at ``10.51``, its beat 3 at ``11.51``,
+measure 7 at ``12.51``; the position ``10.505`` lies in measure 5 (the beat at
+``10.0`` holds until ``10.51``). Three measures are irregular, one per grid
+boundary and one at the track end:
 
 | Measure | Span (s) | Actual length (quarters) |
 |---|---|---|
@@ -496,12 +533,14 @@ Three of them are irregular, one per grid boundary and one at the track end:
 
 Floating-measure anchors: ``0 → 0.75`` (grid 1 opens ``0.5`` s = a quarter bar
 after nominal bar 1, so ``1 − 0.5/2``), ``10.51 → 6.0`` (six downbeats at or
-before it) and ``20.31 → 11.0``.
+before it), ``20.31 → 11.0``, every downbeat ``m → m`` and ``30 → 16``.
 
-Grid cross-checks on ``create_beatgrid()``, which must agree because the
-measure records are generated from the beat grid: ``seconds_at(6) == 10.51`` and ``position_at(10.505)``
-answers the beat at ``10.0`` — measure 5, beat 4, segment 0 — because a
-position between two beats floors to the earlier one, and 10.5 is not a beat.
+**The map.** Both later rows continue the count (``Battito 1`` where the count
+reaches beat 1), so the map has one oscillator and five tempo entries:
+``(0.5, 120)``; the beat at ``10.0`` held to ``10.51``, 0.51 s, so
+``(10.0, 60/0.51 = 2000/17)``; ``(10.51, 120)``; the beat at ``20.01`` held to
+``20.31``, 0.30 s, so ``(20.01, 200)``; ``(20.31, 120)``, every one ``per [1,
+4]``.
 
 ### A grid that re-anchors mid-measure
 
@@ -510,30 +549,211 @@ BPM a beat is ``1`` s (half a beat ``0.5``); at 120 BPM it is ``0.5`` s.
 
 - Grid 1's beat at ``6.0`` is ``0.01`` s before grid 2's anchor, well inside
   half of grid 1's beat, so it is dropped; grid 1 keeps ``0 … 5.0``.
-- Grid 2 anchors on ``Battito 3``, so its first two beats (``6.01``, ``6.51``)
-  belong to the measure grid 1 opened at ``4.0``: set measure **2**, segment
-  measure **0**. Its first downbeat is ``6.01 + 2 × 0.5 = 7.01``: set measure
-  **3**, segment measure **1**. This is the case where the two numberings must
-  differ.
+- Grid 2 anchors on ``Battito 3``, which is the label the count reaches at the
+  beat after ``5.0`` (``2|3``), so the count continues: its first two beats
+  (``6.01`` and ``6.51``) belong to the measure grid 1 opened at ``4.0``,
+  measure **2**, beats 3 and 4, and its first downbeat is ``6.01 + 2 × 0.5 =
+  7.01``, measure **3**. The beat at ``5.0`` lasts until ``6.01``, 1.01 s:
+  tempo entries ``(0, 60)``, ``(5.0, 6000/101)``, ``(6.01, 120)``.
 - Measure 2 spans ``[4, 7.01)`` across the tempo change: ``2.01 s × 1 q/s +
   1.0 s × 2 q/s = 401/100`` quarters (4.01), a value neither tempo alone
-  produces.
+  produces; measure 5 spans ``[11.01, 12)``, ``0.99 × 2 = 99/50``.
 
-Grid cross-checks: ``seconds_at(3) == 7.01``; ``position_at(6.5)`` floors to
-the anchor beat at ``6.01`` — segment 1, set measure 2, segment measure 0,
-beat 3 — and ``position_at(6.6)`` reaches the next beat at ``6.51``, beat 4.
+Floating-measure anchors ``0, 4, 6.01, 7.01, 9.01, 11.01, 12`` read ``1, 2,
+2.5, 3, 4, 5, 6``: the ``Battito 3`` anchor is bar 2 plus two of its four beats.
 
-### The knife edge
+### The knife edge, and a row that breaks the count
 
-The pickup/grid-change track (``(0, 60, 4/4, 4)``, ``(3.5, 120, 4/4, 2)``,
-``(7, 120, 4/4, 1)``, ``TotalTime 8``) carries the boundary case: grid 1 runs
-at 60 BPM, so half a beat is ``0.5`` s and its beat at ``3.0`` sits exactly
-that far before grid 2's anchor. **It is kept.**
+``TotalTime 8``; grids ``(0, 60, 4/4, 4)``, ``(3.5, 120, 4/4, 2)``, ``(7, 120,
+4/4, 1)``. Grid 1 runs at 60 BPM, so half a beat is ``0.5`` s and its beat at
+``3.0`` sits exactly that far before grid 2's anchor. **It is kept**: grid 1
+sounds four beats (``0, 1, 2, 3`` = ``0|4, 1|1, 1|2, 1|3``), and the beat at
+``3.0`` is held until ``3.5``, 0.5 s, so the entry ``(3.0, 120)``.
 
-That beat is beat 3 of its measure, not a downbeat, so the measure records are
-the same either way — the measure map cannot see the difference and this
-track's measure expectations are unchanged by the rule. The beat lattice can:
-grid 1 contributes four beats (``0, 1, 2, 3``) rather than three, and
-``position_at(3.2)`` answers the beat at ``3.0`` rather than the one at
-``2.0``. Both are asserted at grid level, in `tests/timelines/test_beatgrid.py`,
-because a `<` / `<=` slip in the rule shows up nowhere else.
+The count reaches ``1|4`` at grid 2's anchor, but grid 2 says ``Battito 2``:
+**the count breaks**. The first oscillator stops at its own ``1|4``
+(``until``), and a second one starts there (``from`` that address) on
+``start_beat: 2``. Its beats ``3.5, 4.0, 4.5`` (``2, 3, 4``) continue measure 1,
+which therefore holds six beats labelled ``1 2 3 2 3 4``; ``5.0`` opens measure
+2 and ``7.0`` measure 3. The two beats labelled 3 in measure 1 have two
+addresses: beat 3 of measure 1 on the first oscillator is ``3.0``, beat 3 of
+measure 0 on the second ``4.0``. Grid 3 lies exactly one 0.5 s beat
+after grid 2's last beat (``6.5``) and on the label the count reaches
+(``Battito 1``): one tempo entry, ``(7, 120)``, nothing held. Thirteen beats.
+
+Measure records: ``0`` (a pickup of one quarter at offset 3), ``1`` (``1 → 3.5``
+at 60 BPM is 5/2 q, ``3.5 → 5`` at 120 BPM is 3 q: 11/2), ``2`` (4) and ``3``
+(``7 → 8`` at 120 BPM: 2). Floating-measure anchors ``0, 1, 3.5, 5, 7, 8`` read
+``0.75, 1, 1.25, 2, 3, 4``; ``fm`` reads ``1.2`` at ``3.0`` and ``3.5`` at ``7.5``.
+
+### A count broken on a downbeat, with a restated beat label
+
+``TotalTime 32``; grids ``(0, 120, 4/4, 1)`` and ``(30, 128, 4/4, 3)``. Grid 1's
+beat at ``30.0`` is grid 2's anchor (zero gap); the count reaches ``16|1``
+there, grid 2 says ``Battito 3``: a second oscillator from the first one's
+``16|1``. Grid 1's last beat ``29.5`` lies exactly one beat before the anchor:
+nothing held. Measure 15 holds six beats, ``28, 28.5, 29, 29.5`` (``1 2 3 4``)
+and ``30, 30.46875`` (``3 4``, a 60/128 = 0.46875 s beat); measure 16 opens at
+``30.9375``. Beat 3 of measure 15 is ``29.0`` on the first oscillator; beat 3
+of measure 0 on the second is ``30.0``. Measure 15 spans ``[28, 30.9375)``:
+``2 s × 2 q/s + 0.9375 s × 128/60 q/s = 6`` quarters.
+
+### A row that sounds no beat
+
+``TotalTime 10``; grids ``(0, 60, 4/4, 1)``, ``(5.2, 120, 4/4, 1)``, ``(5.3, 60,
+4/4, 2)``. Grid 2 opens ``0.1`` s before grid 3, less than half of its own 0.5
+s beat: every beat it would sound is grid 3's anchor, displaced, so it sounds
+none. Grid 1 keeps ``0 … 4.0`` (``5.0`` is 0.2 s before ``5.2``, below half of
+its 1 s beat). Grid 3's anchor is the beat after ``4.0``, ``2|2``, which
+``Battito 2`` continues. The beat at ``4.0`` lasts until ``5.3``: grid 2's
+entry stays in the map and covers ``[5.2, 5.3)`` at 120 BPM, a twentieth of a
+whole note, so the held rate covers the other ``1/4 − 1/20 = 1/5`` in 1.2 s:
+``1.2 s`` at ``40`` quarters a minute. Entries: ``(0, 60)``, ``(4.0, 40)``,
+``(5.2, 120)``, ``(5.3, 60)``. Ten beats: ``0, 1, 2, 3`` (``1|1 … 1|4``),
+``4.0`` (``2|1``), ``5.3, 6.3, 7.3`` (``2|2 … 2|4``), ``8.3, 9.3`` (``3|1,
+3|2``). Measure 2 spans ``[4, 8.3)``: 1.2 q at 60 BPM, 0.2 q at 120, 3 q at 60,
+``22/5``; measure 3 ``[8.3, 10)``: ``17/10``.
+
+### Another meter
+
+``TotalTime 4``; one grid ``(0, 120, 6/8, 1)``. ``Metro 6/8`` is a pulse of one
+eighth with the role ``beat`` and a measure of six beats: Rekordbox counts
+beats, it does not group them. Eight beats 0.5 s apart; measure 1 holds six
+(``0 … 2.5``), measure 2 two. A 6/8 bar is three quarters however many beats
+count it: measure 1 is ``3 s × 1 q/s = 3`` quarters (a regular 6/8 bar), measure
+2 one quarter. The tempo entry is ``(0, 120, per [1, 8])``.
+
+``TotalTime 4``; grids ``(0, 120, 4/4, 1)`` and ``(2, 120, 3/4, 1)``: the second
+row changes the meter, so it starts a second oscillator at the first one's
+``2|1`` with the meter ``3/4`` (``Battito 1``: no ``start_beat``). Measure 1 is
+a 4/4 bar of 4 quarters, measure 2 a 3/4 bar of 3, measure 3 the one quarter
+before the end.
+
+### Refused and degenerate tracks
+
+A ``Metro`` that is no ``numerator/denominator`` of positive integers
+(``common``, ``0/4``), a non-positive ``Bpm`` and a ``Battito`` outside
+``1..numerator`` are refused at ``load()``, naming the track. A track whose only
+row opens at its ``TotalTime`` (``(0.5, 120, 4/4, 1)``, ``TotalTime 0.5``) sounds
+no beat: ``create_measure_map()`` and ``create_timeline()`` raise ``grids state
+no measures``, ``create_metric_map()`` returns its map.
+
+A track whose first row sounds no beat (``(0, 120, 4/4, 1)``, ``(0.1, 120, 4/4,
+3)``, ``TotalTime 0.3``: the first row opens 0.1 s before the second, less than
+half of its 0.5 s beat) starts its oscillator at the second row, ``from: 0.1``
+on ``start_beat: 3``; the first row's entry ``(0, 120)`` stays in the map, before
+the oscillator begins. One beat, ``0.1`` (``0|3``), so one measure record:
+measure 0 at offset 2, ``0.2 s × 2 q/s = 2/5`` quarters.
+
+The row that sounds no beat (``(5.2, 120, 4/4, 1)`` above) still anchors the fm
+conversion as every row does, at the bar it falls in plus its ``Battito``
+share: anchors ``0, 4, 5.2, 5.3, 8.3, 10`` read ``1, 2, 2, 2.25, 3, 4``.
+
+---
+
+## (i) The metric map
+
+### The form
+
+A track's ``TEMPO`` rows are one metric map on the track's seconds axis
+(number type ``float``, as the track's timeline), with one meter per ``Metro``
+(named as Rekordbox writes it, ``"4/4"``), one reading and one ``steady`` tempo
+map. For *See Me Coming* (one row ``Inizio 0.082``, ``Bpm 160.00``, ``Metro
+4/4``, ``Battito 3``) the form is, key for key:
+
+```yaml
+meters:
+  "4/4":
+    layers:
+      - {pulse: [1, 4], role: beat}       # Metro="4/4": a quarter is the beat
+      - {grouping: 4, role: measure}
+readings:
+  - provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+    oscillators:
+      - meter: {use: "4/4", start_beat: 3}                 # Battito="3"
+        from: 0.082                                        # Inizio
+tempo_maps:
+  - kind: steady
+    entries:
+      - {at: 0.082, bpm: 160, per: [1, 4]}
+```
+
+``Battito`` is the label of the first beat (``start_beat``), never a shift; a
+``Battito 1`` row names the meter alone. The basis names the export's file
+name and says ``TEMPO rows`` for a track of several. The IDs are minted from
+the loader's minter: the timeline the map names first (a ``cpt`` ID), then the
+map, the reading, each oscillator and the tempo map; ``seed=`` fixes them.
+
+### Every later row, on both files
+
+The rule (module docstring of the loader): a row's anchor is the beat after
+the last beat the running oscillator kept under the half-beat rule; the row
+continues the count when its ``Metro`` is the running meter and its
+``Battito`` the label reached there, and then adds its entry ``{at: Inizio,
+bpm: Bpm, per: [1, denominator]}`` only; otherwise it starts a new oscillator
+there. Where the last beat kept, at ``t``, is not one beat of the running
+tempo before the anchor, an entry ``{at: t, bpm: 60 / (Inizio − t), per}``
+holds that beat until the anchor.
+
+**The facts of the files.** The two exports hold 109 rows after a track's
+first, all in ``rekordbox.xml`` (``rekordbox_data.xml`` has one row a track). Every one continues
+the count (``(Battito_previous − 1 + j) mod 4 + 1 = Battito``, where ``j`` is the
+number of beats the previous row keeps), none sounds no beat, and none lies
+exactly one beat after the previous row's last beat. So every map holds **one
+oscillator** and, for a track of ``r`` rows, **2r − 1 entries**: the first row's,
+then for each later row the held beat and the row. The test computes, for
+every row of every track, ``j = ⌊(Inizio_next − b/2 − Inizio) / b⌋ + 1`` (``b =
+60 / Bpm``), the held beat ``t = Inizio + (j − 1) b`` and its rate, and compares
+the map's entries with them, exactly: ``at`` is ``float(t)``, ``bpm`` the exact
+fraction. Examples:
+
+- *Fkn Raw*: ``(0.087, 160)``, ``(47.712, 7500/47)``, ``(48.088, 160)``,
+  ``(102.088, 7500/47)``, ``(102.464, 160)``, ``(156.464, 7500/47)``,
+  ``(156.84, 160)``: 128, 145 and 145 beats, each last one held 0.376 s.
+- The mix: its second entry is ``(212.583, 60000/389)``: the first row keeps 567
+  beats, the last at ``0.333 + 566 × 0.375``, held 0.389 s to ``212.972``. 27
+  entries.
+
+### What the rendering must reproduce
+
+**See Me Coming, 683 rows.** The beat layer of the map, rendered from 0.082 s
+to ``TotalTime`` 256 s, gives exactly the 683 rows of ``01. See Me
+Coming.beats.csv`` (corpus README ``tests/loader/metric/README.md``, case 1):
+point ``n`` at ``float(Fraction("0.082") + (n − 1) · 3/8)``, written with three
+decimals the CSV's ``time``, with the CSV's ``measure`` and
+``beat_in_measure``; 684 points fail.
+
+**The hard-techno tracks.** *Bass Kick*'s grid is the spec's: ``from: 0.061``,
+one entry ``(0.061, 160)``, ``Battito 1``. Rendered to their ``TotalTime``, the
+three tracks give ``⌈(TotalTime − Inizio) / 0.375⌉`` beats: 616 (*Bass Kick*),
+744 (*Ao Céu*), 784 (*Bye Bye*), four to a measure from measure 1, so measures
+1 to 154, 186 and 196. Their first 613, 741 and 781 beats are the beats of the
+TiLiA beat timelines of the same recordings, in time (written with three
+decimals) and in measure number; Rekordbox's grid runs on to the end of the
+recording, where the TiLiA analyses stop.
+
+**The measure map and the fm anchors, on every track of both files.** The
+rendered downbeats (the measure layer's ticks with their addresses) are the
+measure map's records from measure 1 on, one for one, in number; the fm
+conversion's knot at each downbeat reads the downbeat's measure number; and
+each rendered downbeat, written with three decimals, is that knot's seconds.
+On the mix this is 3518 downbeats and 3519 records (the pickup).
+
+**Exactness on the float axis.** The map's coordinates are floats, as the
+track's timeline declares, and a float holds the exact binary value nearest
+the decimal the source writes; the rendering computes exactly from those
+values. Where the binary value of an anchor moves a later beat across a
+rounding boundary, the rendered float is one unit in the last place off the
+float of the decimal: *People Stomping*'s second beat, ``0.089 + 0.375``,
+renders as ``0.46399999999999997``, not ``0.464``. The measure map and the fm
+anchors are computed from the decimals the export writes, exactly, so their
+knots are the floats of the exact values; this is why the agreement above is
+stated in three decimals, the source's resolution. On *See Me Coming* every
+rendered beat is the float of its exact decimal.
+
+### Round trip
+
+Every map the loader creates, from both files, reads back from its
+``to_dict()`` (through JSON) as a map whose ``to_dict()`` is the same, key for
+key; a reader that turned a ``[n, d]`` rate into a float, a float coordinate
+into a pair, or dropped the provenance fails it.

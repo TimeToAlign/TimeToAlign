@@ -739,7 +739,7 @@ its ``onset_sec``. The two files are **1:1 on ``(measure_number,
 beat)``**: the keys are unique within each file and the two key sets
 are identical, so the join yields exactly 63 matches (asserted). These
 are *measured* per-beat features (variable tempo + dynamics from the
-recording); no tempo curve is synthesised (no ``BeatGrid.from_tempo``).
+recording); no tempo curve is synthesised (no steady tempo map).
 
 The events are added to the **existing** seconds timeline (not a new
 timeline, not on ``dpt``) via ``add_events(rows,

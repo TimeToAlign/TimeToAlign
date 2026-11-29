@@ -1,4 +1,9 @@
-"""Exact validation for Rekordbox collection loading."""
+"""Exact validation for Rekordbox collection loading.
+
+The validation logic is stated in this folder's README: the seconds timeline,
+its measure map and fm anchors, the IDs, and the synthetic grids of section (h).
+The metric map itself is tested in ``test_rekordbox_metric_map.py``.
+"""
 
 import json
 import warnings
@@ -9,13 +14,17 @@ from urllib.parse import unquote
 import pytest
 
 from tests.loader.minting import minted, shapes
-from timetoalign import Coordinate, GridBeat, Interval, NumberType, TimeUnit
+from timetoalign import Coordinate, Interval, NumberType, TimeUnit
 from timetoalign.alignment import AlignmentBundle
-from timetoalign.core import BeatPolicy
-from timetoalign.core.events import IrregularMeasure, MeasureConstituent
+from timetoalign.core.events import (
+    IrregularMeasure,
+    MeasureConstituent,
+    RegularMeasure,
+)
 from timetoalign.loader import RekordboxLoader
 from timetoalign.maps import QuartersToFloatingMeasures
-from timetoalign.timelines import BeatGrid, BeatGridSegment, MeasureMap, Timeline
+from timetoalign.timelines import MeasureMap, Timeline
+from timetoalign.timelines.metric import MetricAddress
 
 _DEFAULT_LOCATION = object()
 
@@ -66,16 +75,38 @@ _PICKUP_TEMPOS = """
   <TEMPO Inizio="3.5" Bpm="120" Metro="4/4" Battito="2" />
   <TEMPO Inizio="7" Bpm="120" Metro="4/4" Battito="1" />
 """
+_PHANTOM_TEMPOS = """
+  <TEMPO Inizio="0.5" Bpm="120" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="10.51" Bpm="120" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="20.31" Bpm="120" Metro="4/4" Battito="1" />
+"""
+_REANCHOR_TEMPOS = """
+  <TEMPO Inizio="0" Bpm="60" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="6.01" Bpm="120" Metro="4/4" Battito="3" />
+"""
+_RESTATED_TEMPOS = """
+  <TEMPO Inizio="0" Bpm="120" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="30" Bpm="128" Metro="4/4" Battito="3" />
+"""
+_SILENT_TEMPOS = """
+  <TEMPO Inizio="0" Bpm="60" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="5.2" Bpm="120" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="5.3" Bpm="60" Metro="4/4" Battito="2" />
+"""
+_METER_CHANGE_TEMPOS = """
+  <TEMPO Inizio="0" Bpm="120" Metro="4/4" Battito="1" />
+  <TEMPO Inizio="2" Bpm="120" Metro="3/4" Battito="1" />
+"""
 
 
-def _fm_at_downbeats(timeline: Timeline, grid: BeatGrid) -> dict[int, float]:
-    """Read each downbeat the grid states through the timeline's fm axis."""
+def _fm_at_downbeats(
+    timeline: Timeline, downbeats: dict[int, Fraction]
+) -> dict[int, float]:
+    """Read each downbeat, given exactly, through the timeline's fm axis."""
     floating_measures = timeline.get_conversion_map(TimeUnit.floating_measures)
     assert floating_measures is not None
     return {
-        beat.measure: floating_measures(grid.seconds_at(beat.measure).value)
-        for beat in grid.iter_beats()
-        if beat.is_downbeat
+        measure: floating_measures(seconds) for measure, seconds in downbeats.items()
     }
 
 
@@ -152,55 +183,32 @@ def test_pickup_grid_change_and_trailing_measure_are_exact(tmp_path: Path) -> No
     assert restored.to_dict(minimal=False) == payload
 
 
-def test_beatgrid_states_the_tempo_facts_and_generates_the_measures(
-    tmp_path: Path,
-) -> None:
-    """The loader's grid equals one built by hand from the TEMPO attributes.
+def test_structures_pair_with_the_tracks_and_build_anew(tmp_path: Path) -> None:
+    """Every call builds from the parsed tracks; singular and plural agree.
 
-    The measure map and the timeline's fm anchors come from that grid, so
-    its measure count, the map's length and the fm reading of every
-    downbeat must agree.
+    The measure map and the timeline's fm anchors come from the metric map's
+    rendering, so the map's length and the fm reading of every downbeat
+    (1.0, 5.0 and 7.0 s here, section (h)) must agree.
     """
     path = _write_collection(
         tmp_path,
         _track_xml("1", "Grid Study", tempos=_PICKUP_TEMPOS),
     )
     loader = RekordboxLoader.from_file(path)
-    four_four = BeatPolicy.from_time_signature("4/4").as_divisions()
-    expected = BeatGrid(
-        [
-            BeatGridSegment(
-                start=Fraction(0), bpm=Fraction(60), policy=four_four, battito=4
-            ),
-            BeatGridSegment(
-                start=Fraction(7, 2), bpm=Fraction(120), policy=four_four, battito=2
-            ),
-            BeatGridSegment(
-                start=Fraction(7), bpm=Fraction(120), policy=four_four, battito=1
-            ),
-        ],
-        extent=Fraction(8),
-    )
 
-    grid = loader.create_beatgrid()
     measure_map = loader.create_measure_map()
 
-    assert grid == expected
-    assert [segment.end for segment in grid.segments] == [
-        Fraction(7, 2),
-        Fraction(7),
-        Fraction(8),
-    ]
-    assert loader.create_beatgrids() == [grid]
-    assert loader.create_beatgrid() == grid
-    assert loader.create_beatgrid() is not grid
     assert loader.create_measure_maps() == [measure_map]
-    assert grid.n_measures == len(measure_map) == 4
-    assert _fm_at_downbeats(loader.create_timeline(), grid) == {
-        1: 1.0,
-        2: 2.0,
-        3: 3.0,
-    }
+    assert loader.create_measure_map() == measure_map
+    assert loader.create_measure_map() is not measure_map
+    assert [measure.number for measure in measure_map.measures] == [0, 1, 2, 3]
+    assert _fm_at_downbeats(
+        loader.create_timeline(), {1: Fraction(1), 2: Fraction(5), 3: Fraction(7)}
+    ) == {1: 1.0, 2: 2.0, 3: 3.0}
+    assert (
+        RekordboxLoader.from_file(path, seed=1).create_metric_map().to_dict()
+        == RekordboxLoader.from_file(path, seed=1).create_metric_maps()[0].to_dict()
+    )
 
 
 def test_displaced_anchor_beats_are_not_counted_twice(tmp_path: Path) -> None:
@@ -210,21 +218,15 @@ def test_displaced_anchor_beats_are_not_counted_twice(tmp_path: Path) -> None:
     beat at 10.5 sits 0.01 s before grid 2's anchor and is dropped; grid
     2's last beat at 20.01 sits 0.30 s before grid 3's anchor and is kept.
     """
-    tempos = """
-      <TEMPO Inizio="0.5" Bpm="120" Metro="4/4" Battito="1" />
-      <TEMPO Inizio="10.51" Bpm="120" Metro="4/4" Battito="1" />
-      <TEMPO Inizio="20.31" Bpm="120" Metro="4/4" Battito="1" />
-    """
     path = _write_collection(
         tmp_path,
-        _track_xml("1", "Phantom Study", total_time="30", tempos=tempos),
+        _track_xml("1", "Phantom Study", total_time="30", tempos=_PHANTOM_TEMPOS),
     )
 
     loader = RekordboxLoader.from_file(path)
     timeline = loader.create_timeline()
     measures = loader.create_measure_map().measures
     floating_measures = timeline.get_conversion_map(TimeUnit.floating_measures)
-    grid = loader.create_beatgrid()
 
     assert len(measures) == 15
     assert [measure.number for measure in measures] == list(range(1, 16))
@@ -264,15 +266,19 @@ def test_displaced_anchor_beats_are_not_counted_twice(tmp_path: Path) -> None:
     assert floating_measures.y_values.tolist() == [0.75] + [
         float(ordinal) for ordinal in range(1, 17)
     ]
-
-    assert grid.n_segments == 3
-    assert grid.n_measures == 15
-    assert len(grid.get_beat_table()) == 60
-    assert grid.seconds_at(6).value == 10.51
-    assert grid.position_at(10.505) == GridBeat(
-        seconds=Fraction(10), segment=0, measure=5, segment_measure=5, beat=4
-    )
-    assert _fm_at_downbeats(timeline, grid) == {
+    downbeats = {
+        measure: (
+            Fraction("0.5") + 2 * (measure - 1)
+            if measure <= 5
+            else (
+                Fraction("10.51") + 2 * (measure - 6)
+                if measure <= 10
+                else Fraction("20.31") + 2 * (measure - 11)
+            )
+        )
+        for measure in range(1, 16)
+    }
+    assert _fm_at_downbeats(timeline, downbeats) == {
         measure: float(measure) for measure in range(1, 16)
     }
 
@@ -287,20 +293,15 @@ def test_a_grid_reanchoring_mid_measure_continues_the_measure_count(
     anchors on beat 3, so its first downbeat arrives two 0.5 s beats
     later at 7.01.
     """
-    tempos = """
-      <TEMPO Inizio="0" Bpm="60" Metro="4/4" Battito="1" />
-      <TEMPO Inizio="6.01" Bpm="120" Metro="4/4" Battito="3" />
-    """
     path = _write_collection(
         tmp_path,
-        _track_xml("1", "Reanchor Study", total_time="12", tempos=tempos),
+        _track_xml("1", "Reanchor Study", total_time="12", tempos=_REANCHOR_TEMPOS),
     )
 
     loader = RekordboxLoader.from_file(path)
     timeline = loader.create_timeline()
     measures = loader.create_measure_map().measures
     floating_measures = timeline.get_conversion_map(TimeUnit.floating_measures)
-    grid = loader.create_beatgrid()
 
     assert [measure.id for measure in measures] == ["1", "2", "3", "4", "5"]
     # [4, 7.01) crosses the tempo change: 2.01 s at 1 q/s plus 1.0 s at 2 q/s.
@@ -322,13 +323,10 @@ def test_a_grid_reanchoring_mid_measure_continues_the_measure_count(
     ]
     # The Battito 3 anchor reads bar 2 plus two of its four beats.
     assert floating_measures.y_values.tolist() == [1.0, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0]
-
-    assert grid.seconds_at(3).value == 7.01
-    assert grid.position_at(6.5) == GridBeat(
-        seconds=Fraction("6.01"), segment=1, measure=2, segment_measure=0, beat=3
-    )
-    assert grid.position_at(6.6).beat == 4
-    assert _fm_at_downbeats(timeline, grid) == {
+    downbeats = {1: Fraction(0), 2: Fraction(4)} | {
+        measure: Fraction("7.01") + 2 * (measure - 3) for measure in (3, 4, 5)
+    }
+    assert _fm_at_downbeats(timeline, downbeats) == {
         measure: float(measure) for measure in range(1, 6)
     }
 
@@ -372,21 +370,97 @@ def test_a_first_bar_a_hair_short_is_no_anacrusis(tmp_path: Path) -> None:
     assert lattice.doubts == ()
 
 
-def test_grids_that_state_no_downbeat_are_refused(tmp_path: Path) -> None:
-    """A track whose grids never reach a downbeat states no measures.
+def test_a_broken_count_and_a_restated_label_keep_one_measure(tmp_path: Path) -> None:
+    """Grid 2 says Battito 3 where the count reaches 16|1: measure 15 holds six beats.
 
-    Grid 1 spans 0.1 s, less than half of its own 0.5 s beat, so every
-    beat it would generate is grid 2's displaced anchor. Grid 2 opens on
-    Battito 3 and its single beat before 0.3 s is not a downbeat either,
-    and Battito 1 on grid 1 means there is no pickup bar to fall back on.
-    """
-    tempos = """
-      <TEMPO Inizio="0" Bpm="120" Metro="4/4" Battito="1" />
-      <TEMPO Inizio="0.1" Bpm="120" Metro="4/4" Battito="3" />
+    1 → 30 at 120 BPM ends measure 14 at 28; measure 15 runs to grid 2's
+    first downbeat at 30 + 2 × 60/128 = 30.9375: 2 s at 2 q/s plus 0.9375 s
+    at 128/60 q/s, six quarters.
     """
     path = _write_collection(
         tmp_path,
-        _track_xml("1", "Empty Study", total_time="0.3", tempos=tempos),
+        _track_xml("1", "Restated Study", total_time="32", tempos=_RESTATED_TEMPOS),
+    )
+    measures = RekordboxLoader.from_file(path).create_measure_map().measures
+
+    assert [measure.number for measure in measures] == list(range(1, 17))
+    assert measures[14].actual_length == Fraction(6)
+    # [30.9375, 32) is 1.0625 s at 128/60 q/s.
+    assert measures[15].actual_length == Fraction(34, 15)
+
+
+def test_rows_of_another_meter(tmp_path: Path) -> None:
+    """6/8 counts six eighth beats, three quarters a bar; a 3/4 row changes the bar."""
+    six_eight = _write_collection(
+        tmp_path,
+        _track_xml(
+            "1",
+            "Six Eight",
+            total_time="4",
+            tempos='<TEMPO Inizio="0" Bpm="120" Metro="6/8" Battito="1" />',
+        ),
+    )
+    measures = RekordboxLoader.from_file(six_eight).create_measure_map().measures
+    assert [
+        (measure.time_signature, measure.nominal_length, measure.actual_length)
+        for measure in measures
+    ] == [("6/8", Fraction(3), Fraction(3)), ("6/8", Fraction(3), Fraction(1))]
+    assert isinstance(measures[0], RegularMeasure)
+
+    (tmp_path / "change").mkdir()
+    change = _write_collection(
+        tmp_path / "change",
+        _track_xml("1", "Meter Change", total_time="4", tempos=_METER_CHANGE_TEMPOS),
+    )
+    measures = RekordboxLoader.from_file(change).create_measure_map().measures
+    assert [
+        (
+            measure.number,
+            measure.time_signature,
+            measure.nominal_length,
+            measure.actual_length,
+        )
+        for measure in measures
+    ] == [
+        (1, "4/4", Fraction(4), Fraction(4)),
+        (2, "3/4", Fraction(3), Fraction(3)),
+        (3, "3/4", Fraction(3), Fraction(1)),
+    ]
+
+
+def test_a_row_that_sounds_no_beat_anchors_its_bar(tmp_path: Path) -> None:
+    """Grid 2 lies 0.1 s before grid 3; the beat at 4.0 holds until 5.3."""
+    path = _write_collection(
+        tmp_path,
+        _track_xml("1", "Silent Study", total_time="10", tempos=_SILENT_TEMPOS),
+    )
+    loader = RekordboxLoader.from_file(path)
+    measures = loader.create_measure_map().measures
+    floating_measures = loader.create_timeline().get_conversion_map(
+        TimeUnit.floating_measures
+    )
+
+    # [4, 8.3): 1.2 q at 60 BPM, 0.2 q at 120, 3 q at 60. [8.3, 10): 1.7 q.
+    assert [(measure.number, measure.actual_length) for measure in measures] == [
+        (1, Fraction(4)),
+        (2, Fraction(22, 5)),
+        (3, Fraction(17, 10)),
+    ]
+    assert floating_measures is not None
+    assert floating_measures.x_values.tolist() == [0.0, 4.0, 5.2, 5.3, 8.3, 10.0]
+    assert floating_measures.y_values.tolist() == [1.0, 2.0, 2.0, 2.25, 3.0, 4.0]
+
+
+def test_grids_that_sound_no_beat_state_no_measures(tmp_path: Path) -> None:
+    """A row opening at the track's end sounds nothing before it."""
+    path = _write_collection(
+        tmp_path,
+        _track_xml(
+            "1",
+            "Empty Study",
+            total_time="0.5",
+            tempos='<TEMPO Inizio="0.5" Bpm="120" Metro="4/4" Battito="1" />',
+        ),
     )
 
     loader = RekordboxLoader.from_file(path)
@@ -395,10 +469,54 @@ def test_grids_that_state_no_downbeat_are_refused(tmp_path: Path) -> None:
         loader.create_timeline()
     with pytest.raises(ValueError, match="grids state no measures"):
         loader.create_measure_map()
-    # The grid itself is a true statement of the source.
-    grid = loader.create_beatgrid()
-    assert grid.n_segments == 2
-    assert grid.extent == Fraction(3, 10)
+    # The metric map itself is a true statement of the source.
+    oscillator = loader.create_metric_map().readings[0].oscillators[0]
+    assert oscillator.from_ == Coordinate(0.5, TimeUnit.seconds)
+
+
+def test_a_first_row_that_sounds_no_beat_leaves_a_pickup(tmp_path: Path) -> None:
+    """The first row opens 0.1 s before the second; the grid starts at 0.1 on 0|3."""
+    path = _write_collection(
+        tmp_path,
+        _track_xml(
+            "1",
+            "Late Study",
+            total_time="0.3",
+            tempos="""
+              <TEMPO Inizio="0" Bpm="120" Metro="4/4" Battito="1" />
+              <TEMPO Inizio="0.1" Bpm="120" Metro="4/4" Battito="3" />
+            """,
+        ),
+    )
+    measures = RekordboxLoader.from_file(path).create_measure_map().measures
+
+    assert len(measures) == 1
+    assert isinstance(measures[0], MeasureConstituent)
+    assert (
+        measures[0].number,
+        measures[0].offset_within_measure,
+        measures[0].actual_length,
+    ) == (0, Fraction(2), Fraction(2, 5))
+
+
+@pytest.mark.parametrize(
+    ("attributes", "message"),
+    [
+        ('Bpm="120" Metro="common" Battito="1"', "Metro 'common', which is no meter"),
+        ('Bpm="120" Metro="0/4" Battito="1"', "Metro '0/4', which is no meter"),
+        ('Bpm="0" Metro="4/4" Battito="1"', "non-positive BPM"),
+        ('Bpm="120" Metro="4/4" Battito="5"', "Battito 5 outside meter 4/4"),
+    ],
+)
+def test_rows_a_grid_cannot_hold_are_refused(
+    tmp_path: Path, attributes: str, message: str
+) -> None:
+    path = _write_collection(
+        tmp_path,
+        _track_xml("1", "Refused", tempos=f'<TEMPO Inizio="0" {attributes} />'),
+    )
+    with pytest.raises(ValueError, match=rf"track 'Refused' has {message}"):
+        RekordboxLoader.from_file(path)
 
 
 def test_timeline_id_is_minted_and_names_are_kept(tmp_path: Path) -> None:
@@ -462,14 +580,14 @@ def test_collection_scope_and_bundle(tmp_path: Path) -> None:
     loader = RekordboxLoader.from_file(path)
 
     assert [track.name for track in loader.tracks] == ["Mix", "Source"]
-    for method in ("create_timeline", "create_beatgrid", "create_measure_map"):
+    for method in ("create_timeline", "create_metric_map", "create_measure_map"):
         with pytest.raises(
             ValueError,
             match=rf"^{method}\(\) requires exactly one Rekordbox collection track; "
             r"available names: 'Mix', 'Source'$",
         ):
             getattr(loader, method)()
-    assert len(loader.create_beatgrids()) == 2
+    assert len(loader.create_metric_maps()) == 2
     assert len(loader.create_measure_maps()) == 2
 
     bundle = loader.create_bundle()
@@ -486,7 +604,7 @@ def test_collection_scope_and_bundle(tmp_path: Path) -> None:
 def test_nothing_loaded_creates_nothing() -> None:
     loader = RekordboxLoader()
 
-    for method in ("create_timelines", "create_beatgrids", "create_measure_maps"):
+    for method in ("create_timelines", "create_metric_maps", "create_measure_maps"):
         with pytest.raises(RuntimeError, match=r"^No Rekordbox collection loaded"):
             getattr(loader, method)()
 
@@ -569,9 +687,9 @@ def test_real_specimen_collection_and_mix_grids_are_exact(
     # The structures pair with the tracks and the timelines by XML order.
     mix_index = loader.tracks.index(mix)
     assert list(bundle.timelines)[mix_index] == mix_timeline.id
-    grids = loader.create_beatgrids()
+    metric_maps = loader.create_metric_maps()
     measure_maps = loader.create_measure_maps()
-    assert len(grids) == len(measure_maps) == 38
+    assert len(metric_maps) == len(measure_maps) == 38
     measure_map = measure_maps[mix_index]
     floating_measures = mix_timeline.get_conversion_map(TimeUnit.floating_measures)
 
@@ -625,32 +743,36 @@ def test_real_specimen_collection_and_mix_grids_are_exact(
         mix_timeline.id, format="float"
     ) == float(Fraction(5786690123, 1336500))
 
-    grid = grids[mix_index]
-    assert grid.n_segments == 14
-    assert grid.n_measures == 3519
-    assert grid.seconds_at(2887).value == 4329.734472876918
-    beats = grid.get_beat_table()
+    # One oscillator; the 14 rows and the 13 beats held until a later anchor.
+    mix_map = metric_maps[mix_index]
+    (oscillator,) = mix_map.readings[0].oscillators
+    assert len(mix_map.tempo_maps[0].entries) == 27
+    reading = mix_map.resolve()
+    assert reading.get_coordinate_for(
+        MetricAddress.of({"measure": 2887}, oscillator.id)
+    ).value == float(Fraction(5786690123, 1336500))
+    beats = reading.get_addressed_ticks(
+        "beat", end=Coordinate(5277.0, TimeUnit.seconds)
+    )
     # 5277 s at a nominal 1.5 s bar is 3518 bars, so 3518 * 4 = 14072 beats.
     assert len(beats) == 14072
     # Grid 14 opens at 4435.981 and its 2243rd beat, 840.75 s later, is the
     # last one below TotalTime.
-    assert beats["seconds"].iloc[-1] == 5276.731
-    assert beats["segment"].iloc[-1] == 13
-    assert beats["segment_seconds"].iloc[-1] == 840.75
-    assert beats["measure"].iloc[-1] == 3518
-    assert beats["beat"].iloc[-1] == 3
-    assert _fm_at_downbeats(mix_timeline, grid) == {
-        measure: float(measure) for measure in range(1, 3519)
-    }
+    last_time, last_address = beats[-1]
+    assert last_time.value == 5276.731
+    assert last_address.to_dict() == {oscillator.id: {"measure": 3518, "beat": 3}}
 
     # Brace For Impact, the file "40. Brace For Impact.mp3".
     brace = _timeline_of(bundle, "266705391")
-    brace_grid = grids[list(bundle.timelines).index(brace.id)]
+    brace_map = metric_maps[list(bundle.timelines).index(brace.id)]
     brace_fm = brace.get_conversion_map(TimeUnit.floating_measures)
     # Battito 2 needs three 0.4 s beats: 0.145 + 3 * (60/150) = 1.345.
     first_downbeat = Fraction("0.145") + 3 * Fraction(60, 150)
     assert first_downbeat == Fraction("1.345")
-    assert brace_grid.segments[0].first_downbeat == first_downbeat
+    brace_oscillator = brace_map.readings[0].oscillators[0]
+    assert brace_map.resolve().get_coordinate_for(
+        MetricAddress.of({"measure": 1}, brace_oscillator.id)
+    ) == Coordinate(1.345, TimeUnit.seconds)
     assert brace_fm(first_downbeat) == 1.0
 
 
@@ -682,6 +804,6 @@ def test_real_specimen_loads_without_notation_warnings(
         loader = RekordboxLoader.from_file(rekordbox_specimen)
         loader.create_bundle()
         loader.create_measure_maps()
-        loader.create_beatgrids()
+        loader.create_metric_maps()
 
     assert [warning for warning in caught if warning.category is UserWarning] == []

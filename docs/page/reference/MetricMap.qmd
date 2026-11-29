@@ -105,7 +105,8 @@ timelines.MetricMap.from_measure_map(
 Generate the default reading of a measure map's time signatures.
 
 The map holds one meter per distinct signature and one reading, the
-default one: an oscillator per stretch of measures of one signature.
+default one: an oscillator per stretch of measures in phase with one
+signature's meter.
 A meter's pulse is the signature's unit; its beats are the default
 beats of the signature, provisionally music21's: a stated sum
 (``3+2/8``) groups the stated sizes, a numerator that is a multiple
@@ -114,16 +115,44 @@ of three above three makes beats of three units (``6/8``, ``6/4``,
 other signature beats its unit; the measure groups the beats. No
 other layer is added.
 
-The first oscillator starts with the first measure, at its
-``qstamp`` (stated as ``from`` where it is not 0). A first measure
-shorter than its signature (a pickup) is measure 0, ending where the
-signature's measure ends: the oscillator's ``start_beat`` names the
-beat the pickup begins on. Every later oscillator starts at the
-measure where the signature changes, an address counting measures
-on the oscillator before it (``{previous: {measure: n}}``), and that
-one stops there (``until: {measure: n}``). Measures are counted, not
-measured: a measure of irregular length other than the pickup is
-counted as a measure of its signature.
+Every measure begins on a downbeat (a cycle start, ``|``) of the
+oscillator covering it, except where it begins inside its bar: the
+first measure that floating measures read as an anacrusis (a
+pickup), and a part of a split bar. The pickup is measure 0, ending
+where the signature's measure ends: the oscillator's ``start_beat``
+names the beat at its offset within the bar, the one its source
+states or, where it states none, ``nominal_length - actual_length``
+(the anacrusis convention of
+:meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+A short first measure stating the offset 0, and the first part of a
+split first bar, begin at the downbeat: measure 1. A later part of a
+split bar begins at the offset its source states, or, where it
+states none and floating measures join it to the measure before it
+(by their number, or as the record completing the bar that measure
+leaves incomplete, as a repeated upbeat completes the short bar
+closing a repeat played out), where that measure ends.
+
+An oscillator runs on while each measure begins where the meter
+puts it: one cycle after the bar before it, or at its offset in the
+same bar. Wherever that fails, a new oscillator starts at the
+measure's start: where the signature changes, after a bar whose
+length differs from its signature's (an irregular bar, a first
+ending shorter than its signature, two parts of a split bar adding
+up to more or less than one), and after measures without an
+oscillator. The bar after a first ending is the second ending's
+first, which begins on a downbeat. Every later oscillator starts at
+an address counting on the oscillator before it, which ends there
+(``until``): ``{previous: {measure: n}}`` where the new one begins
+at a cycle start of the old one, with ``beat`` (and ``pulse``) where
+it begins inside a measure of it (``{previous: {measure: 4, beat:
+4}}``). An address names a tick, so where the measure's start is no
+pulse tick of the oscillator before it (a bar of seven eighths in
+2/2), the new oscillator starts at the last pulse tick before the
+measure, with the ``start_beat`` that puts its cycle start at the
+measure's start; that tick then belongs to neither oscillator. A
+bar longer than its signature holds the meter's cycles that fit in
+it, so the reading has a cycle start inside it.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -147,9 +176,9 @@ counted as a measure of its signature.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                               |
-|--------|----------------------------|-------------------------------------------|
-|        | [ValueError](`ValueError`) | If *unit* is not quarters or whole notes. |
+| Name   | Type                       | Description                                                                                                   |
+|--------|----------------------------|---------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If *unit* is not quarters or whole notes, or a measure states no ``qstamp`` and the measure before it no end. |
 
 #### Warns {.doc-section .doc-section-warns}
 

@@ -781,8 +781,12 @@ print(form.plot(8, by="measure"))
 # signatures. `MetricMap.from_measure_map()` generates the default reading of
 # those signatures: one meter per signature, its pulse the signature's unit
 # and its beats the signature's default beats (12/8: four beats of three
-# eighths; 3/4: three quarter beats), and one oscillator per stretch of one
-# signature, each following the one before by `until` and `from`. A first
+# eighths; 3/4: three quarter beats). One oscillator runs on as long as each
+# measure begins where the running meter puts it; a new one starts wherever a
+# measure does not: at a signature change, after a bar of irregular length
+# (an incomplete first ending followed by the second, too), and after measures
+# without a meter. Each oscillator follows the one before by `until` and
+# `from`. A first
 # measure shorter than its signature is the pickup, measure 0, and the first
 # oscillator's `start_beat` names the beat it begins on.
 #

@@ -1,7 +1,15 @@
 # MeasureMap { #timetoalign.timelines.MeasureMap }
 
 ```python
-timelines.MeasureMap(measures, *, id=None, name=None, meta=None, seed=None)
+timelines.MeasureMap(
+    measures,
+    *,
+    id=None,
+    name=None,
+    meta=None,
+    seed=None,
+    zero_offsets=(),
+)
 ```
 
 An immutable sequence of measures in printed order.
@@ -18,7 +26,28 @@ built without an id mints one with the prefix ``measure_map`` when it is
 built, which every manifest it is written in names. Identity takes no part in equality, nor
 do the keys of each row that the row form does not define, which a map
 read from a manifest keeps by measure and writes back in that measure's
-row: two maps are equal when their measures are.
+row: two maps are equal when their measures are and each measure states
+the same offset (below).
+
+A map tells a stated offset of 0 from an absent one
+(:meth:`stated_offset`): a measures table stating ``mc_offset`` 0 says
+that the measure begins where its bar begins, an upbeat of a Humdrum,
+MEI or MusicXML file says nothing about where it lies in its bar. Only a
+:class:`MeasureConstituent` carries an offset, so the map holds the ids
+of its measures stating 0 itself. A stated 0 is kept as stated wherever
+it stands, because it can change a reading anywhere: on the first
+measure it decides whether floating measures read an anacrusis, and on
+a later one it keeps a measure that completes the bar before it apart
+from that bar, where a measure stating no offset joins it (see
+:meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+Equality therefore compares the statement of every measure: a map whose
+measures state 0 differs from the same measures stating none, and
+survives the round trip through its rows. In the rows a default
+successor keeps the stated 0 of the row before it, so a run of measures
+stating 0 is written as its first row, and a row stating no offset after
+one stating 0 writes ``offset_within_measure`` ``null``
+(:meth:`expand_rows`, :meth:`to_rows`).
 
 ## Attributes
 
@@ -42,8 +71,10 @@ row: two maps are equal when their measures are.
 | [from_rows](#timetoalign.timelines.MeasureMap.from_rows) | Build a measure map from Measure Map authoring rows. |
 | [from_verovio_timemap](#timetoalign.timelines.MeasureMap.from_verovio_timemap) | Build the measures of a Verovio timemap JSON file. |
 | [get_slice](#timetoalign.timelines.MeasureMap.get_slice) | Return the measures holding ``[start, end)``, re-based to *start*. |
+| [stated_offset](#timetoalign.timelines.MeasureMap.stated_offset) | Return the offset within its bar that the measure's source states. |
 | [to_dict](#timetoalign.timelines.MeasureMap.to_dict) | Return this map as its ``measure_maps`` entry. |
 | [to_rows](#timetoalign.timelines.MeasureMap.to_rows) | Return Measure Map rows, omitting entries equal to their default successor. |
+| [with_anacrusis_offsets](#timetoalign.timelines.MeasureMap.with_anacrusis_offsets) | Return the map with the anacrusis offset floating measures infer. |
 
 ### by_id { #timetoalign.timelines.MeasureMap.by_id }
 
@@ -85,8 +116,12 @@ or Fraction pairs (``number_from_json``), ``next`` is a list of row
 or a list of them, kept as the row states it. Omitted rows are restored as
 default successors of the row before them (count, number and qstamp
 advance, actual length becomes the nominal length, the name is the
-number, repeats clear, ``volta`` and ``offset_within_measure`` are
-unset, ``next`` is the following row, none for the last row).
+number, repeats clear, ``volta`` is unset, ``offset_within_measure``
+is 0 where the row before states 0 and unset otherwise, ``next`` is
+the following row, none for the last row). A stated row takes the
+default successor's value for every key it leaves out, so a row
+without ``offset_within_measure`` after a row stating 0 states 0; a
+row stating ``offset_within_measure`` ``null`` states no offset.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -97,16 +132,19 @@ unset, ``next`` is the following row, none for the last row).
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                                                                  | Description                                                  |
-|--------|-----------------------------------------------------------------------|--------------------------------------------------------------|
-|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | Full rows with exact quarter-note values, ``ID`` strings and |
-|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | ``next`` as row counts (``[]`` for the last row by default). |
+| Name   | Type                                                                  | Description                                                    |
+|--------|-----------------------------------------------------------------------|----------------------------------------------------------------|
+|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | Full rows with exact quarter-note values, ``ID`` strings and   |
+|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | ``next`` as row counts (``[]`` for the last row by default);   |
+|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | ``offset_within_measure`` is ``None`` where a row states none, |
+|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | ``number`` and ``name`` ``None`` where a row states ``number`` |
+|        | [list](`list`)\[[dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] | ``None`` (an unnumbered measure) and no name.                  |
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                                                       |
-|--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If a row uses an unknown key (unless kept), a number in another form, a count that does not increase, an ``ID`` stated twice, a ``next`` naming no row, a non-positive offset, or contradicts derived signatures. |
+| Name   | Type                       | Description                                                                                                                                                                                                   |
+|--------|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If a row uses an unknown key (unless kept), a number in another form, a count that does not increase, an ``ID`` stated twice, a ``next`` naming no row, a negative offset, or contradicts derived signatures. |
 
 #### Warns {.doc-section .doc-section-warns}
 
@@ -160,7 +198,8 @@ Every lane ends here: rows from :meth:`expand_rows`, which a loader
 may complete first, and rows read from a score loader's measure
 table. Each measure is classified by :meth:`Measure.from_values`;
 ``next`` counts become row IDs. A row's ``"unknown_keys"`` are kept
-for that measure's row.
+for that measure's row. A row's ``offset_within_measure`` of ``None``
+states no offset, and one of 0 states 0 (:meth:`stated_offset`).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -191,15 +230,20 @@ timelines.MeasureMap.from_measure_data(data)
 
 Build the canonical measure structure described by loaded rows.
 
-A measure's ``number`` is the row's ``mn_int`` and its ``name`` the
-row's ``mn``; a row stating neither builds an unnumbered measure
-(``number`` and ``name`` ``None``), as a measure its source leaves
-unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
-by its count. A row's ``mc_offset`` is its offset in whole notes; a
-short first row that states none is an anacrusis, whatever its
-number, at offset ``nominal_length - actual_length`` within bar 0 (an
-upbeat of an eighth in 2/2 lies at 7/2 quarters, as a DCML measures
-table states it).
+The map holds what the rows state and nothing inferred. A measure's
+``number`` is the row's ``mn_int`` and its ``name`` the row's ``mn``;
+a row stating neither builds an unnumbered measure (``number`` and
+``name`` ``None``), as a measure its source leaves unnumbered (an MEI
+``<measure>`` without ``@n``), never one numbered by its count. A
+row's ``mc_offset`` is its offset in whole notes, a stated 0 kept as
+stated (:meth:`stated_offset` answers 0); a row stating none states no
+offset (``None``). A short first measure therefore keeps the offset
+its source states: an upbeat of an eighth in 2/2 lies at 7/2 quarters
+where a DCML measures table states it so, and states none where a
+Humdrum or MusicXML source states none. Floating measures read such
+an opening by their own convention (see :meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`),
+and :meth:`with_anacrusis_offsets` writes that reading into a new map.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -320,7 +364,8 @@ Positions are quarters, as the map's ``qstamp`` values. A measure is
 kept when it overlaps the range (``qstamp < end`` and ``qstamp +
 actual_length > start``); it keeps its ``id``, ``number``, ``name``,
 ``time_signature``, ``nominal_length``, repeat marks, ``volta`` and
-the row keys it was read with. Its ``actual_length`` becomes the part
+the row keys it was read with, and a stated offset of 0 where it is
+not cut. Its ``actual_length`` becomes the part
 inside the range, a part cut off at the start adds to its
 ``offset_within_measure``, and ``next`` keeps only the measures the
 slice holds. Each measure is classified again by
@@ -360,6 +405,47 @@ minted id.
 (['2', '3'], Fraction(0, 1))
 ```
 
+### stated_offset { #timetoalign.timelines.MeasureMap.stated_offset }
+
+```python
+timelines.MeasureMap.stated_offset(measure_id)
+```
+
+Return the offset within its bar that the measure's source states.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name       | Type         | Description       | Default    |
+|------------|--------------|-------------------|------------|
+| measure_id | [str](`str`) | The measure's ID. | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                     | Description                                                        |
+|--------|------------------------------------------|--------------------------------------------------------------------|
+| A      | [Fraction](`fractions.Fraction`) \| None | class:`MeasureConstituent`'s offset, 0 for a measure whose         |
+|        | [Fraction](`fractions.Fraction`) \| None | source states an offset of 0, and ``None`` where the source states |
+|        | [Fraction](`fractions.Fraction`) \| None | none (an upbeat of a Humdrum, MEI or MusicXML file, a row without  |
+|        | [Fraction](`fractions.Fraction`) \| None | ``offset_within_measure``).                                        |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                   | Description               |
+|--------|------------------------|---------------------------|
+|        | [KeyError](`KeyError`) | If no measure has the ID. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> bars = MeasureMap.from_rows(
+...     [{"count": 1, "time_signature": "4/4", "actual_length": 1}, {"count": 2}]
+... )
+>>> bars.stated_offset("1") is None
+True
+>>> MeasureMap(bars, zero_offsets={"1"}).stated_offset("1")
+Fraction(0, 1)
+```
+
 ### to_dict { #timetoalign.timelines.MeasureMap.to_dict }
 
 ```python
@@ -393,16 +479,20 @@ A row holds every value its measure states, ``number`` (and ``name``)
 falling back to the count where a measure states none: ``ID`` only when
 it is not ``str(count)``, ``next`` as row IDs (on the last row only when it names
 a successor), ``volta`` when set (a number, or a list where the
-measure states several), and ``offset_within_measure`` only
-when it is non-zero; then the keys outside the row form that the
-measure's row was read with. The first and the last rows are always
-retained, and so is every row read with such keys. Every other row is
-omitted when it equals the default successor of the preceding
-measure: count increments, the ID is ``str(count)``, qstamp
-advances by actual_length, actual_length becomes nominal_length, number
-increments, name becomes that number, signatures and nominal lengths
-persist, repeats clear, ``volta`` and ``offset_within_measure`` are
-unset, and ``next`` names the following measure.
+measure states several), and ``offset_within_measure`` where the
+measure states an offset, 0 included (:meth:`stated_offset`), and
+``null`` where it states none after a measure stating 0; then the
+keys outside the row form that the measure's row was read with. The
+first and the last rows are always retained, and so is every row read
+with such keys. Every other row is omitted when it equals the default
+successor of the preceding measure: count increments, the ID is
+``str(count)``, qstamp advances by actual_length, actual_length
+becomes nominal_length, number increments, name becomes that number,
+signatures and nominal lengths persist, repeats clear, ``volta`` is
+unset, ``offset_within_measure`` stays 0 where the preceding measure
+states 0 and is unset otherwise, and ``next`` names the following
+measure. A run of measures stating 0 is thus written as its first
+row, as a run stating none is.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -421,3 +511,55 @@ unset, and ``next`` names the following measure.
 | Name   | Type                       | Description                                                                                                             |
 |--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------|
 |        | [ValueError](`ValueError`) | If the map holds a ``SplitRegularMeasure`` or ``SplitIrregularMeasure``, which no row can express; nothing is returned. |
+
+### with_anacrusis_offsets { #timetoalign.timelines.MeasureMap.with_anacrusis_offsets }
+
+```python
+timelines.MeasureMap.with_anacrusis_offsets(seed=None)
+```
+
+Return the map with the anacrusis offset floating measures infer.
+
+A measure map holds the offsets its source states. Floating measures
+read an opening measure that states none by their own convention:
+a first measure shorter than its nominal length, stating no offset
+and not the first part of a split bar, is an anacrusis, the closing
+part of nominal bar 0 at offset ``nominal_length - actual_length``
+(see :meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+This standardisation writes that offset into the first measure of a
+new map, which becomes a :class:`MeasureConstituent`; every other
+measure, the row keys read with them, the stated offsets of 0, the
+name and ``meta`` are kept. ``meta["changes"]`` is where
+standardisation records what it changes: the new map lists there,
+after any change the map already records, one line naming the
+measure and the inferred offset as ``nominal_length -
+actual_length``. Its floating measures read as the original's.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                 | Description                                                                                                   | Default   |
+|--------|----------------------|---------------------------------------------------------------------------------------------------------------|-----------|
+| seed   | [int](`int`) \| None | The seed of the minter of the new map's id; without one, it is minted from the new map's content. Not stored. | `None`    |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                       | Description                                                   |
+|--------|------------------------------------------------------------|---------------------------------------------------------------|
+|        | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | The map with the inferred offset, or this map itself when the |
+|        | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | convention infers none (a stated offset, 0 included, a thetic |
+|        | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | opening, a split first bar).                                  |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> bars = MeasureMap.from_rows(
+...     [
+...         {"count": 1, "time_signature": "4/4", "actual_length": 1},
+...         {"count": 2, "actual_length": 4},
+...     ]
+... )
+>>> standard = bars.with_anacrusis_offsets()
+>>> standard[0].offset_within_measure, standard.meta["changes"]
+(Fraction(3, 1), ["measure '1': offset_within_measure 3 inferred as nominal_length 4 - actual_length 1"])
+```

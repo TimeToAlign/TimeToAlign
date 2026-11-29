@@ -41,6 +41,11 @@ TSV columns (notes.tsv gold standard):
 - tpc, midi, name, octave: Pitch info
 - tied, gracenote, chord_id: Note attributes
 
+Every event names the parse of its facet file and, as its
+``locator``, its data row there: the step ``row``, counted from 0
+below the header line; a measure's is followed by its own key in the
+facet, its ``mc``, as the step ``key`` (``row=0, key=1``).
+
 ## Attributes
 
 | Name | Description |
@@ -64,6 +69,7 @@ loader.score.Ms3Loader.create_timeline(
     flatten=False,
     ppq=None,
     attach_cmaps=True,
+    events=True,
     **kwargs,
 )
 ```
@@ -73,20 +79,28 @@ Create a score timeline carrying the parsed measure structure.
 The timeline carries the C-Maps the tables state (floating measures
 from the measure table, seconds from tempo markings); a ticks map
 only at the ``ppq`` the caller names, since a DCML table states no
-tick resolution. Only measures that cannot be joined into one
-floating measure and share a nominal downbeat leave the
-floating-measure conversion absent.
+tick resolution. Records of one number join into one floating
+measure, and so does a record of any number, none included, that
+completes the bar the record before it leaves incomplete, at the
+offset where that record ends or stating none. Only measures that
+cannot be joined and share a nominal downbeat leave the
+floating-measure conversion absent, and a ``UserWarning`` says so;
+measures that do not add up to their bars are listed in one
+``UserWarning``
+(see :meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name         | Type                 | Description                                                                                                                | Default   |
-|--------------|----------------------|----------------------------------------------------------------------------------------------------------------------------|-----------|
-| uid          | [str](`str`) \| None | Unique ID for the timeline. Auto-generated if None.                                                                        | `None`    |
-| name         | [str](`str`) \| None | Display name of the timeline.                                                                                              | `None`    |
-| flatten      | [bool](`bool`)       | If True, merge all events into a single parent timeline.                                                                   | `False`   |
-| ppq          | [int](`int`) \| None | Pulses per quarter note. Given, a quarters → ticks C-Map at this resolution is attached; ``None`` (default) attaches none. | `None`    |
-| attach_cmaps | [bool](`bool`)       | If True (default), attach the C-Maps the tables state; if False, attach none.                                              | `True`    |
-| **kwargs     | [Any](`typing.Any`)  | Further arguments of :meth:`ScoreLoader.create_timeline`.                                                                  | `{}`      |
+| Name         | Type                 | Description                                                                                                                                                   | Default   |
+|--------------|----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
+| uid          | [str](`str`) \| None | Unique ID for the timeline. Auto-generated if None.                                                                                                           | `None`    |
+| name         | [str](`str`) \| None | Display name of the timeline.                                                                                                                                 | `None`    |
+| flatten      | [bool](`bool`)       | If True, merge all events into a single parent timeline.                                                                                                      | `False`   |
+| ppq          | [int](`int`) \| None | Pulses per quarter note. Given, a quarters → ticks C-Map at this resolution is attached; ``None`` (default) attaches none.                                    | `None`    |
+| attach_cmaps | [bool](`bool`)       | If True (default), attach the C-Maps the tables state; if False, attach none.                                                                                 | `True`    |
+| events       | [bool](`bool`)       | If True (default), the timeline holds the tables' events; if False, none: only the structure the measure table states, as a measure table loaded alone gives. | `True`    |
+| **kwargs     | [Any](`typing.Any`)  | Further arguments of :meth:`ScoreLoader.create_timeline`.                                                                                                     | `{}`      |
 
 #### Returns {.doc-section .doc-section-returns}
 

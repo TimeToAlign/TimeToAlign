@@ -683,7 +683,12 @@ to the relevant section of the conceptual model.
     one convention, a first row numbered 0 that is shorter than nominal being
     an anacrusis at offset nominal minus actual length. In a compressed
     measure-map row the offset is the `offset_within_measure` extension,
-    written only when non-zero.
+    written wherever a measure states one, 0 included: a stated 0 is kept,
+    since on a first measure it rules out an anacrusis and on a later one it
+    keeps a measure that completes the bar before it apart from that bar,
+    where a measure stating no offset joins it. A default successor keeps the stated 0 of the row before it,
+    and a row stating no offset after a row stating 0 is written with
+    `offset_within_measure: null`.
 
 **MeasureMap**
 :   The measures of a score as its source states them, in printed order: each

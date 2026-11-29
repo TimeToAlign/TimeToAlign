@@ -442,8 +442,12 @@ perf_midi_tl.get_timestamp_table()
 # ---
 # ## 6. ScoreMidiLoader (score MIDI via partitura)
 #
-# Parses score-like MIDI files using `partitura` for structural information
-# (parts, voices, time signatures).
+# Reads a MIDI file of a score through `partitura` (or, with `parser="mido"`,
+# by pairing the messages itself). A MIDI file states its notes as any MIDI
+# file does, so the loader stores exactly that: `MidiNote` events with a
+# `midi_pitch`, the `velocity`, the `channel` of the note-on and the `track`.
+# The spelling, staff, voice and part that partitura's score parse estimates
+# are not stated by the file and are not stored.
 
 # %%
 from timetoalign.loader.midi.score import ScoreMidiLoader

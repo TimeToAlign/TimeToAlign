@@ -76,6 +76,7 @@
 import hashlib
 import re
 import tempfile
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -662,20 +663,29 @@ files(corelli_folder)
 # %% [markdown]
 # When the onset is back in the file, the update finds it at its locator
 # with the content it had, and it takes its ID again: nothing is removed
-# any more, and the bundle is written.
+# any more, and the bundle is written. The write also warns: the onsets
+# file lies outside the package's folder, so the manifest names it by its
+# `file:` URI, a path on this machine. A package meant for others names
+# where such a source is published, with `published=`. The cell records
+# the warning and shows its message, the temporary folder written `…`.
 
 # %%
 onsets_csv.write_text(
     "event_type,start\nOnset,0.0\nOnset,1.0\nOnset,2.0\n", encoding="utf-8"
 )
+removed = CsvLoader.from_registry(corelli_bundle.registry).update(
+    corelli_bundle.registry
+)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    written = corelli_bundle.to_file(corelli_folder / "corelli.tts.yaml", events=True)
 {
-    "removed": CsvLoader.from_registry(corelli_bundle.registry).update(
-        corelli_bundle.registry
-    ),
+    "removed": removed,
     "registry.removed()": corelli_bundle.registry.removed().to_pylist(),
-    "written": corelli_bundle.to_file(
-        corelli_folder / "corelli.tts.yaml", events=True
-    ).name,
+    "written": written.name,
+    "warning": [
+        str(warning.message).replace(str(FILES.resolve()), "…") for warning in caught
+    ],
 }
 
 # %% [markdown]

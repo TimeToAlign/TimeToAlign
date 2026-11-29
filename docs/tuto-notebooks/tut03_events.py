@@ -88,31 +88,39 @@ beat_rows
 # A note occupies a span, so its row supplies `start` and `end` rather than one
 # `instant`. These notes are written in a score, spelled, so their event type is
 # `ScoreNote`; a note given by its MIDI pitch alone, as a recording states it,
-# is a `MidiNote`.
+# is a `MidiNote`. Each row names its note and stores the spelling as the
+# library does, in `specific_pitch`: the pitch's position on the line of fifths
+# (`fifths`: C is 0, G 1, F −1, each sharp adds 7 and each flat subtracts 7, so
+# E♭ is −3) and its `octave`. The Pitch and Harmony tutorial reads such a
+# column as typed pitches.
 
 # %%
 note_rows = [
     {
         "event_type": "ScoreNote",
-        "pitch": "C4",
+        "name": "C4",
+        "specific_pitch": {"fifths": 0, "octave": 4},
         "start": Fraction(0),
         "end": Fraction(1),
     },
     {
         "event_type": "ScoreNote",
-        "pitch": "E♭4",
+        "name": "E♭4",
+        "specific_pitch": {"fifths": -3, "octave": 4},
         "start": Fraction(1),
         "end": Fraction(5, 2),
     },
     {
         "event_type": "ScoreNote",
-        "pitch": "G4",
+        "name": "G4",
+        "specific_pitch": {"fifths": 1, "octave": 4},
         "start": Fraction(3),
         "end": Fraction(5),
     },
     {
         "event_type": "ScoreNote",
-        "pitch": "C5",
+        "name": "C5",
+        "specific_pitch": {"fifths": 0, "octave": 5},
         "start": Fraction(6),
         "end": Fraction(15, 2),
     },
@@ -208,7 +216,8 @@ selected_event = tl.get_event(selected_id)
 selected_event_view = {
     "id": selected_event["id"],
     "event_type": selected_event["event_type"],
-    "pitch": selected_event["pitch"],
+    "name": selected_event["name"],
+    "specific_pitch": selected_event["specific_pitch"],
 }
 selected_event_view
 
@@ -252,7 +261,8 @@ upper_voice.add_events(
         {
             "id": "upper:a4",
             "event_type": "ScoreNote",
-            "pitch": "A4",
+            "name": "A4",
+            "specific_pitch": {"fifths": 3, "octave": 4},
             "start": Fraction(2),
             "end": Fraction(3),
         }
@@ -263,7 +273,8 @@ lower_voice.add_events(
         {
             "id": "lower:c3",
             "event_type": "ScoreNote",
-            "pitch": "C3",
+            "name": "C3",
+            "specific_pitch": {"fifths": 0, "octave": 3},
             "start": Fraction(5),
             "end": Fraction(6),
         }

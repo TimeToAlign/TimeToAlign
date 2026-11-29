@@ -116,7 +116,9 @@ music21_loader.load(CHOPIN_XML)
 #
 # One of the key benefits of TimeToAlign! is that different loaders produce
 # comparable output. Let's verify that all three loaders found the same
-# number of notes:
+# number of notes. A score's notes are `ScoreNote` events (a spelled note,
+# written on a staff, in a voice); a note read from a MIDI file is a
+# `MidiNote` (see the exercise at the end):
 
 # %%
 # Convert to DataFrames
@@ -124,11 +126,11 @@ tsv_df = tsv_loader.store.notes.to_dataframe()
 partitura_df = partitura_loader.store.notes.to_dataframe()
 music21_df = music21_loader.store.notes.to_dataframe()
 
-# Count only Note events (not rests or other event types)
+# Count only the notes of the score (not rests or other event types)
 counts = {
-    "TSV": len(tsv_df[tsv_df["event_type"] == "Note"]),
-    "Partitura": len(partitura_df[partitura_df["event_type"] == "Note"]),
-    "Music21": len(music21_df[music21_df["event_type"] == "Note"]),
+    "TSV": len(tsv_df[tsv_df["event_type"] == "ScoreNote"]),
+    "Partitura": len(partitura_df[partitura_df["event_type"] == "ScoreNote"]),
+    "Music21": len(music21_df[music21_df["event_type"] == "ScoreNote"]),
 }
 
 # Validate against gold standard
@@ -183,11 +185,11 @@ pd.DataFrame(schema_info)
 # |--------|-------------|
 # | `id` | Unique identifier for the event |
 # | `temporal_type` | "instant" or "interval" |
-# | `event_type` | Type of event (Note, Rest, etc.) |
+# | `event_type` | Type of event (ScoreNote, MidiNote, Rest, etc.) |
 # | `start`, `end`, `duration` | Temporal coordinates in quarter notes |
 # | `mc`, `mn` | Measure count and measure number |
-# | `specific_pitch` | Fully spelled pitch (step + alter + octave) — the default pitch field |
-# | `midi` | The raw source MIDI pitch as an integer (affords an `EnharmonicPitch` view on request) |
+# | `specific_pitch` | Spelled pitch, the default pitch field: `fifths` (line of fifths, C = 0) and `octave` |
+# | `midi` | A score note's MIDI pitch, under ms3's column name (a `MidiNote` table names it `midi_pitch`) |
 
 # %%
 # Show selected fields for the first few notes
@@ -208,11 +210,14 @@ tsv_df[display_cols].head(10)
 # ## Pitch Information
 #
 # A spelled score faithfully supports a fully specific pitch, so pitch is
-# **represented exactly once**: `specific_pitch` (step + alter + octave) is
-# the single default pitch field, and it preserves the enharmonic spelling
-# (e.g. G♯ vs A♭) that a bare MIDI pitch cannot.
+# **represented exactly once**: `specific_pitch` is the single default pitch
+# field, and it preserves the enharmonic spelling (e.g. G♯ vs A♭) that a bare
+# MIDI pitch cannot. It stores two integers: `fifths`, the pitch's position on
+# the line of fifths (C = 0, G = 1, F = −1, each sharp adding 7 and each flat
+# subtracting 7, so G♯ is 8 and A♭ is −4), and `octave`. The name, the MIDI
+# pitch and the pitch class are derived from them.
 #
-# The source MIDI pitch survives as a plain `midi` integer column. It is
+# The source's MIDI pitch survives as a plain `midi` integer column. It is
 # redundant with the spelling, so it is not stored as a second pitch field;
 # instead the EventStore *affords* an `EnharmonicPitch` view over it on
 # request via `get_field(EnharmonicPitch)` (or the
@@ -229,9 +234,10 @@ enharmonic_pitch = notes_store.get_field(EnharmonicPitch)
 # Index 3 is an accidental-bearing note, where spelling (SP) and the
 # MIDI pitch (EP) part ways.
 {
+    "stored specific_pitch[3]": tsv_df.iloc[3]["specific_pitch"],
     "specific_pitch[3] (default)": repr(specific_pitch[3]),
     "enharmonic_pitch[3] (afforded view)": repr(enharmonic_pitch[3]),
-    "raw midi int[3]": tsv_df.iloc[3]["midi"],
+    "raw midi int[3]": int(tsv_df.iloc[3]["midi"]),
 }
 
 # %% [markdown]
@@ -434,9 +440,11 @@ copy = materialize(XML_MEMBER)
 # **Task:** Load the Beethoven String Quartet from `beethoven_op18.mid` and analyze its structure.
 #
 # **Hints:**
-# 1. Use `PartituraLoader` for MIDI files
-# 2. Check how many parts are in the score
-# 3. Count notes per part
+# 1. `PartituraLoader` reads MIDI files too; the file is in the `midi` test corpus
+# 2. A MIDI file states no spelling, staff or voice, so its notes are `MidiNote`
+#    events: a `midi_pitch`, and the `velocity`, `channel` and `track` of the
+#    file's messages
+# 3. Count notes per track
 #
 # <details>
 # <summary>Solution</summary>
@@ -444,10 +452,13 @@ copy = materialize(XML_MEMBER)
 # ```python
 # # Load the Beethoven quartet
 # loader = PartituraLoader()
-# loader.load(DATA_DIR / "beethoven_op18.mid")
+# loader.load(ensure_data("midi") / "score" / "beethoven_op18.mid")
 #
 # df = loader.store.notes.to_dataframe()
-# {"total_notes": len(df), "notes_per_part": df.groupby("part_id").size().to_dict()}
+# {
+#     "event_types": df["event_type"].unique().tolist(),
+#     "notes_per_track": df.groupby("track").size().to_dict(),
+# }
 # ```
 #
 # </details>

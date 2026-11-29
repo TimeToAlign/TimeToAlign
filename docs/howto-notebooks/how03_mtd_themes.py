@@ -132,7 +132,7 @@ def claims(field, timeline):
     """One row per MatchClaim from *timeline*: the note, the excerpt's side."""
     events = timeline.get_events().table
     pitches = dict(
-        zip(events.column("id").to_pylist(), events.column("pitch").to_pylist())
+        zip(events.column("id").to_pylist(), events.column("midi_pitch").to_pylist())
     )
     return pd.DataFrame(
         [

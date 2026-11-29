@@ -317,6 +317,36 @@ pitch_ladder
 # `EnharmonicPitchClass` drops the octave as well as the spelling.
 
 # %% [markdown]
+# ## How a spelling is stored
+#
+# A spelling is stored as a position on the line of fifths, `fifths`: C is 0,
+# each step of a fifth upwards adds one (G 1, D 2) and downwards subtracts one
+# (F −1), and every sharp adds 7 and every flat subtracts 7. A
+# `SpecificPitch` stores `fifths` and `octave`, a `SpecificPitchClass` only
+# `fifths`; the name, the MIDI pitch and the pitch class are derived from
+# them. Comparing C♯4 with its enharmonic neighbour D♭4 shows where the two
+# spellings part.
+
+# %%
+d_flat = SpecificPitch.from_string("D♭4")
+stored_spellings = {
+    name: {
+        "fifths": pitch.fifths,
+        "octave": pitch.octave,
+        "midi_number": pitch.midi_number,
+    }
+    for name, pitch in {"C♯4": specific_pitch, "D♭4": d_flat}.items()
+}
+stored_spellings["C♯ (class)"] = {"fifths": specific_pitch_class.fifths}
+stored_spellings
+
+# %% [markdown]
+# C♯4 lies at 7 and D♭4 at −5, twelve fifths apart, yet both sound as MIDI
+# pitch 61. The pitch class C♯ stores the same 7 without an octave. Because
+# the stored members are the spelling itself, nothing is lost between the
+# written note and the scalar.
+
+# %% [markdown]
 # ## Protocols encode the ladder
 #
 # Protocols let an analysis require only the knowledge it needs. Testing the
@@ -345,9 +375,10 @@ protocol_checks
 
 # %% [markdown]
 # All three values expose a pitch class. The octave-bearing enharmonic value
-# satisfies `EnharmonicPitchLike`, and the spelled pitch class satisfies
-# `SpecificPitchClassLike`; only the fully spelled, octave-bearing value
-# satisfies `SpecificPitchLike`.
+# satisfies `EnharmonicPitchLike` (a `midi_number` and an `octave`), and the
+# spelled pitch class satisfies `SpecificPitchClassLike` (a `fifths`); only
+# the fully spelled, octave-bearing value satisfies `SpecificPitchLike`, which
+# asks for all of them.
 
 # %% [markdown]
 # ## Side by side
@@ -583,6 +614,7 @@ harmony_field_result
 # - You can retrieve a `MidiPitch` and inspect its two numeric attributes.
 # - You can recognise the field counterparts of typed pitch scalars.
 # - You can obtain the pitch ladder through public fields and `from_string`.
+# - You can read a spelling as its position on the line of fifths and its octave.
 # - You can use pitch protocols to express an analysis's requirements.
 # - You can present represented and absent pitch views in one clear table.
 # - You can load a parangonada note-alignment export.

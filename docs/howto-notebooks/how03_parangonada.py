@@ -111,12 +111,13 @@ score_dlt = bundle.get_timeline("score:dlt_.*")
 score_dlt
 
 # %% [markdown]
-# Both hold the same 251 notes, each carrying its MIDI pitch and voice. A
+# Both hold the same 251 notes, each carrying its MIDI pitch (`midi_pitch`)
+# and voice; the export states no spelling, so they are `MidiNote` events. A
 # look at the first few notes shows the pitch and voice the export recorded
 # (the first note sits at quarter −0.5, the score's anacrusis):
 
 # %%
-score_clt.get_events().table.slice(0, 5).to_pandas()[["id", "pitch", "voice"]]
+score_clt.get_events().table.slice(0, 5).to_pandas()[["id", "midi_pitch", "voice"]]
 
 # %% [markdown]
 # ### The division grid and the quarter grid are one conversion apart

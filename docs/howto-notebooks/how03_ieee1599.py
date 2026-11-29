@@ -146,7 +146,10 @@ los
 # becomes something else; the exact value is
 # ``Fraction(duration_num, duration_den)``. The opening melodic notes —
 # each a quarter note (``duration_num=1``, ``duration_den=4``) — carry their
-# pitch as a step, octave and accidental, e.g. the first is F♯6:
+# pitch as a spelled pitch, ``specific_pitch``: its position on the line of
+# fifths (``fifths``, C = 0, each sharp +7) and its ``octave``. The ``name``
+# spells it as IEEE 1599 does, so the first note, F♯6, is ``F6 sharp`` with
+# ``fifths`` 6:
 
 # %%
 notes = los.get_events(event_type="Note").to_dataframe()

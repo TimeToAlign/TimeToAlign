@@ -133,12 +133,16 @@ score_clt
 
 # %% [markdown]
 # Both hold the same 251 notes. The `.msm` records each note's MIDI pitch
-# together with the spelling it was notated with (`pitchname` / `octave`); a look
-# at the first few notes of `score:clt_…` shows what the score carried:
+# (`midi_pitch`) together with the spelling it was notated with (`pitchname`,
+# `accidentals`, `octave`, kept as the file states them). From the letter and
+# its whole accidentals the loader derives the spelled pitch class,
+# `specific_pitch_class`, as its position on the line of fifths (C = 0, each
+# flat −7). A look at the first few notes of `score:clt_…` shows what the score
+# carried:
 
 # %%
 score_clt.get_events().table.slice(0, 5).to_pandas()[
-    ["id", "pitch", "pitchname", "octave"]
+    ["id", "midi_pitch", "pitchname", "accidentals", "octave", "specific_pitch_class"]
 ]
 
 # %% [markdown]

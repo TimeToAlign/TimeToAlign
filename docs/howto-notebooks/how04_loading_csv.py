@@ -59,6 +59,7 @@ from timetoalign.core import (
     IdField,
     IntField,
     MeasureNumberField,
+    Note,
     NumberType,
     RedundantNumberField,
     StringField,
@@ -432,6 +433,16 @@ events.table.column_names
 # %%
 ep_field = events.get_field(EnharmonicPitch)
 {"first 5": [ep_field[i] for i in range(5)]}
+
+# %% [markdown]
+# Because the `pitch` column is declared as an `EnharmonicPitchField`, the
+# table also gives `Note`s, under whatever name the column has: each note
+# reads its pitch from that field. An undeclared `pitch` column of raw
+# numbers would give none.
+
+# %%
+note_field = events.get_field(Note)
+{"first 3": [note_field[i] for i in range(3)]}
 
 # %% [markdown]
 # `IdField` holds the original note identifiers. The Chopin specimen

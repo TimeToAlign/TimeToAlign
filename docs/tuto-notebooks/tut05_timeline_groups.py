@@ -212,9 +212,12 @@ batch_frame = group.get_timestamp_table(
 batch_frame
 
 # %% [markdown]
-# Each input score tick now appears beside its mapped performance tick. Every
-# column names the member it belongs to, and every cell holds one value in that
-# member's declared number type — integers here, because both axes are ticks.
+# Each input score tick now appears beside its mapped performance tick. The
+# columns after them are each member's C-Maps: a MIDI file states its tick
+# resolution and tempo, so both loaders attach a quarters and a seconds reading,
+# and a timestamp table shows C-Maps by default. Every column names the member
+# or C-Map it belongs to, and every cell holds one value in its declared number
+# type — integers in the tick columns, because both axes are ticks.
 # The default `format="table"` answers the same query as a PyArrow table whose
 # cells are coordinate structs instead.
 

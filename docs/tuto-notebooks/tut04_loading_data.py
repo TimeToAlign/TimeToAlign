@@ -238,8 +238,9 @@ loader_payoff
 # Each child is named after one of the four stored categories; its id is minted
 # like any other timeline's (`clt_…`), because a category is a label, not an
 # identity. The map reads `Coordinate(Fraction(13, 2), quarters)` as
-# `Coordinate(5.0, floating_measures)`, the first beat of the fifth measure the
-# file records. The loader reads no metronome value from this file, so no
+# `Coordinate(4.0, floating_measures)`, the first beat of the fourth measure
+# after the upbeat: floating measures read a short first measure as the closing
+# part of measure 0. The loader reads no metronome value from this file, so no
 # seconds map is attached. Nor is a ticks map: a score counts in quarters and
 # states no tick resolution, so ticks are a reading you ask for by passing `ppq`
 # to `create_timeline()`. Measures are available as the child named `measures`,
@@ -306,7 +307,8 @@ note_examples_view
 # %% [markdown]
 # These are actual note rows, not an `EventData` summary. The first is the B3
 # stored earlier: timeline creation preserves its fields and its id `n1`. The
-# table shows four of the 498 rows kept by the familiar `event_type` filter.
+# table shows four of the 498 rows kept by the familiar `event_type` filter:
+# `"Note"` names every kind of note, so it keeps these `ScoreNote` rows.
 
 # %% [markdown]
 # ## The same music, a second way

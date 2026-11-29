@@ -13,24 +13,24 @@ import copy
 import json
 import re
 import warnings
+from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 import timetoshare
 from timetoshare import DEFAULT_BELIEFS
 
 from timetoalign.alignment import (
-    AlignmentAnchor,
     AlignmentBundle,
     Belief,
     MatchClaim,
     MatchClaimField,
     Provenance,
 )
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.core import NOMATCH, Coordinate, NumberType, TimeUnit
 from timetoalign.core.fields import SemanticField, StructField, derive_arrow_struct
 from timetoalign.core.time import COORDINATE_CELL_TYPE, RATIONAL_STRUCT_TYPE
@@ -824,16 +824,18 @@ class TestCheckOnTimelines:
             {"id": "n1", "start": 1}, SCORE, {"id": "t1", "start": 96}, MIDI, id="good"
         )
         seconds_on_samples = MatchClaim(
-            timeline_a_id="score",
-            timeline_b_id="pcm",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="score",
-                coordinate_a=Coordinate(Fraction(1, 2), TimeUnit.quarters),
-                timeline_b_id="pcm",
-                coordinate_b=Coordinate(3.16952381, TimeUnit.seconds),
+            nodes=(
+                ClaimNode(
+                    timeline_id="score",
+                    event_id="n2",
+                    start=Coordinate(Fraction(1, 2), TimeUnit.quarters),
+                ),
+                ClaimNode(
+                    timeline_id="pcm",
+                    event_id="s2",
+                    start=Coordinate(3.16952381, TimeUnit.seconds),
+                ),
             ),
-            event_a_id="n2",
-            event_b_id="s2",
             id="off",
         )
         return MatchClaimField.from_claims([good, seconds_on_samples])
@@ -844,7 +846,7 @@ class TestCheckOnTimelines:
             ValueError,
             match=re.escape(
                 _off_axis(
-                    "Row 1 start_anchor.coordinate_b",
+                    "Row 1 nodes[1].start",
                     "seconds",
                     "float",
                     "pcm",
@@ -858,7 +860,7 @@ class TestCheckOnTimelines:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Row 0 start_anchor.coordinate_b is on timeline 'midi', which is not "
+                "Row 0 nodes[1].start is on timeline 'midi', which is not "
                 "among the timelines given."
             ),
         ):
@@ -879,9 +881,7 @@ class TestCheckOnTimelines:
     def test_from_parquet_runs_the_check(self, tmp_path: Path) -> None:
         path = self._field().to_parquet(tmp_path)
         assert len(MatchClaimField.from_parquet(path)) == 2
-        with pytest.raises(
-            ValueError, match=re.escape("Row 1 start_anchor.coordinate_b")
-        ):
+        with pytest.raises(ValueError, match=re.escape("Row 1 nodes[1].start")):
             MatchClaimField.from_parquet(path, timelines=TIMELINES)
 
 
@@ -891,26 +891,11 @@ class TestCheckOnTimelines:
 # region Dictionary form
 
 
-#: The coordinate cells of a ``MatchClaimField`` row, as key paths.
-_COORDINATE_PATHS = (
-    ("start_anchor", "coordinate_a"),
-    ("start_anchor", "coordinate_b"),
-    ("end_anchor", "coordinate_a"),
-    ("end_anchor", "coordinate_b"),
-)
-
-
 def _without_coordinates(row: dict) -> dict:
-    """*row* with every coordinate cell set to ``None`` (a deep copy)."""
+    """*row* with every node's coordinate cells set to ``None`` (a deep copy)."""
     row = copy.deepcopy(row)
-    for path in _COORDINATE_PATHS:
-        holder = row
-        for key in path[:-1]:
-            holder = holder[key]
-            if holder is None:
-                break
-        else:
-            holder[path[-1]] = None
+    for node in row["nodes"]:
+        node["start"] = node["end"] = None
     return row
 
 
@@ -930,39 +915,52 @@ def _two_claim_field() -> MatchClaimField:
 def _literal_row(claim_id: str | None, a: tuple, b: tuple) -> dict:
     """The ``to_dict`` row of an instant event match between *a* and *b*.
 
-    *a* and *b* are ``(timeline id, event id, unit, number type, value)``;
-    the anchor holds the two coordinates, its timelines being the row's.
+    *a* and *b* are ``(timeline id, event id, unit, number type, value)``,
+    one node each; a node's start holds its coordinate.
     """
     return {
-        "timeline_a_id": a[0],
-        "timeline_b_id": b[0],
-        "start_anchor": {
-            "coordinate_a": {"unit": a[2], "number_type": a[3], "value": a[4]},
-            "coordinate_b": {"unit": b[2], "number_type": b[3], "value": b[4]},
-        },
-        "end_anchor": None,
-        "is_synchronous": True,
-        "provenance": None,
-        "certainty": 1.0,
-        "event_a_id": a[1],
-        "event_a_name": None,
-        "event_b_id": b[1],
-        "event_b_name": None,
         "id": claim_id,
+        "is_synchronous": True,
+        "nodes": [
+            {
+                "timeline_id": side[0],
+                "event_id": side[1],
+                "event_name": None,
+                "start": {"unit": side[2], "number_type": side[3], "value": side[4]},
+                "end": None,
+                "parse_id": None,
+            }
+            for side in (a, b)
+        ],
+        "certainty": 1.0,
+        "provenance": None,
     }
 
 
 #: The ``midi 96`` claim of :func:`_every_kind` as its ``to_dict`` row, with
 #: its own provenance stored in the row.
 _DISCRETE_ROW = {
-    "timeline_a_id": "midi",
-    "timeline_b_id": "pcm",
-    "start_anchor": {
-        "coordinate_a": {"unit": "ticks", "number_type": "int", "value": 96},
-        "coordinate_b": {"unit": "samples", "number_type": "int", "value": 44100},
-    },
-    "end_anchor": None,
+    "id": "midi 96",
     "is_synchronous": True,
+    "nodes": [
+        {
+            "timeline_id": "midi",
+            "event_id": "tick_96",
+            "event_name": "C4",
+            "start": {"unit": "ticks", "number_type": "int", "value": 96},
+            "end": None,
+            "parse_id": None,
+        },
+        {
+            "timeline_id": "pcm",
+            "event_id": "sample_44100",
+            "event_name": "onset",
+            "start": {"unit": "samples", "number_type": "int", "value": 44100},
+            "end": None,
+            "parse_id": None,
+        },
+    ],
+    "certainty": 0.5,
     "provenance": {
         "stated_by": ["ana"],
         "date": None,
@@ -975,12 +973,6 @@ _DISCRETE_ROW = {
             {"actor": "ana", "belief": "true", "date": "2026-11-21", "note": None}
         ],
     },
-    "certainty": 0.5,
-    "event_a_id": "tick_96",
-    "event_a_name": "C4",
-    "event_b_id": "sample_44100",
-    "event_b_name": "onset",
-    "id": "midi 96",
 }
 
 HUMAN = Provenance(
@@ -1013,11 +1005,16 @@ class TestDictRoundTrip:
             _without_coordinates(row) for row in field.table.to_pylist()
         ]
         for index, row in enumerate(rows):
-            claim = field[index].to_dict()
-            assert row["start_anchor"] == claim["start_anchor"]
-            assert row["end_anchor"] == claim["end_anchor"]
-        assert list(rows[0]["end_anchor"]) == ["coordinate_a", "coordinate_b"]
-        assert rows[3]["start_anchor"] is None
+            assert row["nodes"] == field[index].to_dict()["nodes"]
+        assert list(rows[0]["nodes"][0]) == [
+            "timeline_id",
+            "event_id",
+            "event_name",
+            "start",
+            "end",
+            "parse_id",
+        ]
+        assert [(n["start"], n["end"]) for n in rows[3]["nodes"]] == [(None, None)] * 2
 
     def test_to_dict_literal(self) -> None:
         field = _two_claim_field()
@@ -1043,14 +1040,12 @@ class TestDictRoundTrip:
 
     def test_from_dict_reads_an_edited_value(self) -> None:
         data = _two_claim_field().to_dict()
-        anchor = data["rows"][0]["start_anchor"]
-        anchor["coordinate_a"]["value"] = [2, 3]
-        anchor["coordinate_b"]["value"] = 0.75
+        nodes = data["rows"][0]["nodes"]
+        nodes[0]["start"]["value"] = [2, 3]
+        nodes[1]["start"]["value"] = 0.75
         claim = MatchClaimField.from_dict(data)[0]
-        assert claim.start_anchor.coordinate_a == Coordinate(
-            Fraction(2, 3), TimeUnit.quarters
-        )
-        assert claim.start_anchor.coordinate_b == Coordinate(0.75, TimeUnit.seconds)
+        assert claim.nodes[0].start == Coordinate(Fraction(2, 3), TimeUnit.quarters)
+        assert claim.nodes[1].start == Coordinate(0.75, TimeUnit.seconds)
 
     def test_roundtrip_from_dict_keeps_every_row_value(self) -> None:
         claims = _every_kind([None, HUMAN, SOFTWARE, None, HUMAN])
@@ -1065,7 +1060,7 @@ class TestDictRoundTrip:
             False,
             False,
         ]
-        assert [row["event_b_id"] for row in rows] == [
+        assert [row["nodes"][1]["event_id"] for row in rows] == [
             "onset_7",
             "sample_44100",
             "o2",
@@ -1102,12 +1097,12 @@ class TestDictRoundTrip:
             MatchClaimField.from_dict({"metadata": None, "rows": data["rows"]})
         columns = gold_field.table.column_names
         lacking = dict(data["rows"][1])
-        del lacking["event_a_id"]
+        del lacking["nodes"]
         with pytest.raises(
             ValueError,
             match=re.escape(
                 f"In a MatchClaimField dictionary, row 1 must hold the keys "
-                f"{columns}; it lacks ['event_a_id'] and has the unknown keys []."
+                f"{columns}; it lacks ['nodes'] and has the unknown keys []."
             ),
         ):
             MatchClaimField.from_dict(data | {"rows": [data["rows"][0], lacking]})
@@ -1125,31 +1120,32 @@ class TestDictRoundTrip:
         ("path", "edit", "message"),
         [
             (
-                ("start_anchor", "coordinate_a"),
+                ("nodes", 0, "start"),
                 lambda mapping: mapping.pop("value"),
-                "row 0 start_anchor.coordinate_a must hold the keys "
+                "row 0 nodes.0.start must hold the keys "
                 "['unit', 'number_type', 'value']; it lacks ['value'] and has the "
                 "unknown keys [].",
             ),
             (
-                ("start_anchor", "coordinate_b"),
+                ("nodes", 1, "start"),
                 lambda mapping: mapping.update(extra=1),
-                "row 0 start_anchor.coordinate_b must hold the keys "
+                "row 0 nodes.1.start must hold the keys "
                 "['unit', 'number_type', 'value']; it lacks [] and has the "
                 "unknown keys ['extra'].",
             ),
             (
-                ("start_anchor",),
+                ("nodes", 0),
                 lambda mapping: mapping.update(unit="seconds"),
-                "row 0 start_anchor must hold the keys ['coordinate_a', "
-                "'coordinate_b']; it lacks [] and has the unknown keys ['unit'].",
+                "row 0 nodes.0 must hold the keys ['timeline_id', 'event_id', "
+                "'event_name', 'start', 'end', 'parse_id']; it lacks [] and has "
+                "the unknown keys ['unit'].",
             ),
             (
-                ("start_anchor",),
-                lambda mapping: mapping.update(timeline_a_id="score"),
-                "row 0 start_anchor must hold the keys ['coordinate_a', "
-                "'coordinate_b']; it lacks [] and has the unknown keys "
-                "['timeline_a_id'].",
+                ("nodes", 1),
+                lambda mapping: mapping.pop("parse_id"),
+                "row 0 nodes.1 must hold the keys ['timeline_id', 'event_id', "
+                "'event_name', 'start', 'end', 'parse_id']; it lacks ['parse_id'] "
+                "and has the unknown keys [].",
             ),
             (
                 ("provenance",),
@@ -1208,6 +1204,37 @@ def _with_child(table: pa.Table, name: str, child: pa.Array) -> pa.Table:
     return table.set_column(table.column_names.index(name), name, child)
 
 
+def _with_nodes(table: pa.Table, edit: Callable[[list], None]) -> pa.Table:
+    """Return *table* with its ``nodes`` column as *edit* leaves its rows.
+
+    *edit* changes, in place, the list of rows, each a list of node dicts
+    holding coordinates as memory cells.
+    """
+    rows = table.column("nodes").to_pylist()
+    edit(rows)
+    return _with_child(
+        table, "nodes", pa.array(rows, type=table.schema.field("nodes").type)
+    )
+
+
+def _set_denominator(row: int, node: int, value: int) -> Callable[[list], None]:
+    """An edit for :func:`_with_nodes` setting the denominator of one node's start."""
+
+    def edit(rows: list) -> None:
+        rows[row][node]["start"]["denominator"] = value
+
+    return edit
+
+
+def _set_node(row: int, node: int, key: str, value: object) -> Callable[[list], None]:
+    """An edit for :func:`_with_nodes` setting one key of one node."""
+
+    def edit(rows: list) -> None:
+        rows[row][node][key] = value
+
+    return edit
+
+
 #: The refusal of a table lacking columns of the MatchClaim properties.
 _LACKS_PROPERTIES = (
     "A MatchClaim table holds one column per MatchClaim property, {}; "
@@ -1220,13 +1247,13 @@ class TestTableRoundTrip:
 
     def test_claims_are_what_they_say(self) -> None:
         interval, discrete, float_quarters, nomatch, conceptual = _every_kind(NONE5)
-        assert interval.end_anchor.coordinate_a.value == Fraction(10, 3)
-        assert interval.end_anchor.coordinate_b.value == 2.5
-        assert type(discrete.start_anchor.coordinate_a.value) is int
-        assert type(discrete.start_anchor.coordinate_b.value) is int
-        assert float_quarters.start_anchor.coordinate_a.number_type is NumberType.float
-        assert (nomatch.event_a_id, nomatch.anchors) == ("note_9", [])
-        assert (conceptual.is_synchronous, conceptual.anchors) == (False, [])
+        assert interval.nodes[0].end.value == Fraction(10, 3)
+        assert interval.nodes[1].end.value == 2.5
+        assert type(discrete.nodes[0].start.value) is int
+        assert type(discrete.nodes[1].start.value) is int
+        assert float_quarters.nodes[0].start.number_type is NumberType.float
+        assert (_event_ids(nomatch), nomatch.anchors()) == (("note_9", NOMATCH), [])
+        assert (conceptual.is_synchronous, conceptual.anchors()) == (False, [])
 
     def test_shared_provenance_in_every_row(self) -> None:
         claims = _every_kind([SOFTWARE] * 5)
@@ -1269,7 +1296,7 @@ class TestTableRoundTrip:
     def test_chunked_columns(self, gold_field: MatchClaimField) -> None:
         table = gold_field.table
         chunked = pa.concat_tables([table.slice(0, 1), table.slice(1)])
-        assert chunked.column("start_anchor").num_chunks == 2
+        assert chunked.column("nodes").num_chunks == 2
         restored = MatchClaimField.from_table(chunked)
         assert restored.table.equals(gold_field.table, check_metadata=True)
 
@@ -1309,52 +1336,57 @@ class TestTableRoundTrip:
         ):
             MatchClaimField.from_table(table)
 
+    def test_refuses_a_certainty_outside_the_unit_interval(
+        self, gold_field: MatchClaimField
+    ) -> None:
+        table = _with_child(
+            gold_field.table, "certainty", pa.array([1.0, 1.5, 1.0], pa.float64())
+        )
+        with pytest.raises(
+            ValueError,
+            match=re.escape("MatchClaim table row 1 has a certainty outside [0, 1]."),
+        ):
+            MatchClaimField.from_table(table)
+
     @pytest.mark.parametrize(
-        ("column", "values", "message"),
+        ("row", "node", "value", "message"),
         [
             (
-                "is_synchronous",
-                [True, False, True],
-                "MatchClaim table row 1 is not synchronous and holds an anchor.",
+                2,
+                1,
+                None,
+                "MatchClaim table row 2 node 1 names no event_id (a node without an "
+                "event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
             ),
             (
-                "event_b_id",
-                ["b0", "c0", None],
-                "MatchClaim table row 2 names no event_a_id or no event_b_id (a side "
-                "without an event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).",
-            ),
-            (
-                "event_b_id",
-                ["b0", NOMATCH, "c1"],
-                "MatchClaim table row 1 is synchronous and names NOMATCH_SENTINEL, "
-                "which stands only on a MatchClaim that is not synchronous.",
-            ),
-            (
-                "certainty",
-                [1.0, 1.5, 1.0],
-                "MatchClaim table row 1 has a certainty outside [0, 1].",
-            ),
-            (
-                "timeline_a_id",
-                ["B", "A", "B"],
-                "MatchClaim table row 0 connects a timeline with itself.",
+                1,
+                1,
+                NOMATCH,
+                "MatchClaim table row 1 is synchronous and node 1 names "
+                "NOMATCH_SENTINEL, which stands only on a MatchClaim that is not "
+                "synchronous.",
             ),
         ],
     )
-    def test_refuses_rows_no_claim_could_be(
-        self, gold_field: MatchClaimField, column: str, values: list, message: str
+    def test_refuses_a_node_no_claim_could_hold(
+        self,
+        gold_field: MatchClaimField,
+        row: int,
+        node: int,
+        value: str | None,
+        message: str,
     ) -> None:
-        table_type = gold_field.table.schema.field(column).type
-        table = _with_child(gold_field.table, column, pa.array(values, type=table_type))
+        table = _with_nodes(gold_field.table, _set_node(row, node, "event_id", value))
         with pytest.raises(ValueError, match=re.escape(message)):
             MatchClaimField.from_table(table)
 
     def test_swapped_timelines_refused(self, gold_field: MatchClaimField) -> None:
-        # An anchor's coordinates are on its row's timelines: swapping a row's
-        # timelines puts each coordinate on the other's axis.
-        table = gold_field.table
-        table = _with_child(table, "timeline_a_id", pa.array(["B", "A", "B"]))
-        table = _with_child(table, "timeline_b_id", pa.array(["A", "C", "C"]))
+        # A node's coordinates are on its node's timeline: swapping the
+        # timelines of a row's nodes puts each coordinate on the other's axis.
+        def swap(rows: list) -> None:
+            rows[0][0]["timeline_id"], rows[0][1]["timeline_id"] = "B", "A"
+
+        table = _with_nodes(gold_field.table, swap)
         with pytest.raises(
             ValueError,
             match=re.escape(
@@ -1385,8 +1417,8 @@ class TestTableRoundTrip:
             coordinate_b=[10.0, 44100],
             timelines={**GOLD_AXES, "C": ("samples", "int")},
         )
-        # Renaming the row's timeline moves its anchor's coordinate with it.
-        table = _with_child(field.table, "timeline_b_id", pa.array(["B", "B"]))
+        # Renaming a node's timeline moves its coordinate with it.
+        table = _with_nodes(field.table, _set_node(1, 1, "timeline_id", "B"))
         with pytest.raises(
             ValueError,
             match=re.escape(
@@ -1397,34 +1429,26 @@ class TestTableRoundTrip:
         ):
             MatchClaimField.from_table(table)
 
-    def test_refuses_row_without_start_anchor(
+    def test_refuses_synchronous_node_without_start(
         self, gold_field: MatchClaimField
     ) -> None:
-        anchor = gold_field.table.column("start_anchor").combine_chunks()
-        without = pa.StructArray.from_arrays(
-            [anchor.field(sub.name) for sub in anchor.type],
-            fields=list(anchor.type),
-            mask=pa.array([False, False, True]),
-        )
-        table = _with_child(gold_field.table, "start_anchor", without)
+        table = _with_nodes(gold_field.table, _set_node(2, 1, "start", None))
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "MatchClaim table row 2 is synchronous and holds no start anchor."
+                "MatchClaim table row 2 is synchronous and node 1 holds no start."
             ),
         ):
             MatchClaimField.from_table(table)
 
-    def test_refuses_anchorless_row_naming_no_event(self) -> None:
+    def test_refuses_nomatch_row_naming_no_event(self) -> None:
         field = MatchClaimField.from_claims(_every_kind(NONE5)[3:4])
-        table = _with_child(
-            field.table, "event_a_id", pa.array([NOMATCH], type=pa.string())
-        )
+        table = _with_nodes(field.table, _set_node(0, 0, "event_id", NOMATCH))
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "MatchClaim table row 0 names NOMATCH_SENTINEL on both sides; a "
-                "NOMATCH MatchClaim names an event on its other side."
+                "MatchClaim table row 0 names NOMATCH_SENTINEL on every node; a "
+                "NOMATCH MatchClaim names an event on at least one node."
             ),
         ):
             MatchClaimField.from_table(table)
@@ -1468,25 +1492,22 @@ class TestParquetFile:
         written = pq.read_table(path)
         assert written.schema.equals(field.package_table.schema)
 
-        def numbers(anchor: dict | None) -> tuple | None:
-            if anchor is None:
+        def numbers(cell: dict | None) -> tuple | None:
+            if cell is None:
                 return None
-            return tuple(
-                tuple(anchor[side][m] for m in ("numerator", "denominator", "value"))
-                for side in ("coordinate_a", "coordinate_b")
-            )
+            return tuple(cell[m] for m in ("numerator", "denominator", "value"))
 
-        assert [numbers(a) for a in written.column("start_anchor").to_pylist()] == [
-            ((7, 3, None), (None, None, 1.25)),
-            ((96, None, None), (44100, None, None)),
-            ((None, None, 1.5), (None, None, 0.75)),
-            None,
-            None,
+        # Per row, per node: the package cells of its start and its end.
+        assert [
+            [(numbers(node["start"]), numbers(node["end"])) for node in row]
+            for row in written.column("nodes").to_pylist()
+        ] == [
+            [((7, 3, None), (10, 3, None)), ((None, None, 1.25), (None, None, 2.5))],
+            [((96, None, None), None), ((44100, None, None), None)],
+            [((None, None, 1.5), None), ((None, None, 0.75), None)],
+            [(None, None), (None, None)],
+            [((4, 1, None), None), ((None, None, 2.0), None)],
         ]
-        assert numbers(written.column("end_anchor")[0].as_py()) == (
-            (10, 3, None),
-            (None, None, 2.5),
-        )
         restored = MatchClaimField.from_parquet(tmp_path)
         assert restored.to_claims() == claims
         assert restored.table.equals(field.table, check_metadata=True)
@@ -1497,23 +1518,15 @@ class TestParquetFile:
 
     def test_a_cell_not_in_the_package_form_is_refused(self, tmp_path: Path) -> None:
         field = MatchClaimField.from_claims(_every_kind(NONE5))
-        table = field.package_table
-        anchors = table.column("start_anchor").to_pylist()
-        anchors[1]["coordinate_b"]["denominator"] = 1
-        index = table.schema.get_field_index("start_anchor")
         path = tmp_path / "match_claims.parquet"
         pq.write_table(
-            table.set_column(
-                index,
-                table.schema.field(index),
-                pa.array(anchors, table.schema.field(index).type),
-            ),
-            path,
+            _with_nodes(field.package_table, _set_denominator(1, 1, 1)), path
         )
         with pytest.raises(ValueError) as raised:
             MatchClaimField.from_parquet(path)
+        # The start of row 1, node 1.
         assert str(raised.value) == (
-            "MatchClaim table start_anchor.coordinate_b row 1: the int cell "
+            "MatchClaim table row 1 nodes[1].start: the int cell "
             "(numerator, denominator, value) holds (44100, 1, null), where an int "
             "is (n, null, null), a fraction (n, d >= 1, null) and a float "
             "(null, null, x) with x finite"
@@ -1582,12 +1595,11 @@ class TestParquetFile:
             edited[index] = written[index].model_copy(update=update)
             return edited
 
-        moved = written[0].start_anchor.model_copy(
-            update={"coordinate_b": Coordinate(1.5, TimeUnit.seconds)}
-        )
+        first, second = written[0].nodes
+        moved = (first, second.model_copy(update={"start": Coordinate(1.5, "seconds")}))
         for update, column, claim_id in (
             ({"certainty": 0.4}, "certainty", "midi 96"),
-            ({"start_anchor": moved}, "start_anchor.coordinate_b.value", "c1"),
+            ({"nodes": moved}, "nodes.start.value", "c1"),
         ):
             index = [claim.id for claim in written].index(claim_id)
             with pytest.raises(
@@ -1612,98 +1624,85 @@ class TestParquetFile:
 
 
 class TestNullCoordinateRefused:
-    """An anchor holding a null coordinate is refused by every reader.
+    """A node holding a null coordinate is refused by every reader.
 
     A non-finite number becomes a null cell; TimeToShare refuses such a table
     (``invalid_coordinate``), so no reader admits it and no writer writes it.
+    A cell read as null is a node without that coordinate, which a
+    synchronous claim refuses.
     """
 
-    START_A = (
-        "MatchClaim table row 0 start_anchor.coordinate_a: the coordinate is null."
-    )
-
-    @staticmethod
-    def _nulled(table: pa.Table, anchor: str, side: str, row: int) -> pa.Table:
-        """*table* with one coordinate cell of one anchor set to null."""
-        column = table.column(anchor).combine_chunks()
-        children = [column.field(i) for i in range(column.type.num_fields)]
-        index = column.type.get_field_index(f"coordinate_{side}")
-        child = children[index]
-        children[index] = pc.if_else(
-            pa.array([i == row for i in range(len(child))]),
-            pa.nulls(len(child), child.type),
-            child,
-        )
-        nulled = pa.StructArray.from_arrays(
-            children, fields=list(column.type), mask=column.is_null()
-        )
-        return _with_child(table, anchor, nulled)
+    START_0 = "MatchClaim table row 0 is synchronous and node 0 holds no start."
 
     @staticmethod
     def _nan_claim(**kwargs) -> MatchClaim:
         return MatchClaim(
-            timeline_a_id="B",
-            timeline_b_id="C",
-            is_synchronous=True,
-            event_a_id="b",
-            event_b_id="c",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="B",
-                coordinate_a=Coordinate(float("nan"), TimeUnit.seconds),
-                timeline_b_id="C",
-                coordinate_b=Coordinate(1.5, TimeUnit.seconds),
+            nodes=(
+                ClaimNode(
+                    timeline_id="B",
+                    event_id="b",
+                    start=Coordinate(float("nan"), TimeUnit.seconds),
+                ),
+                ClaimNode(
+                    timeline_id="C",
+                    event_id="c",
+                    start=Coordinate(1.5, TimeUnit.seconds),
+                ),
             ),
             **kwargs,
         )
 
-    def test_from_claims(self) -> None:
-        with pytest.raises(ValueError, match=re.escape(self.START_A)):
-            MatchClaimField.from_claims([self._nan_claim(id="x")])
-
-    def test_from_claims_an_end_anchor(self) -> None:
-        interval = MatchClaim(
-            id="y",
-            timeline_a_id="A",
-            timeline_b_id="B",
-            is_synchronous=True,
-            event_a_id="a",
-            event_b_id="b",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="A",
-                coordinate_a=Coordinate(Fraction(1), TimeUnit.quarters),
-                timeline_b_id="B",
-                coordinate_b=Coordinate(1.0, TimeUnit.seconds),
-            ),
-            end_anchor=AlignmentAnchor(
-                timeline_a_id="A",
-                coordinate_a=Coordinate(Fraction(2), TimeUnit.quarters),
-                timeline_b_id="B",
-                coordinate_b=Coordinate(float("nan"), TimeUnit.seconds),
+    @staticmethod
+    def _nomatch() -> MatchClaim:
+        return MatchClaim(
+            id="z",
+            is_synchronous=False,
+            nodes=(
+                ClaimNode(timeline_id="A", event_id="a"),
+                ClaimNode(timeline_id="B", event_id=NOMATCH),
             ),
         )
-        nomatch = MatchClaim(
-            id="z",
-            timeline_a_id="A",
-            timeline_b_id="B",
-            is_synchronous=False,
-            event_a_id="a",
-            event_b_id=NOMATCH,
+
+    def test_from_claims(self) -> None:
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "MatchClaim table row 0 nodes[0].start: the coordinate is null."
+            ),
+        ):
+            MatchClaimField.from_claims([self._nan_claim(id="x")])
+
+    def test_from_claims_an_end(self) -> None:
+        interval = MatchClaim(
+            id="y",
+            nodes=(
+                ClaimNode(
+                    timeline_id="A",
+                    event_id="a",
+                    start=Coordinate(Fraction(1), TimeUnit.quarters),
+                    end=Coordinate(Fraction(2), TimeUnit.quarters),
+                ),
+                ClaimNode(
+                    timeline_id="B",
+                    event_id="b",
+                    start=Coordinate(1.0, TimeUnit.seconds),
+                    end=Coordinate(float("nan"), TimeUnit.seconds),
+                ),
+            ),
         )
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "MatchClaim table row 1 end_anchor.coordinate_b: the coordinate "
-                "is null."
+                "MatchClaim table row 1 nodes[1].end: the coordinate is null."
             ),
         ):
-            MatchClaimField.from_claims([nomatch, interval])
+            MatchClaimField.from_claims([self._nomatch(), interval])
 
     def test_from_columns(self) -> None:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "MatchClaim table row 1 start_anchor.coordinate_b: the coordinate "
-                "is null."
+                "MatchClaim table row 1 nodes[1].start: the coordinate is null."
             ),
         ):
             MatchClaimField.from_columns(
@@ -1716,21 +1715,31 @@ class TestNullCoordinateRefused:
                 timelines=GOLD_AXES,
             )
 
+    _SOME_ENDS = (
+        "MatchClaim table row 1 is synchronous and holds an end on some of its "
+        "nodes only; every node has an end, or none (an interval or an instant "
+        "as a whole)."
+    )
+
     @pytest.mark.parametrize(
-        ("end_a", "end_b", "where"),
+        ("end_a", "end_b", "message"),
         [
-            ([Fraction(2, 3), 1], [0.75, None], "end_anchor.coordinate_b"),
-            ([Fraction(2, 3), None], [0.75, 2.0], "end_anchor.coordinate_a"),
-            ([Fraction(2, 3), 1], [0.75, float("nan")], "end_anchor.coordinate_b"),
+            ([Fraction(2, 3), 1], [0.75, None], _SOME_ENDS),
+            ([Fraction(2, 3), None], [0.75, 2.0], _SOME_ENDS),
+            (
+                [Fraction(2, 3), 1],
+                [0.75, float("nan")],
+                "MatchClaim table row 1 nodes[1].end: the coordinate is null.",
+            ),
             (
                 [Fraction(2, 3), float("nan")],
                 [0.75, float("nan")],
-                "end_anchor.coordinate_a",
+                "MatchClaim table row 1 nodes[0].end: the coordinate is null.",
             ),
         ],
     )
-    def test_from_columns_an_end_on_one_side_or_a_nan_end(
-        self, end_a: list, end_b: list, where: str
+    def test_from_columns_an_end_on_one_node_or_a_nan_end(
+        self, end_a: list, end_b: list, message: str
     ) -> None:
         """Never an instant claim made of an interval claim's broken end."""
         with pytest.raises(ValueError) as raised:
@@ -1745,40 +1754,31 @@ class TestNullCoordinateRefused:
                 end_coordinate_a=end_a,
                 end_coordinate_b=end_b,
             )
-        assert str(raised.value) == (
-            f"MatchClaim table row 1 {where}: the coordinate is null."
-        )
+        assert str(raised.value) == message
 
     def test_from_dict(self, gold_field: MatchClaimField) -> None:
         data = gold_field.to_dict()
-        data["rows"][0]["start_anchor"]["coordinate_a"] = None
-        with pytest.raises(ValueError, match=re.escape(self.START_A)):
+        data["rows"][0]["nodes"][0]["start"] = None
+        with pytest.raises(ValueError, match=re.escape(self.START_0)):
             MatchClaimField.from_dict(data)
 
     def test_from_table(self, gold_field: MatchClaimField) -> None:
-        table = self._nulled(gold_field.table, "start_anchor", "a", 0)
-        with pytest.raises(ValueError, match=re.escape(self.START_A)):
+        table = _with_nodes(gold_field.table, _set_node(0, 0, "start", None))
+        with pytest.raises(ValueError, match=re.escape(self.START_0)):
             MatchClaimField.from_table(table)
 
     def test_from_package_table_and_parquet(
         self, gold_field: MatchClaimField, tmp_path: Path
     ) -> None:
-        table = self._nulled(gold_field.package_table, "start_anchor", "a", 0)
-        with pytest.raises(ValueError, match=re.escape(self.START_A)):
+        table = _with_nodes(gold_field.package_table, _set_node(0, 0, "start", None))
+        with pytest.raises(ValueError, match=re.escape(self.START_0)):
             MatchClaimField.from_package_table(table)
         pq.write_table(table, tmp_path / "match_claims.parquet")
-        with pytest.raises(ValueError, match=re.escape(self.START_A)):
+        with pytest.raises(ValueError, match=re.escape(self.START_0)):
             MatchClaimField.from_parquet(tmp_path)
 
     def test_a_nomatch_row_is_no_problem(self) -> None:
-        nomatch = MatchClaim(
-            id="z",
-            timeline_a_id="A",
-            timeline_b_id="B",
-            is_synchronous=False,
-            event_a_id="a",
-            event_b_id=NOMATCH,
-        )
+        nomatch = self._nomatch()
         assert MatchClaimField.from_claims([nomatch]).to_claims() == [nomatch]
 
 
@@ -1848,9 +1848,7 @@ class TestNullRowRefused:
         )
         with pytest.raises(ValueError) as excinfo:
             MatchClaimField.from_table(nulled)
-        assert str(excinfo.value) == (
-            "MatchClaim table row 1 names no timeline_a_id or no timeline_b_id."
-        )
+        assert str(excinfo.value) == "MatchClaim table row 1 holds no nodes."
 
     def test_from_dict_keeps_its_message(self) -> None:
         data = self._field().to_dict()
@@ -1859,9 +1857,8 @@ class TestNullRowRefused:
             MatchClaimField.from_dict(data)
         assert str(excinfo.value) == (
             "In a MatchClaimField dictionary, row 1 must be a mapping holding the "
-            "keys ['timeline_a_id', 'timeline_b_id', 'start_anchor', 'end_anchor', "
-            "'is_synchronous', 'provenance', 'certainty', 'event_a_id', "
-            "'event_a_name', 'event_b_id', 'event_b_name', 'id'], not None."
+            "keys ['id', 'is_synchronous', 'nodes', 'certainty', 'provenance'], "
+            "not None."
         )
 
 
@@ -1904,9 +1901,7 @@ class TestOneSpelling:
     def test_from_columns_holds_the_reduced_ratio(self) -> None:
         unreduced = self._unreduced()
         assert unreduced == self._reduced()
-        assert unreduced.table.column("start_anchor").to_pylist()[0][
-            "coordinate_a"
-        ] == {
+        assert unreduced.table.column("nodes").to_pylist()[0][0]["start"] == {
             "value": 0.5,
             "numerator": 1,
             "denominator": 2,
@@ -1916,15 +1911,11 @@ class TestOneSpelling:
 
     def test_from_table_holds_the_reduced_ratio(self) -> None:
         reduced = self._reduced()
-        table = reduced.table
-        anchors = table.column("start_anchor").to_pylist()
-        anchors[0]["coordinate_a"].update(numerator=2, denominator=4)
-        index = table.schema.get_field_index("start_anchor")
-        rewritten = table.set_column(
-            index,
-            table.schema.field(index),
-            pa.array(anchors, table.schema.field(index).type),
-        )
+
+        def unreduce(rows: list) -> None:
+            rows[0][0]["start"].update(numerator=2, denominator=4)
+
+        rewritten = _with_nodes(reduced.table, unreduce)
         assert MatchClaimField.from_table(rewritten) == reduced
 
     def test_both_spellings_succeed_each_other_in_the_file(
@@ -2017,15 +2008,16 @@ class TestEdgeCases:
         assert repr(gold_field) == "MatchClaimField(claims=3, timelines=3)"
 
     def test_repr_html_contains_summary(self, gold_field: MatchClaimField) -> None:
+        ids = gold_field.table.column("id").to_pylist()
         assert gold_field._repr_html_() == (
             "<div style='font-family: monospace;'><strong>MatchClaimField</strong> "
             "<span style='color: #555;'>claims=3, timelines=3</span><table "
             "style='border-collapse: collapse; margin-top: 4px;'><thead><tr><th>#</th>"
-            "<th>timeline A</th><th>coord A</th><th>timeline B</th><th>coord B</th>"
-            "</tr></thead><tbody><tr><td>0</td><td>A</td><td>0 quarters</td><td>B</td>"
-            "<td>10 seconds</td></tr><tr><td>1</td><td>A</td><td>0 quarters</td><td>C"
-            "</td><td>20 seconds</td></tr><tr><td>2</td><td>B</td><td>1 seconds</td>"
-            "<td>C</td><td>21 seconds</td></tr></tbody></table></div>"
+            f"<th>id</th><th>nodes</th></tr></thead><tbody><tr><td>0</td><td>{ids[0]}"
+            "</td><td>A@0 quarters<br>B@10 seconds</td></tr><tr><td>1</td><td>"
+            f"{ids[1]}</td><td>A@0 quarters<br>C@20 seconds</td></tr><tr><td>2</td>"
+            f"<td>{ids[2]}</td><td>B@1 seconds<br>C@21 seconds</td></tr></tbody>"
+            "</table></div>"
         )
 
     def test_top_level_export(self) -> None:
@@ -2067,7 +2059,7 @@ class _CountingValidator:
 
 
 def _count_constructions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Count every MatchClaim and AlignmentAnchor built from then on.
+    """Count every MatchClaim and ClaimNode built from then on.
 
     Every validating construction (``__init__``, ``model_validate``,
     ``model_validate_json``, ``model_validate_strings``) runs the class's
@@ -2075,7 +2067,7 @@ def _count_constructions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     counted on its own.
     """
     built: list[str] = []
-    for model in (MatchClaim, AlignmentAnchor):
+    for model in (MatchClaim, ClaimNode):
         monkeypatch.setattr(
             model,
             "__pydantic_validator__",
@@ -2095,6 +2087,10 @@ def _count_constructions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return built
 
 
+#: What building one claim of two nodes builds.
+CLAIM_BUILT = ["ClaimNode", "ClaimNode", "MatchClaim"]
+
+
 class TestScale:
     """The vectorized path scales without building Python objects."""
 
@@ -2103,23 +2099,18 @@ class TestScale:
     ) -> None:
         built = _count_constructions(monkeypatch)
         values = {
-            "timeline_a_id": "A",
-            "timeline_b_id": "B",
-            "coordinate_a": Coordinate(1, TimeUnit.quarters),
-            "coordinate_b": Coordinate(1.5, TimeUnit.seconds),
+            "timeline_id": "A",
+            "event_id": "a",
+            "start": Coordinate(1, TimeUnit.quarters),
         }
-        anchor = AlignmentAnchor(**values)
-        AlignmentAnchor.model_validate(values)
-        AlignmentAnchor.model_construct(**values)
-        AlignmentAnchor.model_validate_json(anchor.model_dump_json())
-        AlignmentAnchor.model_validate_strings(
-            {"timeline_a_id": "A", "timeline_b_id": "B"}
-            | {
-                key: anchor.model_dump(mode="json")[key]
-                for key in ("coordinate_a", "coordinate_b")
-            }
+        node = ClaimNode(**values)
+        ClaimNode.model_validate(values)
+        ClaimNode.model_construct(**values)
+        ClaimNode.model_validate_json(node.model_dump_json())
+        ClaimNode.model_validate_strings(
+            {"timeline_id": "A", "event_id": "a", "start": node.model_dump()["start"]}
         )
-        assert built == ["AlignmentAnchor"] * 5
+        assert built == ["ClaimNode"] * 5
 
         built.clear()
         claim = MatchClaimField.from_columns(
@@ -2133,7 +2124,7 @@ class TestScale:
         )[0]
         built.clear()
         MatchClaim.from_dict(claim.to_dict())
-        assert built == ["AlignmentAnchor", "MatchClaim"]
+        assert built == CLAIM_BUILT
 
     def test_scale_builds_columnar(self, monkeypatch: pytest.MonkeyPatch) -> None:
         n = 100_000
@@ -2150,13 +2141,13 @@ class TestScale:
         )
 
         assert len(field) == n
-        # The vectorized path builds no MatchClaim and no AlignmentAnchor.
+        # The vectorized path builds no MatchClaim and no ClaimNode.
         assert built == []
         claim = field[50_000]
-        # Reading one row back builds exactly its AlignmentAnchor and its MatchClaim.
-        assert built == ["AlignmentAnchor", "MatchClaim"]
-        assert claim.start_anchor.coordinate_a == Coordinate(50_000, TimeUnit.quarters)
-        assert claim.start_anchor.coordinate_b == Coordinate(50_000.5, TimeUnit.seconds)
+        # Reading one row back builds exactly its two nodes and its MatchClaim.
+        assert built == CLAIM_BUILT
+        assert claim.nodes[0].start == Coordinate(50_000, TimeUnit.quarters)
+        assert claim.nodes[1].start == Coordinate(50_000.5, TimeUnit.seconds)
         assert field.timeline_ids == {"A", "B"}
 
 

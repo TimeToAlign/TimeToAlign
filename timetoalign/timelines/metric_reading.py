@@ -700,16 +700,20 @@ class ResolvedReading:
         """The ticks of one layer of one oscillator in a stretch, on the timeline's axis.
 
         The stretch is ``[start, end)`` within the oscillator's own, from its
-        start to its ``until``.
+        start to its ``until``. On a recording whose axis an observed tempo
+        map places, an oscillator that runs on ends where the map's times
+        end: an observed map places ticks only where it holds a time.
 
         Args:
             layer: The layer: ``pulse``, a role or a name.
             oscillator: The oscillator's ID; left out, the first.
             start: Where the stretch begins; left out, where the oscillator does.
-            end: Where it ends; left out, at the oscillator's ``until``.
+            end: Where it ends; left out, at the oscillator's ``until``, else
+                at the last time of an observed tempo map, that tick included.
 
         Raises:
-            ValueError: If neither *end* nor the oscillator's ``until`` ends it.
+            ValueError: If neither *end*, the oscillator's ``until`` nor an
+                observed tempo map ends it.
         """
         placed, ticks = self._ticks(layer, oscillator, start, end)
         return [self._to_axis(tick) for tick in ticks]
@@ -751,14 +755,41 @@ class ResolvedReading:
             placed.start if start is None else max(self._metric(start), placed.start)
         )
         stop = placed.until if end is None else self._metric(end)
-        if stop is None:
+        last = self._observed_end() if stop is None else None
+        if stop is None and last is None:
             raise ValueError(
                 f"oscillator {quote_id(placed.oscillator.id)} runs on: name the end of the "
                 "stretch"
             )
+        ticks = placed.layer(layer).ticks
+        if last is not None:
+            # The last timed position is the stretch's last.
+            return placed, [
+                *ticks.between(begin, last),
+                *([last] if last in ticks else []),
+            ]
+        assert stop is not None  # refused above
         if placed.until is not None:
             stop = min(stop, placed.until)
-        return placed, list(placed.layer(layer).ticks.between(begin, stop))
+        return placed, list(ticks.between(begin, stop))
+
+    def _observed_end(self) -> Fraction | None:
+        """Where the times of an observed tempo map end, if one places the axis.
+
+        The metric position of its last timed tick; ``None`` on a
+        score, or where no single tempo map is chosen, or the one chosen
+        states a rate instead of times.
+        """
+        if self._unit.domain is not Domain.physical:
+            return None
+        clocks = [
+            item
+            for item in self.metric_map.tempo_maps
+            if item.kind != "tempo_indication"
+        ]
+        if self._tempo_map is None and len(clocks) != 1:
+            return None
+        return self._clock(None).end
 
     def get_weight_at(self, at: Position | MetricAddress) -> Weight:
         """The weight at a position: the sum of the weights of the distinct layers
@@ -857,6 +888,8 @@ class _Clock:
     def __init__(self, resolved: ResolvedReading, tempo_map: TempoMap) -> None:
         self.tempo_map = tempo_map
         self.exact = resolved._is_exact()  # noqa: SLF001 - the reading's own clock
+        #: The metric position of the last tick an observed map times.
+        self.end: Fraction | None = None
         self._observed: tuple[list[Fraction], list[Fraction]] | None = None
         self._segments: list[tuple[Fraction, Fraction, Fraction]] = []
         if tempo_map.kind == "modelled":
@@ -869,6 +902,7 @@ class _Clock:
             positions = [
                 ticks.at(first + index) for index in range(len(tempo_map.times))
             ]
+            self.end = positions[-1]
             self.exact = not any(
                 isinstance(time.value, float) for time in tempo_map.times
             )

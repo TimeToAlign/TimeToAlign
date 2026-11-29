@@ -1417,18 +1417,20 @@ class TestMeasuresThatDoNotAddUp:
     def test_a_stated_0_keeps_a_doubtful_split_through_the_manifest(self) -> None:
         """5 and 6 both state 0 in 4/4: apart in memory and after to_dict/from_dict.
 
-        6 would complete 5's bar from 1, but its stated 0 keeps it apart. The
-        same rows stating no offset, or 0 on the first row only, join them.
+        6 would complete 5's bar from 1, but its stated 0 keeps it apart, in
+        the full and in the compressed rows. The same rows stating no offset,
+        or 0 on the first row only, join them.
         """
+        first: dict[str, object] = {
+            "number": 5,
+            "time_signature": "4/4",
+            "actual_length": 1,
+            "offset_within_measure": 0,
+        }
         rows: list[dict[str, object]] = [
-            {
-                "number": 5,
-                "time_signature": "4/4",
-                "actual_length": 1,
-                "offset_within_measure": 0,
-            },
+            first,
             {"number": 6, "actual_length": 3, "offset_within_measure": 0},
-            {"number": 7},
+            {"number": 7, "offset_within_measure": None},
         ]
         doubt = (
             "doubtful split, not joined: measure '1' (number 5) and measure '2' "
@@ -1437,11 +1439,9 @@ class TestMeasuresThatDoNotAddUp:
         )
         measure_map = MeasureMap.from_rows(rows)
         written = json.loads(json.dumps(measure_map.to_dict()))
-        assert [row.get("offset_within_measure") for row in written["rows"]] == [
-            [0, 1],
-            [0, 1],
-            None,
-        ]
+        assert [
+            (row["count"], row["offset_within_measure"]) for row in written["rows"]
+        ] == [(1, [0, 1]), (2, [0, 1]), (3, None)]
         restored = MeasureMap.from_dict(written)
         assert restored == measure_map
         assert [restored.stated_offset(i) for i in ("1", "2", "3")] == [0, 0, None]
@@ -1452,12 +1452,27 @@ class TestMeasuresThatDoNotAddUp:
             assert cmap.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
             assert [cmap(q) for q in (0, 1, 2, 4, 8)] == [1.0, 2.0, 2.333, 3.0, 4.0]
 
+        compressed = MeasureMap.from_rows(
+            [first, {"number": 6, "actual_length": 3}, {"number": 9}]
+        )
+        written = json.loads(json.dumps(compressed.to_dict()))
+        assert [
+            (row["count"], row["offset_within_measure"]) for row in written["rows"]
+        ] == [(1, [0, 1]), (2, [0, 1]), (5, [0, 1])]
+        restored = MeasureMap.from_dict(written)
+        assert restored == compressed
+        assert [restored.stated_offset(str(i)) for i in range(1, 6)] == [0] * 5
+        for stated in (compressed, restored):
+            with _warns_exactly(doubt):
+                cmap = QuartersToFloatingMeasures.from_measure_map(stated)
+            assert cmap.x_values.tolist() == [0.0, 1.0, 4.0, 8.0, 12.0, 16.0]
+            assert cmap.y_values.tolist() == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+            assert [cmap(q) for q in (0, 1, 2, 4, 8)] == [1.0, 2.0, 2.333, 3.0, 4.0]
+
         first_only = [
-            rows[0],
-            *(
-                {k: v for k, v in row.items() if k != "offset_within_measure"}
-                for row in rows[1:]
-            ),
+            first,
+            {"number": 6, "actual_length": 3, "offset_within_measure": None},
+            {"number": 7, "offset_within_measure": None},
         ]
         none_stated = [
             {k: v for k, v in row.items() if k != "offset_within_measure"}

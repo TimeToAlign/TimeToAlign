@@ -6,6 +6,7 @@ import json
 import warnings
 from fractions import Fraction as F
 from pathlib import Path
+from typing import Any
 
 import pydantic
 import pytest
@@ -259,7 +260,10 @@ def test_compression_matches_the_reference_implementation() -> None:
             {
                 key: value
                 for key, value in row.items()
-                if not (key == "offset_within_measure" and number_from_json(value) == 0)
+                if not (
+                    key == "offset_within_measure"
+                    and (value is None or number_from_json(value) == 0)
+                )
             }
             for row in MeasureMap.from_measure_data(
                 Ms3Loader.from_file(path).store.measures
@@ -289,25 +293,53 @@ def test_compression_matches_the_reference_implementation() -> None:
     }
     assert {name: stated_counts[name] for name in expected_counts} == expected_counts
     assert len(stated_counts["WoO71"]) == 52
-    loaded_counts = {
-        path.name.removesuffix(".measures.tsv"): [
-            row["count"]
-            for row in MeasureMap.from_measure_data(
-                Ms3Loader.from_file(path).store.measures
-            ).to_rows()
-        ]
+    loaded_maps = {
+        path.name.removesuffix(".measures.tsv"): MeasureMap.from_measure_data(
+            Ms3Loader.from_file(path).store.measures
+        )
         for path in _score_measure_paths()
     }
-    assert {name: len(counts) for name, counts in loaded_counts.items()} == {
-        "Bruckner_WAB.105_3a_Scherzo": 382,
-        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff": 374,
-        "WoO71": 397,
-        "c05n05_musete": 58,
-        "c11n08_Rondeau": 60,
+    loaded_counts = {
+        name: [row["count"] for row in measure_map.to_rows()]
+        for name, measure_map in loaded_maps.items()
     }
-    assert all(
-        counts == list(range(1, len(counts) + 1)) for counts in loaded_counts.values()
-    )
+    # A default successor keeps a stated 0, so the rows of a table stating 0
+    # on every full bar are those of the same bars stating none, plus the row
+    # after each row stating an offset above 0, whose default successor
+    # states none.
+    after_an_offset = {
+        name: {
+            measure.count + 1
+            for measure, following in zip(measure_map, list(measure_map)[1:])
+            if (measure_map.stated_offset(measure.id) or 0) > 0
+            and measure_map.stated_offset(following.id) == 0
+        }
+        for name, measure_map in loaded_maps.items()
+    }
+    assert {name: sorted(counts) for name, counts in after_an_offset.items()} == {
+        "Bruckner_WAB.105_3a_Scherzo": [],
+        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff": [],
+        "WoO71": [2, 13, 23, 34, 44, 55, 74, 85, 95, 106, 116, 127, 137, 148]
+        + [158, 169, 179, 190, 200, 211, 221, 232, 242, 263],
+        "c05n05_musete": [2, 7, 18, 33],
+        "c11n08_Rondeau": [2, 11, 20],
+    }
+    assert loaded_counts == {
+        name: sorted(set(stated_counts[name]) | after_an_offset[name])
+        for name in loaded_counts
+    }
+    assert {name: len(counts) for name, counts in loaded_counts.items()} == {
+        "Bruckner_WAB.105_3a_Scherzo": 2,
+        "Piano_Concerto_No._2_Opus_18_1st_Movement__Rachmaninoff": 4,
+        "WoO71": 76,
+        "c05n05_musete": 12,
+        "c11n08_Rondeau": 11,
+    }
+    for measure_map in loaded_maps.values():
+        rows = measure_map.to_rows()
+        restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
+        assert restored == measure_map
+        assert restored.to_rows() == rows
 
 
 def test_standard_example_expands_and_compresses() -> None:
@@ -388,16 +420,14 @@ class TestStatedOffsets:
         assert [stated.stated_offset(i) for i in ("1", "2")] == [F(0), None]
         assert stated != absent
         rows = stated.to_rows()
-        assert [row.get("offset_within_measure") for row in rows] == [
+        assert [row.get("offset_within_measure", "absent") for row in rows] == [
             [0, 1],
             None,
-            None,
+            "absent",
         ]
-        assert [row.get("offset_within_measure") for row in absent.to_rows()] == [
-            None,
-            None,
-            None,
-        ]
+        assert [
+            row.get("offset_within_measure", "absent") for row in absent.to_rows()
+        ] == ["absent", "absent", "absent"]
         restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
         assert restored == stated
         assert restored.stated_offset("1") == 0
@@ -409,24 +439,116 @@ class TestStatedOffsets:
         assert later.stated_offset("2") == 0
         assert later != measures
         rows = later.to_rows()
-        assert [(row["count"], row.get("offset_within_measure")) for row in rows] == [
-            (1, None),
-            (2, [0, 1]),
-            (3, None),
-        ]
+        assert [
+            (row["count"], row.get("offset_within_measure", "absent")) for row in rows
+        ] == [(1, "absent"), (2, [0, 1]), (3, None)]
         restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
         assert restored == later
         assert restored.to_rows() == rows
-        document_rows = [
+        document_rows: list[dict[str, Any]] = [
             {"count": 1, "time_signature": "4/4", "actual_length": 1},
             {"count": 2, "offset_within_measure": 0},
-            {"count": 3},
+            {"count": 3, "offset_within_measure": None},
         ]
         read = MeasureMap.from_rows(document_rows)
         assert [read.stated_offset(i) for i in ("1", "2", "3")] == [None, F(0), None]
         assert read == later
         assert read != measures
-        assert read.to_rows()[1]["offset_within_measure"] == [0, 1]
+        assert read.to_rows() == rows
+        del document_rows[2]["offset_within_measure"]
+        carried = MeasureMap.from_rows(document_rows)
+        assert [carried.stated_offset(i) for i in ("1", "2", "3")] == [None, 0, 0]
+        assert carried != later
+
+    @staticmethod
+    def _six_bars(zero_offsets: set[str]) -> MeasureMap:
+        bars = MeasureMap.from_rows(
+            [{"count": 1, "time_signature": "4/4"}, {"count": 6}]
+        )
+        return MeasureMap(bars, zero_offsets=zero_offsets)
+
+    @staticmethod
+    def _offsets(rows: list[dict[str, Any]]) -> list[tuple[int, Any]]:
+        return [
+            (row["count"], row.get("offset_within_measure", "absent")) for row in rows
+        ]
+
+    def test_a_default_successor_keeps_a_stated_0(self) -> None:
+        expanded = MeasureMap.expand_rows(
+            [
+                {"count": 1, "time_signature": "4/4", "offset_within_measure": 0},
+                {"count": 2},
+            ]
+        )
+        assert [row["offset_within_measure"] for row in expanded] == [0, 0]
+        stated = self._six_bars({str(count) for count in range(1, 7)})
+        rows = stated.to_rows()
+        assert self._offsets(rows) == [(1, [0, 1]), (6, [0, 1])]
+        assert [row["count"] for row in self._six_bars(set()).to_rows()] == [1, 6]
+        restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
+        assert [restored.stated_offset(str(count)) for count in range(1, 7)] == [0] * 6
+        assert restored == stated
+        assert restored.to_rows() == rows
+
+    def test_a_row_stating_none_after_0_writes_null(self) -> None:
+        stated = self._six_bars({"1"})
+        rows = stated.to_rows()
+        assert self._offsets(rows) == [(1, [0, 1]), (2, None), (6, "absent")]
+        restored = MeasureMap.from_rows(json.loads(json.dumps(rows)))
+        assert [restored.stated_offset(str(count)) for count in range(1, 7)] == [
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+        assert restored == stated
+        assert restored.to_rows() == rows
+        without_null = [
+            {key: value for key, value in row.items() if value is not None}
+            for row in rows
+        ]
+        carried = MeasureMap.from_rows(without_null)
+        assert [carried.stated_offset(str(count)) for count in range(1, 7)] == [0] * 6
+        assert carried != stated
+
+    def test_an_offset_above_0_is_not_carried(self) -> None:
+        expanded = MeasureMap.expand_rows(
+            [
+                {
+                    "count": 1,
+                    "time_signature": "4/4",
+                    "actual_length": 1,
+                    "offset_within_measure": 3,
+                },
+                {"count": 3},
+            ]
+        )
+        assert [row["offset_within_measure"] for row in expanded] == [3, None, None]
+        upbeat = MeasureMap.from_rows(
+            [
+                {
+                    "count": 1,
+                    "time_signature": "4/4",
+                    "actual_length": 1,
+                    "offset_within_measure": 3,
+                },
+                {"count": 2, "offset_within_measure": 0},
+                {"count": 4},
+            ]
+        )
+        assert [upbeat.stated_offset(str(count)) for count in range(1, 5)] == [
+            3,
+            0,
+            0,
+            0,
+        ]
+        assert self._offsets(upbeat.to_rows()) == [
+            (1, [3, 1]),
+            (2, [0, 1]),
+            (4, [0, 1]),
+        ]
 
     def test_slices_and_standardisation_keep_the_statement(self) -> None:
         stated = MeasureMap(self._measures(), zero_offsets={"1"})

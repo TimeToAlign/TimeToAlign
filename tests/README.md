@@ -117,18 +117,25 @@ spelled out in the test, unknown `tempo` included.
 **A stated offset of 0.** The package's acceptance case
 `fixtures/acceptances/0.2.0/measure_map_row_offset_within_measure_zero.yaml`
 holds a MeasureMap whose first row states `offset_within_measure` `[3, 1]`,
-whose second (count 3) states `0` and whose third (count 4) states none.
-The library reads it without refusal and reads the statements as stated:
-`stated_offset` answers 3, 0 and `None` for the measures `'1'`, `'3'` and
-`'4'`. A stated value, 0 included, is kept as stated, so the library writes
-it on every row that states it: the rows written back from the case are the
-case's rows with count 3's `0` written as `[0, 1]`, the library's Fraction
-pair of 0 (a reader accepts either spelling and compares by value), and
-nothing else changed; they validate, and the map they build equals the one
-read (equality compares the statement of every measure). The same case with
-the first row's offset replaced by `0` writes `[0, 1]` on counts 1 and 3 and
-reads both back as 0; a reader or writer dropping either 0 makes the map read
-back unequal.
+whose second (count 3) states `0`, whose third (count 4) states `null` and
+whose later rows leave the key out. In the rows a default successor keeps the
+stated 0 of the row before it, a row leaving a key out takes the default
+successor's value, and `null` states no offset; so the library reads 3, 0 and
+`None` for the measures `'1'`, `'3'` and `'4'`, and `None` again from count 5
+on, where the row before states none. The rows written back from the case are
+the case's rows with count 3's `0` written as `[0, 1]`, the library's
+Fraction pair of 0 (a reader accepts either spelling and compares by value),
+count 4's `null` kept, and nothing else changed; they validate, and the map
+they build equals the one read (equality compares the statement of every
+measure). The same case with the first row's offset replaced by `0` writes
+`[0, 1]` on counts 1 and 3 (count 2, omitted, takes the 0 from count 1) and
+`null` on count 4, and reads 0, 0, `None` back for `'1'`, `'3'`, `'4'`; a
+reader or writer dropping either 0 makes the map read back unequal. The case
+with count 4's `null` removed validates and reads 0 on counts 3 to 13, each
+taking the 0 from the row before, up to count 14, which states `[2, 1]`, and
+`None` on count 15: the written rows carry `[0, 1]` on counts 3 to 13 and
+build an equal map. A reader taking an absent key for "no offset" fails the
+last case, one ignoring `null` the first.
 
 **The package's tables, both ways.** `package_fixture_path("acceptances")`
 lists the package's acceptance packages (the shared package with one change

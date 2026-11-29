@@ -40,27 +40,42 @@ can change a reading on any measure: on the first it decides the anacrusis
 convention of floating measures, and on a later one it keeps a record that
 completes the bar before it apart from that bar, where a record stating no
 offset joins it (`tests/maps/README.md`, "A stated 0 survives the
-manifest"). So the rows write `offset_within_measure` 0 (the pair `[0, 1]`)
-on every row whose measure states it, as the TimeToShare format requires ("A
-stated value, 0 included, is kept as stated"), and equality compares the
-statement of every measure. A row stating an offset is never a default
-successor (the default successor states none), so every such row is
-retained: a map read from a DCML table, which states `mc_offset` on every
-row, keeps all its rows (below). What proves it
-(`TestStatedOffsets` in `test_structure.py`): a 4/4 map of a quarter-long
-first measure `'1'`, then two bars, built with `zero_offsets={"1"}`, answers
-`stated_offset("1") == 0` and `stated_offset("2") is None`, where the same
-measures built without it answer `None` for both, and the two maps differ;
-its rows carry `offset_within_measure` `[0, 1]`, `None`, `None` (the map
-without the statement: none on any row), and the map read back from its rows
-through JSON equals it, answers 0 for `'1'` and writes the same rows. A
-statement on the second measure (`zero_offsets={"2"}`) is answered by
+manifest"). So equality compares the statement of every measure, and the
+rows keep every statement under one rule, read by `expand_rows` and written by
+`to_rows` alike: **a default successor keeps the stated 0 of the row before
+it**, and states no offset after a row stating one above 0 or none. A row
+takes the default successor's value for every key it leaves out, so a row
+without `offset_within_measure` after a row stating 0 states 0, and a row
+stating none there says so with `offset_within_measure: null` (null states no
+offset, an absent key the default successor's value). Every written row
+states its offset, 0 as the pair `[0, 1]`; a run of measures stating 0
+compresses to its first row as a run stating none does; a row stating none
+after one stating 0 is written with `null` and is retained, since it differs
+from its default successor. What proves it (`TestStatedOffsets` in
+`test_structure.py`): a 4/4 map of a quarter-long first measure `'1'`, then
+two bars, built with `zero_offsets={"1"}`, answers `stated_offset("1") == 0`
+and `stated_offset("2") is None`, where the same measures built without it
+answer `None` for both, and the two maps differ; its rows carry
+`offset_within_measure` `[0, 1]`, `null` and no key (the map without the
+statement: no key on any row), and the map read back from its rows through
+JSON equals it, answers 0 for `'1'` and writes the same rows. A statement on
+the second measure (`zero_offsets={"2"}`) is answered by
 `stated_offset("2") == 0` and makes the map differ from the measures without
-it; its rows are counts 1, 2, 3 with offsets `None`, `[0, 1]`, `None`, and
-read back through JSON they build a map equal to it that writes the same
-rows. Document rows stating `offset_within_measure` 0 on count 2 read it as
-stated (`None`, 0, `None`), build a map equal to the one stating 0 on `'2'`
-and unequal to the one stating none, and write `[0, 1]` back on count 2. A slice
+it; its rows are counts 1, 2, 3 with no key, `[0, 1]` and `null`, and read
+back through JSON they build a map equal to it that writes the same rows.
+Document rows stating 0 on count 2 and `null` on count 3 read as stated
+(`None`, 0, `None`), build that map and write its rows; the same rows without
+the key on count 3 read `None`, 0, 0 and build another map. Six 4/4 bars:
+`expand_rows([{count 1, offset 0}, {count 2}])` gives offsets 0, 0; all six
+stating 0 compress to counts 1 and 6, each `[0, 1]`, the counts of the same
+bars stating none, and read back to six measures stating 0, equal and a
+fixpoint; only the first stating 0 writes counts 1, 2, 6 with `[0, 1]`,
+`null`, no key, reads back to 0 and five `None`, and the same rows with the
+`null` removed read back to six measures stating 0, a different map. An
+offset above 0 is not carried: a first row stating 3 followed by count 3
+expands to 3, `None`, `None`; a first row stating 3, count 2 stating 0 and
+count 4 without a key read 3, 0, 0, 0 and write counts 1, 2, 4 with `[3, 1]`,
+`[0, 1]`, `[0, 1]`. A slice
 `[0, 5)` keeps the statement (`'1'` uncut answers 0), a slice `[1/2, 5)`,
 which cuts `'1'` into a `MeasureConstituent` at offset 1/2, answers 1/2, and
 `with_anacrusis_offsets()` returns the map itself (the source states the
@@ -88,9 +103,15 @@ library ``next`` of IDs is compared with the reference's counts through
 with the ``pymeasuremap`` reference implementation establishes that retained
 rows follow the standard's default successor rule rather than an internal
 compression choice. The same specimens as loaded, each row stating its
-``mc_offset`` (0 on every full bar), retain every row: 58, 60, 382, 374 and
-397 rows, counts 1 to the last without a gap, because no row stating an
-offset equals a default successor.
+``mc_offset`` (0 on every full bar), retain exactly the rows of the same
+measures stating none plus the row after each row stating an offset above 0
+(the default successor of such a row states none, the row states 0): none in
+the Bruckner and Rachmaninoff specimens, counts 2, 7, 18, 33 in
+``c05n05_musete``, 2, 11, 20 in ``c11n08_Rondeau`` and the 24 counts 2, 13,
+23, 34, 44, 55, 74, 85, 95, 106, 116, 127, 137, 148, 158, 169, 179, 190, 200,
+211, 221, 232, 242, 263 in ``WoO71`` (upbeats and second parts of split bars):
+2, 4, 12, 11 and 76 rows. Each loaded map reads back from its rows through
+JSON equal to itself, and its rows are a fixpoint.
 
 The standard example ``[{"time_signature": "2/2"}, {"number": 563}]``
 expands to 563 measures and recompresses to two rows at counts 1 and 563. Its

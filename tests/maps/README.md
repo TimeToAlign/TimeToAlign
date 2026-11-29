@@ -1306,21 +1306,35 @@ knots `0 → 1`, `2 → 2`, `9/4 → 3`, `4 → 4`, so `fm(9/4) = 3.0`, `fm(5/2)
 depends on that 0 reaching a reader, so it is pinned through
 `MeasureMap.to_dict` / `from_dict` (through JSON). Rows, 4/4: `5` (number
 5, `actual 1`, offset 0), `6` (number 6, `actual 3`, offset 0), `7` (number
-7, a full bar). `5` states 0, so the opening is thetic (ordinal 1); `6`
-would complete the bar from `1`, but states 0: not joined. Knots `0 → 1`,
-`1 → 2`, `4 → 3`, `8 → 4`, so `fm(0) = 1.0`, `fm(1) = 2.0`, `fm(2) = 2 +
-1/3 → 2.333`, `fm(4) = 3.0`, `fm(8) = 4.0`, and one warning:
-`doubtful split, not joined: measure '1' (number 5) and measure '2' (number
-6) together fill a bar of 4 quarters, but '2' states offset 0, not 1 where
-'1' ends`. The rows written carry `offset_within_measure` `[0, 1]` on counts
-1 and 2 and none on count 3; the map read back equals the original, answers
-`stated_offset` 0, 0, `None`, and gives the same knots, readings and warning.
-Two maps it must differ from: the same rows stating no offset at all join
-`5` and `6` (thetic, since the first compound is two records: knots `0 → 1`,
-`4 → 2`, `8 → 3`, `fm(1) = 1.25`, `fm(2) = 1.5`, no warning), and the rows
-with the 0 on count 1 only (what a writer keeping the first row's 0 alone
-emits) join them alike; both are unequal to the original. A writer or an
-equality dropping a later 0 fails here.
+7, a full bar, offset `null`: in the rows a default successor keeps the
+stated 0 of the row before it, so a row stating none after one stating 0
+says so with `null`). `5` states 0, so the opening is thetic (ordinal 1);
+`6` would complete the bar from `1`, but states 0: not joined. Knots `0 →
+1`, `1 → 2`, `4 → 3`, `8 → 4`, so `fm(0) = 1.0`, `fm(1) = 2.0`, `fm(2) = 2
++ 1/3 → 2.333`, `fm(4) = 3.0`, `fm(8) = 4.0`, and one warning: `doubtful
+split, not joined: measure '1' (number 5) and measure '2' (number 6)
+together fill a bar of 4 quarters, but '2' states offset 0, not 1 where '1'
+ends`. The rows written carry `offset_within_measure` `[0, 1]` on counts 1
+and 2 and `null` (the key present) on count 3; the map read back equals the
+original, answers `stated_offset` 0, 0, `None`, and gives the same knots,
+readings and warning.
+
+The compressed form keeps the split as well: rows `5` (`actual 1`, offset
+0), `6` (`actual 3`, no offset key), `9` (no offset key) expand to five
+measures 5 to 9 that all state 0, the omitted 7 and 8 and the partial rows
+taking the stated 0 of the row before. Written, they compress back to
+counts 1, 2, 5 (7 and 8 equal their default successors, 0 included), each
+with `[0, 1]`; read back, the map equals the original and answers 0 for all
+five. Knots `0 → 1`, `1 → 2`, `4 → 3`, `8 → 4`, `12 → 5`, `16 → 6`, the
+same readings at 0, 1, 2, 4, 8 and the same warning: a reader that let the
+partial row `6` state none would join it into 5's bar.
+
+Two maps it must differ from, both joining `5` and `6` (thetic, since the
+first compound is two records: knots `0 → 1`, `4 → 2`, `8 → 3`, `fm(1) =
+1.25`, `fm(2) = 1.5`, no warning): the same rows stating no offset at all,
+and the rows stating 0 on `5` only, with `null` on `6` and `7` (what a
+writer keeping the first row's 0 alone means); both are unequal to the
+original. A writer or an equality dropping a later 0 fails here.
 
 *Overlength* — the Op. 106/IV opening above: bar 1 is records `1` and `2`
 (number 1), `0 + 23/4 + 3 = 35/4 > 4`; bar 2 is records `3`, `4`, `5`

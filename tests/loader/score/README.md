@@ -627,28 +627,33 @@ under its own message, which says the length is unreadable rather than absent.
 A DCML table states `mc_offset` on every measure, 0 on every full bar. A stated 0 can change a
 reading on any measure: on the first it decides the anacrusis convention of floating measures,
 on a later one it keeps a measure that completes the bar before it apart from that bar (a
-measure stating no offset joins it). So `MeasureMap.to_rows()` writes every stated offset, 0
-included (the Fraction pair `[0, 1]`), on every row, and equality compares the statement of
-every measure: a writer dropping any 0 fails the round trip. A row stating an offset never
-equals its default successor, so a map read from a DCML table keeps every row. What proves it:
-a measures TSV in `tmp_path` of a quarter-long first measure `mn` 0 in 4/4 followed by three
-whole bars `mn` 1, 2, 3 at quarters 1, 5, 9, each stating `mc_offset` 0, the first row varied:
+measure stating no offset joins it). So equality compares the statement of every measure, and
+`MeasureMap.to_rows()` keeps every statement: a default successor keeps the stated 0 of the row
+before it (and states none after a row stating an offset above 0 or none), so a run of bars
+stating 0 compresses to its first row as a run stating none does, and every row written states
+its offset, 0 as the Fraction pair `[0, 1]`. A writer dropping a 0 on a written row, or a reader
+letting an omitted row state none after a 0, fails the round trip. What proves it: a measures
+TSV in `tmp_path` of a quarter-long first measure `mn` 0 in 4/4 followed by three whole bars
+`mn` 1, 2, 3 at quarters 1, 5, 9, each stating `mc_offset` 0, the first row varied:
 
-| First row's `mc_offset` | `stated_offset` of `'1'`–`'4'` | Written rows: counts, offsets | Read back: `stated_offset` | Floating measures at 0, 1, 5, 9 |
+| First row's `mc_offset` | `stated_offset` of `'1'`–`'4'` | Written rows: counts; first row's offset | Read back: `stated_offset` | Floating measures at 0, 1, 5, 9 |
 |---|---|---|---|---|
-| 3/4 (an upbeat stating its offset) | 3, 0, 0, 0 | `[1, 2, 3, 4]`; `[3, 1]`, then `[0, 1]` thrice | 3, 0, 0, 0 | 0.75, 1.0, 2.0, 3.0 |
-| 0 | 0, 0, 0, 0 | `[1, 2, 3, 4]`; `[0, 1]` on each | 0, 0, 0, 0 | 1.0, 2.0, 3.0, 4.0 |
-| empty | `None`, 0, 0, 0 | `[1, 2, 3, 4]`; absent, then `[0, 1]` thrice | `None`, 0, 0, 0 | 0.75, 1.0, 2.0, 3.0 |
+| 3/4 (an upbeat stating its offset) | 3, 0, 0, 0 | `[1, 2, 4]`; `[3, 1]` | 3, 0, 0, 0 | 0.75, 1.0, 2.0, 3.0 |
+| 0 | 0, 0, 0, 0 | `[1, 4]`; `[0, 1]` | 0, 0, 0, 0 | 1.0, 2.0, 3.0, 4.0 |
+| empty | `None`, 0, 0, 0 | `[1, 2, 4]`; absent | `None`, 0, 0, 0 | 0.75, 1.0, 2.0, 3.0 |
 
-Every row is pinned whole: the first `count` 1, `qstamp` `[0, 1]`, `number` 0, `name` `"0"`,
+Count 2 is written where the first row states 3/4 or nothing, because the default successor of
+a row stating an offset above 0 or none states none, where count 2 states 0; count 3 equals the
+default successor of count 2 (0 kept) and is left out. Where the first row states 0, count 2 is
+its default successor too (its actual length is the nominal length, its 0 kept). Every written
+row is pinned whole: the first `count` 1, `qstamp` `[0, 1]`, `number` 0, `name` `"0"`,
 `time_signature` `"4/4"`, `nominal_length` `[4, 1]`, `actual_length` `[1, 1]`, no repeats,
-`next` `["2"]`, then its offset; counts 2 and 3 the plain bars at `qstamp` `[1, 1]` and
-`[5, 1]` (`number` and `name` 1 and 2, `actual_length` `[4, 1]`, `next` the following count),
-the last row count 4 at `qstamp` `[9, 1]` without `next`, each with `offset_within_measure`
-`[0, 1]`. The rows read back through JSON build a map equal to the loaded one, whose rows are a
-fixpoint and whose floating measures read as the table's. The maps of the second and the third
-table (the same measures, the first stating 0 or none) differ, as do the maps read back from
-their rows.
+`next` `["2"]`, then its offset; count 2 the plain bar at `qstamp` `[1, 1]` (`number` and `name`
+1, `actual_length` `[4, 1]`, `next` `["3"]`), the last row count 4 at `qstamp` `[9, 1]`
+without `next`, each with `offset_within_measure` `[0, 1]`. The rows read back through JSON
+build a map equal to the loaded one, whose rows are a fixpoint and whose floating measures read
+as the table's. The maps of the second and the third table (the same measures, the first
+stating 0 or none) differ, as do the maps read back from their rows.
 
 ## MusicXML measures through Partitura and music21
 

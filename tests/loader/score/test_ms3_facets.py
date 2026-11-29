@@ -487,16 +487,16 @@ def test_an_empty_measures_companion_is_passed_over_as_a_missing_one(
 
 
 @pytest.mark.parametrize(
-    ("first_offset", "stated", "written", "readings"),
+    ("first_offset", "stated", "written", "counts", "readings"),
     [
-        ("3/4", [3, 0, 0, 0], [3, 1], [0.75, 1, 2, 3]),
-        ("0", [0, 0, 0, 0], [0, 1], [1, 2, 3, 4]),
-        ("", [None, 0, 0, 0], None, [0.75, 1, 2, 3]),
+        ("3/4", [3, 0, 0, 0], [3, 1], [1, 2, 4], [0.75, 1, 2, 3]),
+        ("0", [0, 0, 0, 0], [0, 1], [1, 4], [1, 2, 3, 4]),
+        ("", [None, 0, 0, 0], None, [1, 2, 4], [0.75, 1, 2, 3]),
     ],
     ids=["upbeat-stating-its-offset", "stated-0", "absent"],
 )
 def test_a_stated_offset_survives_the_rows(
-    tmp_path, first_offset, stated, written, readings
+    tmp_path, first_offset, stated, written, counts, readings
 ):
     text = (
         "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
@@ -539,7 +539,8 @@ def test_a_stated_offset_survives_the_rows(
             "offset_within_measure": [0, 1],
         }
 
-    assert rows == [first_row, bar(2, 1), bar(3, 5), bar(4, 9)]
+    bars = {2: bar(2, 1), 3: bar(3, 5), 4: bar(4, 9)}
+    assert rows == [first_row, *(bars[count] for count in counts[1:])]
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")

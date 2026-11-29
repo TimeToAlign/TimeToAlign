@@ -71,6 +71,16 @@ def _row_quarters(row: Mapping[str, Any], key: str) -> Fraction | None:
     return None if value is None else Fraction(number_from_json(value))
 
 
+def _successor_offset(offset: Fraction | None) -> Fraction | None:
+    """Return the ``offset_within_measure`` of the default successor of a row stating *offset*.
+
+    A default successor keeps a stated 0, so a run of measures stating 0
+    reads from its first row as a run stating none does; it states no offset
+    after a row stating an offset above 0 or none.
+    """
+    return Fraction(0) if offset is not None and offset == 0 else None
+
+
 def _is_cadenza(signature: str | None) -> bool:
     return signature is not None and str(signature).lower() == "cadenza"
 
@@ -144,10 +154,13 @@ class MeasureMap(_OpenObject):
     from that bar, where a measure stating no offset joins it (see
     :meth:`QuartersToFloatingMeasures.from_measure_map
     <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
-    The rows therefore write ``offset_within_measure`` 0 on every row whose
-    measure states it, and equality compares the statement of every
-    measure: a map whose measures state 0 differs from the same measures
-    stating none, and survives the round trip through its rows.
+    Equality therefore compares the statement of every measure: a map whose
+    measures state 0 differs from the same measures stating none, and
+    survives the round trip through its rows. In the rows a default
+    successor keeps the stated 0 of the row before it, so a run of measures
+    stating 0 is written as its first row, and a row stating no offset after
+    one stating 0 writes ``offset_within_measure`` ``null``
+    (:meth:`expand_rows`, :meth:`to_rows`).
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = ("id", "name", "meta", "rows")
@@ -374,8 +387,12 @@ class MeasureMap(_OpenObject):
         or a list of them, kept as the row states it. Omitted rows are restored as
         default successors of the row before them (count, number and qstamp
         advance, actual length becomes the nominal length, the name is the
-        number, repeats clear, ``volta`` and ``offset_within_measure`` are
-        unset, ``next`` is the following row, none for the last row).
+        number, repeats clear, ``volta`` is unset, ``offset_within_measure``
+        is 0 where the row before states 0 and unset otherwise, ``next`` is
+        the following row, none for the last row). A stated row takes the
+        default successor's value for every key it leaves out, so a row
+        without ``offset_within_measure`` after a row stating 0 states 0; a
+        row stating ``offset_within_measure`` ``null`` states no offset.
 
         Args:
             rows: Compressed or full rows in Measure Map order.
@@ -479,6 +496,7 @@ class MeasureMap(_OpenObject):
         expanded: list[dict[str, Any]] = []
         current_signature: str | None = None
         qstamp: Fraction | None = Fraction(0)
+        previous_offset: Fraction | None = None
         for position, stated in enumerate(sparse, start=1):
             if "count" in stated and int(stated["count"]) != position:
                 raise ValueError(
@@ -509,7 +527,11 @@ class MeasureMap(_OpenObject):
                     )
             if actual is None:
                 actual = nominal
-            offset = _row_quarters(stated, "offset_within_measure")
+            offset = (
+                _row_quarters(stated, "offset_within_measure")
+                if "offset_within_measure" in stated
+                else _successor_offset(previous_offset)
+            )
             if offset is not None and offset < 0:
                 raise ValueError(
                     f"Measure Map offset_within_measure {offset} at count {position} "
@@ -560,6 +582,7 @@ class MeasureMap(_OpenObject):
                 row["unknown_keys"] = unknown_keys
             expanded.append(row)
             qstamp = None if qstamp is None or actual is None else qstamp + actual
+            previous_offset = offset
 
         counts_by_id: dict[str, int] = {}
         for row in expanded:
@@ -1109,18 +1132,19 @@ class MeasureMap(_OpenObject):
         it is not ``str(count)``, ``next`` as row IDs (on the last row only when it names
         a successor), ``volta`` when set (a number, or a list where the
         measure states several), and ``offset_within_measure`` where the
-        measure states an offset, 0 included (:meth:`stated_offset`); then
-        the keys outside the row form that the
-        measure's row was read with. The first and the last rows are always
-        retained, and so is every row read with such keys. Every other row is
-        omitted when it equals the default successor of the preceding
-        measure: count increments, the ID is ``str(count)``, qstamp
-        advances by actual_length, actual_length becomes nominal_length, number
-        increments, name becomes that number, signatures and nominal lengths
-        persist, repeats clear, ``volta`` and ``offset_within_measure`` are
-        unset, and ``next`` names the following measure. A row stating an
-        offset, 0 included, therefore never equals a default successor and
-        is always retained.
+        measure states an offset, 0 included (:meth:`stated_offset`), and
+        ``null`` where it states none after a measure stating 0; then the
+        keys outside the row form that the measure's row was read with. The
+        first and the last rows are always retained, and so is every row read
+        with such keys. Every other row is omitted when it equals the default
+        successor of the preceding measure: count increments, the ID is
+        ``str(count)``, qstamp advances by actual_length, actual_length
+        becomes nominal_length, number increments, name becomes that number,
+        signatures and nominal lengths persist, repeats clear, ``volta`` is
+        unset, ``offset_within_measure`` stays 0 where the preceding measure
+        states 0 and is unset otherwise, and ``next`` names the following
+        measure. A run of measures stating 0 is thus written as its first
+        row, as a run stating none is.
 
         Args:
             compress: Whether to omit default-successor rows.
@@ -1157,7 +1181,8 @@ class MeasureMap(_OpenObject):
             measure = measures[index]
             number = measure.number if measure.number is not None else measure.count
             successors = list(measure.next or ())
-            return encoded(
+            offset = self._stated_offset(measure)
+            row = encoded(
                 {
                     "ID": None if measure.id == str(measure.count) else measure.id,
                     "count": measure.count,
@@ -1175,9 +1200,17 @@ class MeasureMap(_OpenObject):
                         if isinstance(measure.volta, tuple)
                         else measure.volta
                     ),
-                    "offset_within_measure": self._stated_offset(measure),
+                    "offset_within_measure": offset,
                 }
             )
+            if (
+                offset is None
+                and index > 0
+                and _successor_offset(self._stated_offset(measures[index - 1]))
+                is not None
+            ):
+                row["offset_within_measure"] = None
+            return row
 
         def default_successor(index: int) -> dict[str, Any]:
             """Return the default successor row of the measure at *index*."""
@@ -1185,6 +1218,9 @@ class MeasureMap(_OpenObject):
             successor = row_for(index)
             for key in ("ID", "volta", "offset_within_measure"):
                 successor.pop(key, None)
+            inherited = _successor_offset(self._stated_offset(measure))
+            if inherited is not None:
+                successor["offset_within_measure"] = number_to_json(inherited)
             if measure.count is not None:
                 successor["count"] = measure.count + 1
             if measure.qstamp is not None and measure.actual_length is not None:

@@ -972,14 +972,14 @@ def _offset_zero_case() -> dict[str, Any]:
 
 
 def _offsets(rows: list[dict[str, Any]]) -> list[tuple[int, Any]]:
-    """Return each row's count and its ``offset_within_measure``, None if absent."""
-    return [(row["count"], row.get("offset_within_measure")) for row in rows]
+    """Return each row's count and its ``offset_within_measure``, ``"absent"`` if absent."""
+    return [(row["count"], row.get("offset_within_measure", "absent")) for row in rows]
 
 
 def test_a_stated_offset_of_0_is_read_as_stated() -> None:
     value = _offset_zero_case()
     rows = value["measure_maps"][0]["rows"]
-    assert _offsets(rows)[:3] == [(1, [3, 1]), (3, 0), (4, None)]
+    assert _offsets(rows)[:4] == [(1, [3, 1]), (3, 0), (4, None), (5, "absent")]
     for read in (Timeline.from_dict, AlignmentBundle.from_dict):
         read(value)
     measure_map = MeasureMap.from_dict(value["measure_maps"][0])
@@ -1009,12 +1009,50 @@ def test_a_first_row_stating_0_writes_0() -> None:
     written = AlignmentBundle.from_dict(value).to_dict(minimal=False)
     validate(written)
     written_rows = written["measure_maps"][0]["rows"]
-    assert _offsets(written_rows)[:3] == [(1, [0, 1]), (3, [0, 1]), (4, None)]
+    assert _offsets(written_rows)[:4] == [
+        (1, [0, 1]),
+        (3, [0, 1]),
+        (4, None),
+        (5, "absent"),
+    ]
     restored = MeasureMap.from_dict(written["measure_maps"][0])
     assert [restored.stated_offset(i) for i in ("1", "3", "4")] == [0, 0, None]
     assert restored == measure_map
     del first["offset_within_measure"]
     assert MeasureMap.from_dict(value["measure_maps"][0]) != measure_map
+
+
+def test_the_rows_after_a_stated_0_state_0_unless_they_state_null() -> None:
+    value = _offset_zero_case()
+    rows = value["measure_maps"][0]["rows"]
+    del rows[2]["offset_within_measure"]
+    validate(value)
+    measure_map = MeasureMap.from_dict(value["measure_maps"][0])
+    assert [measure_map.stated_offset(str(count)) for count in range(1, 16)] == [
+        3,
+        None,
+        *[0] * 11,
+        2,
+        None,
+    ]
+    written = AlignmentBundle.from_dict(value).to_dict(minimal=False)
+    validate(written)
+    written_rows = written["measure_maps"][0]["rows"]
+    assert [count for count, offset in _offsets(written_rows) if offset == [0, 1]] == [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+    ]
+    assert _offsets(written_rows)[-2:] == [(14, [2, 1]), (15, "absent")]
+    assert MeasureMap.from_dict(written["measure_maps"][0]) == measure_map
 
 
 # endregion

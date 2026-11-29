@@ -1770,9 +1770,10 @@ class MetricMap(_MetricValue):
         A short first measure stating the offset 0, and the first part of a
         split first bar, begin at the downbeat: measure 1. A later part of a
         split bar begins at the offset its source states, or, where it
-        states none and adjacency joins it to the measure before it (the
-        same number and no different volta brackets, as floating measures
-        join them), where that measure ends.
+        states none and floating measures join it to the measure before it
+        (by their number, or as the record completing the bar that measure
+        leaves incomplete, as a repeated upbeat completes the short bar
+        closing a repeat played out), where that measure ends.
 
         An oscillator runs on while each measure begins where the meter
         puts it: one cycle after the bar before it, or at its offset in the
@@ -1974,9 +1975,9 @@ class MetricMap(_MetricValue):
 
         The first measure: the opening anacrusis, if floating measures read
         one. A later one: the offset its source states; where it states
-        none, where the measure before it ends in their bar, if adjacency
-        joins the two (*compound* holds each measure's compound measure, by
-        index); 0 otherwise.
+        none, where the measure before it ends in their bar, if floating
+        measures join the two (*compound* holds each measure's compound
+        measure, by index); 0 otherwise.
         """
         measures = measure_map.measures
         measure = measures[index]

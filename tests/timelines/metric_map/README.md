@@ -492,7 +492,11 @@ one signature's meter. What proves it:
   endings of full length, which leave one oscillator; a pickup followed by a
   short bar, the addresses then counting from the downbeat after the
   pickup; a split bar adding up to one bar (one oscillator, the second part
-  no downbeat) and one adding up to less; a bar longer than its signature
+  no downbeat) and one adding up to less; a repeat closing on a short bar
+  followed by the repeated upbeat stating no offset (K. 280/iii played
+  out, in 3/8: a pickup of an eighth, a bar, a bar of two eighths, the
+  upbeat again, two bars), which floating measures join into one bar, so
+  the reading runs on: one oscillator, the upbeat no downbeat; a bar longer than its signature
   ending on a pulse tick (a downbeat inside it) and one ending off the pulse
   (the cycle start inside it is the old oscillator's end: a downbeat of
   neither); a cadenza of whole quarters and one ending off the pulse; a

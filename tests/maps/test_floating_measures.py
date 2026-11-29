@@ -385,6 +385,58 @@ def _repeat_end_leading_on() -> MeasureMap:
     return MeasureMap(records)
 
 
+def _repeat_played_out(
+    *,
+    upbeat_actual: Fraction = Fraction(1, 2),
+    upbeat_offset: Fraction | None = None,
+    voltas: tuple[int | None, int | None] = (None, None),
+) -> MeasureMap:
+    """K. 280/iii read unfolded: a repeat closing on a short bar, then its upbeat.
+
+    3/8 throughout (``nominal_length`` 3/2): the opening upbeat ``u1``
+    (number 0, 1/2, no offset), full bars ``m1``-``m76``, ``m77`` sounding 1
+    of 3/2 (under ``voltas[0]``), the repeated upbeat ``u2`` (number 0,
+    sounding *upbeat_actual*, stating *upbeat_offset* or no offset, under
+    ``voltas[1]``), then full bars ``r1`` and ``r2`` numbered 1 and 2.
+    """
+
+    def bar(
+        id_: str, number: int, actual: Fraction = Fraction(3, 2), **values: object
+    ) -> Measure:
+        return Measure(
+            id=id_,
+            number=number,
+            time_signature="3/8",
+            nominal_length=Fraction(3, 2),
+            actual_length=actual,
+            **values,
+        )
+
+    upbeat = (
+        bar("u2", 0, upbeat_actual, volta=voltas[1])
+        if upbeat_offset is None
+        else MeasureConstituent(
+            id="u2",
+            number=0,
+            time_signature="3/8",
+            nominal_length=Fraction(3, 2),
+            actual_length=upbeat_actual,
+            offset_within_measure=upbeat_offset,
+            volta=voltas[1],
+        )
+    )
+    return MeasureMap(
+        [
+            bar("u1", 0, Fraction(1, 2)),
+            *(bar(f"m{number}", number) for number in range(1, 77)),
+            bar("m77", 77, Fraction(1), volta=voltas[0]),
+            upbeat,
+            bar("r1", 1),
+            bar("r2", 2),
+        ]
+    )
+
+
 def _warns_exactly(*lines: str) -> pytest.WarningsChecker:
     """Expect the one floating-measure warning, with exactly these *lines*."""
     text = "Floating measures that do not add up to their bars:\n" + ";\n".join(
@@ -1165,6 +1217,84 @@ class TestSplitBarNumberedAsTwo:
         assert cmap(0) == 0.75
         quarters = [29, 30, 32, 33, 288, Fraction(583, 2), 292]
         assert [cmap(q) for q in quarters] == [8.0, 8.25, 8.75, 9.0, 73.0, 73.875, 74.0]
+
+
+class TestABarCompletedByARecordStatingNoOffset:
+    """A short record stating no offset that completes the bar joins it."""
+
+    U1_ANACRUSIS = (
+        "anacrusis without offset: measure 'u1' (number 0) lasts 1/2 quarters of a "
+        "bar of 3/2 and states no offset, so floating measures read it at offset 1 "
+        "in measure 0 (MeasureMap.with_anacrusis_offsets() states it)"
+    )
+
+    @pytest.mark.parametrize(
+        "upbeat_offset", [None, Fraction(1)], ids=["no-offset", "stated-offset"]
+    )
+    def test_the_repeated_upbeat_closes_the_short_bar(
+        self, upbeat_offset: Fraction | None
+    ) -> None:
+        """m77 (1 of 3/2) and u2 (1/2): one bar, knot 229/2, u2 at 77.666."""
+        measure_map = _repeat_played_out(upbeat_offset=upbeat_offset)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert cmap.x_values.tolist()[-5:] == [113.0, 114.5, 116.0, 117.5, 119.0]
+        assert cmap.y_values.tolist()[-5:] == [76.0, 77.0, 78.0, 79.0, 80.0]
+        quarters = [113, Fraction(229, 2), Fraction(231, 2), 116]
+        assert [cmap(q) for q in quarters] == [76.0, 77.0, 77.666, 78.0]
+        assert cmap.doubts == (self.U1_ANACRUSIS,)
+
+    def test_the_joined_record_reads_the_offset_where_the_bar_ends(self) -> None:
+        """The compound holds u2 at offset 1; the measure map states none."""
+        measure_map = _repeat_played_out()
+
+        joined = [
+            [
+                (record.id, getattr(record, "offset_within_measure", None))
+                for record in compound
+            ]
+            for compound in QuartersToFloatingMeasures._compound_measures(measure_map)
+            if len(compound) > 1
+        ]
+
+        assert joined == [[("m77", None), ("u2", Fraction(1))]]
+        assert measure_map.stated_offset("u2") is None
+
+    def test_a_record_that_does_not_complete_the_bar_stays_apart(self) -> None:
+        """u2 sounding 1/4: 1 + 1/4 is not 3/2, so u2 is a floating measure."""
+        with _warns_exactly(
+            "short: measure 'm77' (number 77) ends 1 quarter into a bar of 3/2, and "
+            "measure 'u2' (number 0), which it leads to, does not complete the bar",
+            "short: measure 'u2' (number 0) ends 1/4 quarters into a bar of 3/2, and "
+            "measure 'r1' (number 1), which it leads to, does not complete the bar",
+        ):
+            cmap = QuartersToFloatingMeasures.from_measure_map(
+                _repeat_played_out(upbeat_actual=Fraction(1, 4))
+            )
+
+        assert cmap.x_values.tolist()[-5:] == [114.5, 115.5, 115.75, 117.25, 118.75]
+        assert cmap.y_values.tolist()[-5:] == [77.0, 78.0, 79.0, 80.0, 81.0]
+        assert [cmap(115), cmap(Fraction(231, 2))] == [77.5, 78.0]
+
+    def test_a_record_under_a_different_volta_stays_apart(self) -> None:
+        """m77 under volta 1, u2 under volta 2: two floating measures.
+
+        u2 completes m77's bar as its successor, so m77 is not short.
+        """
+        with _warns_exactly(
+            "short: measure 'u2' (number 0) ends 1/2 quarters into a bar of 3/2, and "
+            "measure 'r1' (number 1), which it leads to, does not complete the bar"
+        ):
+            cmap = QuartersToFloatingMeasures.from_measure_map(
+                _repeat_played_out(voltas=(1, 2))
+            )
+
+        assert cmap.x_values.tolist()[-5:] == [114.5, 115.5, 116.0, 117.5, 119.0]
+        assert cmap.y_values.tolist()[-5:] == [77.0, 78.0, 79.0, 80.0, 81.0]
+        assert [cmap(115), cmap(Fraction(231, 2)), cmap(116)] == [77.5, 78.0, 79.0]
 
 
 class TestMeasuresThatDoNotAddUp:

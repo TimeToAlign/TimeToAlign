@@ -752,9 +752,10 @@ do not both state a `volta` with different passes, and **either**
 1. **by number**: A and B carry the same `number`, and it is not null; or
 2. **by fit**: A and B both carry a number, different ones, and B
    completes the bar the compound leaves incomplete: `end` lies below A's
-   `nominal_length`, B has that nominal length, B's
-   `offset_within_measure` equals `end` exactly, and `end` plus B's
-   `actual_length` equals the nominal length exactly.
+   `nominal_length`, B has that nominal length, `end` plus B's
+   `actual_length` equals the nominal length exactly, and B's
+   `offset_within_measure` equals `end` exactly or is absent
+   (`MeasureMap.stated_offset` answers `None`).
 
 The join by number reads nothing else: not A's `next`, not the two nominal
 lengths, not B's `offset_within_measure`. Adjacent records with one number
@@ -764,8 +765,17 @@ case where there is no doubt that two numbers name one bar: a source that
 numbers its records by count (`mn` = `mc`) splits a bar at a repeat sign
 into a first part ending the repeat and a second part, a pickup, that
 states exactly the offset where the first part ends and fills exactly the
-rest of the bar. Every one of the four facts is needed, and a split that
-fails only the offset is warned about, not joined (below).
+rest of the bar. A record stating no offset is read as the bar's closing
+part when it completes the bar: bars completing each other weigh more than
+measure numbers. The case is a repeat played out: K. 280/iii read unfolded
+closes its repeat on bar 77, 2 of 3 eighths, and goes on with the repeated
+upbeat numbered 0, one eighth, stating no offset (a MusicXML upbeat states
+none), then bar 1; 77 and the upbeat are one 3/8 bar. The measure map is
+not changed (`stated_offset` still answers `None`); wherever the lattice
+reads the joined record's offset afterwards (its knots, its doubts) it
+reads `end`, never 0, and so does the default metric reading. A stated
+offset is read as stated: a split that fails only a stated offset, 0
+included, is warned about, not joined (below). Every other fact is needed.
 
 Why the conditions are needed, by the case each keeps apart: records
 without a number say nothing about bars, so they join nothing; across
@@ -884,10 +894,10 @@ listed only by `doubts`:
 - **doubtful split** — a compound that ends short of its bar (`end` below
   A's nominal length), followed by a record B numbered apart (both
   numbers non-null, no different voltas) with the same nominal length
-  whose `actual_length` completes the bar exactly from `end`, but whose
-  offset is not `end` (no offset at all, i.e. `0`, or another one). They
-  do not join: the numbers say two bars and the offset does not say
-  otherwise. Both compounds of the pair are reported only under this kind,
+  whose `actual_length` completes the bar exactly from `end`, but which
+  states an offset other than `end` (`0` included; a record stating none
+  joins). They do not join: the numbers say two bars and the stated offset
+  does not say otherwise. Both compounds of the pair are reported only under this kind,
   so the second is never also reported as overlength.
 - **overlength** — a compound whose `end` exceeds its nominal length. It is
   kept as joined.
@@ -895,8 +905,9 @@ listed only by `doubts`:
   neither the first compound (an anacrusis) nor the last (whose rest the
   anacrusis supplies), and which is not completed by EVERY record its last
   record leads to. Its successors are its `next`, by default the following
-  record; a successor completes it when it has the bar's nominal length,
-  its offset is `end` and its actual length makes up the rest of the bar.
+  record; a successor completes it as B completes the bar it joins by fit:
+  the bar's nominal length, an actual length making up the rest, and an
+  offset `end` or none stated.
   This exemption is what a first ending looks like: a 3/4-of-a-bar first
   ending whose `next` names only the jump back to the start of the repeat,
   where a pickup at offset 3/4 carries the missing quarter, adds up across
@@ -1029,6 +1040,30 @@ numbered `5` and `6`, `b` a 2/4 bar at offset `1/2`: `a` ends `0 + 1/2 =
 1/2` into its bar of `2`; `b` has the nominal length `2`, its offset is
 `1/2`, and `1/2 + 3/2 = 2`. They join by fit: knots `0 → 1` and `2 → 2`,
 `fm(0) = 1.0`, `fm(1) = 1.5`, `fm(2) = 2.0`, and no warning.
+
+*A repeat played out: a short bar and the repeated upbeat* — a K. 280/iii
+shape in 3/8 (`nominal_length 3/2`), every record without a volta: `u1`
+(number 0, `actual 1/2`, no offset: the anacrusis convention reads it at
+offset 1, knot `-1 → 0`), `m1`–`m76` full (numbers 1–76, `m n` at `1/2 +
+(n - 1) · 3/2`, so `m76` at `113`), `m77` (number 77, `actual 1`, at
+`229/2`), `u2` (number 0, `actual 1/2`, at `231/2`), `r1` and `r2` full
+(numbers 1 and 2, at `116` and `235/2`). `m77` ends `1` into its bar;
+`u2` has the nominal length `3/2`, `1 + 1/2 = 3/2`, and states no offset:
+it joins, and the compound `m77, u2` places one knot, `229/2 → 77`; `r1`
+is ordinal 78. Readings: `fm(113) = 76.0`, `fm(229/2) = 77.0`, `fm(231/2)
+= 77 + 1/(3/2) = 77.666`, `fm(116) = 78.0`. The joined `u2` reads offset
+`1` in the compound, `stated_offset("u2")` stays `None`, and the doubts are
+the anacrusis line for `u1` alone: no warning. With `u2` stating the offset
+`1`, the same compound and readings (the join as before). Kept apart:
+
+- `u2` sounding `1/4` (no offset): `1 + 1/4` does not complete the bar.
+  Knots `229/2 → 77`, `231/2 → 78`, `463/4 → 79` (`r1`), so `fm(115) =
+  77.5`, `fm(231/2) = 78.0`; one warning lists `m77` short (`u2` does not
+  complete it) and `u2` short (`r1` does not complete it);
+- `m77` under volta 1 and `u2` under volta 2: different brackets never
+  join. Knots `229/2 → 77`, `231/2 → 78`, `116 → 79`; `u2` completes
+  `m77`'s bar as its successor (nominal length, `1 + 1/2 = 3/2`, no
+  offset), so `m77` is not short; `u2` is (`r1` does not complete it).
 
 *Refusals* — after the full 2/4 bar `m` (an `a` opening the map would be
 an anacrusis by the convention above, at its own downbeat `-3/2`), `a` and

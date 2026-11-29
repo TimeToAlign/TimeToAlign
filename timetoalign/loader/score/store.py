@@ -366,7 +366,8 @@ class ScoreStore(EventStore):
         <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`):
         the records of a split bar join into one floating measure, whether
         they carry one number or the second, numbered apart, completes the
-        bar at the offset where the first ends. Only measures that cannot be
+        bar the first leaves incomplete, at the offset where the first ends
+        or stating none. Only measures that cannot be
         joined and share a nominal downbeat leave the ``"measures"`` entry
         absent; no approximate lattice is built in its place, since an fm
         reading those measures do not support is worse than no fm reading.

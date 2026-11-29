@@ -793,10 +793,11 @@ class Ms3Loader(ScoreLoader):
         from the measure table, seconds from tempo markings); a ticks map
         only at the ``ppq`` the caller names, since a DCML table states no
         tick resolution. Records of one number join into one floating
-        measure, and so does a record numbered apart that completes, at the
-        offset where it begins, the bar the record before it leaves
-        incomplete. Only measures that cannot be joined and share a nominal
-        downbeat leave the floating-measure conversion absent, and a
+        measure, and so does a record numbered apart that completes the bar
+        the record before it leaves incomplete, at the offset where that
+        record ends or stating none. Only measures that cannot be joined
+        and share a nominal downbeat leave the floating-measure conversion
+        absent, and a
         ``UserWarning`` says so; measures that do not add up to their bars
         are listed in one ``UserWarning``
         (see :meth:`QuartersToFloatingMeasures.from_measure_map

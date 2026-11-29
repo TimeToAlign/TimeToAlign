@@ -588,22 +588,52 @@ def _makes_up(record: Measure, nominal: Fraction, end: Fraction) -> bool:
     )
 
 
-def _fills_split_bar(run: Sequence[Measure], record: Measure) -> bool:
+def _completes(
+    measure_map: MeasureMap, record: Measure, nominal: Fraction, end: Fraction
+) -> bool:
+    """Whether *record*, one of *measure_map*'s, completes from *end* on a bar of *nominal*.
+
+    *record* has the nominal length *nominal*, *end* plus its actual length
+    equals *nominal* exactly, and its offset equals *end* or is absent
+    (:meth:`MeasureMap.stated_offset
+    <timetoalign.timelines.structure.MeasureMap.stated_offset>` answers
+    ``None``): a record stating no offset that makes up the bar is read as
+    its closing part, at *end*. A stated offset, 0 included, is read as
+    stated.
+    """
+    if not _makes_up(record, nominal, end):
+        return False
+    if _offset(record) == end:
+        return True
+    return record.id is not None and measure_map.stated_offset(record.id) is None
+
+
+def _fills_split_bar(
+    measure_map: MeasureMap, run: Sequence[Measure], record: Measure
+) -> bool:
     """Whether *record*, numbered apart, completes the bar *run* leaves incomplete.
 
     *record* follows the run's last record, both carry a number (different
     ones), and the two state no different volta brackets; the run ends short
-    of its last record's nominal length; *record* has that nominal length,
-    its offset is exactly where the run ends, and its actual length
-    completes the bar exactly. A bar split in two whose parts were numbered
-    as two measures.
+    of its last record's nominal length, and *record* completes that bar
+    from where the run ends (:func:`_completes`). A bar split in two whose
+    parts were numbered as two measures.
     """
     last = run[-1]
     nominal = last.nominal_length
     if nominal is None or not _numbered_apart(last, record):
         return False
     end = _run_end(run)
-    return end < nominal and _offset(record) == end and _makes_up(record, nominal, end)
+    return end < nominal and _completes(measure_map, record, nominal, end)
+
+
+def _at_offset(record: Measure, offset: Fraction) -> Measure:
+    """A copy of *record* whose content begins *offset* quarters into its bar."""
+    from timetoalign.core.events import Measure
+
+    values = {name: getattr(record, name) for name in type(record).model_fields}
+    values.pop("offset_within_measure", None)
+    return Measure.from_values(**values, offset_within_measure=offset)
 
 
 def _anacrusis_of(
@@ -628,8 +658,6 @@ def _anacrusis_of(
         the lattice reads as stated, a first record that fills its bar or has
         no nominal length, or a first compound of several records.
     """
-    from timetoalign.core.events import Measure
-
     first = compounds[0]
     if len(first) != 1:
         return None
@@ -643,8 +671,7 @@ def _anacrusis_of(
         or actual >= nominal
     ):
         return None
-    values = {name: getattr(head, name) for name in type(head).model_fields}
-    return Measure.from_values(**values, offset_within_measure=nominal - actual)
+    return _at_offset(head, nominal - actual)
 
 
 def _anacrusis_note(record: Measure) -> str:
@@ -698,8 +725,12 @@ def _offset_mismatches(run: Sequence[Measure]) -> list[str]:
     return mismatches
 
 
-def _lattice_doubts(compounds: Sequence[Sequence[Measure]]) -> list[str]:
+def _lattice_doubts(
+    compounds: Sequence[Sequence[Measure]], measure_map: MeasureMap
+) -> list[str]:
     """Describe the floating measures of *compounds* that do not add up to bars.
+
+    *compounds* are *measure_map*'s records, grouped.
 
     Four kinds, the last three measured against the nominal length of a
     run's last record, the bar the run ends in:
@@ -710,17 +741,17 @@ def _lattice_doubts(compounds: Sequence[Sequence[Measure]]) -> list[str]:
       it ends, so neither the overlength nor the short kind applies;
     * **doubtful split**: a run that ends short of its bar, followed by a
       record numbered apart with the same nominal length whose actual length
-      would complete the bar exactly, but whose offset is not where the run
-      ends (so it did not join); both runs are reported only under this kind;
+      would complete the bar exactly, but whose stated offset is not where
+      the run ends (so it did not join); both runs are reported only under
+      this kind;
     * **overlength**: a run that reaches past its bar;
     * **short**: a run that ends short of its bar, is neither the first run
       (an anacrusis) nor the last, and is not completed by every record its
       last record leads to (its ``next``, by default the following record):
-      a successor completes it when it has the bar's nominal length, its
-      offset is where the run ends and its actual length makes up the rest,
-      as the second part of a split bar does when the first part ends a
-      first ending. A bar that ends a repeat leads both back and on, and
-      each pass must add up.
+      a successor completes it as a record numbered apart completes the
+      bar it joins (:func:`_completes`), as the second part of a split bar
+      does when the first part ends a first ending. A bar that ends a
+      repeat leads both back and on, and each pass must add up.
     """
     records = [record for run in compounds for record in run]
     by_id = {record.id: record for record in records}
@@ -767,9 +798,7 @@ def _lattice_doubts(compounds: Sequence[Sequence[Measure]]) -> list[str]:
             failing = [
                 successor
                 for successor in successors
-                if not (
-                    _offset(successor) == end and _makes_up(successor, nominal, end)
-                )
+                if not _completes(measure_map, successor, nominal, end)
             ]
             if successors and not failing:
                 continue
@@ -918,11 +947,18 @@ class QuartersToFloatingMeasures(TableMap):
           change read as the one bar they are notated as; or
         * both carry a number, though different ones, and it completes the
           bar the compound leaves incomplete: the compound's first offset
-          plus its actual lengths lies below the last record's nominal
-          length, and the record has that nominal length, its offset is
-          exactly where the compound ends and its actual length makes up
-          the rest of the bar.  This is a split bar whose parts were
-          numbered as two measures.
+          plus its actual lengths (where it ends) lies below the last
+          record's nominal length, and the record has that nominal length,
+          its actual length makes up the rest of the bar exactly, and its
+          offset is where the compound ends or is absent
+          (:meth:`MeasureMap.stated_offset
+          <timetoalign.timelines.structure.MeasureMap.stated_offset>`
+          answers ``None``).  This is a split bar whose parts were
+          numbered as two measures, or the closing part of a bar numbered
+          on its own, as the repeated upbeat that completes the short bar
+          closing a repeat when the repeat is played out: a record stating
+          no offset is then read as the bar's closing part, at the offset
+          where the compound ends, and the measure map is not changed.
 
         A record without a number joins nothing, and the endings under
         different volta brackets count through as separate floating
@@ -934,14 +970,14 @@ class QuartersToFloatingMeasures(TableMap):
         compound states an offset other than where the records before it
         end; such a compound is reported for that alone); a *doubtful
         split* (two incomplete records numbered apart, of one nominal
-        length, that would complete one bar exactly, but the second's
-        offset is not where the first ends, so they stay apart); an
+        length, that would complete one bar exactly, but the second states
+        an offset other than where the first ends, so they stay apart); an
         *overlength* compound, which reaches past the nominal length of its
         last record; and a *short* compound, which ends inside that bar, is
-        neither the first nor the last, and is not completed, at the offset
-        where it ends, by every record it leads to (``next``, by default the
-        following record), as the second part of a split bar completes a
-        first ending that jumps back to it.  A bar that ends a repeat leads
+        neither the first nor the last, and is not completed, as a record
+        numbered apart completes the bar it joins, by every record it leads
+        to (``next``, by default the following record), as the second part
+        of a split bar completes a first ending that jumps back to it.  A bar that ends a repeat leads
         both back and on, so each pass must add up.  The warning is
         attributed to the first caller outside the package.  A measure map
         without a lattice raises instead, and its error lists the same
@@ -1018,7 +1054,10 @@ class QuartersToFloatingMeasures(TableMap):
         different ``volta`` brackets and it either carries the same non-null
         ``number`` as the compound's last record or completes, numbered
         apart, the bar the compound leaves incomplete (see
-        :meth:`from_measure_map`).
+        :meth:`from_measure_map`). A record joined by completing the bar
+        without stating an offset is a copy at the offset where the compound
+        ends, so that whatever reads it reads it there; the measure map
+        keeps the record as its source states it.
         """
         compounds: list[list[Measure]] = []
         for record in measure_map.measures:
@@ -1030,8 +1069,14 @@ class QuartersToFloatingMeasures(TableMap):
                     and last.number == record.number
                     and not _different_voltas(last, record)
                 )
-                if same_number or _fills_split_bar(run, record):
+                if same_number:
                     run.append(record)
+                    continue
+                if _fills_split_bar(measure_map, run, record):
+                    end = _run_end(run)
+                    run.append(
+                        record if _offset(record) == end else _at_offset(record, end)
+                    )
                     continue
             compounds.append([record])
         return compounds
@@ -1083,7 +1128,7 @@ class QuartersToFloatingMeasures(TableMap):
         if inferred is not None:
             compounds[0] = [inferred]
         notes = [] if inferred is None else [_anacrusis_note(inferred)]
-        return compounds, notes, _lattice_doubts(compounds)
+        return compounds, notes, _lattice_doubts(compounds, measure_map)
 
     @staticmethod
     def _lattice(

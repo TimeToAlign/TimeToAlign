@@ -468,6 +468,23 @@ IRREGULAR: dict[str, tuple[list[dict[str, Any]], Fraction, list[Any], list[Any]]
         ],
         [0, 3, Fraction(11, 2), Fraction(17, 2)],
     ),
+    # K. 280/iii played out: a pickup of an eighth (at 0), a bar, bar 2 of
+    # two eighths (at 2) closing the repeat, the upbeat again (at 3, no
+    # offset), two bars. Floating measures join bar 2 and the upbeat into
+    # one 3/8 bar, so the reading runs on; the upbeat is no downbeat.
+    "a repeat closing on a short bar, then its upbeat": (
+        [
+            {"count": 1, "number": 0, "time_signature": "3/8", "actual_length": [1, 2]},
+            {"count": 2, "number": 1, "actual_length": [3, 2]},
+            {"count": 3, "number": 2, "actual_length": [1, 1]},
+            {"count": 4, "number": 0, "actual_length": [1, 2]},
+            {"count": 5, "number": 1, "actual_length": [3, 2]},
+            {"count": 6, "number": 2},
+        ],
+        Fraction(13, 2),
+        [{"meter": {"use": "three_eight", "start_beat": [5, 3]}}],
+        [Fraction(1, 2), 2, Fraction(7, 2), 5],
+    ),
     # A bar of 4 quarters in 3/4 at 3: the cycle that fits in it gives a
     # downbeat at 6; the next measure begins at 7, measure 3, beat 2.
     "a bar longer than its signature": (

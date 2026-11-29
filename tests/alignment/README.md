@@ -2584,11 +2584,15 @@ the time of the run, compared with the parse the bundle holds.
     reference, and the bundle the one MatchClaim.
 - **Loaded notes write no table, whatever columns they bring**
   (`TestLoadedNotesWriteNoTable`). Without `events`, a bundle writes no
-  Note: two bundles of loaded timelines (*EEP beside MIDI*, *IEEE 1599
-  beside ms3*, the files of the earlier version of this section), each
-  written with `to_file` under `warnings.simplefilter("error")`: each
-  directory then holds exactly the manifest, which has no `resources` key
-  and validates, and reads back with the two timeline IDs.
+  Note: two bundles of loaded timelines, each written with `to_file` under
+  `warnings.simplefilter("error")`: each directory then holds exactly the
+  manifest, which has no `resources` key and validates, and reads back
+  with the two timeline IDs. The two pairs bring the two ways note tables
+  differ, each pinned on the loaded tables first: *EEP beside MIDI* name
+  their pitch differently (EEP's pitch name, a string `pitch`, absent from
+  the MIDI file's table; the MIDI pitch, an integer `midi_pitch`, absent
+  from EEP's), *IEEE 1599 beside ms3* hold one column in two types
+  (`staff`, IEEE 1599's string ID beside ms3's integer).
 
 ### Several resources of one type, and folders (`TestSeveralResourcesOfAType`, `TestFolderResources`)
 

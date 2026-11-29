@@ -1712,7 +1712,42 @@ are not equal.
 whole: `No pitch letter: 'H'. Letters: A to G.`); `spelled_pitch("C", 0.5)`
 and `spelled_pitch("C", True)` raise `TypeError`: an alteration that is no
 whole number of semitones is a deviation in cents, never a fractional
-accidental (see below), and a boolean is no count.
+accidental (see below), and a boolean is no count. Every wrong type raises
+the codec's own `TypeError`, never a built-in error of a call inside it
+(messages compared whole): `spelled_pitch("C", None)` gives `accidentals must
+be an integer, got None` (a pitch class has no octave, but every spelling
+has its accidentals, 0 for none), `spelled_pitch(3, 0)` gives `letter must be
+a string, got 3`, `spelled_pitch("C", 0, 4.0)` gives `octave must be an
+integer, got 4.0`.
+
+**A fractional alteration splits into accidentals and cents.**
+`split_alteration` is the one rule a loader reading an alteration in
+semitones applies: the whole accidentals, counted towards zero, and the
+remainder times 100 as the note's `cents`, `None` where the alteration is
+whole. Exact pairs: `-0.5` → `(0, -50.0)`, `0.5` → `(0, 50.0)`, `1.5` →
+`(1, 50.0)`, `-1.5` → `(-1, -50.0)`, `-2` → `(-2, None)`, `0` → `(0, None)`,
+`1.0` → `(1, None)`, `Fraction(1, 4)` → `(0, 25.0)`, NumPy `int64(-1)` →
+`(-1, None)`; `True` and `"1"` raise `TypeError` (`alteration must be a
+number, got True`).
+
+**A spelled pitch stored in the former form is refused, never read as
+none.** A struct holding a letter `step` and an alteration `alter` but no
+`fifths` (a table or package written before the line-of-fifths form) has no
+position to read. Read as none, an old `ScoreNote` would fall back to its
+raw MIDI pitch and silently lose its spelling; so it raises `ValueError`
+naming the members and telling to re-parse the source, the same message on
+both paths (compared whole): `SpecificPitch.from_row({"step": "E", "alter":
+-1, "octave": 4, "cents": 0.0})` and a `SpecificPitchField` over a struct
+array of those members (`get()`, `midi_number`) give
+`SpecificPitch stored in a former form, members ['alter', 'cents', 'octave',
+'step']: a letter ('step') and an alteration ('alter') are no longer read. A
+spelled pitch is stored as its position on the line of fifths ('fifths') and
+its octave; re-parse the source to write it so.`; `SpecificPitchClass` the
+same with its own name over `{"step": "E", "alter": -1}`. `Note.from_row` of
+a row whose `specific_pitch` is the old struct raises it too, rather than
+reading the row's `midi` as an `EnharmonicPitch`. A row holding `fifths`
+beside other members, and a row holding neither (`{}`, a rest), are not
+refused (`from_row({})` is `None`).
 
 **Round trip.** For C♯4, B♭3, B♯3, C♭5, F♯♯4, B♭♭2, C-1:
 `SpecificPitch.from_string(name)` → `build_struct_array` → `SpecificPitchField`

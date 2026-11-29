@@ -653,8 +653,20 @@ proves it, counted from the files alone (after `create_bundle`):
   `event_b_id` are `CHUNK_SENTINEL` and `chunk_sides` is its two
   timelines; its anchor is the row's LABEL resolved to quarters and its
   TIME in seconds, compared row for row with the CSV read by the test
-  (`csv.reader`, the resolver of "Validated resolver anchors"), so a
-  claim that took its position from anywhere but its own row fails;
+  (`csv.reader`), so a claim that took its position from anywhere but its
+  own row fails. The test resolves each LABEL itself, never through the
+  loader's resolver, so a resolver error cannot cancel out: from the
+  Verovio timemap alone, LABEL measure `M ≥ 1` starts at the `qstamp` of
+  the timemap's `M`-th entry naming a `measureOn` (counted from 0), the
+  anacrusis `0` at measure 1's start less the first `meterSig`'s bar
+  (`"1 12/8"`, 6 quarters), and `M+n/d` lies `4·n/d` quarters after it.
+  That reading is itself pinned to positions worked out by hand, among
+  them labels after the meter changes (3/4 from measure 33, 2/4 in 35,
+  12/8 again from 36): `0+11/8` → 0, `1+1/8` → 1, `32+3/4` → 379/2,
+  `34+1/32` → 1565/8, `35+15/32` → 1603/8, `36+11/8` → 206,
+  `37+3/4` → 419/2. Ashkenazy's last located note row (`32+3/4,209.142`)
+  is an anchor at (379/2 quarters, 209.142 seconds), and the file's last
+  row (`37+3/4,N,N`) a NOMATCH claim from a Projection at 419/2 quarters;
 - for every dangling claim, `event_b_id` is `NOMATCH_SENTINEL` and
   `event_a_id` a score Projection whose `projection_of` is null, at the
   row's resolved quarter.
@@ -780,7 +792,12 @@ performed notes in two physical units):
 
 * ``perf:cpt_…`` — `ContinuousPhysicalTimeline`, seconds, one note
   event per ``ppart.csv`` row with ``start = onset_sec`` (float),
-  carrying ``midi_pitch`` (the file's ``pitch``) and ``velocity``; **plus** the measured beat
+  carrying ``midi_pitch`` (the file's ``pitch``), ``velocity``, ``channel``
+  and ``track``, the four columns a MidiNote table holds; for every
+  performer, on both timelines, each note's `(id, midi_pitch, velocity,
+  channel, track)` equals its ``ppart.csv`` row read with `csv.reader`, row
+  for row and never null (the specimen's rows all state track 0 and
+  channel 0); **plus** the measured beat
   features (see "Feature events" below) as ``Beat`` and ``Dynamics``
   events on the same timeline.
 * ``perf:dpt_…`` — `DiscretePhysicalTimeline`, samples, the same
@@ -961,7 +978,9 @@ a default id-collecting parser raises ``XMLSyntaxError: ID … already
 defined``. The ``.mpm`` uses the CEMFI MPM default namespace, so its
 elements are matched by local name; the ``.msm`` and ``.mpr`` are plain
 XML. All numeric attributes are float-strings, parsed ``int(float(x))``
-for integers (ticks / pitch / octave) and ``float(x)`` for reals.
+for integers (ticks / pitch / octave) and ``float(x)`` for reals;
+``accidentals`` is a real (decimal semitones), kept as written in a float
+column.
 
 The MSM ``midi.pitch`` integer is stored verbatim as the pitch, in the
 ``midi_pitch`` column (every MIDI pitch column the library writes is named
@@ -1163,10 +1182,23 @@ coordinate is ``360 / 720 == 0.5`` quarters.
 **Note pitch spot-check:** Beethoven ``nbwxzb1`` → ``midi_pitch`` ``75``
 (a plain integer, read back as ``EnharmonicPitch(75)`` through
 ``get_field(EnharmonicPitch)``),
-pitchname ``"e"``, accidentals ``-1``, octave ``4``, date ``360`` ticks;
+pitchname ``"e"``, accidentals ``-1.0`` (a float, as written), octave
+``4``, date ``360`` ticks;
 its spelled pitch class ``specific_pitch_class`` is ``{fifths: -3}`` (E
 4, one flat −7: E♭), the struct ``struct<fifths: int64>`` read back as
-``SpecificPitchClass(fifths=-3)``, and the row holds no ``specific_pitch``.
+``SpecificPitchClass(fifths=-3)``, and the row holds no ``specific_pitch``
+and no ``cents`` (no MSM note of either specimen states a fractional
+alteration, so neither table has a ``cents`` column).
+
+**A quarter tone is the note's cents** (`test_a_fractional_accidental_is_cents`).
+The Reger project copied to `tmp_path` with two MSM notes rewritten, `n1`
+(`e`) to `accidentals="-0.5"` and `n4` (`a`) to `accidentals="-1.5"`: on
+both score timelines `n1` holds accidentals `-0.5`, spelled pitch class
+`{fifths: 4}` (E, no accidental: the whole accidentals counted towards
+zero) and `cents` `-50.0`; `n4` accidentals `-1.5`, `{fifths: -4}` (A♭)
+and `cents` `-50.0`; `n5` (`e`, `-1.0`) `{fifths: -3}` and `cents` null.
+Truncating the attribute, as an `int(float(x))` would, spells `n1` as E
+with no cents and loses the quarter tone.
 
 **Style-resolution spot-checks:** Beethoven Dynamics ``volume="p"`` →
 ``48.0``, Tempo ``bpm="Meno mosso."`` → ``100.0``, Articulation

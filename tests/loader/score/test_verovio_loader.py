@@ -11,6 +11,7 @@ from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 
 from .conftest import FLOW_CONTROL_DIR, PARANGONAR_DIR, SCORE_DIR, VIENNA_DIR
@@ -1813,3 +1814,53 @@ class TestWithoutMusic:
         with pytest.raises(ValueError) as raised:
             module._timemap(Stub(), Path("x.mei"))
         assert str(raised.value) == f"Verovio's timemap of x.mei is empty: {reason}"
+
+
+def _quarter_tones(accidental: str = "1qf") -> str:
+    """One measure of four quarter notes stating quarter tones (README "Quarter tones")."""
+    notes = "".join(
+        f'<note xml:id="{xml_id}" pname="{pname}" oct="4" dur="4" {attribute}/>'
+        for xml_id, pname, attribute in (
+            ("q1", "e", f'accid="{accidental}"'),
+            ("q2", "c", 'accid.ges="su"'),
+            ("q3", "b", 'accid="3qf"'),
+            ("q4", "f", 'accid="nd"'),
+        )
+    )
+    measure = (
+        '<measure xml:id="m1" n="1"><staff xml:id="m1s1" n="1">'
+        f'<layer xml:id="m1s1l1" n="1">{notes}</layer></staff></measure>'
+    )
+    return _HEAD + _score("4/4", measure) + _TAIL
+
+
+class TestQuarterTones:
+    """A quarter tone is the note's cents; an unmapped accidental is refused."""
+
+    def test_the_quarter_tone_is_cents(self, tmp_path: Path) -> None:
+        path = tmp_path / "quarter_tones.mei"
+        path.write_text(_quarter_tones(), encoding="utf-8")
+        table = VerovioLoader.from_file(path).store.notes.table
+        assert table.schema.field("cents").type == pa.float64()
+        assert [
+            (row["name"], row["specific_pitch"], row["cents"])
+            for row in table.select(["name", "specific_pitch", "cents"]).to_pylist()
+        ] == [
+            ("E4", {"fifths": 4, "octave": 4}, -50.0),
+            ("C♯4", {"fifths": 7, "octave": 4}, 50.0),
+            ("B♭4", {"fifths": -2, "octave": 4}, -50.0),
+            ("F4", {"fifths": -1, "octave": 4}, -50.0),
+        ]
+
+    @pytest.mark.parametrize("accidental", ["bms", "koron"])
+    def test_an_unmapped_accidental_is_refused(
+        self, tmp_path: Path, accidental: str
+    ) -> None:
+        path = tmp_path / "unmapped.mei"
+        path.write_text(_quarter_tones(accidental), encoding="utf-8")
+        with pytest.raises(ValueError) as caught:
+            VerovioLoader.from_file(path)
+        message = str(caught.value)
+        assert message.startswith(
+            f"Note 'q1': unsupported accidental {accidental!r}. Supported: ["
+        )

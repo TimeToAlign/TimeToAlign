@@ -2057,27 +2057,33 @@ class TestLoadedNotesWriteNoTable:
     """Loaded notes whose columns disagree in type write as any timelines do."""
 
     @pytest.mark.parametrize(
-        ("timelines", "column", "types"),
+        ("timelines", "columns"),
         [
-            pytest.param(_eep_beside_midi, "pitch", ("string", "int64"), id="EEP+MIDI"),
-            pytest.param(_ieee_beside_ms3, "staff", ("string", "int64"), id="IEEE+ms3"),
+            pytest.param(
+                _eep_beside_midi,
+                {"pitch": ("string", None), "midi_pitch": (None, "int64")},
+                id="EEP+MIDI",
+            ),
+            pytest.param(
+                _ieee_beside_ms3, {"staff": ("string", "int64")}, id="IEEE+ms3"
+            ),
         ],
     )
     def test_written_without_a_note_table(
         self,
         tmp_path: Path,
         timelines: Any,
-        column: str,
-        types: tuple[str, str],
+        columns: dict[str, tuple[str | None, str | None]],
     ) -> None:
         loaded = timelines()
-        assert (
-            tuple(
-                str(timeline.get_events(event_type="Note").schema.field(column).type)
-                for timeline in loaded
+        schemas = [timeline.get_events(event_type="Note").schema for timeline in loaded]
+        assert {
+            column: tuple(
+                str(schema.field(column).type) if column in schema.names else None
+                for schema in schemas
             )
-            == types
-        )
+            for column in columns
+        } == columns
         bundle = AlignmentBundle(id="mix")
         for timeline in loaded:
             bundle.add_timeline(timeline)
@@ -2130,8 +2136,8 @@ class TestEventsAnUpdateRemoved:
             .load(path)
             .create_timeline()
         )
-        notes = performance.events.table.select(["id", "pitch"]).to_pylist()
-        by_pitch = {row["pitch"]: row["id"] for row in notes}
+        notes = performance.events.table.select(["id", "midi_pitch"]).to_pylist()
+        by_pitch = {row["midi_pitch"]: row["id"] for row in notes}
         score = ContinuousLogicalTimeline(length=Fraction(8), uid="clt_s")
         score.add_events(
             [{"id": f"n{k}", "event_type": "Note", "start": k} for k in range(4)]

@@ -89,7 +89,7 @@ from typing_extensions import Self
 
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import Provenance, TimeUnit
-from timetoalign.core.events import MidiNote, spelled_pitch
+from timetoalign.core.events import MidiNote, spelled_pitch, split_alteration
 from timetoalign.core.ids import CLAIM_PREFIX, CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
@@ -416,10 +416,13 @@ class MpmLoader(AlignmentLoader):
           :class:`~timetoalign.core.events.SpecificPitchClass` struct
           (``{fifths}``, the position on the line of fifths): an
           **additional** afforded field, the spelling without the
-          unreliable octave.
+          unreliable octave. A fractional ``accidentals`` (decimal
+          semitones, ``-0.5`` a quarter-tone flat) spells its whole
+          accidentals, counted towards zero; the remainder times 100 is the
+          note's ``cents`` (``-50.0``), a column only where a note states one.
 
-        The verbatim ``pitchname`` / ``accidentals`` / ``octave`` are
-        carried as non-default raw columns alongside.
+        The verbatim ``pitchname`` / ``accidentals`` (a float, as written) /
+        ``octave`` are carried as non-default raw columns alongside.
 
         Args:
             note: A parsed MSM note dict (see :meth:`_parse_msm_notes`).
@@ -445,12 +448,14 @@ class MpmLoader(AlignmentLoader):
             "octave": note["octave"],
         }
         # Additional afforded field: SpecificPitchClass from the faithful
-        # spelling pieces (letter + accidentals), where a pitchname is present.
+        # spelling pieces (letter + whole accidentals), where a pitchname is
+        # present; a fractional alteration's remainder is the note's cents.
         pitchname = note.get("pitchname")
         if pitchname:
-            row["specific_pitch_class"] = spelled_pitch(
-                str(pitchname), int(note["accidentals"])
-            )
+            accidentals, cents = split_alteration(note["accidentals"])
+            row["specific_pitch_class"] = spelled_pitch(str(pitchname), accidentals)
+            if cents is not None:
+                row["cents"] = cents
         if extra:
             row.update(extra)
         return row
@@ -460,7 +465,7 @@ class MpmLoader(AlignmentLoader):
 
         Each ``<note xml:id date midi.pitch pitchname accidentals octave
         duration>`` becomes a dict with integer ticks / pitch / octave /
-        duration and the verbatim spelling.  No :class:`SpecificPitch` is
+        duration and the verbatim spelling (``accidentals`` a float).  No :class:`SpecificPitch` is
         constructed — the MSM octave numbering is inconsistent with
         ``midi.pitch`` under scientific notation, so interpreting it would
         be inference rather than faithful representation; the raw
@@ -478,7 +483,7 @@ class MpmLoader(AlignmentLoader):
                     "date": int(float(element.get("date"))),
                     "midi_pitch": int(float(element.get("midi.pitch"))),
                     "pitchname": element.get("pitchname"),
-                    "accidentals": int(float(element.get("accidentals"))),
+                    "accidentals": float(element.get("accidentals")),
                     "octave": int(float(element.get("octave"))),
                     "duration": int(float(element.get("duration"))),
                 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import abstractmethod
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -11,10 +12,9 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from timetoalign.core import TimeUnit
-from timetoalign.loader import EventLoader
 from timetoalign.loader._optional import missing_dependency
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import LoadSourceResult, locate
+from timetoalign.loader.base import EventLoader, LoadSourceResult, Locator, locate
 
 from .constants import MidiEventType
 from .events import MidiEventData
@@ -98,6 +98,159 @@ def _stated_meter_and_tempo(mid: mido.MidiFile) -> dict[str, list[tuple[int, ...
         "tempo_events": [tempi[tick] for tick in sorted(tempi)],
         "time_signatures": [signatures[tick] for tick in sorted(signatures)],
     }
+
+
+# One note of a MIDI file as its messages state it: onset, MIDI pitch,
+# duration, velocity, channel, track and the note-on message's locator.
+_StatedNote = tuple[int | float, int, int | float, int, int, int, Locator]
+
+# The velocity, channel and track of one note, as the file's messages state them.
+_NoteMessages = tuple[int | None, int | None, int | None]
+
+
+def _stated_notes(
+    mid: mido.MidiFile, at: Callable[[int], int | float] | None = None
+) -> dict[tuple[int, int], list[_StatedNote]]:
+    """Read every note of a MIDI file from its messages, by track and channel.
+
+    A note-on of velocity above 0 starts a note; the next note-off, or
+    note-on of velocity 0, of the same channel and pitch in the same track
+    ends it; a note-off without a sounding note is ignored. This is the
+    pairing Partitura's MIDI import makes.
+
+    Args:
+        mid: The parsed MIDI file.
+        at: The time a message's absolute tick is read as (Partitura's
+            quantization); the tick itself without it.
+
+    Returns:
+        ``(onset, pitch, duration, velocity, channel, track, locator)`` per
+        note, keyed by ``(track, channel)``, each channel's notes in the
+        order they end; the locator names the note-on message, its steps
+        ``track`` and ``message``.
+    """
+    notes: dict[tuple[int, int], list[_StatedNote]] = {}
+    for track_number, track in enumerate(mid.tracks):
+        time = 0
+        sounding: dict[tuple[int, int], tuple[int | float, int, Locator]] = {}
+        for index, message in enumerate(track):
+            time += message.time
+            if message.type not in ("note_on", "note_off"):
+                continue
+            onset = at(time) if at is not None else time
+            key = (message.channel, message.note)
+            if message.type == "note_on" and message.velocity > 0:
+                sounding[key] = (
+                    onset,
+                    message.velocity,
+                    locate(("track", track_number), ("message", index)),
+                )
+            elif key in sounding:
+                start, velocity, locator = sounding.pop(key)
+                notes.setdefault((track_number, message.channel), []).append(
+                    (
+                        start,
+                        message.note,
+                        onset - start,
+                        velocity,
+                        message.channel,
+                        track_number,
+                        locator,
+                    )
+                )
+    return notes
+
+
+class _StatedMidiNotes:
+    """The notes a MIDI file's messages state, joined to a score reader's notes.
+
+    A score reader (Partitura, music21) makes one part of each track
+    holding notes, in the file's order, and keeps no channel or track of a
+    note (and Partitura no velocity). Its notes of a part and one MIDI pitch
+    are paired, in the order of their onsets and durations, with the file's
+    notes of that track and pitch in the order of theirs (a quantizing
+    reader keeps that order). Where the reader holds another number of such
+    notes than the file states, they keep none (nothing is invented and the
+    file is still read), and one ``UserWarning`` per file names the first
+    pitch and part.
+    """
+
+    def __init__(self, source: Source, reader: str) -> None:
+        """Read the notes of the MIDI file *source* from its messages.
+
+        Args:
+            source: The MIDI file the reader reads.
+            reader: The loader reading the file, named in a warning and
+                where mido is missing.
+
+        Raises:
+            ImportError: If mido is not installed, naming the extra.
+        """
+        try:
+            mid = _read_midi_file(source)
+        except ImportError as error:
+            raise ImportError(missing_dependency(reader, "mido", "midi")) from error
+        self._source = source
+        self._reader = reader
+        self._by_track: dict[tuple[int, int | None], list[_StatedNote]] = {}
+        for channel_notes in _stated_notes(mid).values():
+            for note in channel_notes:
+                self._by_track.setdefault((note[5], note[1]), []).append(note)
+        #: The tracks holding notes, the track of part ``i`` at index ``i``.
+        self.tracks: list[int] = sorted({track for track, _ in self._by_track})
+
+    def part_id(self, part: int) -> str:
+        """The track number of the reader's part *part*, else the part's index."""
+        return str(self.tracks[part] if part < len(self.tracks) else part)
+
+    def messages(
+        self, notes: Sequence[tuple[int, int | None, Any, Any]]
+    ) -> list[_NoteMessages]:
+        """Return the velocity, channel and track of each of the reader's *notes*.
+
+        Args:
+            notes: ``(part, midi_pitch, onset, duration)`` of each of the
+                reader's notes, the part its index from 0; onsets and
+                durations in any unit that orders them.
+
+        Returns:
+            One ``(velocity, channel, track)`` per note, ``None`` each where
+            the note cannot be joined.
+        """
+        by_part: dict[tuple[int, int | None], list[int]] = {}
+        for index, (part, pitch, _, _) in enumerate(notes):
+            by_part.setdefault((part, pitch), []).append(index)
+        messages: list[_NoteMessages] = [(None, None, None)] * len(notes)
+        unjoined: list[tuple[int, int | None, int, int]] = []
+        for (part, pitch), indices in by_part.items():
+            stated = (
+                sorted(
+                    self._by_track.get((self.tracks[part], pitch), []),
+                    key=lambda note: (note[0], note[2], note[4]),
+                )
+                if part < len(self.tracks)
+                else []
+            )
+            if len(stated) != len(indices):
+                unjoined.append((part, pitch, len(indices), len(stated)))
+                continue
+            ordered = sorted(
+                indices, key=lambda index: (notes[index][2], notes[index][3])
+            )
+            for index, note in zip(ordered, stated):
+                messages[index] = (note[3], note[4], note[5])
+        if unjoined:
+            part, pitch, held, stated_count = unjoined[0]
+            left = sum(held for _, _, held, _ in unjoined)
+            warnings.warn(
+                f"{left} of {len(notes)} notes of '{describe_source(self._source)}' "
+                f"are left without a velocity, channel and track: {self._reader} "
+                f"holds {held} notes of MIDI pitch {pitch} in part {part}, the file "
+                f"states {stated_count} in its track.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return messages
 
 
 #: The facts about its time axis each MIDI source's metadata records.

@@ -23,9 +23,10 @@ Sections (in file order):
 from __future__ import annotations
 
 import math
+import numbers
 import re
 from abc import abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from fractions import Fraction
@@ -223,7 +224,8 @@ def spelled_pitch(
 
     Raises:
         ValueError: If *letter* is no letter of a pitch name.
-        TypeError: If *accidentals* or *octave* is no integer.
+        TypeError: If *letter* is no string, *accidentals* no integer or
+            *octave* neither an integer nor ``None``.
 
     Examples:
         >>> spelled_pitch("C", 1, 4)
@@ -231,17 +233,52 @@ def spelled_pitch(
         >>> spelled_pitch("b", -1)
         {'fifths': -2}
     """
-    position = _LETTER_FIFTHS.get(letter.upper())
+    try:
+        position = _LETTER_FIFTHS.get(str.upper(letter))
+    except TypeError:
+        raise TypeError(f"letter must be a string, got {letter!r}") from None
     if position is None:
         raise ValueError(f"No pitch letter: {letter!r}. Letters: A to G.")
-    for name, number in (("accidentals", accidentals), ("octave", octave)):
-        # A bool is an int to Python, never a count; a float never one.
-        if number is not None and type(number) is not int:
-            raise TypeError(f"{name} must be an integer, got {number!r}")
-    fifths = position + 7 * int(accidentals)
+    # A bool is an int to Python, never a count; a float never one. A pitch
+    # class has no octave, but every spelling has its accidentals (0 none).
+    if type(accidentals) is not int:
+        raise TypeError(f"accidentals must be an integer, got {accidentals!r}")
+    if octave is not None and type(octave) is not int:
+        raise TypeError(f"octave must be an integer, got {octave!r}")
+    fifths = position + 7 * accidentals
     if octave is None:
         return {"fifths": fifths}
     return {"fifths": fifths, "octave": int(octave)}
+
+
+def split_alteration(alteration: float) -> tuple[int, float | None]:
+    """Split an alteration in semitones into whole accidentals and cents.
+
+    A source stating a fractional alteration (MusicXML ``<alter>-0.5</alter>``,
+    an MPM ``accidentals="1.5"``) states a deviation from the spelled pitch:
+    the whole accidentals, counted towards zero, go to :func:`spelled_pitch`,
+    the remainder times 100 is the note's ``cents`` (-0.5 is no accidental
+    and -50.0 cents, 1.5 one sharp and 50.0 cents).
+
+    Args:
+        alteration: The alteration in semitones, sharps positive.
+
+    Returns:
+        The whole accidentals and the deviation in cents, ``None`` where the
+        alteration is whole.
+
+    Raises:
+        TypeError: If *alteration* is no number (a bool is none).
+
+    Examples:
+        >>> split_alteration(-0.5), split_alteration(1.5), split_alteration(-2)
+        ((0, -50.0), (1, 50.0), (-2, None))
+    """
+    if isinstance(alteration, bool) or not isinstance(alteration, numbers.Real):
+        raise TypeError(f"alteration must be a number, got {alteration!r}")
+    accidentals = int(alteration)
+    cents = (float(alteration) - accidentals) * 100
+    return accidentals, cents if cents else None
 
 
 def spelled_pitch_name(fifths: int, octave: int | None = None) -> str:
@@ -282,6 +319,36 @@ def _parse_pitch_label(label: str) -> dict[str, int]:
     return spelled_pitch(
         m.group(1), accidentals, None if octave is None else int(octave)
     )
+
+
+def _refuse_former_spelling(members: Collection[str], kind: str) -> None:
+    """Raise where a stored *kind* holds the former members and no ``fifths``.
+
+    A spelled pitch was once stored as a letter (``step``) and an alteration
+    (``alter``); a table or package written so reads as no spelled pitch at
+    all, so it is refused, on the scalar path (a row's keys) and the Field
+    path (a struct's members) with one message.
+
+    Raises:
+        ValueError: If *members* hold ``step`` and no ``fifths``.
+    """
+    if "step" in members and "fifths" not in members:
+        raise ValueError(
+            f"{kind} stored in a former form, members {sorted(members)}: a letter "
+            "('step') and an alteration ('alter') are no longer read. A spelled "
+            "pitch is stored as its position on the line of fifths ('fifths') and "
+            "its octave; re-parse the source to write it so."
+        )
+
+
+def _fifths_member(field: SemanticField[Any], kind: str) -> pa.Array[Any]:
+    """The ``fifths`` member of *field*, a stored *kind*; the former form refused."""
+    stored = field.to_field().type
+    if isinstance(stored, pa.StructType):
+        _refuse_former_spelling(
+            [member.name for member in _member_fields(stored)], kind
+        )
+    return _member(field, "fifths")
 
 
 def _letter_positions(fifths: pa.Array[Any]) -> tuple[pa.Array[Any], pa.Array[Any]]:
@@ -2261,7 +2328,12 @@ class SpecificPitchClass(TwelveTETPitchMixin, BaseModel):
 
         Returns:
             The pitch class, or ``None`` when the row holds no position.
+
+        Raises:
+            ValueError: If the row holds the former members (``step`` and no
+                ``fifths``): re-parse the source.
         """
+        _refuse_former_spelling(row, cls.__name__)
         fifths = row.get("fifths")
         if fifths is None:
             return None
@@ -2275,7 +2347,7 @@ class SpecificPitchClassField(SemanticField[SpecificPitchClass]):
     """
 
     def _fifths_array(self) -> pa.Array[Any]:
-        return _member(self, "fifths")
+        return _fifths_member(self, SpecificPitchClass.__name__)
 
     def _pitch_classes(self) -> pa.Array[Any]:
         """Vectorized ``7 * fifths mod 12``."""
@@ -2800,7 +2872,12 @@ class SpecificPitch(TwelveTETPitchMixin, BaseModel):
 
         Returns:
             The pitch, or ``None`` when the row holds no position or no octave.
+
+        Raises:
+            ValueError: If the row holds the former members (``step`` and no
+                ``fifths``): re-parse the source.
         """
+        _refuse_former_spelling(row, cls.__name__)
         fifths, octave = row.get("fifths"), row.get("octave")
         if fifths is None or octave is None:
             return None
@@ -2814,7 +2891,7 @@ class SpecificPitchField(SemanticField[SpecificPitch]):
     """
 
     def _fifths_array(self) -> pa.Array[Any]:
-        return _member(self, "fifths")
+        return _fifths_member(self, SpecificPitch.__name__)
 
     def _octave_array(self) -> pa.Array[Any]:
         return _member(self, "octave")

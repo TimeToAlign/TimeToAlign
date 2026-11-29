@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -20,7 +21,6 @@ from timetoalign.loader.score.stores.controls import ControlEventData
 from timetoalign.loader.score.stores.measures import MeasureData
 from timetoalign.loader.score.stores.notes import MidiNoteEventData, NoteEventData
 from timetoalign.storage.events import EventData
-from timetoalign.storage.schema import parse_table_metadata
 from timetoalign.storage.store import EventStore
 
 if TYPE_CHECKING:
@@ -45,13 +45,28 @@ def _read_facet(path: Path, klass: type[_FacetT]) -> _FacetT:
     return klass.empty()
 
 
-def _notes_class(path: Path) -> type[NoteEventData]:
-    """The class of the notes at *path*: a MIDI file's notes are MidiNoteEventData."""
-    if path.exists():
-        written_by = parse_table_metadata(pq.read_schema(path)).get("loader_class")
-        if written_by == MidiNoteEventData.__name__:
-            return MidiNoteEventData
+def _notes_class(columns: Collection[str]) -> type[NoteEventData]:
+    """The class of a notes table holding *columns*.
+
+    A MIDI file's notes alone (a ``midi_pitch`` column and no
+    ``specific_pitch``) are a :class:`MidiNoteEventData`; every other notes
+    table, a score's notes beside a MIDI file's among them, a
+    :class:`NoteEventData`. Both classes read a table alike, so the class
+    names what the table holds and never depends on which file came first.
+    """
+    if "midi_pitch" in columns and "specific_pitch" not in columns:
+        return MidiNoteEventData
     return NoteEventData
+
+
+def _as_held(notes: NoteEventData) -> NoteEventData:
+    """*notes* as the class its columns make it (:func:`_notes_class`), its state kept."""
+    held = _notes_class(notes.table.column_names)
+    if type(notes) is held:
+        return notes
+    recast = copy.copy(notes)
+    recast.__class__ = held
+    return recast
 
 
 @dataclass
@@ -116,16 +131,16 @@ class ScoreStore(EventStore):
 
         An empty notes table takes the other's as it is, so a MIDI file's
         notes keep their own table (:class:`MidiNoteEventData`, no spelling,
-        staff or voice).
+        staff or voice). Joined with a score's notes, in either order, they
+        are a :class:`NoteEventData`, which reads both.
 
         Args:
             other: The ScoreStore to add.
         """
-        self.notes = (
-            other.notes
-            if self.notes.table.num_rows == 0
-            else self.notes.concat(other.notes)
-        )
+        if self.notes.table.num_rows == 0:
+            self.notes = other.notes
+        elif other.notes.table.num_rows:
+            self.notes = _as_held(self.notes.concat(other.notes))
         self.measures = self.measures.concat(other.measures)
         self.controls = self.controls.concat(other.controls)
         self.annotations = self.annotations.concat(other.annotations)
@@ -196,7 +211,14 @@ class ScoreStore(EventStore):
             )
 
         notes_path = directory / "notes.parquet"
-        notes = _read_facet(notes_path, _notes_class(notes_path))
+        notes = _read_facet(
+            notes_path,
+            (
+                _notes_class(pq.read_schema(notes_path).names)
+                if notes_path.exists()
+                else NoteEventData
+            ),
+        )
         measures = _read_facet(directory / "measures.parquet", MeasureData)
         controls = _read_facet(directory / "controls.parquet", ControlEventData)
         annotations = _read_facet(

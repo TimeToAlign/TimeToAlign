@@ -31,6 +31,7 @@ of the original per-field columns. Only note count and MIDI pitch (exact match)
 cross-validation remain.
 """
 
+import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from timetoalign.core.events import (
     EnharmonicPitch,
     MidiNote,
     MidiPitch,
+    Note,
     ScoreNote,
     SpecificPitch,
 )
@@ -50,7 +52,7 @@ from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.score.music21 import Music21Loader
 from timetoalign.loader.score.partitura import PartituraLoader
 from timetoalign.loader.score.store import ScoreStore
-from timetoalign.loader.score.stores import MidiNoteEventData
+from timetoalign.loader.score.stores import MidiNoteEventData, NoteEventData
 from timetoalign.testdata import ensure_data
 
 from .conftest import SCORE_DIR
@@ -306,11 +308,10 @@ class TestNoteTypes:
         assert store.notes.table.column("midi_pitch").to_pylist() == [61, 64, 67]
 
     @pytest.mark.parametrize(
-        ("loader_class", "velocities"),
-        [(PartituraLoader, [None, None, None]), (Music21Loader, [70, 70, 70])],
+        ("loader_class", "part_id"), [(PartituraLoader, "P1"), (Music21Loader, "0")]
     )
     def test_a_midi_file_states_no_spelling_staff_or_voice(
-        self, loader_class, velocities, tmp_path
+        self, loader_class, part_id, tmp_path
     ):
         store = loader_class().load(_triad(tmp_path)).store
         notes = store.notes
@@ -338,9 +339,10 @@ class TestNoteTypes:
         table = notes.table
         assert table.column("name").to_pylist() == [None, None, None]
         assert table.column("midi_pitch").to_pylist() == [61, 64, 67]
-        assert table.column("velocity").to_pylist() == velocities
-        assert table.column("channel").to_pylist() == [None, None, None]
-        assert table.column("track").to_pylist() == [None, None, None]
+        assert table.column("velocity").to_pylist() == [70, 70, 70]
+        assert table.column("channel").to_pylist() == [2, 2, 2]
+        assert table.column("track").to_pylist() == [0, 0, 0]
+        assert table.column("part_id").to_pylist() == [part_id] * 3
         read = list(notes.get_field(MidiNote))
         assert [type(note) for note in read] == [MidiNote] * 3
         assert [note.pitch for note in read] == [
@@ -348,7 +350,9 @@ class TestNoteTypes:
             EnharmonicPitch(midi_number=64),
             EnharmonicPitch(midi_number=67),
         ]
-        assert [note.velocity for note in read] == velocities
+        assert [(note.velocity, note.channel, note.track) for note in read] == [
+            (70, 2, 0)
+        ] * 3
         with pytest.raises(KeyError):
             notes.get_field(SpecificPitch)
         store.to_parquet(tmp_path / "store")
@@ -360,9 +364,150 @@ class TestNoteTypes:
     @pytest.mark.slow
     def test_a_midi_score_states_midi_notes(self):
         source = ensure_data("midi") / "score" / "beethoven_op18.mid"
-        store = PartituraLoader().load(source).store
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            store = PartituraLoader().load(source).store
         assert _types(store) == {"MidiNote": 4186}
         assert _kept_as_notes(store) == {"MidiNote": 4186}
+        table = store.notes.table
+        assert Counter(
+            zip(table.column("channel").to_pylist(), table.column("track").to_pylist())
+        ) == {(0, 1): 1325, (1, 2): 1163, (2, 3): 934, (3, 4): 764}
+
+
+def _two_tracks(folder: Path) -> Path:
+    """A conductor track and two note tracks (README "Every note of a MIDI file ...")."""
+    mido = pytest.importorskip("mido")
+    conductor = mido.MidiTrack(
+        [
+            mido.MetaMessage("set_tempo", tempo=500000, time=0),
+            mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0),
+        ]
+    )
+    first = mido.MidiTrack()
+    for pitch, velocity in ((60, 50), (64, 51)):
+        first.append(
+            mido.Message("note_on", note=pitch, velocity=velocity, channel=0, time=0)
+        )
+        first.append(
+            mido.Message("note_off", note=pitch, velocity=0, channel=0, time=480)
+        )
+    second = mido.MidiTrack()
+    for pitch, velocity, rest in ((60, 90, 480), (67, 91, 0)):
+        second.append(
+            mido.Message("note_on", note=pitch, velocity=velocity, channel=5, time=rest)
+        )
+        second.append(
+            mido.Message("note_off", note=pitch, velocity=0, channel=5, time=480)
+        )
+    source = folder / "two_tracks.mid"
+    mido.MidiFile(ticks_per_beat=480, tracks=[conductor, first, second]).save(source)
+    return source
+
+
+class TestMidiMessages:
+    """A MIDI file's notes keep the messages' velocity, channel and track (README)."""
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_each_note_keeps_its_track(self, loader_class, tmp_path):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            table = loader_class().load(_two_tracks(tmp_path)).store.notes.table
+        rows = sorted(
+            table.select(
+                ["track", "start", "midi_pitch", "velocity", "channel"]
+            ).to_pylist(),
+            key=lambda row: (row["track"], row["start"]["value"]),
+        )
+        assert [
+            (row["midi_pitch"], row["velocity"], row["channel"], row["track"])
+            for row in rows
+        ] == [(60, 50, 0, 1), (64, 51, 0, 1), (60, 90, 5, 2), (67, 91, 5, 2)]
+        if loader_class is Music21Loader:
+            assert sorted(set(table.column("part_id").to_pylist())) == ["1", "2"]
+
+    def test_counts_that_disagree_join_nothing(self, tmp_path):
+        from timetoalign.loader.midi.base import _StatedMidiNotes
+
+        stated = _StatedMidiNotes(_two_tracks(tmp_path), "Reader")
+        assert stated.tracks == [1, 2]
+        assert [stated.part_id(part) for part in (0, 1, 2)] == ["1", "2", "2"]
+        notes = [(0, 60, 0, 1), (0, 60, 2, 1), (0, 64, 1, 1), (1, 67, 2, 1)]
+        with pytest.warns(UserWarning) as caught:
+            messages = stated.messages(notes)
+        assert messages == [
+            (None, None, None),
+            (None, None, None),
+            (51, 0, 1),
+            (91, 5, 2),
+        ]
+        assert [str(warning.message) for warning in caught] == [
+            "2 of 4 notes of '"
+            + str(tmp_path / "two_tracks.mid")
+            + "' are left without "
+            "a velocity, channel and track: Reader holds 2 notes of MIDI pitch 60 in "
+            "part 0, the file states 1 in its track."
+        ]
+
+
+_TWO_SPELLED = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><alter>-1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+
+
+class TestMidiBesideScore:
+    """A MIDI file's notes beside a score's read alike in either order (README)."""
+
+    SPELLED = [SpecificPitch(fifths=-3, octave=4), SpecificPitch(fifths=6, octave=4)]
+    MIDI = [EnharmonicPitch(midi_number=pitch) for pitch in (61, 64, 67)]
+
+    @staticmethod
+    def _pitches(notes) -> tuple[list, list]:
+        """The spelled and the MIDI pitches *notes* read, each in row order."""
+        read = [note.pitch for note in notes.get_field(Note)]
+        return (
+            [pitch for pitch in read if isinstance(pitch, SpecificPitch)],
+            [pitch for pitch in read if isinstance(pitch, EnharmonicPitch)],
+        )
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    @pytest.mark.parametrize("midi_first", [False, True])
+    def test_either_order(self, loader_class, midi_first, tmp_path):
+        score = tmp_path / "two.musicxml"
+        score.write_text(_TWO_SPELLED, encoding="utf-8")
+        sources = (_triad(tmp_path), score) if midi_first else (score, _triad(tmp_path))
+        store = loader_class().load(*sources).store
+        notes = store.notes
+        assert type(notes) is NoteEventData
+        assert self._pitches(notes) == (self.SPELLED, self.MIDI)
+        assert len(notes) == 5
+        assert notes.has_rests is (loader_class is Music21Loader)
+        messages = {
+            (row["midi_pitch"], row["velocity"], row["channel"], row["track"])
+            for row in notes.table.to_pylist()
+        }
+        assert messages == {
+            (None, None, None, None),
+            (61, 70, 2, 0),
+            (64, 70, 2, 0),
+            (67, 70, 2, 0),
+        }
+        store.to_parquet(tmp_path / "store")
+        back = ScoreStore.from_parquet(tmp_path / "store").notes
+        assert type(back) is NoteEventData
+        assert self._pitches(back) == (self.SPELLED, self.MIDI)
 
 
 class TestMeasureOnsets:

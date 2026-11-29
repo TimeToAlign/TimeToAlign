@@ -39,6 +39,7 @@ from .stores import (
     MeasureData,
     NoteEventData,
 )
+from .stores.notes import CENTS
 
 if TYPE_CHECKING:
     from timetoalign.maps import TableMap
@@ -64,25 +65,41 @@ _TIMEMAP_OPTIONS = {"includeMeasures": True, "includeRests": True}
 _MDIV_OPTIONS = ("mdivAll", "mdivXPathQuery")
 
 _LETTER_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-# MEI ``data.ACCIDENTAL.WRITTEN`` / ``.GESTURAL`` values in whole semitones.
-_ACCIDENTALS = {
-    "n": 0,
-    "s": 1,
-    "f": -1,
-    "ss": 2,
-    "x": 2,
-    "ff": -2,
-    "xs": 3,
-    "sx": 3,
-    "ts": 3,
-    "tf": -3,
-    "ns": 1,
-    "nf": -1,
+# MEI ``data.ACCIDENTAL.WRITTEN`` / ``.GESTURAL`` values as whole accidentals
+# and a deviation in cents: the quarter-tone values (``.extended``) state the
+# accidental they alter (``sd`` a sharp lowered by a quarter tone) or, for
+# ``1qs`` / ``3qf``, an alteration counted towards zero (one flat and -50).
+_ACCIDENTALS: dict[str, tuple[int, float | None]] = {
+    "n": (0, None),
+    "s": (1, None),
+    "f": (-1, None),
+    "ss": (2, None),
+    "x": (2, None),
+    "ff": (-2, None),
+    "xs": (3, None),
+    "sx": (3, None),
+    "ts": (3, None),
+    "tf": (-3, None),
+    "ns": (1, None),
+    "nf": (-1, None),
+    "su": (1, 50.0),
+    "sd": (1, -50.0),
+    "fu": (-1, 50.0),
+    "fd": (-1, -50.0),
+    "nu": (0, 50.0),
+    "nd": (0, -50.0),
+    "xu": (2, 50.0),
+    "ffd": (-2, -50.0),
+    "1qs": (0, 50.0),
+    "3qs": (1, 50.0),
+    "1qf": (0, -50.0),
+    "3qf": (-1, -50.0),
 }
 _METER_SYMBOLS = {"common": ("4", "4"), "cut": ("2", "2")}
 
 # Extra note columns, verbatim from the MEI.
 _NOTE_EXTRA_TYPES: dict[str, pa.DataType] = {
+    CENTS: pa.float64(),
     "notated_id": pa.string(),
     "dur": pa.string(),
     "dots": pa.int64(),
@@ -539,6 +556,12 @@ class VerovioLoader(ScoreLoader):
       and tempo text come from the MEI tree that ``getMEI()`` returns, read
       with the standard library's XML parser.
     * **MIDI pitch** comes from ``getMIDIValuesForElement``.
+    * **Spelling** comes from ``@pname``, ``@oct`` and ``@accid.ges`` or
+      ``@accid``: a quarter-tone accidental (``1qf``, ``su``, …) spells its
+      whole accidentals, and its quarter tone is the note's ``cents`` (±50.0),
+      a column only where a note states one. An accidental outside MEI's
+      basic and quarter-tone values (the Arabic and Persian ones) is refused,
+      naming it and the note.
 
     Events: one interval event per note (``event_type`` ``"ScoreNote"``) and per
     rest (``"Rest"``) from onset to offset, and one instant event per
@@ -732,6 +755,10 @@ class VerovioLoader(ScoreLoader):
             for xml_id in onsets
         ]
         note_rows.sort(key=lambda row: row["start"])
+        # A note's cents are a column only where a note states a deviation.
+        if all(row.get(CENTS) is None for row in note_rows):
+            for row in note_rows:
+                row.pop(CENTS, None)
         tempo_rows = [
             row
             for tempo in score.tempos
@@ -1648,6 +1675,7 @@ def _timed_row(
         "end": offsets[xml_id],
         **passes.context(start, timed.measure),
         "specific_pitch": None,
+        CENTS: None,
         "midi": None,
         "tpc": None,
         "octave": None,
@@ -1666,9 +1694,8 @@ def _timed_row(
             raise ValueError(f"Note {notated_id!r} states no pitch name and octave")
         octave = int(timed.oct)
         midi = int(toolkit.getMIDIValuesForElement(xml_id)["pitch"])
-        spelled = spelled_pitch(
-            letter, _accidentals(timed, letter, octave, midi), octave
-        )
+        accidentals, cents = _accidentals(timed, letter, octave, midi)
+        spelled = spelled_pitch(letter, accidentals, octave)
         row.update(
             name=spelled_pitch_name(spelled["fifths"], octave),
             specific_pitch=spelled,
@@ -1678,27 +1705,38 @@ def _timed_row(
             grace=timed.grace,
             tie=timed.tie or tie_marks.get(notated_id),
         )
+        row[CENTS] = cents
     return row
 
 
-def _accidentals(timed: _Timed, letter: str, octave: int, midi: int) -> int:
-    """Return a note's alteration in semitones.
+def _accidentals(
+    timed: _Timed, letter: str, octave: int, midi: int
+) -> tuple[int, float | None]:
+    """Return a note's whole accidentals and its deviation in cents.
 
-    The gestural accidental wins over the written one. A note stating
-    neither takes its alteration from the key signature or an earlier
-    accidental, which Verovio has applied to its MIDI pitch.
+    The gestural accidental wins over the written one; a quarter-tone value
+    states its deviation (``1qf`` -50.0 cents). A note stating neither takes
+    its alteration from the key signature or an earlier accidental, which
+    Verovio has applied to its MIDI pitch, and states no deviation.
+
+    Raises:
+        ValueError: If the accidental is no value this loader maps (the
+            Arabic and Persian values among them), naming it and the note.
     """
     accid = timed.accid_ges or timed.accid
     if accid is not None:
         if accid not in _ACCIDENTALS:
-            raise ValueError(f"Note {timed.xml_id!r}: unsupported accidental {accid!r}")
+            raise ValueError(
+                f"Note {timed.xml_id!r}: unsupported accidental {accid!r}. "
+                f"Supported: {sorted(_ACCIDENTALS)}"
+            )
         return _ACCIDENTALS[accid]
     signs = midi - 12 * (octave + 1) - _LETTER_SEMITONES[letter]
     if not -2 <= signs <= 2:
         raise ValueError(
             f"Note {timed.xml_id!r}: MIDI pitch {midi} is no alteration of {letter}{octave}"
         )
-    return signs
+    return signs, None
 
 
 def _tempo_rows(

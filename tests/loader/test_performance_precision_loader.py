@@ -27,6 +27,7 @@ Policy.  Validation logic is documented in ``tests/loader/README.md``.
 from __future__ import annotations
 
 import csv
+import json
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -321,27 +322,64 @@ def _stored_start(row: dict[str, Any]) -> Fraction:
     return struct_to_rational(row["start"])
 
 
-def _csv_rows(
-    loader: PerformancePrecisionLoader, performer_key: str, granularity: str
-) -> list[tuple[Fraction, str]]:
-    """Each data row of one alignment CSV: its LABEL in quarters and its TIME."""
+def _measure_starts() -> dict[int, Fraction]:
+    """Each LABEL measure's start in quarters, read from the Verovio timemap alone.
+
+    The timemap's M-th entry naming a ``measureOn`` starts LABEL measure M
+    (its ``qstamp``). Measure 0 is the anacrusis, its offsets counted from
+    the full bar's downbeat before it: measure 1's start less the first
+    bar's length, its ``meterSig`` (``"1 12/8"``) in whole notes times 4.
+    """
+    timemap = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.json"
+    entries = [
+        entry for entry in json.loads(timemap.read_text()) if "measureOn" in entry
+    ]
+    starts = {m: Fraction(entry["qstamp"]) for m, entry in enumerate(entries)}
+    _, meter = entries[0]["meterSig"].split()
+    beats, unit = meter.split("/")
+    starts[0] = starts[1] - Fraction(int(beats), int(unit)) * 4
+    return starts
+
+
+def _csv_rows(performer_key: str, granularity: str) -> list[tuple[Fraction, str]]:
+    """Each data row of one alignment CSV: its LABEL in quarters and its TIME.
+
+    A LABEL ``M+n/d`` lies ``n/d`` whole notes after measure M's start
+    (:func:`_measure_starts`).
+    """
     suffix = {"note": "", "bar": "_bar", "beats": "_beats"}[granularity]
     path = SPECIMEN_DIR / "Alignments" / f"{performer_key}{suffix}.csv"
-    timemap = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.json"
-    starts, m0 = loader._build_measure_lookup(
-        loader.metric_map, loader._first_meter_quarters(timemap)
-    )
+    starts = _measure_starts()
     with open(path, newline="") as handle:
         records = list(csv.reader(handle))[1:]
     rows = []
     for label, time, _frame in records:
         measure, offset = label.split("+")
-        numerator, denominator = offset.split("/")
-        quarters = loader._resolve_label(
-            int(measure), Fraction(int(numerator), int(denominator)), starts, m0
-        )
-        rows.append((quarters, time))
+        rows.append((starts[int(measure)] + Fraction(offset) * 4, time))
     return rows
+
+
+def test_the_timemap_reads_the_hard_coded_labels() -> None:
+    """The test's own reading gives the positions worked out by hand.
+
+    Among them labels after the meter changes (3/4 from measure 33, 2/4 in
+    35, 12/8 again from 36), where every row of the specimen dangles.
+    """
+    starts = _measure_starts()
+    labels = {
+        "0+11/8": Fraction(0),
+        "1+1/8": Fraction(1),
+        "32+3/4": Fraction(379, 2),
+        "34+1/32": Fraction(1565, 8),
+        "35+15/32": Fraction(1603, 8),
+        "36+11/8": Fraction(206),
+        "37+3/4": Fraction(419, 2),
+    }
+    read = {}
+    for label in labels:
+        measure, offset = label.split("+")
+        read[label] = starts[int(measure)] + Fraction(offset) * 4
+    assert read == labels
 
 
 @pytest.mark.parametrize("performer_key", PERFORMERS)
@@ -354,7 +392,7 @@ def test_every_claim_is_its_row(loader, bundle, performer_key: str) -> None:
     score = _events_by_id(loader.create_timeline("score"))
     claims = _performer_claims(bundle, performer_key)
     for granularity in ("note", "bar", "beats"):
-        rows = _csv_rows(loader, performer_key, granularity)
+        rows = _csv_rows(performer_key, granularity)
         stated = _by_granularity(claims, granularity)
         assert len(stated) == len(rows)
         for claim, (quarters, time) in zip(stated, rows, strict=True):
@@ -410,6 +448,30 @@ def test_ashkenazy_first_note_claims(bundle) -> None:
         type(claim.start_anchor.coordinate_b.value) is float
         for claim in note_claims[:3]
     )
+
+
+def test_ashkenazy_last_note_claims(loader, bundle) -> None:
+    """The last located note row and the last row, after the meter changes.
+
+    ``32+3/4,209.142`` is an anchor at (379/2 quarters, 209.142 seconds);
+    ``37+3/4,N,N``, the file's last row, a NOMATCH claim from a Projection
+    at 419/2 quarters standing for no event.
+    """
+    note_claims = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
+    located = [claim for claim in note_claims if claim.event_b_id != NOMATCH]
+    last_located = located[-1]
+    assert (last_located.event_a_id, last_located.event_b_id) == (CHUNK, CHUNK)
+    assert last_located.start_anchor.coordinate_a == Coordinate(
+        Fraction(379, 2), TimeUnit.quarters
+    )
+    assert last_located.start_anchor.coordinate_b == Coordinate(
+        209.142, TimeUnit.seconds
+    )
+    last = note_claims[-1]
+    assert last.event_b_id == NOMATCH
+    projection = _events_by_id(loader.create_timeline("score"))[last.event_a_id]
+    assert projection["projection_of"] is None
+    assert _stored_start(projection) == Fraction(419, 2)
 
 
 def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -> None:

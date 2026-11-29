@@ -15,9 +15,14 @@ with suppressed_backend_warnings():
     import partitura.score as pts
 
 from timetoalign.core import NumberType, TimeUnit
-from timetoalign.core.events import spelled_pitch, spelled_pitch_name
+from timetoalign.core.events import (
+    spelled_pitch,
+    spelled_pitch_name,
+    split_alteration,
+)
 from timetoalign.loader._sources import Source, on_disk, source_record
 from timetoalign.loader.base import LOCATOR, locate
+from timetoalign.loader.midi.base import _StatedMidiNotes
 
 from .base import ScoreLoader, _coordinate_struct, _label_number
 from .events import ScoreEventType
@@ -85,11 +90,16 @@ class PartituraLoader(ScoreLoader):
     (``.mid``, ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI
     pitches, and the spelling, staff and voice Partitura gives them are its own estimate, so
     their table (``MidiNoteEventData``) holds the MIDI pitch (``midi_pitch``) and none of
-    those; Partitura's score reading keeps no velocity, channel or track, so those are null.
+    those. Partitura's score reading keeps no velocity, channel or track; they are read
+    from the file's messages with mido and joined to Partitura's notes by part (one per
+    track holding notes), MIDI pitch and onset order, null where the two disagree on how
+    many notes of a pitch a track holds (one ``UserWarning`` per file).
     A score's note stores its spelling as ``specific_pitch`` ``{fifths, octave}``.
 
-    Known issue: Partitura reads a fractional MusicXML ``<alter>`` (a quarter-tone) as no
-    alteration, so a note it reads states no deviation in ``cents``.
+    A fractional alteration Partitura gives a note is split into whole accidentals and the
+    note's ``cents`` (as music21's is). Known issue: Partitura reads a fractional MusicXML
+    ``<alter>`` (a quarter-tone) as no alteration, so a MusicXML note it reads states no
+    deviation in ``cents``.
 
     A note keeps the ID its file states (MusicXML ``id``, MEI ``xml:id``, a
     match file's score-note ID); a note without one, and every note of a
@@ -190,6 +200,14 @@ class PartituraLoader(ScoreLoader):
         control_rows = []
         annotation_rows = []
         has_rests = False
+        # A MIDI file's notes, with the part, pitch, onset and duration that
+        # join each to the velocity, channel and track the file states.
+        # Partitura splits a note at a barline into tied notes: the file's
+        # note is the first with its whole duration, and each of its rows
+        # takes that note's messages.
+        midi_rows: list[list[dict[str, Any]]] = []
+        midi_notes: list[tuple[int, int | None, Any, Any]] = []
+        tied_rows: dict[int, list[dict[str, Any]]] = {}
 
         for part_idx, part in enumerate(parts):
             part_id = getattr(part, "id", f"P{part_idx+1}")
@@ -648,12 +666,12 @@ class PartituraLoader(ScoreLoader):
                 is_midi_note = note_type == ScoreEventType.MIDI_NOTE and not is_rest
                 midi = None
                 specific_pitch = None
+                cents = None
                 if not isinstance(obj, pts.Rest) and hasattr(obj, "midi_pitch"):
                     midi = int(obj.midi_pitch)
                     if not is_midi_note and getattr(obj, "step", None) is not None:
-                        specific_pitch = spelled_pitch(
-                            obj.step, int(obj.alter or 0), int(obj.octave)
-                        )
+                        signs, cents = split_alteration(obj.alter or 0)
+                        specific_pitch = spelled_pitch(obj.step, signs, int(obj.octave))
 
                 stated = getattr(obj, "id", None) if stated_ids else None
                 common = {
@@ -672,8 +690,19 @@ class PartituraLoader(ScoreLoader):
                 }
                 if is_midi_note:
                     # Partitura's score reading keeps no velocity, channel
-                    # or track.
+                    # or track: they are joined from the file's messages.
                     note_rows.append({**common, "name": None, "midi_pitch": midi})
+                    first = obj
+                    while (earlier := getattr(first, "tie_prev", None)) is not None:
+                        first = earlier
+                    if first is obj:
+                        tied_rows[id(obj)] = [note_rows[-1]]
+                        midi_rows.append(tied_rows[id(obj)])
+                        midi_notes.append(
+                            (part_idx, midi, start_div, obj.duration_tied)
+                        )
+                    else:
+                        tied_rows[id(first)].append(note_rows[-1])
                     continue
                 note_rows.append(
                     {
@@ -690,6 +719,7 @@ class PartituraLoader(ScoreLoader):
                         "nominal_duration": None,
                         "scalar": None,
                         "specific_pitch": specific_pitch,
+                        "cents": cents,
                         "midi": midi,
                         "tpc": (
                             None if specific_pitch is None else specific_pitch["fifths"]
@@ -759,6 +789,14 @@ class PartituraLoader(ScoreLoader):
                         "part_id": part_id,
                     }
                 )
+
+        if midi_rows:
+            messages = _StatedMidiNotes(source, type(self).__name__).messages(
+                midi_notes
+            )
+            for rows, (velocity, channel, track) in zip(midi_rows, messages):
+                for row in rows:
+                    row.update(velocity=velocity, channel=channel, track=track)
 
         offset = self._normalise_anacrusis(
             note_rows, measure_rows, control_rows, annotation_rows

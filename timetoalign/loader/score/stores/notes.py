@@ -12,6 +12,7 @@ from timetoalign.core.events import EnharmonicPitchField, SpecificPitchField
 from timetoalign.core.fields import SemanticField
 from timetoalign.core.ids import IdMinter
 from timetoalign.loader.score.stores.base import ScoreEventData
+from timetoalign.storage.events import EventData
 from timetoalign.storage.schema import make_rational_field
 
 #: The column of a note's deviation from equal temperament, in cents.
@@ -83,9 +84,12 @@ class NoteEventData(ScoreEventData):
         pa.field("part_id", pa.string(), nullable=True),
     ]
 
-    # The raw ``midi`` integer affords an EnharmonicPitch view on request
-    # (non-default — SpecificPitch remains the sole default pitch field).
+    # The raw ``midi`` integer (ms3's name) affords an EnharmonicPitch view
+    # on request (non-default — SpecificPitch remains the sole default pitch
+    # field), as ``midi_pitch`` does on every table: a table holding a MIDI
+    # file's notes beside a score's reads both, whichever came first.
     _afforded_fields: dict[str, type[SemanticField[Any]]] = {
+        **EventData._afforded_fields,
         "midi": EnharmonicPitchField,
     }
 
@@ -224,6 +228,21 @@ class NoteEventData(ScoreEventData):
         store._has_rests = has_rests
         return store
 
+    def concat(self, *others: EventData) -> Self:
+        """Concatenate as :meth:`EventData.concat`; the join has rests if any part has.
+
+        Args:
+            *others: Other EventData.
+
+        Returns:
+            A new NoteEventData containing all events, this table's first.
+        """
+        joined = super().concat(*others)
+        joined._has_rests = self._has_rests or any(
+            isinstance(other, NoteEventData) and other.has_rests for other in others
+        )
+        return joined
+
 
 class MidiNoteEventData(NoteEventData):
     """EventData for the notes of a MIDI file read as a score.
@@ -234,10 +253,15 @@ class MidiNoteEventData(NoteEventData):
     are the reader's estimate, so this table holds none of them: its notes
     are :class:`~timetoalign.core.events.MidiNote` s.
 
+    The class declares the columns a MIDI file's rows are built with; it
+    reads a table as :class:`NoteEventData` does (the same afforded fields),
+    and a table holding a score's notes beside a MIDI file's is a
+    :class:`NoteEventData`.
+
     Fields beyond the base schema:
     - mc/mn, mc_onset/mn_onset: the measure context, as in NoteEventData
     - midi_pitch: the MIDI pitch (raw int64; affords EnharmonicPitch)
-    - velocity, channel, track: as the reader gives them, else null
+    - velocity, channel, track: as the file's messages state them, else null
     - part_id: the reader's part
     """
 
@@ -254,7 +278,3 @@ class MidiNoteEventData(NoteEventData):
         pa.field("track", pa.int64(), nullable=True),
         pa.field("part_id", pa.string(), nullable=True),
     ]
-
-    _afforded_fields: dict[str, type[SemanticField[Any]]] = {
-        "midi_pitch": EnharmonicPitchField,
-    }

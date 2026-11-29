@@ -11,7 +11,11 @@ import music21 as m21
 from music21.meter.base import TimeSignature
 
 from timetoalign.core import NumberType, TimeUnit
-from timetoalign.core.events import spelled_pitch, spelled_pitch_name
+from timetoalign.core.events import (
+    spelled_pitch,
+    spelled_pitch_name,
+    split_alteration,
+)
 from timetoalign.core.time import (
     rational_to_struct,
 )
@@ -23,6 +27,7 @@ from timetoalign.loader._sources import (
     source_record,
 )
 from timetoalign.loader.base import LOCATOR, locate
+from timetoalign.loader.midi.base import _StatedMidiNotes
 
 from .base import ScoreLoader, _label_number
 from .events import ScoreEventType
@@ -57,8 +62,12 @@ class Music21Loader(ScoreLoader):
     A note is a ``ScoreNote``. The notes of a MIDI file (``.mid``,
     ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI pitches, and
     the spelling, staff and voice music21 gives them are its own estimate, so their table
-    (``MidiNoteEventData``) holds the MIDI pitch (``midi_pitch``) and the velocity music21
-    reads, and none of those. A score's note stores its spelling as ``specific_pitch``
+    (``MidiNoteEventData``) holds the MIDI pitch (``midi_pitch``) and none of those. The
+    velocity, channel and track are read from the file's messages with mido (the ``midi``
+    extra) and joined to music21's notes by part (one per track holding notes), MIDI pitch
+    and onset order, null where the two disagree on how many notes of a pitch a track
+    holds (one ``UserWarning`` per file); a part's ``part_id`` is its track's number.
+    A score's note stores its spelling as ``specific_pitch``
     ``{fifths, octave}``, and a microtone or a fractional alteration the source states as the
     note's ``cents`` (a quarter-tone flat is ``-50.0``).
 
@@ -137,10 +146,24 @@ class Music21Loader(ScoreLoader):
         mei_measure_info: dict[int, dict[str, Any]] = (
             self._parse_mei_measure_info(source) if is_mei else {}
         )  # mc -> {number, volta, start_repeat, end_repeat}
+        # A MIDI file's messages state each note's velocity, channel and
+        # track; music21 keeps the velocity alone, and no track of a part.
+        stated = (
+            _StatedMidiNotes(source, type(self).__name__)
+            if note_type == ScoreEventType.MIDI_NOTE
+            else None
+        )
+        midi_rows: list[dict[str, Any]] = []
+        midi_notes: list[tuple[int, int | None, Any, Any]] = []
 
         for part_idx, part in enumerate(parts):
-            # Ensure part_id is always a string (MEI may return int IDs)
-            part_id = str(part.id) if part.id else f"P{part_idx+1}"
+            # Ensure part_id is always a string (MEI may return int IDs). A
+            # MIDI file's part is its track: music21's id of it is a Python
+            # object's.
+            if stated is not None:
+                part_id = stated.part_id(part_idx)
+            else:
+                part_id = str(part.id) if part.id else f"P{part_idx+1}"
 
             # Get measure list for MC lookup
             measure_list = list(part.getElementsByClass(m21.stream.Measure))
@@ -326,6 +349,11 @@ class Music21Loader(ScoreLoader):
                             )
                         )
                         note_rows[-1][LOCATOR] = locate(*place, key=_stated_id(obj))
+                        if stated is not None:
+                            midi_rows.append(note_rows[-1])
+                            midi_notes.append(
+                                (part_idx, int(obj.pitch.midi), qb, dur_qb)
+                            )
                     elif isinstance(obj, m21.chord.Chord):
                         for n, note in enumerate(obj.notes):
                             note_rows.append(
@@ -344,6 +372,11 @@ class Music21Loader(ScoreLoader):
                             note_rows[-1][LOCATOR] = locate(
                                 *place, ("note", n), key=_stated_id(note)
                             )
+                            if stated is not None:
+                                midi_rows.append(note_rows[-1])
+                                midi_notes.append(
+                                    (part_idx, int(note.pitch.midi), qb, dur_qb)
+                                )
 
                 # Controls
                 elif isinstance(
@@ -406,6 +439,12 @@ class Music21Loader(ScoreLoader):
                             "part_id": part_id,
                         }
                     )
+
+        if stated is not None:
+            for row, (velocity, channel, track) in zip(
+                midi_rows, stated.messages(midi_notes)
+            ):
+                row.update(velocity=velocity, channel=channel, track=track)
 
         m21_offset = self._normalise_anacrusis(
             note_rows, measure_rows, control_rows, annotation_rows
@@ -492,16 +531,18 @@ class Music21Loader(ScoreLoader):
     ) -> dict[str, Any]:
         """Create note row dict, typed *note_type* unless *is_rest*.
 
-        A ``MidiNote`` (a note of a MIDI file) holds its MIDI pitch and the
-        velocity music21 reads, never music21's spelling, staff or voice
-        (its estimate). A ``ScoreNote`` holds the spelling as the source
+        A ``MidiNote`` (a note of a MIDI file) holds its MIDI pitch, never
+        music21's spelling, staff or voice (its estimate); its velocity,
+        channel and track are joined from the file's messages afterwards. A
+        ``ScoreNote`` holds the spelling as the source
         states it: the letter, its whole accidentals and the octave (a
         written note states one; without it, no specific pitch), and a
         ``cents`` deviation where the source states a microtone or a
         fractional alteration (a quarter-tone flat is -50.0).
         """
         if note_type == ScoreEventType.MIDI_NOTE and not is_rest:
-            velocity = obj.volume.velocity if hasattr(obj, "volume") else None
+            # The velocity, channel and track are the file's messages'
+            # (joined after the parts are read).
             return {
                 "name": None,
                 "temporal_type": "interval" if dur_qb > 0 else "instant",
@@ -513,7 +554,7 @@ class Music21Loader(ScoreLoader):
                 "mc_onset": rational_to_struct(mc_onset),
                 "mn_onset": None,
                 "midi_pitch": int(obj.pitch.midi),
-                "velocity": None if velocity is None else int(velocity),
+                "velocity": None,
                 "channel": None,
                 "track": None,
                 "part_id": part_id,
@@ -524,9 +565,10 @@ class Music21Loader(ScoreLoader):
         if not is_rest and hasattr(obj, "pitch"):
             pitch = obj.pitch
             midi = int(pitch.midi)
-            alteration = pitch.accidental.alter if pitch.accidental is not None else 0
-            signs = int(alteration)
-            deviation = (alteration - signs) * 100 + pitch.microtone.cents
+            signs, fraction = split_alteration(
+                pitch.accidental.alter if pitch.accidental is not None else 0
+            )
+            deviation = (fraction or 0.0) + pitch.microtone.cents
             cents = float(deviation) if deviation else None
             if pitch.octave is not None:
                 specific_pitch = spelled_pitch(pitch.step, signs, pitch.octave)

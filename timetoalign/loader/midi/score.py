@@ -20,13 +20,15 @@ with suppressed_backend_warnings():
 
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source, describe_source
-from timetoalign.loader.base import LoadSourceResult, Locator, locate
+from timetoalign.loader.base import LoadSourceResult, Locator
 
 from .base import (
     MidiLoader,
     _end_of_track,
     _read_midi_file,
     _stated_meter_and_tempo,
+    _stated_notes,
+    _StatedNote,
 )
 from .constants import MidiEventType
 
@@ -57,22 +59,16 @@ def _quantized(time: int, unit: int | float) -> int | float:
     return at
 
 
-# One note of the file as its messages state it: onset, MIDI pitch, duration,
-# velocity, channel, track and the note-on message's locator.
-_StatedNote = tuple[int | float, int, int | float, int, int, int, Locator]
-
-
 def _partitura_stated_notes(
     mid: mido.MidiFile, quantization_unit: int | float | None
 ) -> list[_StatedNote]:
     """Read every note of a MIDI file in Partitura's score numbering.
 
     ``partitura.load_score_midi`` pairs note-ons with note-offs but keeps
-    neither velocity, nor channel, nor track. This pass pairs the same
-    messages the same way (per track, keyed by channel and pitch; a note-on
-    of velocity 0 ends a note; a note-off without a sounding note is
-    ignored) and orders the notes as Partitura numbers them: tracks and
-    channels in ascending order, each channel's notes in the order they end.
+    neither velocity, nor channel, nor track. :func:`_stated_notes` pairs
+    the same messages the same way; this orders the notes as Partitura
+    numbers them: tracks and channels in ascending order, each channel's
+    notes in the order they end.
 
     Args:
         mid: The parsed MIDI file.
@@ -83,35 +79,8 @@ def _partitura_stated_notes(
         note, at index ``i`` for Partitura's note ``n{i}``; the locator
         names the note-on message, its steps ``track`` and ``message``.
     """
-    notes: dict[tuple[int, int], list[_StatedNote]] = {}
-    for track_number, track in enumerate(mid.tracks):
-        time = 0
-        sounding: dict[tuple[int, int], tuple[int | float, int, Locator]] = {}
-        for index, message in enumerate(track):
-            time += message.time
-            if message.type not in ("note_on", "note_off"):
-                continue
-            at = _quantized(time, quantization_unit) if quantization_unit else time
-            key = (message.channel, message.note)
-            if message.type == "note_on" and message.velocity > 0:
-                sounding[key] = (
-                    at,
-                    message.velocity,
-                    locate(("track", track_number), ("message", index)),
-                )
-            elif key in sounding:
-                onset, velocity, locator = sounding.pop(key)
-                notes.setdefault((track_number, message.channel), []).append(
-                    (
-                        onset,
-                        message.note,
-                        at - onset,
-                        velocity,
-                        message.channel,
-                        track_number,
-                        locator,
-                    )
-                )
+    unit = quantization_unit
+    notes = _stated_notes(mid, (lambda time: _quantized(time, unit)) if unit else None)
     return [note for key in sorted(notes) for note in notes[key]]
 
 

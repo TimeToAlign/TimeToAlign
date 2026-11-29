@@ -296,7 +296,9 @@ def test_beethoven_note_pitch_spot_check() -> None:
     assert note["midi_pitch"] == 75
     assert "pitch" not in note
     assert note["pitchname"] == "e"
-    assert note["accidentals"] == -1
+    assert note["accidentals"] == -1.0
+    assert type(note["accidentals"]) is float
+    assert "cents" not in note
     assert note["octave"] == 4
     assert note["start"]["value"] == 360.0
     assert note["specific_pitch_class"] == {"fifths": -3}
@@ -704,6 +706,36 @@ def test_a_load_that_did_not_complete_builds_no_timeline(tmp_path: Path) -> None
             "No project loaded yet. Call load() before create_timeline()."
         )
     assert loader.create_timelines() == []
+
+
+def test_a_fractional_accidental_is_cents(tmp_path: Path) -> None:
+    """A fractional ``accidentals`` spells its whole accidentals; the rest is cents."""
+    for source in REGER_DIR.iterdir():
+        if source.is_file():
+            shutil.copy(source, tmp_path / source.name)
+    (msm,) = tmp_path.glob("*.msm")
+    text = msm.read_text(encoding="utf-8")
+    for xml_id, written in (("n1", "-0.5"), ("n4", "-1.5")):
+        text, count = re.subn(
+            rf'(xml:id="{xml_id}"[^>]*accidentals=")[^"]*"', rf'\g<1>{written}"', text
+        )
+        assert count == 1
+    msm.write_text(text, encoding="utf-8")
+    loader = _loaded(tmp_path / REGER_MPR.name)
+    for uid in (SCORE_CLT, SCORE_DLT):
+        rows = {row["id"]: row for row in _event_rows(_timeline(loader, uid))}
+        assert [
+            (
+                rows[xml_id]["accidentals"],
+                rows[xml_id]["specific_pitch_class"],
+                rows[xml_id]["cents"],
+            )
+            for xml_id in ("n1", "n4", "n5")
+        ] == [
+            (-0.5, {"fifths": 4}, -50.0),
+            (-1.5, {"fifths": -4}, -50.0),
+            (-1.0, {"fifths": -3}, None),
+        ]
 
 
 def test_create_timelines_returns_all(specimen: dict[str, Any]) -> None:

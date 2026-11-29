@@ -233,13 +233,47 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   `MidiNoteEventData` whose columns are exactly the base columns, `mc`, `mn`, `mc_onset`,
   `mn_onset`, `midi_pitch`, `velocity`, `channel`, `track`, `part_id` and the two registry
   columns: no `specific_pitch`, `tpc`, `octave`, `staff`, `voice` or `name` other than null,
-  though both readers spell C♯4 and give each note a voice. `midi_pitch` is `[61, 64, 67]`;
-  `velocity` is `[70, 70, 70]` through music21 (it reads the note-on velocity) and
-  `[None, None, None]` through Partitura (its score reading keeps none); `channel` and `track`
-  are null through both (neither reader gives them per note). `get_field(MidiNote)` reads each
-  row as a `MidiNote` whose pitch is `EnharmonicPitch(61)` … and `get_field(SpecificPitch)`
-  raises `KeyError`. Written with `ScoreStore.to_parquet` and read back with `from_parquet`
-  (`tmp_path`), the notes are again a `MidiNoteEventData` with the same columns and rows.
+  though both readers spell C♯4 and give each note a voice. `midi_pitch` is `[61, 64, 67]`.
+  The velocity, channel and track are the file's: neither reader keeps a note's channel or
+  track and Partitura keeps no velocity, so the loader reads them from the file's messages and
+  joins them to the reader's notes. Through both readers `velocity` is `[70, 70, 70]`,
+  `channel` `[2, 2, 2]` and `track` `[0, 0, 0]`, the values the test wrote into the file (the
+  file's one track counted from 0), and `get_field(MidiNote)` reads them on each `MidiNote`.
+  `part_id` is the part's track number for music21 (`"0"`; music21's own id of a MIDI part is a
+  Python object's, different on every run) and Partitura's part id (`"P1"`).
+  `get_field(MidiNote)` reads each row as a `MidiNote` whose pitch is `EnharmonicPitch(61)` …
+  and `get_field(SpecificPitch)` raises `KeyError`. Written with `ScoreStore.to_parquet` and
+  read back with `from_parquet` (`tmp_path`), the notes are again a `MidiNoteEventData` with
+  the same columns and rows: the class follows from the columns (a `midi_pitch` and no
+  `specific_pitch`), never from the table's metadata.
+- **Every note of a MIDI file of several tracks keeps its track, channel and velocity**
+  (`TestMidiMessages`). A file the test writes holds a conductor track 0 (a tempo and a time
+  signature, no note) and two note tracks: track 1 on channel 0, C4 at velocity 50 then E4 at
+  51, a quarter each from tick 0; track 2 on channel 5, C4 at velocity 90 from tick 480 and G4
+  at 91 from tick 960, a quarter each. C4 sounds in both tracks, at different times, so a join
+  by pitch alone would mix them up. Through both readers each note, read as `(midi_pitch,
+  velocity, channel, track)` in onset order per track, is `(60, 50, 0, 1)`, `(64, 51, 0, 1)`,
+  `(60, 90, 5, 2)`, `(67, 91, 5, 2)`; music21's `part_id`s are `"1"` and `"2"`, the tracks.
+  The join pairs a reader's notes of one part and pitch with the file's notes of that track
+  and pitch in onset order; where the counts disagree it invents nothing:
+  `_StatedMidiNotes.messages` given four reader notes of part 0 (track 1), two of pitch 60
+  where the file states one, gives `(None, None, None)` for both, the other notes their
+  messages, and one `UserWarning` naming the two of four notes, MIDI pitch 60 and part 0.
+  A Partitura note split at a barline into tied notes is one note of the file: each of its
+  rows takes the messages of the note (`beethoven_op18.mid`, slow: every one of its 4186 rows
+  joined without a warning, by `(channel, track)` `(0, 1)` 1325, `(1, 2)` 1163, `(2, 3)` 934,
+  `(3, 4)` 764).
+- **A MIDI file's notes beside a score's read the same whichever came first**
+  (`TestMidiBesideScore`). A MusicXML file the test writes (E♭4, F♯4, a quarter each) and
+  `triad.midi`, loaded together through `PartituraLoader` and through `Music21Loader`, in both
+  orders: the notes are a `NoteEventData` either way (it affords the EnharmonicPitch view of
+  both `midi` and `midi_pitch`), and `get_field(Note)` reads the same five pitches,
+  `SpecificPitch` E♭4 and F♯4 for the score's rows and `EnharmonicPitch` 61, 64, 67 for the
+  MIDI file's, each row keeping its own (the MIDI rows with velocity 70, channel 2, track 0,
+  the score's rows none). `has_rests` is the same in both orders. Written and read back with
+  `ScoreStore.to_parquet` / `from_parquet`, the notes are again a `NoteEventData` reading the
+  same five pitches. Before, the class of whichever table came first decided, and a score
+  first read the MIDI rows with no pitch at all.
 - **`Note` still reaches them through the hierarchy.** `filter(event_type="Note")` on each store
   keeps exactly the rows counted under `ScoreNote` (or `MidiNote`), and no `Rest`, so code that
   asks for notes in general is not broken by the concrete types.
@@ -1393,6 +1427,22 @@ its colon; a `<score>` holding only a `<scoreDef>` loads and then crashes the pr
 - **Music still loads.** The fixtures above hold measures and load unchanged; the check stops
   at the first `<measure>` or `<staff>` inside `<music>`, and a file that is not MEI XML
   (MusicXML, Humdrum) is left to Verovio, which the provisioned specimens exercise.
+
+### Quarter tones
+
+MEI states a quarter tone in `@accid` / `@accid.ges` (`data.ACCIDENTAL.WRITTEN.extended`): the
+loader keeps the accidental it alters as the spelling and the quarter tone as the note's `cents`
+(`TestQuarterTones`). A one-measure fixture of four quarter notes in octave 4: `q1` E
+`accid="1qf"`, `q2` C `accid.ges="su"`, `q3` B `accid="3qf"`, `q4` F `accid="nd"`. Read as
+`(name, specific_pitch, cents)`: `("E4", {4, 4}, -50.0)` (a quarter-tone flat: no accidental),
+`("C♯4", {7, 4}, 50.0)` (a sharp raised by a quarter tone), `("B♭4", {-2, 4}, -50.0)` (three
+quarter tones flat: one flat, counted towards zero), `("F4", {-1, 4}, -50.0)` (a natural lowered);
+`cents` is a `float64` column, and the BASIC fixture, which states no quarter tone, has none
+(above). Verovio's MIDI pitch rounds the quarter tones away (`q2` 60, `q3` 71) and is not
+compared. An accidental outside the values the loader maps, the Arabic `bms` and the Persian
+`koron`, raises `ValueError` naming the value and the note, the message compared whole up to
+the list of supported values it ends with (`Note 'q1': unsupported accidental 'koron'.
+Supported: [...]`).
 
 ### Guards
 

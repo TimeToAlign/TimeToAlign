@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import numpy as np
 import pyarrow as pa
 import pytest
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from timetoalign.core.events import (
     SpecificPitchClassField,
     SpecificPitchField,
     spelled_pitch,
+    split_alteration,
 )
 from timetoalign.core.fields import build_struct_array, join_one_or_several
 from timetoalign.core.protocols import (
@@ -267,6 +269,49 @@ class TestSpelledPitchCodec:
             spelled_pitch("C", True)
 
     @pytest.mark.parametrize(
+        ("arguments", "message"),
+        [
+            (("C", None), "accidentals must be an integer, got None"),
+            ((3, 0), "letter must be a string, got 3"),
+            (("C", 0, 4.0), "octave must be an integer, got 4.0"),
+        ],
+    )
+    def test_every_wrong_type_is_the_codecs_type_error(
+        self, arguments: tuple[object, ...], message: str
+    ) -> None:
+        with pytest.raises(TypeError) as caught:
+            spelled_pitch(*arguments)  # type: ignore[arg-type]
+        assert str(caught.value) == message
+
+    @pytest.mark.parametrize(
+        ("alteration", "split"),
+        [
+            (-0.5, (0, -50.0)),
+            (0.5, (0, 50.0)),
+            (1.5, (1, 50.0)),
+            (-1.5, (-1, -50.0)),
+            (-2, (-2, None)),
+            (0, (0, None)),
+            (1.0, (1, None)),
+            (Fraction(1, 4), (0, 25.0)),
+            (np.int64(-1), (-1, None)),
+        ],
+    )
+    def test_a_fractional_alteration_splits_into_cents(
+        self, alteration: float, split: tuple[int, float | None]
+    ) -> None:
+        assert split_alteration(alteration) == split
+        accidentals, cents = split_alteration(alteration)
+        assert type(accidentals) is int
+        assert cents is None or type(cents) is float
+
+    @pytest.mark.parametrize("alteration", [True, "1"])
+    def test_an_alteration_is_a_number(self, alteration: object) -> None:
+        with pytest.raises(TypeError) as caught:
+            split_alteration(alteration)  # type: ignore[arg-type]
+        assert str(caught.value) == f"alteration must be a number, got {alteration!r}"
+
+    @pytest.mark.parametrize(
         ("name", "fifths", "octave", "midi", "pitch_class"),
         [
             ("C♯4", 7, 4, 61, 1),
@@ -314,6 +359,68 @@ class TestSpelledPitchCodec:
         back = ScoreNote.from_row(row, unit="quarters", number_type="fraction")
         assert back == note
         assert "cents" not in ScoreNote(start=start).to_dict()
+
+
+class TestFormerSpelling:
+    """A spelled pitch stored in the former form is refused (README)."""
+
+    MESSAGE = (
+        "{kind} stored in a former form, members {members}: a letter ('step') and "
+        "an alteration ('alter') are no longer read. A spelled pitch is stored as "
+        "its position on the line of fifths ('fifths') and its octave; re-parse the "
+        "source to write it so."
+    )
+    PITCH = {"step": "E", "alter": -1, "octave": 4, "cents": 0.0}
+    PITCH_CLASS = {"step": "E", "alter": -1}
+
+    def _message(self, kind: type, row: dict[str, object]) -> str:
+        return self.MESSAGE.format(kind=kind.__name__, members=sorted(row))
+
+    @pytest.mark.parametrize(
+        ("scalar", "row"),
+        [(SpecificPitch, PITCH), (SpecificPitchClass, PITCH_CLASS)],
+    )
+    def test_the_scalar_path(self, scalar: type, row: dict[str, object]) -> None:
+        with pytest.raises(ValueError) as caught:
+            scalar.from_row(row)
+        assert str(caught.value) == self._message(scalar, row)
+
+    @pytest.mark.parametrize(
+        ("field_class", "scalar", "row", "member"),
+        [
+            (SpecificPitchField, SpecificPitch, PITCH, "get"),
+            (SpecificPitchField, SpecificPitch, PITCH, "midi_number"),
+            (SpecificPitchClassField, SpecificPitchClass, PITCH_CLASS, "get"),
+            (SpecificPitchClassField, SpecificPitchClass, PITCH_CLASS, "pitch_class"),
+        ],
+    )
+    def test_the_field_path(
+        self, field_class: type, scalar: type, row: dict[str, object], member: str
+    ) -> None:
+        array = pa.array([row, None])
+        field = field_class.from_field((array, pa.field("p", array.type)))
+        with pytest.raises(ValueError) as caught:
+            value = getattr(field, member)
+            if callable(value):
+                value()
+        assert str(caught.value) == self._message(scalar, row)
+
+    def test_a_note_does_not_fall_back_to_its_midi_pitch(self) -> None:
+        row = {
+            "start": {"value": 0.0, "numerator": 0, "denominator": 1},
+            "specific_pitch": self.PITCH,
+            "midi": 63,
+        }
+        with pytest.raises(ValueError) as caught:
+            Note.from_row(row, unit="quarters", number_type="fraction")
+        assert str(caught.value) == self._message(SpecificPitch, self.PITCH)
+
+    def test_the_current_form_and_none_are_read(self) -> None:
+        assert SpecificPitch.from_row(
+            {"fifths": -3, "octave": 4, "step": "E"}
+        ) == SpecificPitch(fifths=-3, octave=4)
+        assert SpecificPitch.from_row({}) is None
+        assert SpecificPitchClass.from_row({}) is None
 
 
 # ---------------------------------------------------------------------------

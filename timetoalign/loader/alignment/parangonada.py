@@ -16,7 +16,9 @@ subdirectory of ``match/match_transkun/``:
   ``onset_div == 32 * onset_quarter + 16`` and
   ``duration_div == 32 * duration_quarter``.
 * ``ppart.csv`` — the performed notes, timed in seconds.  Header
-  ``onset_sec,duration_sec,pitch,velocity,track,channel,id``.
+  ``onset_sec,duration_sec,pitch,velocity,track,channel,id``; a
+  performance ``MidiNote`` keeps its ``midi_pitch``, ``velocity``,
+  ``channel`` and ``track``.
 * ``align.csv`` — the note-level correspondences.  Header
   ``idx,matchtype,partid,ppartid``.  ``matchtype`` is ``0`` for a match
   (both ids present), ``1`` for a score-only insertion
@@ -126,6 +128,7 @@ _SCORE_GROUP = "score"
 #: Required CSV files in every performer subdirectory.
 _REQUIRED_FILES = ("part.csv", "ppart.csv", "align.csv")
 
+
 #: Dataset subdirectory holding the per-performer beat-feature files.
 _FEATURES_DIR = "features"
 
@@ -142,6 +145,16 @@ _SCORE_ONLY = "1"
 _PERF_ONLY = "2"
 
 # endregion
+
+
+def _stated_note(row: dict[str, str]) -> dict[str, int]:
+    """What a ``ppart.csv`` row states of its performed note besides its time."""
+    return {
+        "midi_pitch": int(row["pitch"]),
+        "velocity": int(row["velocity"]),
+        "channel": int(row["channel"]),
+        "track": int(row["track"]),
+    }
 
 
 # region ParangonadaLoader
@@ -433,8 +446,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": float(row["onset_sec"]),
                     "event_type": MidiNote.__name__,
-                    "midi_pitch": int(row["pitch"]),
-                    "velocity": int(row["velocity"]),
+                    **_stated_note(row),
                     **self._stamp(ppart, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(ppart_rows)
@@ -460,8 +472,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": int(round(float(row["onset_sec"]) * sample_rate)),
                     "event_type": MidiNote.__name__,
-                    "midi_pitch": int(row["pitch"]),
-                    "velocity": int(row["velocity"]),
+                    **_stated_note(row),
                     **self._stamp(ppart, [("row", i)], row["id"]),
                 }
                 for i, row in enumerate(ppart_rows)

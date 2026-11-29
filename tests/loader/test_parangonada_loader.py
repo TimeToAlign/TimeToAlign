@@ -276,6 +276,39 @@ def test_performance_timeline_event_counts(
 
 
 @pytest.mark.parametrize("performer_key", PERFORMER_KEYS)
+def test_performance_notes_state_their_ppart_row(
+    loader: ParangonadaLoader, performer_key: str
+) -> None:
+    """Each performed note keeps its row's pitch, velocity, channel and track."""
+    with open(_subdir(performer_key) / "ppart.csv", newline="") as handle:
+        expected = [
+            (
+                row["id"],
+                int(row["pitch"]),
+                int(row["velocity"]),
+                int(row["channel"]),
+                int(row["track"]),
+            )
+            for row in csv.DictReader(handle)
+        ]
+    for prefix in ("perf:cpt", "perf:dpt"):
+        timeline = _find(loader.create_timelines(), prefix, performer_key)
+        notes = timeline.events.filter(event_type="MidiNote").table
+        assert (
+            list(
+                zip(
+                    *(
+                        notes.column(name).to_pylist()
+                        for name in ("id", "midi_pitch", "velocity", "channel", "track")
+                    ),
+                    strict=True,
+                )
+            )
+            == expected
+        )
+
+
+@pytest.mark.parametrize("performer_key", PERFORMER_KEYS)
 def test_per_performer_claim_counts(bundle, performer_key: str) -> None:
     """Per performer: total / synchronous (mt0) / NOMATCH (mt1+mt2)."""
     counts = PERFORMER_COUNTS[performer_key]

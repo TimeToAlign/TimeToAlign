@@ -41,12 +41,16 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import count, groupby
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core.ids import CMAP_PREFIX, MEASURE_MAP_PREFIX
 from timetoalign.core.time import number_to_json
-from timetoalign.loader._sources import Source, describe_source, readable
+from timetoalign.loader._sources import (
+    Source,
+    describe_source,
+    iri_reference,
+    readable,
+)
 from timetoalign.loader.base import Loader
 
 if TYPE_CHECKING:
@@ -658,9 +662,7 @@ def _metric_map(
                     {
                         "method": "imported",
                         **(
-                            # The file name as a reference: a space is no IRI
-                            # character.
-                            {"basis": [quote(track.source_name)]}
+                            {"basis": [iri_reference(track.source_name)]}
                             if track.source_name
                             else {}
                         ),

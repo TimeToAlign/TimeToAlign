@@ -46,13 +46,13 @@ from __future__ import annotations
 import logging
 import warnings
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
 import pyarrow as pa
 
 from timetoalign.core import TimeUnit, resolve_id
 from timetoalign.core.ids import GROUP_PREFIX
 from timetoalign.loader._ids import give_event_ids
+from timetoalign.loader._sources import iri_reference
 from timetoalign.loader.base import LOCATOR, locate
 from timetoalign.loader.format.json import JsonLoader, _normalise_array, _pointer
 from timetoalign.storage.events import EventData
@@ -995,8 +995,7 @@ class TiliaJsonLoader(JsonLoader):
         labels = [label for length in lengths for label in range(1, length + 1)]
         provenance: dict[str, Any] = {"method": "imported"}
         if self._sources:
-            # The file name as a reference: a space is no IRI character.
-            provenance["basis"] = [quote(self._sources[-1].name)]
+            provenance["basis"] = [iri_reference(self._sources[-1].name)]
         provenance["note"] = f"the beat timeline '{spec['name']}'"
         metric_map = metric_map_from_beats(
             times,

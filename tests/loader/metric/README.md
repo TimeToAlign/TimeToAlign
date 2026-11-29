@@ -560,12 +560,31 @@ the two orders (timeline first, map first): both timelines have one ID, both
 maps name it and are equal, IDs included, and each timeline holds its
 loader's map. The timeline then reaches a manifest: `to_dict()` passes
 `timetoshare.validate` (the provenance basis is the file name as an IRI
-reference, a space written `%20`), lists exactly one metric map naming the
+reference, see below), lists exactly one metric map naming the
 timeline, and reads back through `Timeline.from_dict` as a timeline holding
 an equal map that writes the same dictionary. A beat table given its
 timeline's ID holds a copy of the map naming that ID. Rows that have no
 reading as a metric map are refused by `create_metric_map` (rule 6) and
 leave the timeline without one, with a warning.
+
+**The basis names the file as an IRI reference.** Every loader that writes a
+file name or a relative path as a `basis` (the beat tables, TiLiA, Rekordbox,
+and the description loaders of MEI headers and MELD graphs) writes it through
+one rule: a character an IRI reference's path admits stays as written, every
+other is percent-encoded as UTF-8. So `ao_céu.tla` is written as is (the
+three TiLiA maps state their file name unchanged) and `01. See Me
+Coming.beats.csv` as `01.%20See%20Me%20Coming.beats.csv`. Encoded are white
+space (a space, a tab, a no-break space, a byte-order mark), control
+characters, the ASCII characters `"`, `#`, `%`, `<`, `>`, `?`, `[`, `\`,
+`]`, `^`, the backtick, `{`, `|` and `}`, code points outside RFC 3987's
+`ucschar` (a private-use one), a `:` in the first segment and a leading `@`.
+The sub-delimiters `!$&'()*+,;=`, `~`, an `@` elsewhere and a `:` after a
+`/` stay. Each case is a test: the reference is the expected string, and it
+passes `timetoshare.validate` as the basis of the Bass Kick map's reading.
+Where the name as written is refused there (white space, the byte-order
+mark, `a:b.csv`, whose `a` reads as an undeclared prefix, a leading `@`, a
+leading `_:`), the test also pins that refusal, which shows the encoding is
+needed.
 
 **Changes of meter** occur in no source of this corpus; synthetic tables of
 whole-number times prove the rules 2 and 4: `1 2 3 4 1 2 3 4 1 2 3 1 2 3`

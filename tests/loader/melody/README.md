@@ -35,7 +35,7 @@ follows from that rule alone:
 | a blank node is a node; an `rdf:List` is `{"list": [...]}` in its order; a blank node containing itself is refused | titles, meters, dates; the kinds repository; the cycle case |
 | literals: plain and `xsd:string` a string, `xsd:integer` an integer, `xsd:boolean` a boolean, a language tag a value object with `@language`, any other datatype a value object with `@type` (so `xsd:decimal` never becomes a float) | the meter count, the duration, the French title; the kinds repository |
 | `https://schema.org/` compacts to `schema:` through the catalogue's alias | `schema:creativeWorkStatus`, `schema:dateCreated` |
-| every pair stated carries one entry, holding no `beliefs` (a loader believes nothing): `stated_by` the library, the date given, `method: imported`, `basis` the base followed by the subject's file (percent-encoded per segment); a pair whose value is an entity's node adds that entity's file when it differs | every subject; the base and file-name cases |
+| every pair stated carries one entry, holding no `beliefs` (a loader believes nothing): `stated_by` the library, the date given, `method: imported`, `basis` the base followed by the subject's file (as an IRI reference: a space written `%20`, a letter such as `é` as is); a pair whose value is an entity's node adds that entity's file when it differs | every subject; the base and file-name cases |
 | files under `indexes/`, `configuration/`, `datasets/` are not read | the main repository's `indexes/works.ttl`, which types the work `melod:WorkEntity`: read, it would type the work twice and become the work's file |
 | a pair the subject states or holds an entry of is skipped, so a recorded belief stands | importing twice; a pair an editor believes `false` |
 | a file is read per source and relative path: two sources holding files of one relative path are both read, each named by that path in a `basis` | two files `x.ttl` in two folders, given directly |
@@ -101,8 +101,8 @@ created without `id=` takes its ID from the same minter (built first, it is
    manifestation, as it holds no ID yet.
 6. **Kinds repository**, a folder holding a work file whose name has a
    space and an expression file: every literal and object kind of the
-   mapping not in the main repository; the basis is the work file's path,
-   percent-encoded, and with `base` given the base followed by it.
+   mapping not in the main repository; the basis is the work file's path
+   as an IRI reference (the space written `%20`), and with `base` given the base followed by it.
 7. **Files given directly**: the main repository's work and expression
    files given as two sources: no manifestation, so the expression is a
    full node under the work's `lrmoo:R3_is_realised_in` and the basis names

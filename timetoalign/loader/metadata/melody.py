@@ -30,7 +30,6 @@ from __future__ import annotations
 import datetime
 import json
 import re
-import urllib.parse
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,6 +45,7 @@ from timetoalign.loader._sources import (
     Source,
     describe_source,
     find_sources,
+    iri_reference,
     member_uri,
 )
 from timetoalign.loader.base import Loader
@@ -628,7 +628,7 @@ class _Importer:
         for file in files:
             if file not in seen:
                 seen.append(file)
-        return [self.base + _quoted(file) for file in seen]
+        return [self.base + iri_reference(file) for file in seen]
 
     def _subject_pairs(
         self,
@@ -815,13 +815,6 @@ class _Importer:
 def _canonical(value: Any) -> str:
     """The canonical JSON a value is sorted by."""
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
-
-
-def _quoted(relative: str) -> str:
-    """A relative path percent-encoded segment by segment."""
-    return "/".join(
-        urllib.parse.quote(segment, safe="") for segment in relative.split("/")
-    )
 
 
 # endregion

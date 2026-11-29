@@ -7,6 +7,7 @@ here with the standard library, or copied from the README.
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import re
@@ -14,7 +15,6 @@ import warnings
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 import pyarrow.compute as pc
 import pytest
@@ -22,6 +22,7 @@ import timetoshare
 
 from tests.timelines.metric_map.examples import metric_map as example_map
 from timetoalign.core import NumberType, TimeUnit
+from timetoalign.loader._sources import iri_reference
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
 from timetoalign.loader.tabular import BeatTableLoader, RwcBeatLoader
 from timetoalign.testdata import ensure_data
@@ -279,7 +280,8 @@ def test_a_tilia_beat_timeline_yields_the_form_of_its_measures(
                 "provenance": [
                     {
                         "method": "imported",
-                        "basis": [quote(file)],
+                        # ``ao_céu.tla`` included: an IRI writes ``é`` as is.
+                        "basis": [file],
                         "note": "the beat timeline 'Measures'",
                     }
                 ],
@@ -448,6 +450,55 @@ def test_a_tilia_beat_timeline_holds_its_map_whichever_comes_first(file: str) ->
     assert other.metric_map is metric_map
     assert timeline_first.create_metric_map("Measures") is timeline.metric_map
     _reaches_a_manifest(timeline)
+
+
+@pytest.fixture(scope="module")
+def bass_kick_manifest() -> dict[str, Any]:
+    """The manifest of Bass Kick's beat timeline, as JSON reads it back."""
+    timeline = TiliaJsonLoader.from_file(TILIA / "bass_kick.tla").create_timeline(
+        "Measures"
+    )
+    return json.loads(json.dumps(timeline.to_dict()))
+
+
+@pytest.mark.parametrize(
+    ("name", "reference", "refused_as_written"),
+    [
+        ("01. See Me Coming.beats.csv", "01.%20See%20Me%20Coming.beats.csv", True),
+        ("ao_céu.tla", "ao_céu.tla", False),
+        ("RWC_C025B.csv", "RWC_C025B.csv", False),
+        ("tab\there.csv", "tab%09here.csv", True),
+        ("no\u00a0break.csv", "no%C2%A0break.csv", True),
+        ("\ufeffbom.csv", "%EF%BB%BFbom.csv", True),
+        ("private\ue000.csv", "private%EE%80%80.csv", False),
+        ("50% #1?.csv", "50%25%20%231%3F.csv", True),
+        ('a"<b>[c]\\^`{|}.csv', "a%22%3Cb%3E%5Bc%5D%5C%5E%60%7B%7C%7D.csv", False),
+        ("!$&'()*+,;=~@.csv", "!$&'()*+,;=~@.csv", False),
+        ("a:b.csv", "a%3Ab.csv", True),
+        ("works/a:b.ttl", "works/a:b.ttl", False),
+        ("@context.csv", "%40context.csv", True),
+        ("_:b0.csv", "_%3Ab0.csv", True),
+        ("works/nocturne 1.ttl", "works/nocturne%201.ttl", True),
+    ],
+)
+def test_a_file_name_basis_encodes_only_what_an_iri_reference_does_not_admit(
+    bass_kick_manifest: dict[str, Any],
+    name: str,
+    reference: str,
+    refused_as_written: bool,
+) -> None:
+    assert iri_reference(name) == reference
+    manifest = copy.deepcopy(bass_kick_manifest)
+    entry = manifest["metric_maps"][0]["readings"][0]["provenance"][0]
+    assert entry["basis"] == ["bass_kick.tla"]
+    entry["basis"] = [reference]
+    timetoshare.validate(manifest)
+    entry["basis"] = [name]
+    if refused_as_written:
+        with pytest.raises(timetoshare.SchemaValidationError):
+            timetoshare.validate(manifest)
+    else:
+        timetoshare.validate(manifest)
 
 
 # endregion

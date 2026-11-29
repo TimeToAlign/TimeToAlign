@@ -58,14 +58,19 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
-from urllib.parse import quote, urljoin
+from urllib.parse import urljoin
 
 import timetoshare
 from timetoshare import load_catalogue, to_file_id
 
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import TimeUnit
-from timetoalign.loader._sources import Source, describe_source, readable
+from timetoalign.loader._sources import (
+    Source,
+    describe_source,
+    iri_reference,
+    readable,
+)
 from timetoalign.loader.base import Loader
 from timetoalign.loader.metadata._statements import (
     Plan,
@@ -366,7 +371,8 @@ class MeiHeadLoader(Loader[MeiHead]):
                 way.
             base: The MEI file's address: relative targets resolve against
                 it, and every basis and IRI built from an ``xml:id`` begins
-                with it. The file name, percent-encoded, when None.
+                with it. The file name as an IRI reference (a space written
+                ``%20``), when None.
             stated_by: Who states the pairs: an IRI, or several.
             date: The day of the provenance entries, ``YYYY-MM-DD`` or a
                 :class:`datetime.date`; today when None.
@@ -392,7 +398,7 @@ class MeiHeadLoader(Loader[MeiHead]):
         path = self._head.path
         run = _Import(
             self._head.element,
-            base=quote(path.name) if base is None else base,
+            base=iri_reference(path.name) if base is None else base,
             stated_by=[stated_by] if isinstance(stated_by, str) else list(stated_by),
             day=day(date),
         )

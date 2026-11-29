@@ -108,8 +108,8 @@ date is not tested here: it is the statement API's.
   editor (the item is found by its IRI though its content changed; the
   entry keeps the import's members and gains the editor's belief `true`).
 * `base` sets the address against which relative targets resolve and from
-  which every basis and IRI is built; the default is the file name,
-  percent-encoded. A new bundle's ID is `id` when given, else the first ID
+  which every basis and IRI is built; the default is the file name
+  as an IRI reference (a space written `%20`). A new bundle's ID is `id` when given, else the first ID
   the loader's minter mints (`bundle_…`, before the new timelines'); the
   manifest writes it either way, since a manifest holding statements without
   an ID warns (`bundle_blank`). The file's stem (`cnw0133`) is the bundle's

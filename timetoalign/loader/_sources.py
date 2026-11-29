@@ -26,6 +26,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import IO, TypeAlias
+from urllib.parse import quote
 
 # The loaders name a ZIP member by the one jar: URI the registry records.
 from timetoalign.storage.registry import member_uri  # noqa: F401
@@ -182,6 +183,68 @@ def source_record(source: Source, key: str = "path") -> dict[str, str]:
     if isinstance(source, Path):
         return {key: str(source)}
     return {key: str(_archive_path(source)), "member": _member_name(source)}
+
+
+#: The ASCII characters an IRI path writes as they are (RFC 3987
+#: ``ipchar`` and the separator ``/``): letters, digits, ``-._~``, the
+#: sub-delimiters ``!$&'()*+,;=``, ``:`` and ``@``.
+_IRI_PATH_ASCII = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    "-._~!$&'()*+,;=:@/"
+)
+
+
+def _ucschar(character: str) -> bool:
+    """Whether *character* is an RFC 3987 ``ucschar`` and no white space."""
+    point = ord(character)
+    if character.isspace() or point == 0xFEFF:
+        return False
+    if point <= 0xFFFF:
+        return (
+            0xA0 <= point <= 0xD7FF
+            or 0xF900 <= point <= 0xFDCF
+            or 0xFDF0 <= point <= 0xFFEF
+        )
+    return point < 0xF0000 and point & 0xFFFF <= 0xFFFD
+
+
+def iri_reference(relative: str) -> str:
+    """A relative path or a file name as a relative IRI reference.
+
+    A provenance ``basis`` and a description's base name a file by its
+    relative path. A character an IRI reference's path admits stays as
+    written, a letter such as ``é`` included; every other character is
+    percent-encoded as UTF-8: white space, control characters,
+    ``"#%<>?[\\]^`{|}``, code points outside ``ucschar``, a ``:`` in the
+    first segment (which would read as a scheme), and a leading ``@``
+    (which TimeToShare reads as a keyword).
+
+    Args:
+        relative: The path, its segments separated by ``/``.
+
+    Returns:
+        The reference.
+
+    Examples:
+        >>> iri_reference("01. See Me Coming.beats.csv")
+        '01.%20See%20Me%20Coming.beats.csv'
+        >>> iri_reference("ao_céu.tla")
+        'ao_céu.tla'
+        >>> iri_reference("works/nocturne 1?.ttl")
+        'works/nocturne%201%3F.ttl'
+    """
+    first = relative.find("/")
+    first = len(relative) if first < 0 else first
+    return "".join(
+        (
+            character
+            if (character in _IRI_PATH_ASCII or _ucschar(character))
+            and not (character == ":" and index < first)
+            and not (character == "@" and index == 0)
+            else quote(character, safe="")
+        )
+        for index, character in enumerate(relative)
+    )
 
 
 # endregion

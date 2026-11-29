@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import warnings
 from typing import TYPE_CHECKING, Any, ClassVar
-from urllib.parse import quote
 
-from timetoalign.loader._sources import Source, describe_source, readable
+from timetoalign.loader._sources import (
+    Source,
+    describe_source,
+    iri_reference,
+    readable,
+)
 from timetoalign.loader.base import LoadSourceResult
 
 from .csv import CsvLoader
@@ -197,8 +201,7 @@ class BeatTableLoader(CsvLoader):
             number_type=self._number_type,
             provenance={
                 "method": "imported",
-                # The file name as a reference: a space is no IRI character.
-                "basis": [quote(self._sources[-1].name)],
+                "basis": [iri_reference(self._sources[-1].name)],
                 "note": "the beat labels",
             },
         )

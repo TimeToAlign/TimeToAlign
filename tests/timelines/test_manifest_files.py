@@ -20,6 +20,7 @@ from timetoshare import (
     FORMAT_CONTEXT,
     complete,
     dumps,
+    file_form,
     fixture_paths,
     loads,
     minimal,
@@ -30,6 +31,7 @@ from timetoshare import (
 from tests.helpers import refusal
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.timelines import Timeline, TimelineGroup
+from timetoalign.timelines.manifest import FileForm
 from timetoalign.timelines.types import (
     ContinuousGraphicalTimeline,
     ContinuousLogicalTimeline,
@@ -191,6 +193,36 @@ def test_every_fixture_file_is_written_back_byte_for_byte(
                     serialization,
                     "graphical" in manifest,
                 )
+
+
+@pytest.mark.parametrize("fixture", FIXTURES)
+def test_the_form_read_off_the_value_is_timetoshares(fixture: str) -> None:
+    """``FileForm.of`` reads off the value read what ``file_form`` reads off
+    the text, and reading the manifest leaves that value as it was read.
+
+    Every text of the round trip above: both forms, three serializations,
+    with and without ``graphical``.
+    """
+    reader = READERS[Path(fixture).parent.as_posix()]
+    twin = fixture.removesuffix(".yaml") + ".minimal.yaml"
+    for name in (fixture, twin):
+        value = loads((FIXTURE_ROOT / name).read_text(encoding="utf-8"))
+        variants = [value]
+        if "graphical" in value:
+            variants.append({k: v for k, v in value.items() if k != "graphical"})
+        for manifest in variants:
+            for serialization in SERIALIZATIONS:
+                text = dumps(manifest, serialization=serialization)
+                data = loads(text)
+                reader.from_dict(data)
+                assert data == loads(text), (name, serialization)
+                form = FileForm.of(text, data)
+                expected = file_form(text)
+                assert (form.minimal, form.styling, form.serialization) == (
+                    expected.minimal,
+                    expected.styling,
+                    expected.serialization,
+                ), (name, serialization, "graphical" in manifest)
 
 
 @pytest.mark.parametrize(

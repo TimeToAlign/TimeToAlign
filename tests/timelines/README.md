@@ -847,6 +847,17 @@ tables are absent, is one more byte-identical round trip.
   (`offset: 0.0` on a `LinearMap`, whose default is `0`) is a key at its
   default all the same: the text reads as complete and is written back as
   `dumps(complete(manifest))`, the float kept.
+- **The form is read off the value read, never off the text twice.**
+  `from_file` reads the text once (`loads`); `FileForm.of` takes TimeToShare's
+  rule to that value instead of calling `file_form(text)`, which would read
+  the text again (for a manifest of a few hundred kilobytes, seconds of
+  YAML parsing). Two things prove the result unchanged, on every text of
+  the byte-identical round trips (both forms, three serializations, with and
+  without `graphical`): reading the manifest (`from_dict`) leaves the value
+  equal to a fresh `loads(text)`, so the value the form is read off is the
+  one `file_form` would read; and `FileForm.of(text, value)` gives the same
+  `minimal`, `styling` and `serialization` as `file_form(text)`. The round
+  trips themselves still pin the bytes written.
 - **Writing goes through TimeToShare's `dumps_file`** with the complete
   `to_dict(minimal=False)`; the byte-identical round trips of the minimal
   twins hold only because `minimal` of the complete manifest equals the

@@ -68,7 +68,7 @@ from collections.abc import (
 )
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from os import PathLike
 from pathlib import Path
@@ -2414,7 +2414,11 @@ class FileForm(timetoshare.FileForm):
         """Infer the form, styling, serialization and table keys of a manifest file.
 
         The form, the styling and the serialization are the ones
-        ``timetoshare.file_form`` reads off *text*; ``events`` and
+        ``timetoshare.file_form`` reads off *text*, here read off *data*,
+        the value ``timetoshare.loads`` read from it, by the same rule (the
+        canonical YAML of its minimal form equals its own; a top-level
+        ``graphical``; ``serialization_of`` the text), so that the text is
+        read once; ``events`` and
         ``external_references`` are each written when a timeline object of
         the manifest, at any depth, holds the key, ``events`` also when a
         virtual timeline's entry holds it, and where
@@ -2424,7 +2428,8 @@ class FileForm(timetoshare.FileForm):
 
         Args:
             text: The file's text.
-            data: The manifest *text* holds.
+            data: The manifest *text* holds, as ``timetoshare.loads`` read
+                it and unchanged since.
             events: Whether the tables read with it held such events.
         """
         keys = {
@@ -2433,7 +2438,10 @@ class FileForm(timetoshare.FileForm):
             for key in holder
         }
         return cls(
-            **asdict(timetoshare.file_form(text)),
+            minimal=timetoshare.dumps(timetoshare.minimal(data))
+            == timetoshare.dumps(data),
+            styling=isinstance(data, dict) and "graphical" in data,
+            serialization=timetoshare.serialization_of(text),
             events="events" in keys or events,
             external_references="external_references" in keys,
         )

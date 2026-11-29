@@ -156,18 +156,41 @@ def test_the_anhalt_table_compresses(
     assert again.to_rows() == rows
 
 
-def test_a_column_outside_the_table_is_refused() -> None:
-    with pytest.raises(ValueError) as caught:
-        SkeletonTableLoader().load(
-            ANHALT, columns={"Title": "piece", "accolades": "acc"}
+def test_a_column_outside_the_table_goes_into_the_accolades_meta(
+    anhalt: tuple[SkeletonTableLoader, list[str]],
+) -> None:
+    dropped, _ = anhalt
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        kept = SkeletonTableLoader().load(
+            ANHALT, columns={"Title": "piece", "accolades": "acc"}, timeline_id="book"
         )
+    table = kept.create_table()
+    rows = table.expand()
 
-    assert str(caught.value) == (
-        "page_music.csv: the column 'anacrusis' is no column of a skeleton table; "
-        "map it to one or drop it with columns={'anacrusis': None}. Available "
-        "columns: ['part', 'page', 'acc', 'piece', 'mn', 'volta', 'ts', "
-        "'act_dur', 'flow']"
-    )
+    assert [
+        (row["page"], row["acc"], row["anacrusis"])
+        for row in rows
+        if row["page"] in ("1", "3")
+    ] == [
+        ("1", 1, "1"),
+        ("1", 2, None),
+        ("1", 3, "1"),
+        ("3", 1, "0"),
+        ("3", 2, None),
+        ("3", 3, "0"),
+    ]
+    values = [row["anacrusis"] for row in rows if row["anacrusis"] is not None]
+    assert (values.count("1"), values.count("0"), len(values)) == (141, 101, 242)
+    assert [
+        {key: value for key, value in row.items() if key != "anacrusis"} for row in rows
+    ] == dropped.create_table().expand()
+    page = next(table.create_timeline().iter_segments())[2]
+    assert [accolade.meta for _, _, accolade in page.iter_segments()] == [
+        {"anacrusis": "1"},
+        {},
+        {"anacrusis": "1"},
+    ]
 
 
 def test_a_tsv_file_reads_like_its_rows() -> None:
@@ -285,17 +308,56 @@ def test_a_table_of_declared_levels(tmp_path: Path) -> None:
     ]
 
 
-def test_a_column_outside_the_declared_levels_is_refused(tmp_path: Path) -> None:
+def test_a_column_outside_the_declared_levels_is_an_extra_column(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "x.tsv"
     path.write_text("page\tacc\n1\t1\n", encoding="utf-8")
 
+    loader = SkeletonTableLoader().load(path, levels=PAGE_LINE, timeline_id="x")
+
+    assert loader.create_table().expand() == [
+        {"page": "1", "page_inferred": False, "line": None, "piece": None, "acc": "1"}
+    ]
+    page = next(loader.create_timeline().iter_segments())[2]
+    assert page.meta == {"acc": "1"}
+
+
+def test_the_loader_passes_the_levels_of_extra_columns(tmp_path: Path) -> None:
+    path = tmp_path / "henle.tsv"
+    path.write_text(
+        "pdf_page\tpage\tacc\tmn\tts\n1\t227\t1\t1\t3/4\n\t\t2\t3\t\n2\t228\t1\t5\t\n",
+        encoding="utf-8",
+    )
+    rows = [
+        {"pdf_page": "1", "page": "227", "acc": "1", "mn": "1", "ts": "3/4"},
+        {"pdf_page": "", "page": "", "acc": "2", "mn": "3", "ts": ""},
+        {"pdf_page": "2", "page": "228", "acc": "1", "mn": "5", "ts": ""},
+    ]
+
+    table = (
+        SkeletonTableLoader()
+        .load(path, meta_levels={"pdf_page": "page"}, timeline_id="h")
+        .create_table()
+    )
+
+    assert [row["pdf_page"] for row in table.expand()] == ["1", "1", "1", "1", "2"]
+    assert table == SkeletonTable.from_rows(
+        rows, meta_levels={"pdf_page": "page"}, timeline_id="h"
+    )
+
+
+def test_a_reserved_column_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "x.tsv"
+    path.write_text("page\tnominal\n1\t3\n", encoding="utf-8")
+
     with pytest.raises(ValueError) as caught:
-        SkeletonTableLoader().load(path, levels=PAGE_LINE)
+        SkeletonTableLoader().load(path)
 
     assert str(caught.value) == (
-        "x.tsv: the column 'acc' is no column of a skeleton table; map it to one or "
-        "drop it with columns={'acc': None}. Available columns: ['page', 'line', "
-        "'piece']"
+        "Skeleton table row 1: the column 'nominal' is no column of the table's "
+        "levels, and is reserved: mn, label, volta, ts, nominal, act_dur and flow are "
+        "the measure's keys of a full row"
     )
 
 

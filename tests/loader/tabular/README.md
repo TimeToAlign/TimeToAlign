@@ -432,9 +432,20 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   page 1 of three accolades, piece 1 the region [0, 2/3)); its skeleton's
   root states `meta` `{"skeleton": ["page", "accolade"]}`, and its pages
   are named by their bare numbers (`1` … `143`), its accolades by theirs
-  (page 1: `1`, `2`, `3`). Without
-  `"anacrusis": None` the loader refuses, naming the column and the way to
-  drop it (exact message pinned).
+  (page 1: `1`, `2`, `3`).
+- **Extra columns.** A column outside the table's is an extra column, never
+  refused for it (the timeline README, §10). Read without `"anacrusis":
+  None`, the Anhalt table keeps `anacrusis` on the accolade each row
+  stands for: page 1 accolades 1, 2, 3 `"1"`, None, `"1"` and page 3 `"0"`,
+  None, `"0"` (the second accolades implied), 242 values in all, 141 `"1"`
+  and 101 `"0"` as the file counts them; without that column its full rows
+  are those of the table read with it dropped; the skeleton's accolades of
+  page 1 carry `meta` `{"anacrusis": "1"}`, `{}`, `{"anacrusis": "1"}`.
+  `meta_levels` is passed to the table: a TSV `pdf_page page acc mn ts` /
+  `1 227 1 1 3/4` / `  2 3` / `2 228 1 5` read with `{"pdf_page": "page"}`
+  is the table `SkeletonTable.from_rows` makes of the same rows, its five
+  full rows carrying `"1"` four times (page 227) and `"2"` once. A reserved
+  column (`nominal`) is refused with the table's message.
 - **Cells as the `csv` module reads them.** The quoted title of No. 74 holds
   a literal backslash-n and a run of blanks; it must come back verbatim
   (`74. Herr Jesu Christ, mein's Lebens Licht.\n\      O Jesu Christ,`).
@@ -455,10 +466,10 @@ its `SOURCE.md`). The loader's own tests prove what a file adds:
   `3<TAB>2` read with the levels page > line (the timeline README, §7 (i))
   is that table (equal to `SkeletonTable.from_rows` of the same rows and
   levels; pages 1, 1, 1, 2, 3, 3 with lines 1, 2, 3, 0, 1, 2). A column of
-  the default levels outside them is refused, listing the declared ones:
-  `x.tsv: the column 'acc' is no column of a skeleton table; map it to one
-  or drop it with columns={'acc': None}. Available columns: ['page',
-  'line', 'piece']`.
+  the default levels outside them is an extra column like any other: the
+  file `page<TAB>acc` / `1<TAB>1` read with those levels is one page whose
+  full row writes `acc` `"1"` and whose timeline carries `meta` `{"acc":
+  "1"}`.
 - **One file per loader**, refused by the shared single-source rule.
 - **IDs from the source.** Two fresh loaders of one file give the table the
   same root ID (`clt_…`), minted from the loader's minter; the skeleton the

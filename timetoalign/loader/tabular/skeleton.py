@@ -30,7 +30,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     """Load a skeleton table from a CSV or TSV file.
 
     ``load(path, *, columns=None, sep=None, levels=DEFAULT_LEVELS,
-    timeline_id=None)`` reads the file: UTF-8, with or
+    meta_levels=None, timeline_id=None)`` reads the file: UTF-8, with or
     without a byte order mark, its first line the column names, cells as
     the :mod:`csv` module reads them (quoted cells kept verbatim, a
     backslash included). The separator is a tab for a ``.tsv`` or ``.tab``
@@ -39,9 +39,14 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
     columns those of the levels
     (:meth:`~timetoalign.timelines.skeleton.SkeletonTable.columns_of`).
     *columns* maps the file's column names to the table's, a value of None
-    dropping the column; every column left must be one of the table's. A row may
-    have fewer cells than the header (the cells missing are blank), never
-    more. Then
+    dropping the column. A column left that is none of the table's is an
+    extra column, carried into the ``meta`` of the skeleton's items (a
+    column ``pdf_page`` beside the printed ``page``): by default of the item
+    each row stands for, or of the item of the level *meta_levels* names
+    for it (``{"pdf_page": "page"}``); a column a full row or the skeleton's
+    ``meta`` uses itself (``label``, ``nominal``, ``page_inferred``,
+    ``page_number``) is refused. A row may have fewer cells than the header
+    (the cells missing are blank), never more. Then
     :meth:`create_table`, :meth:`create_timeline` and
     :meth:`create_measure_maps` build from what was read: the skeleton's
     items are named by their bare labels (a page ``83``, an accolade ``3``)
@@ -100,6 +105,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._columns: Mapping[str, str | None] = {}
         self._sep: str | None = None
         self._levels: tuple[SkeletonLevel, ...] = DEFAULT_LEVELS
+        self._meta_levels: Mapping[str, str] = {}
         self._timeline_id: str | None = None
 
     def load(
@@ -108,6 +114,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         columns: Mapping[str, str | None] | None = None,
         sep: str | None = None,
         levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+        meta_levels: Mapping[str, str] | None = None,
         timeline_id: str | None = None,
     ) -> Self:
         """Read one table file.
@@ -119,6 +126,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
                 drops a column.
             sep: The separator; from the file's extension when None.
             levels: The table's levels, from the coarsest.
+            meta_levels: The extra columns stating items of a level above the
+                row's item, each mapped to that level's name.
             timeline_id: The skeleton's root ID; when None, minted from the
                 loader's minter (its ``seed``, else the file's content), so
                 that it changes with every edit of the file.
@@ -128,9 +137,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
 
         Raises:
             ValueError: If the loader is given no file or several, holds a
-                table already, the levels are not valid, the file has a
-                column outside the levels' after
-                *columns* is applied, a row has more cells than the header
+                table already, the levels are not valid, a row has more cells
+                than the header
                 (rows numbered from 1 as the table numbers them, blank lines
                 not counted, and the file's line named), or the table breaks
                 a rule of
@@ -145,6 +153,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         self._columns = dict(columns or {})
         self._sep = sep
         self._levels = tuple(levels)
+        self._meta_levels = dict(meta_levels or {})
         self._timeline_id = timeline_id
         SkeletonTable.columns_of(self._levels)  # refuses invalid levels first
         return super().load(*sources)
@@ -153,8 +162,8 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         """Read the file into its table.
 
         Raises:
-            ValueError: If a column is none of the table's, or a row has more
-                cells than the header names columns.
+            ValueError: If a row has more cells than the header names columns,
+                or the table refuses the rows.
         """
         sep = self._sep
         if sep is None:
@@ -162,17 +171,7 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
         text = source.read_bytes().decode("utf-8-sig")
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
         header = next(reader, [])
-        allowed = SkeletonTable.columns_of(self._levels)
-        names: list[str | None] = []
-        for written in header:
-            name = self._columns.get(written, written)
-            if name is not None and name not in allowed:
-                raise ValueError(
-                    f"{source.name}: the column {written!r} is no column of a skeleton "
-                    f"table; map it to one or drop it with columns={{{written!r}: None}}. "
-                    f"Available columns: {list(allowed)}"
-                )
-            names.append(name)
+        names = [self._columns.get(written, written) for written in header]
         rows: list[dict[str, Any]] = []
         for cells in reader:
             if not any(cell.strip() for cell in cells):
@@ -190,7 +189,10 @@ class SkeletonTableLoader(Loader[SkeletonTable]):
                 }
             )
         return SkeletonTable.from_rows(
-            rows, levels=self._levels, timeline_id=self._timeline_id
+            rows,
+            levels=self._levels,
+            meta_levels=self._meta_levels,
+            timeline_id=self._timeline_id,
         )
 
     def _accept_source(

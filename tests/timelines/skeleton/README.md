@@ -235,8 +235,8 @@ column.
   measure 2 of piece 'x'`, the earlier measure named by its number as in
   the other messages, never `None`);
 - `create_measure_maps()` on a table without `ts`;
-- a cell that is no column (`bar`), a part and a piece written twice, a
-  measure on a page without accolades;
+- a reserved key that is no column (`label`, §10), a part and a piece
+  written twice, a measure on a page without accolades;
 - a change of numeral system inside a part (`page 1` / `page i`: row 2,
   the message pointing to a part of its own); a keyed table is sorted by
   part, page number and accolade only, so `page 1, acc 1` / `page i, acc 1`
@@ -538,6 +538,51 @@ Outside endings the rows keep their reading order: a measure without
 one with the number of the ending measure before it (`page 1, acc 1, piece
 x, mn 16, volta 1` / `mn 16`: `measure 16 follows measure 16 in ending 1`),
 since no split bar runs out of an ending.
+
+### 10. Extra columns (`test_skeleton_extra_columns.py`)
+
+A column outside the levels' is valid data and is never refused for it: it
+is an extra column, whose cells go into the `meta` of the skeleton's items
+and come back from it. What proves it is a table whose every extra cell can
+be found again, by hand, in the full rows, the compressed rows and the
+timelines' `meta`, and survives the manifest. Rows: `pdf_page 1, page 227,
+acc 1, piece I, mn 1, ts 3/4` / `mn 2, note fermata` / `acc 2, mn 4` /
+`pdf_page 2, page 228, acc 1, mn 6` / `pdf_page 3, page 229, acc 0` /
+`pdf_page 4, page 230, acc 1, mn 8`. Its measures, by the rules alone: page
+227 accolade 1 `1 2 3`, accolade 2 `4 5`, page 228 accolade 1 `6 7`, page
+229 without accolades, page 230 accolade 1 `8`.
+
+- (i) **Of a level** (`meta_levels={"pdf_page": "page"}`): every full row
+  of a page carries its `pdf_page` (the five of page 227 `"1"`, the two of
+  228 `"2"`, page 229's own row `"3"`, page 230's `"4"`); `note` is
+  `"fermata"` on measure 2 alone and None on every other row; the table's
+  `meta_levels` is `{"pdf_page": "page"}`. `to_rows()` writes `pdf_page` on
+  each page's first row and `note` on measure 2's row, which then needs no
+  `mn` (it writes another cell): `page 227, acc 1, piece I, mn 1, ts 3/4,
+  pdf_page 1` / `note fermata` / `acc 2, mn 4` / `page 228, acc 1, mn 6,
+  pdf_page 2` / `page 229, acc 0, pdf_page 3` / `page 230, acc 1, mn 8,
+  pdf_page 4`, which read back (with the same `meta_levels`) to the same
+  table. The skeleton's pages carry `meta` `{"pdf_page": "1"}` … `{"pdf_page":
+  "4"}`, the measure `ed_p227_a1_m2` `{"note": "fermata"}`, no other
+  timeline any; written as a manifest and read back, skeleton and measure
+  maps give the same table, its `meta_levels` read off the pages.
+- (ii) **Of the row's item** (no `meta_levels`): the same rows put
+  `pdf_page` on the item each row stands for: measures 1, 6 and 8 and the
+  page 229 without accolades, None elsewhere; the skeleton's pages 227, 228
+  and 230 carry no `meta`, measure `ed_p227_a1_m1` `{"pdf_page": "1"}`, page
+  229 `{"pdf_page": "3"}`; this table too survives its compressed rows and
+  the manifest. A column given the finest level (`{"note": "measure"}`)
+  states the same as one given none: the two tables are equal.
+- (iii) **Refusals** (exact messages): a key a full row uses itself
+  (`label`); a second value of a column in one item of its level
+  (`pdf_page 9` on the row `acc 2, mn 4` of page 227, which holds `"1"`); a
+  column of a level the row does not reach (`{"pdf_page": "accolade"}` on
+  the row of page 229 without accolades); `meta_levels` naming a column of
+  the levels (`page`) or a level they do not declare (`volume`); a cell that
+  is neither a string nor a number (a list).
+
+The loader carries extra columns from a file and passes `meta_levels`
+(`tests/loader/tabular/`, its README).
 
 ## Canonical choices of `to_rows()`
 

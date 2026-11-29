@@ -638,12 +638,6 @@ def test_measure_maps_need_time_signatures() -> None:
     ("rows", "message"),
     [
         (
-            [{"page": "1", "bar": "3"}],
-            "Skeleton table row 1: 'bar' is no column of a skeleton table. Available "
-            "columns: ['part', 'page', 'acc', 'piece', 'mn', 'volta', 'ts', "
-            "'act_dur', 'flow']",
-        ),
-        (
             [{"part": "A", "page": "1"}, {"part": "A"}],
             "Skeleton table row 2, column part: part 'A' is written twice; a part is "
             "written once, on its first row",

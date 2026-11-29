@@ -60,6 +60,19 @@ a string (from a file) or a typed value; an empty string, a string of
 blanks and None are not written. A column counts as present when at least
 one row writes it.
 
+Any other column is an **extra column**, such as ``pdf_page`` beside the
+printed ``page``: its cells, strings or numbers kept as given, go into the
+``meta`` of the skeleton's items. By default a cell states the item its row
+stands for (a measure, or an item without items below, such as a page
+written ``acc 0``); ``meta_levels`` maps a column to a level instead
+(``{"pdf_page": "page"}``), and its cell then states the item of that level
+the row lies in, which every row of that item shares; one item takes one
+value of a column, written on any of its rows. A column a full row or the
+skeleton's ``meta`` uses itself is reserved and refused: ``label``,
+``nominal`` and the other measure keys, ``<unit column>_inferred``, a name
+beginning with ``_``, ``skeleton`` and ``<unit name>_number``
+(``page_number``).
+
 - ``piece``: any identifier, kept verbatim; each piece once.
 - ``mn``: the measure number, an integer from 0, also spelled ``16a`` or
   ``16.1``; the suffix is accepted and ignored, the meaning of a repeated
@@ -164,6 +177,8 @@ level, in reading order, and one per item without items below:
   words, the implicit ``:|`` included); an item without measures has
   ``mn``, ``label``, ``volta``, ``ts``, ``nominal`` and ``act_dur`` None and
   ``flow`` empty.
+- one key per extra column, in the order the rows first write them: the
+  value of the item the column states, None where it states none.
 
 The compressed form
 -------------------
@@ -198,7 +213,9 @@ below writes ``0`` in the column of the level below when that is counted.
   the measure nor a piece, and writes another cell (a row is never empty,
   since a file leaves out a row of blank cells).
 - every level: ``piece`` where it begins; the unit in its written form
-  (``[125]`` for an inferred page).
+  (``[125]`` for an inferred page); an extra cell on the row of the item it
+  states, or on the first row of the item of its level, after the row's
+  other cells; a row holding one is written.
 
 Values are typed: the named and unit columns, ``piece``, ``ts`` and
 ``flow`` strings (``flow`` the canonical words joined by ``,``), the counted
@@ -223,7 +240,8 @@ item's is its value, the others' their label or number after the level's
 prefix, if it has one (by default the bare labels: page ``83``, accolade
 ``3``, measure ``13``, ``8a``, ``9.1``; with a prefix ``"p. "``, ``p. 83``).
 An inferred unit carries ``meta`` ``{"<name>_number": "inferred"}``
-(``page_number``). The root states the skeleton's levels: its ``meta``
+(``page_number``), every item the values of the extra columns stating it
+(``{"pdf_page": "85"}``). The root states the skeleton's levels: its ``meta``
 ``skeleton`` is the list of the names of the levels the table uses,
 outermost first (``["part", "page", "accolade", "measure"]``, ``["page",
 "accolade"]`` for a table of accolades without parts); no other timeline
@@ -267,7 +285,9 @@ Endings are thus flow control too (a Jump before the brackets, a
 :meth:`SkeletonTable.from_timeline` reads a skeleton back: the depths below
 the root are the levels its ``meta`` ``skeleton`` names, each looked up by
 name among the levels given; an item's label is its name without the
-level's prefix.
+level's prefix; every other ``meta`` key of an item is an extra column,
+stating items of the level it lies on when one of them has items below
+(its ``meta_levels``), else the items the full rows stand for.
 """
 
 from __future__ import annotations
@@ -791,6 +811,7 @@ class _Cells:
 
     row: int
     values: Mapping[str, Any]
+    extras: Mapping[str, Any] = field(default_factory=lambda: {})
 
     def writes(self, column: str) -> bool:
         return column in self.values
@@ -831,21 +852,54 @@ def _integer(value: object, row: int, column: str, minimum: int) -> int:
     return number
 
 
+def _reserved(column: str, levels: Sequence[SkeletonLevel]) -> str | None:
+    """Why *column*, no column of a table of *levels*, cannot be an extra one."""
+    unit = next(level for level in levels if level.kind == "numbered")
+    if column in _MEASURE_KEYS:
+        return (
+            "mn, label, volta, ts, nominal, act_dur and flow are the measure's keys "
+            "of a full row"
+        )
+    if column == f"{unit.column}_inferred":
+        return (
+            "a full row states under it whether the number of the numbered level's "
+            "item is inferred"
+        )
+    if column.startswith("_"):
+        return "a column beginning with _ is internal"
+    if column in (_LEVELS_KEY, f"{unit.name}_number"):
+        return f"the skeleton's timelines state {column} in their meta"
+    return None
+
+
+def _extra_value(value: object, row: int, column: str) -> object:
+    if isinstance(value, (str, int, float)):
+        return value
+    raise _refuse(row, column, value, "a string or a number")
+
+
 def _read_cells(
     row: Mapping[str, Any], index: int, levels: tuple[SkeletonLevel, ...]
 ) -> _Cells:
-    """Read the cells of one row.
+    """Read the cells of one row; a key that is no column is an extra column.
 
     Raises:
-        ValueError: If a key is no column, or a cell is malformed.
+        ValueError: If a key that is no column is reserved, or a cell is
+            malformed.
     """
     columns = _columns(levels)
-    unknown = [key for key in row if key not in columns]
-    if unknown:
-        raise ValueError(
-            f"Skeleton table row {index}: {unknown[0]!r} is no column of a skeleton "
-            f"table. Available columns: {list(columns)}"
-        )
+    extras: dict[str, Any] = {}
+    for key in row:
+        if key in columns:
+            continue
+        why = _reserved(key, levels)
+        if why is not None:
+            raise ValueError(
+                f"Skeleton table row {index}: the column {key!r} is no column of the "
+                f"table's levels, and is reserved: {why}"
+            )
+        if not _blank(row[key]):
+            extras[key] = _extra_value(row[key], index, key)
     kinds = {level.column: level for level in levels if level.kind != "measure"}
     read: dict[str, Any] = {}
     for column in columns:
@@ -887,7 +941,7 @@ def _read_cells(
             read[column] = _quarters(value, index)
         else:
             read[column] = _parse_flow(_text(value, index, column), index)
-    return _Cells(row=index, values=read)
+    return _Cells(row=index, values=read, extras=extras)
 
 
 def _quarters(value: object, row: int) -> Fraction:
@@ -1584,13 +1638,17 @@ def _public(items: Iterable[dict[str, Any]], levels: _Levels) -> list[dict[str, 
 
 
 def _expand(
-    rows: Iterable[Mapping[str, Any]], declared: Iterable[SkeletonLevel]
+    rows: Iterable[Mapping[str, Any]],
+    declared: Iterable[SkeletonLevel],
+    meta_levels: Mapping[str, str] | None = None,
 ) -> tuple[_Levels, list[dict[str, Any]]]:
     checked = _check_levels(declared)
     cells = [
         _read_cells(row, index, checked) for index, row in enumerate(rows, start=1)
     ]
     levels = _Levels.written(checked, cells)
+    extras = list(dict.fromkeys(key for cell in cells for key in cell.extras))
+    depths = _meta_depths(meta_levels or {}, levels, extras)
     if not cells:
         return levels, []
     for level in levels.named:
@@ -1611,7 +1669,158 @@ def _expand(
         _end_pieces_at_measures(items)
         _label_measures(items)
         _canonical_flow(items)
+    _carry_extras(items, levels, cells, depths)
     return levels, items
+
+
+def _meta_depths(
+    meta_levels: Mapping[str, str], levels: _Levels, extras: Sequence[str]
+) -> dict[str, int | None]:
+    """The used level of each extra column, by index; None for the row's item.
+
+    Raises:
+        ValueError: If *meta_levels* names a column of the levels, a level
+            they do not declare, or one the table does not use for a column
+            it writes.
+    """
+    columns = _columns(levels.declared)
+    named = {level.name: level for level in levels.declared}
+    for column, name in meta_levels.items():
+        if column in columns:
+            raise ValueError(
+                f"Skeleton table meta_levels: {column!r} is a column of the table's "
+                "levels, not an extra column"
+            )
+        if name not in named:
+            raise ValueError(
+                f"Skeleton table meta_levels: the column {column!r} names the level "
+                f"{name!r}, which the levels do not declare: {list(named)}"
+            )
+        if column in extras and named[name] not in levels.used:
+            raise ValueError(
+                f"Skeleton table meta_levels: the column {column!r} names the level "
+                f"{name!r}, which the table does not use"
+            )
+    return {
+        column: (
+            None
+            if column not in meta_levels
+            else levels.used.index(named[meta_levels[column]])
+        )
+        for column in extras
+    }
+
+
+def _item_label(item: Mapping[str, Any], level: SkeletonLevel) -> object:
+    return item["label"] if level.kind == "measure" else item[level.column]
+
+
+def _carry_extras(
+    items: Sequence[dict[str, Any]],
+    levels: _Levels,
+    cells: Sequence[_Cells],
+    depths: Mapping[str, int | None],
+) -> None:
+    """Give every item its extra columns' values, in place (module docstring).
+
+    Raises:
+        ValueError: If a row writes a column of a level it does not reach, or
+            a second value of a column in one item of its level.
+    """
+    if not depths:
+        return
+    paths = _paths(items, levels)
+    written = {cell.row: cell.extras for cell in cells if cell.extras}
+    values: dict[str, dict[tuple[object, ...], object]] = {c: {} for c in depths}
+    for index, item in enumerate(items):
+        extras = written.get(item["_row"]) if item["_row"] is not None else None
+        for column, value in (extras or {}).items():
+            depth = depths[column]
+            path = paths[index]
+            if depth is not None and len(path) <= depth:
+                raise ValueError(
+                    f"Skeleton table row {item['_row']}, column {column}: the row "
+                    f"lies on no {levels.used[depth].name}, whose meta the column "
+                    "states"
+                )
+            key = path if depth is None else path[: depth + 1]
+            held = values[column]
+            if key in held and held[key] != value:
+                assert depth is not None
+                level = levels.used[depth]
+                raise ValueError(
+                    f"Skeleton table row {item['_row']}, column {column}: "
+                    f"{level.name} {_item_label(item, level)} states {held[key]!r} "
+                    f"already; a {level.name} states one {column}"
+                )
+            held[key] = value
+    for index, item in enumerate(items):
+        path = paths[index]
+        for column, depth in depths.items():
+            key = path if depth is None else path[: depth + 1]
+            item[column] = (
+                values[column].get(key) if depth is None or len(path) > depth else None
+            )
+
+
+def _standard_keys(levels: _Levels) -> set[str]:
+    """The keys of a full row but its extra columns."""
+    return {
+        *(level.column for level in levels.declared if level.kind != "measure"),
+        f"{levels.unit.column}_inferred",
+        "piece",
+        *_MEASURE_KEYS,
+    }
+
+
+def _extra_depths(
+    rows: Sequence[Mapping[str, Any]],
+    levels: _Levels,
+    meta_levels: Mapping[str, str],
+) -> dict[str, int | None]:
+    """Each extra column of full rows and its used level's index (None: the row's)."""
+    standard = _standard_keys(levels)
+    named = {level.name: index for index, level in enumerate(levels.used)}
+    return {
+        column: named[meta_levels[column]] if column in meta_levels else None
+        for column in (rows[0] if rows else {})
+        if column not in standard
+    }
+
+
+def _normal_meta_levels(
+    rows: Sequence[Mapping[str, Any]],
+    levels: _Levels,
+    meta_levels: Mapping[str, str],
+) -> dict[str, str]:
+    """The levels of the extra columns that lie on items with items below.
+
+    A column given the finest level, or whose every item holding a value
+    has no items below, states the same as one given none: its values lie
+    on the items the full rows stand for.
+
+    Raises:
+        ValueError: If *meta_levels* names a level the table does not use for
+            one of its extra columns.
+    """
+    used = [level.name for level in levels.used]
+    for column, name in meta_levels.items():
+        if rows and column in rows[0] and name not in used:
+            raise ValueError(
+                f"Skeleton table meta_levels: the column {column!r} names the level "
+                f"{name!r}, which the table does not use"
+            )
+    paths = _paths(rows, levels)
+    normal: dict[str, str] = {}
+    for column, depth in _extra_depths(rows, levels, meta_levels).items():
+        if depth is None:
+            continue
+        if any(
+            row[column] is not None and len(path) > depth + 1
+            for row, path in zip(rows, paths, strict=True)
+        ):
+            normal[column] = levels.used[depth].name
+    return normal
 
 
 def _end_pieces_at_measures(items: Sequence[dict[str, Any]]) -> None:
@@ -1666,11 +1875,36 @@ def _paths(
 class _Writer:
     """The cells of the levels above the finest a compressed row writes."""
 
-    def __init__(self, rows: Sequence[Mapping[str, Any]], levels: _Levels) -> None:
+    def __init__(
+        self,
+        rows: Sequence[Mapping[str, Any]],
+        levels: _Levels,
+        extras: Mapping[str, int | None],
+    ) -> None:
         self.rows = rows
         self.levels = levels
         self.paths = _paths(rows, levels)
         self.written: set[tuple[object, ...]] = set()
+        self.extras = extras
+
+    def _extra_cells(self, index: int) -> dict[str, Any]:
+        """The extra cells the row writes: its item's, and those of the items
+        of a level above whose first row it is."""
+        row = self.rows[index]
+        return {
+            column: row[column]
+            for column, depth in self.extras.items()
+            if row[column] is not None and (depth is None or self.begins(index, depth))
+        }
+
+    def carries(self, index: int) -> bool:
+        """Whether the row writes an extra cell, and so is written."""
+        return bool(self._extra_cells(index))
+
+    def with_extras(self, index: int, out: dict[str, Any]) -> dict[str, Any]:
+        """*out* with the row's extra cells after its other cells."""
+        out.update(self._extra_cells(index))
+        return out
 
     def begins(self, index: int, depth: int) -> bool:
         """Whether the row begins an item of the used level at *depth*."""
@@ -1720,10 +1954,12 @@ def _continues(
 
 
 def _compress_units(
-    rows: Sequence[Mapping[str, Any]], levels: _Levels
+    rows: Sequence[Mapping[str, Any]],
+    levels: _Levels,
+    extras: Mapping[str, int | None],
 ) -> list[dict[str, Any]]:
     unit = levels.unit
-    writer = _Writer(rows, levels)
+    writer = _Writer(rows, levels, extras)
     written: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         previous = rows[index - 1] if index else None
@@ -1733,6 +1969,7 @@ def _compress_units(
             or any(writer.begins(index, depth) for depth in range(levels.u))
             or piece
             or row[f"{unit.column}_inferred"]
+            or writer.carries(index)
             or index == len(rows) - 1
             or not _continues(previous, row, unit)
             or not _continues(row, rows[index + 1], unit)
@@ -1741,21 +1978,28 @@ def _compress_units(
         out = writer.head(index, levels.u + 1)
         if piece:
             out["piece"] = row["piece"]
-        written.append(out)
+        written.append(writer.with_extras(index, out))
     return written
 
 
 def _compress_counted(
-    rows: Sequence[Mapping[str, Any]], levels: _Levels
+    rows: Sequence[Mapping[str, Any]],
+    levels: _Levels,
+    extras: Mapping[str, int | None],
 ) -> list[dict[str, Any]]:
     finest = len(levels.used) - 1
-    writer = _Writer(rows, levels)
+    writer = _Writer(rows, levels, extras)
     written: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         piece = _piece_begins(rows, index)
         depth = len(writer.paths[index])
         if depth <= finest:  # an item without items below
-            if not (depth - 1 == levels.u or writer.last(index, depth - 1) or piece):
+            if not (
+                depth - 1 == levels.u
+                or writer.last(index, depth - 1)
+                or piece
+                or writer.carries(index)
+            ):
                 continue
             out = writer.head(index, depth)
             out[levels.used[depth].column] = 0
@@ -1764,6 +2008,7 @@ def _compress_counted(
                 writer.begins(index, finest - 1)
                 or writer.last(index, finest)
                 or piece
+                or writer.carries(index)
                 or any(writer.begins(index, d) for d in range(levels.u))
             ):
                 continue
@@ -1771,7 +2016,7 @@ def _compress_counted(
             out[levels.finest.column] = row[levels.finest.column]
         if piece:
             out["piece"] = row["piece"]
-        written.append(out)
+        written.append(writer.with_extras(index, out))
     return written
 
 
@@ -1793,10 +2038,12 @@ def _predicted_number(
 
 
 def _compress_measures(
-    rows: Sequence[Mapping[str, Any]], levels: _Levels
+    rows: Sequence[Mapping[str, Any]],
+    levels: _Levels,
+    extras: Mapping[str, int | None],
 ) -> list[dict[str, Any]]:
     finest = len(levels.used) - 1
-    writer = _Writer(rows, levels)
+    writer = _Writer(rows, levels, extras)
     paths = writer.paths
     measures = [index for index, path in enumerate(paths) if len(path) > finest]
     last_in_group: set[int] = set()
@@ -1823,13 +2070,18 @@ def _compress_measures(
         if depth <= finest:  # an item without items below
             if depth == finest:  # without measures: implied before a later item
                 continue
-            if not (depth - 1 == levels.u or writer.last(index, depth - 1) or piece):
+            if not (
+                depth - 1 == levels.u
+                or writer.last(index, depth - 1)
+                or piece
+                or writer.carries(index)
+            ):
                 continue
             out = writer.head(index, depth)
             out[levels.used[depth].column] = 0
             if piece:
                 out["piece"] = row["piece"]
-            written.append(out)
+            written.append(writer.with_extras(index, out))
             previous_written = index
             continue
         accolade = paths[index][:finest]
@@ -1862,6 +2114,7 @@ def _compress_measures(
             or index in first_in_group
             or index in last_in_group
             or index in before_label
+            or writer.carries(index)
             or any(writer.begins(index, d) for d in range(levels.u))
             or piece
             or ts_change
@@ -1893,6 +2146,7 @@ def _compress_measures(
             out["act_dur"] = row["act_dur"]
         if flow:
             out["flow"] = ",".join(flow)
+        writer.with_extras(index, out)
         if not out:  # a row writes a cell: a file drops an empty one
             out["mn"] = row["mn"]
         written.append(out)
@@ -2039,8 +2293,8 @@ class SkeletonTable:
     defines the levels, the columns, the rules, the full rows and the
     compressed form. Build one with :meth:`from_rows`, :meth:`from_timeline`
     or :class:`~timetoalign.loader.tabular.SkeletonTableLoader`. Two tables
-    are equal when their levels and full rows are; the :attr:`timeline_id`
-    takes no part.
+    are equal when their levels, full rows and :attr:`meta_levels` are; the
+    :attr:`timeline_id` takes no part.
 
     Examples:
         >>> table = SkeletonTable.from_rows(
@@ -2110,20 +2364,27 @@ class SkeletonTable:
         rows: Iterable[Mapping[str, Any]],
         *,
         levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+        meta_levels: Mapping[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Expand table rows into their full rows (module docstring).
 
         Args:
             rows: The rows, each a mapping of column names to cells.
             levels: The table's levels, from the coarsest.
+            meta_levels: The extra columns stating items of a level above the
+                row's item, each mapped to that level's name (``{"pdf_page":
+                "page"}``); every other extra column states the row's item.
 
         Returns:
             One full row per item of the finest level and per item without
             items below.
 
         Raises:
-            ValueError: If the levels are not valid, a key is no column, a
-                cell is malformed, a named item or piece is written twice,
+            ValueError: If the levels are not valid, a key that is no column
+                is reserved, *meta_levels* name a column of the levels or a
+                level the table does not use, a cell is malformed, a row
+                writes an extra column of a level it does not reach or a
+                second value of it in one item, a named item or piece is written twice,
                 the rows are out of reading order and the table is not keyed,
                 an item stated to have no items holds one, or flow words
                 cannot be paired.
@@ -2132,7 +2393,7 @@ class SkeletonTable:
             UserWarning: For every unit implied between two written ones
                 when the unit is not the finest level.
         """
-        used, items = _expand(rows, levels)
+        used, items = _expand(rows, levels, meta_levels)
         return _public(items, used)
 
     @classmethod
@@ -2141,6 +2402,7 @@ class SkeletonTable:
         rows: Iterable[Mapping[str, Any]],
         *,
         levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+        meta_levels: Mapping[str, str] | None = None,
         timeline_id: str | None = None,
         seed: int | None = None,
     ) -> SkeletonTable:
@@ -2149,6 +2411,7 @@ class SkeletonTable:
         Args:
             rows: The rows, as :meth:`expand_rows` takes them.
             levels: The table's levels, from the coarsest.
+            meta_levels: As :meth:`expand_rows` takes them.
             timeline_id: The ID of the skeleton's root timeline, which every
                 ID of the skeleton and of the measure maps' rows begins with;
                 minted with the prefix ``clt`` when None, from
@@ -2165,10 +2428,11 @@ class SkeletonTable:
         Warns:
             UserWarning: As :meth:`expand_rows`.
         """
-        used, items = _expand(rows, levels)
+        used, items = _expand(rows, levels, meta_levels)
         return cls(
             _public(items, used),
             levels=used.declared,
+            meta_levels=meta_levels,
             timeline_id=timeline_id,
             seed=seed,
         )
@@ -2216,8 +2480,10 @@ class SkeletonTable:
                 the numbered level, a counted level skipped), the tree
                 deeper than the levels named, an item of a named level
                 without items, a name without its level's prefix or a
-                measure name that is no label, or a flow-control element
-                no flow word states; or if
+                measure name that is no label, a flow-control element
+                no flow word states, an item's ``meta`` key reserved for a
+                full row, or a key lying on an item with items below and
+                on an item of another level; or if
                 *measure_maps* are given and no row of them describes a
                 measure of the skeleton, or a row names no measure of it
                 (the first of each named).
@@ -2244,6 +2510,8 @@ class SkeletonTable:
         rows: list[dict[str, Any]] = []
         starts: list[Fraction] = []
         ends: list[Fraction] = []
+        extra_rows: list[dict[str, Any]] = []
+        places: dict[str, set[tuple[int, bool]]] = {}
 
         def visit(
             node: Timeline,
@@ -2251,9 +2519,15 @@ class SkeletonTable:
             number: int,
             start: Fraction,
             values: dict[str, Any],
+            inherited: dict[str, Any],
         ) -> None:
             level = used.used[index]
             values = dict(values)
+            segments = _segments(node)
+            stated = _stated_extras(node, declared)
+            for key in stated:
+                places.setdefault(key, set()).add((index, not segments))
+            inherited = {**inherited, **stated}
             if level.kind == "named":
                 values[level.column] = node.name
             elif level.kind == "numbered":
@@ -2265,7 +2539,6 @@ class SkeletonTable:
                 values[level.column] = number
             else:
                 values["_measure"] = node
-            segments = _segments(node)
             if not segments and level.kind == "named":
                 raise ValueError(
                     f"Timeline {node.id!r} is a {level.name} without "
@@ -2279,16 +2552,23 @@ class SkeletonTable:
                 length = node.length
                 assert length is not None
                 rows.append(values)
+                extra_rows.append(inherited)
                 starts.append(start)
                 ends.append(start + Fraction(length.value))
                 return
             for position, (_, offset, child) in enumerate(segments, start=1):
                 visit(
-                    child, index + 1, position, start + Fraction(offset.value), values
+                    child,
+                    index + 1,
+                    position,
+                    start + Fraction(offset.value),
+                    values,
+                    inherited,
                 )
 
         for position, (_, offset, child) in enumerate(_segments(timeline), start=1):
-            visit(child, 0, position, Fraction(offset.value), {})
+            visit(child, 0, position, Fraction(offset.value), {}, {})
+        meta_levels = _read_meta_levels(timeline, places, used)
         regions = sorted(
             timeline.iter_regions(), key=lambda region: Fraction(region.start.value)
         )
@@ -2342,13 +2622,21 @@ class SkeletonTable:
         if used.measure is not None:
             _read_flow(timeline, full, starts, ends)
             _canonical_flow(full)
-        return cls(_public(full, used), levels=declared, timeline_id=timeline.id)
+        for row, extras in zip(full, extra_rows, strict=True):
+            row.update({key: extras.get(key) for key in places})
+        return cls(
+            _public(full, used),
+            levels=declared,
+            meta_levels=meta_levels,
+            timeline_id=timeline.id,
+        )
 
     def __init__(
         self,
         rows: Iterable[Mapping[str, Any]],
         *,
         levels: Iterable[SkeletonLevel] = DEFAULT_LEVELS,
+        meta_levels: Mapping[str, str] | None = None,
         timeline_id: str | None = None,
         seed: int | None = None,
     ) -> None:
@@ -2358,16 +2646,22 @@ class SkeletonTable:
             rows: Full rows, as :meth:`expand_rows` returns them.
             levels: The table's levels, from the coarsest; those it uses
                 are read off the rows.
+            meta_levels: The levels of the rows' extra columns, as
+                :meth:`expand_rows` takes them.
             timeline_id: As :meth:`from_rows` takes it.
             seed: As :meth:`from_rows` takes it.
 
         Raises:
-            ValueError: If the levels are not valid.
+            ValueError: If the levels are not valid, or *meta_levels* name a
+                level the table does not use.
         """
         self._rows: tuple[Mapping[str, Any], ...] = tuple(
             MappingProxyType(dict(row)) for row in rows
         )
         self._levels = _Levels.of_rows(_check_levels(levels), self._rows)
+        self._meta_levels = _normal_meta_levels(
+            self._rows, self._levels, meta_levels or {}
+        )
         prefix = timeline_id_prefix(_UNIT)
         if timeline_id is not None:
             self._timeline_id = timeline_id
@@ -2381,6 +2675,7 @@ class SkeletonTable:
                     self.level,
                     [repr(dict(row)) for row in self._rows],
                     *self._levels.seed_parts(),
+                    *([sorted(self._meta_levels.items())] if self._meta_levels else []),
                 )
             )
             self._timeline_id = minter.mint(prefix)
@@ -2391,6 +2686,7 @@ class SkeletonTable:
         return (
             self._levels.declared == other._levels.declared
             and self._rows == other._rows
+            and self._meta_levels == other._meta_levels
         )
 
     def __hash__(self) -> int:
@@ -2414,6 +2710,14 @@ class SkeletonTable:
     def levels(self) -> tuple[SkeletonLevel, ...]:
         """The levels the table uses, from the coarsest."""
         return self._levels.used
+
+    @property
+    def meta_levels(self) -> dict[str, str]:
+        """The extra columns stating items above the full rows', by level name.
+
+        Every other extra column states the items the full rows stand for.
+        """
+        return dict(self._meta_levels)
 
     @property
     def pieces(self) -> tuple[str, ...]:
@@ -2442,11 +2746,12 @@ class SkeletonTable:
         table again.
         """
         levels = self._levels
+        extras = _extra_depths(self._rows, levels, self._meta_levels)
         if levels.finest is levels.unit:
-            return _compress_units(self._rows, levels)
+            return _compress_units(self._rows, levels, extras)
         if levels.measure is None:
-            return _compress_counted(self._rows, levels)
-        return _compress_measures(self._rows, levels)
+            return _compress_counted(self._rows, levels, extras)
+        return _compress_measures(self._rows, levels, extras)
 
     # region Building
 
@@ -2474,6 +2779,8 @@ class SkeletonTable:
             raise ValueError("An empty skeleton table describes no skeleton")
         layout = self._layout()
         unit = self._levels.unit
+        levels_used = self._levels.used
+        extras = _extra_depths(rows, self._levels, self._meta_levels)
 
         def built(node: _Node) -> Timeline:
             keys: dict[str, Any] = {}
@@ -2484,6 +2791,18 @@ class SkeletonTable:
                 keys["meta"] = None
             elif node is layout.root:
                 keys["meta"] = {_LEVELS_KEY: [used.name for used in self._levels.used]}
+            if node is not layout.root:
+                stated = {
+                    column: rows[node.first][column]
+                    for column, depth in extras.items()
+                    if rows[node.first][column] is not None
+                    and (
+                        (depth is None and not node.children)
+                        or (depth is not None and levels_used[depth] is level)
+                    )
+                }
+                if stated:
+                    keys["meta"] = {**(keys.get("meta") or {}), **stated}
             if not node.children:
                 return ContinuousLogicalTimeline(
                     length=node.length,
@@ -2859,6 +3178,58 @@ def _stated_levels(
             f"the levels given uses them in the order {list(by_name)}"
         )
     return chosen
+
+
+def _stated_extras(
+    timeline: Timeline, declared: Sequence[SkeletonLevel]
+) -> dict[str, Any]:
+    """The meta of an item of a skeleton that extra columns state.
+
+    Raises:
+        ValueError: If a key is reserved for a full row's own keys.
+    """
+    unit = next(level for level in declared if level.kind == "numbered")
+    stated: dict[str, Any] = {}
+    for key, value in timeline.meta.items():
+        if key in (_LEVELS_KEY, f"{unit.name}_number"):
+            continue
+        why = _reserved(key, declared)
+        if why is not None:
+            raise ValueError(
+                f"Timeline {timeline.id!r} states meta {key!r}, which no extra column "
+                f"of a skeleton table holds: {why}"
+            )
+        stated[key] = value
+    return stated
+
+
+def _read_meta_levels(
+    timeline: Timeline, places: Mapping[str, set[tuple[int, bool]]], used: _Levels
+) -> dict[str, str]:
+    """The levels of the meta keys that lie on items with items below.
+
+    *places* gives, per key, the used level's index and leafness of every
+    item stating it.
+
+    Raises:
+        ValueError: If a key lies on an item with items below and on an item
+            of another level.
+    """
+    meta_levels: dict[str, str] = {}
+    for key, where in places.items():
+        inner = sorted({index for index, leaf in where if not leaf})
+        if not inner:
+            continue
+        indices = sorted({index for index, _ in where})
+        if len(indices) > 1:
+            names = [used.used[index].name for index in indices]
+            raise ValueError(
+                f"Skeleton {timeline.id!r}: meta {key!r} lies on items of the levels "
+                f"{names}; an extra column states the items of one level, or the "
+                "items without items below"
+            )
+        meta_levels[key] = used.used[inner[0]].name
+    return meta_levels
 
 
 def _name_label(timeline: Timeline, prefix: str | None) -> str:

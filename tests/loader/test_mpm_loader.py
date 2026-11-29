@@ -438,9 +438,11 @@ def test_claims_all_synchronous(specimen: dict[str, Any]) -> None:
     for claim in claims:
         assert claim.is_synchronous
         assert claim.connects_both(score_id, perf_id)
-        assert claim.event_a_id == claim.event_b_id
+        assert claim.nodes[0].event_id == claim.nodes[1].event_id
     score_ids = _timeline(loader, SCORE_CLT).events.table.column("id")
-    assert sorted(claim.event_a_id for claim in claims) == sorted(score_ids.to_pylist())
+    assert sorted(claim.nodes[0].event_id for claim in claims) == sorted(
+        score_ids.to_pylist()
+    )
 
 
 def test_ref_xmlid_bijection(specimen: dict[str, Any]) -> None:
@@ -549,11 +551,11 @@ def test_beethoven_claim_coordinates() -> None:
     matches = [
         c
         for c in bundle.get_match_claims()
-        if (c.event_a_id, c.event_b_id) == ("nbwxzb1", "nbwxzb1")
-        and c.start_anchor.coordinate_a.value == Fraction(360, 720)
-        and c.start_anchor.coordinate_a.unit is TimeUnit.quarters
-        and c.start_anchor.coordinate_b.value == expected_seconds
-        and c.start_anchor.coordinate_b.unit is TimeUnit.seconds
+        if (c.nodes[0].event_id, c.nodes[1].event_id) == ("nbwxzb1", "nbwxzb1")
+        and c.nodes[0].start.value == Fraction(360, 720)
+        and c.nodes[0].start.unit is TimeUnit.quarters
+        and c.nodes[1].start.value == expected_seconds
+        and c.nodes[1].start.unit is TimeUnit.seconds
     ]
     assert len(matches) == 1
 

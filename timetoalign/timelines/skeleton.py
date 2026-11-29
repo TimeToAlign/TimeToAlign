@@ -109,7 +109,13 @@ reading order nor keyed is refused, naming the first row out of order.
    piece (and of the table), and for the first measure of an ending after
    the one before it, the number of the first measure of the first ending.
    A row whose ``mn`` lies beyond that implies the measures between, in the
-   items of the measure before them.
+   items of the measure before them. The number of a measure in an ending
+   is a label, as an edition prints it: any number is taken as written,
+   also one below or equal to the number before it (a first ending
+   numbered 118–123 after measure 119), and the first measure of a later
+   ending implies no measures, following the ending before it directly.
+   Outside endings, a number below the one before it, or equal to that of
+   a measure in an ending before it, puts the row out of reading order.
 3. The last counted item written in an item above is its last. Counted
    items before the first written one of their item above, and between
    written ones, are implied: at the finest level as ordinary items, above
@@ -181,7 +187,8 @@ below writes ``0`` in the column of the level below when that is counted.
   that is the last of its item above or begins a piece (an item just above
   the measure without measures is implied); the first measure of every item
   just above the measure, the first and last measure of every piece (and
-  of the measures before the first piece), and every measure that is no
+  of the measures before the first piece), the measure before one in an
+  ending numbered no higher than it, and every measure that is no
   default successor (a split part, an ending, a new time signature, an
   actual length other than the nominal, a flow word other than the
   implicit ``:|``, a number other than the predicted one). The first
@@ -1150,24 +1157,34 @@ class _Expander:
     def _fill_measures(
         self, cells: _Cells, previous: Mapping[str, Any], ending_start: bool
     ) -> None:
-        """Insert the measures a written number implies after the measure before it."""
+        """Insert the measures a written number implies after the measure before it.
+
+        The number of a measure in an ending is its label (rule 2): any number
+        is taken as written, and only a number beyond the one after the measure
+        before it implies the measures between, unless the measure begins a
+        later ending, which follows the ending before it directly. Outside
+        endings, a number below the one before it, or the same number after
+        a measure in an ending, puts the row out of reading order.
+        """
         mn, volta = cells.get("mn"), cells.get("volta")
         assert mn is not None and self.previous is not None
         k = cells.row
-        if mn < previous["mn"] and not ending_start:
+        if volta is None and mn < previous["mn"]:
             raise _out_of_order(
                 k,
                 f"measure {mn} follows measure {previous['mn']} of piece "
                 f"{previous['piece']!r}",
                 self.levels,
             )
-        if mn == previous["mn"] and volta != previous["volta"] and not ending_start:
+        if volta is None and mn == previous["mn"] and previous["volta"] is not None:
             raise _out_of_order(
                 k,
-                f"measure {mn} in ending {volta} follows measure "
-                f"{previous['mn']} in ending {previous['volta']}",
+                f"measure {mn} follows measure {previous['mn']} in ending "
+                f"{previous['volta']}",
                 self.levels,
             )
+        if ending_start:
+            return
         missing = range(previous["mn"] + 1, mn)
         implied = [
             self._measure(
@@ -1784,6 +1801,7 @@ def _compress_measures(
     measures = [index for index, path in enumerate(paths) if len(path) > finest]
     last_in_group: set[int] = set()
     first_in_group: set[int] = set()
+    before_label: set[int] = set()  # followed by an ending numbered no higher
     for position, index in enumerate(measures):
         before = rows[measures[position - 1]] if position else None
         after = rows[measures[position + 1]] if position + 1 < len(measures) else None
@@ -1791,6 +1809,8 @@ def _compress_measures(
             first_in_group.add(index)
         if after is None or after["piece"] != rows[index]["piece"]:
             last_in_group.add(index)
+        elif after["volta"] is not None and after["mn"] <= rows[index]["mn"]:
+            before_label.add(index)  # the ending's number implies no measure
 
     written: list[dict[str, Any]] = []
     previous_measure: Mapping[str, Any] | None = None
@@ -1841,6 +1861,7 @@ def _compress_measures(
             begins_accolade
             or index in first_in_group
             or index in last_in_group
+            or index in before_label
             or any(writer.begins(index, d) for d in range(levels.u))
             or piece
             or ts_change
@@ -2640,6 +2661,8 @@ class SkeletonTable:
         """Build one measure map per piece (module docstring).
 
         Each map, named by its piece, holds the piece's measures in order:
+        ``count`` their position in the piece, from 1, whatever their numbers
+        (an ending numbered below the measure before it included),
         ``number`` the measure number, ``name`` its label, the time
         signature, the actual length, ``volta``, ``start_repeat`` and
         ``end_repeat`` from ``|:`` and ``:|``, ``offset_within_measure`` for
@@ -2745,6 +2768,7 @@ class SkeletonTable:
                     offset = Fraction(0)
                 document: dict[str, Any] = {
                     "ID": layout.ids[index],
+                    "count": position + 1,
                     "number": row["mn"],
                     "name": row["label"],
                     "time_signature": row["ts"],

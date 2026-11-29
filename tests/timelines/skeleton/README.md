@@ -494,6 +494,51 @@ is refused with a `ValueError` whose message is pinned exactly:
   named `1`; a counted item's number is its position, its name is not
   read).
 
+### 9. Endings numbered as printed (`test_skeleton_endings.py`)
+
+The number of a measure in an ending is a label: an edition prints what it
+prints, and a valid number is never refused for a canonical one. The case
+follows G. Henle's Urtext of Beethoven's Op. 106, first movement, whose
+six-bar first ending, crossing an accolade break, is numbered 118–123 after
+measure 119, so that its first bar carries a number below the bar before
+it. Rows: `page 230, acc 1, piece I, mn 117, ts 2/2` / `mn 119` / `mn 118,
+volta 1` / `volta 1` / `page 231, acc 1, mn 120, volta 1` / three times
+`volta 1` / `mn 120, volta 2` / three times `volta 2` / `mn 124`. What
+proves that the numbers are kept and nothing else moves:
+
+- the expansion, rendered as in §1, is `117 118 119 118a 119a` (page 230)
+  and `120a 121a 122a 123a{:|} 120b 121b 122b 123b 124` (page 231): 118 is
+  implied by the written 119 as before, the first ending's 118 implies
+  nothing (it lies below), the implicit `:|` closes the first ending, and
+  the second ending keeps its written 120;
+- `to_rows()` writes the row of 119, since the ending's 118 no longer
+  implies the measures before it: `page 230, acc 1, piece I, mn 117, ts 2/2`
+  / `mn 119` / `mn 118, volta 1` / `volta 1` / `page 231, acc 1, mn 120,
+  volta 1` / 3 × `volta 1` / `mn 120, volta 2` / 3 × `volta 2` / `mn 124`;
+  these rows read back to the same table;
+- the measure map of piece `I` counts its 14 measures through, whatever
+  their numbers: `count` 1–14 against `number` `117 118 119 118 119 120 121
+  122 123 120 121 122 123 124`, measure 119 going on to the first measure of
+  either ending (`ed_p230_a1_m4`, `ed_p231_a1_m5`) and 123a back to the
+  piece's start; its floating measures count through as well, quarter 12
+  (118a) reading `4.0`, 14 reading `4.5`, 36 (120b) `10.0` and 52 (124)
+  `14.0`;
+- the skeleton names the measures of page 230 `117 118 119 118a 119a`, and
+  skeleton and measure map, written as a manifest and read back, give the
+  same table.
+
+A later ending implies no measures, since it follows the ending before it
+directly: `page 1, acc 1, piece A, mn 1, ts 4/4` / `mn 3, volta 1` / `mn 9,
+volta 2` / `mn 10` expands to `1 2 3a{:|} 9b 10`, five measures counted 1–5
+(numbers 1, 2, 3, 9, 10), and is written back as given; measures 4–8
+implied between the endings, outside both, would break the line.
+
+Outside endings the rows keep their reading order: a measure without
+`volta` numbered below the one before it is refused as before (§5), as is
+one with the number of the ending measure before it (`page 1, acc 1, piece
+x, mn 16, volta 1` / `mn 16`: `measure 16 follows measure 16 in ending 1`),
+since no split bar runs out of an ending.
+
 ## Canonical choices of `to_rows()`
 
 Stated in the module docstring ("The compressed form") and pinned by the

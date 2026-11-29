@@ -1193,7 +1193,7 @@ class TestParseSources:
 
         path = package.to_file(root / "package.yaml")
 
-        rows = pq.read_table(root / "tables" / "parses.parquet").to_pylist()
+        rows = pq.read_table(_one_part(root, "tables/parses")).to_pylist()
         assert sorted((row["id"], row["source"]) for row in rows) == sorted(
             [(member.id, member_url), (file.id, file_url)]
         )
@@ -1246,7 +1246,7 @@ class TestParseSources:
         )
         caught = _warnings_of(lambda: staged.to_file(staged_root / "package.yaml"))
         assert caught == [_local_warning([file.source], staged_root)]
-        (row,) = pq.read_table(staged_root / "tables" / "parses.parquet").to_pylist()
+        (row,) = pq.read_table(_one_part(staged_root, "tables/parses")).to_pylist()
         assert (row["id"], row["source"]) == (file.id, local)
         assert package_problems(staged_root / "package.yaml") == []
         # An opened package: write_bundle writes and warns once.
@@ -1265,7 +1265,7 @@ class TestParseSources:
 
         assert caught == [_local_warning([file.source], root)]
         assert opened.manifests == ["score.tts.yaml", "filed.tts.yaml"]
-        rows = pq.read_table(root / "tables" / "parses.parquet").to_pylist()
+        rows = pq.read_table(_one_part(root, "tables/parses")).to_pylist()
         assert {row["id"]: row["source"] for row in rows}[file.id] == local
         read = Package.from_file(root / "package.yaml").bundle("filed.tts.yaml")
         assert read.registry.parses == [file]

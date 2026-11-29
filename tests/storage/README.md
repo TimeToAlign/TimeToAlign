@@ -1132,14 +1132,14 @@ test has always imported every subpackage already, so each check runs a fresh
 interpreter (`sys.executable -c`) and prints each map as lines in iteration
 order: `name module.Class` for the field-type map, `module.Scalar
 module.Field` for the scalar map. Both are pinned. The scalar map is the
-field-type map's 44 classes, in the same order, each keyed by its scalar;
+field-type map's 43 classes, in the same order, each keyed by its scalar;
 every scalar has exactly one paired field.
 
-- After `import timetoalign` and nothing else: both maps hold the 43 pinned
+- After `import timetoalign` and nothing else: both maps hold the 42 pinned
   entries without `MatchClaim` / `MatchClaimField` (the child first asserts
   that `timetoalign.alignment` is not loaded, otherwise the check would prove
   nothing). After then importing `timetoalign.alignment`, the same lookups
-  yield all 44, `MatchClaim` / `MatchClaimField` last, and
+  yield all 43, `MatchClaim` / `MatchClaimField` last, and
   `_get_field_class_for_scalar(MatchClaim)` answers `MatchClaimField`. This
   is the sequence that raised `KeyError` while the scalar map was kept from
   its first call.
@@ -1150,7 +1150,7 @@ every scalar has exactly one paired field.
   after that import, once without that early read. Then every subpackage of
   `timetoalign` is imported (in reverse order, so the first import is not
   always the same one again) and both maps are read again. The late read
-  gives exactly the pinned 44 entries of each map, in the pinned order, every
+  gives exactly the pinned 43 entries of each map, in the pinned order, every
   time; where there was an early read, the late field-type map is the same
   dictionary object, and the early read gave the pinned entries without
   `MatchClaim` / `MatchClaimField` exactly where `timetoalign.alignment` was

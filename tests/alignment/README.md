@@ -3086,9 +3086,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   folder alone, the member's source is
   `jar:https://example.org/repo/raw/0123abc/set.zip!/dir/notes%201.csv`
   (the archive found by the folder rule, its member kept); the same
-  bundle written through a `Package` (staged, then `to_file`) gives
-  `tables/parses.parquet` the same two sources, read back through the
-  package.
+  bundle written through a `Package` (staged, then `to_file`) gives the
+  Parse table (the one part of `tables/parses/`) the same two sources,
+  read back through the package.
 - **A source outside the folder that nothing maps is written locally,
   with a warning.** A `file:` URI names a path on the machine writing,
   which a published package should not hold, but such a package is still
@@ -3104,7 +3104,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   `file:` URI, and read back the parses are the ones the bundle held,
   field for field. Through a `Package`: staging the bundle (`write_bundle`
   on a new package) issues no warning, `to_file` exactly one naming the
-  file, and `tables/parses.parquet` holds its `file:` URI; an opened
+  file, and the Parse table (the one part of `tables/parses/`) holds its
+  `file:` URI; an opened
   package's `write_bundle` of the same bundle issues exactly one, adds the
   manifest, writes the `file:` URI, reads back the parse the bundle held,
   and the package check finds no problem; writing the package of a

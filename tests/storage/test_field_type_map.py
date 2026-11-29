@@ -54,7 +54,6 @@ _FIELD_TYPE_MAP = [
     "ProjectionField timetoalign.core.events.ProjectionField",
     "BoxField timetoalign.core.events.BoxField",
     "MidiEventField timetoalign.core.events.MidiEventField",
-    "ScoreMidiEventField timetoalign.core.events.ScoreMidiEventField",
     "BeliefField timetoalign.core.provenance.BeliefField",
     "ProvenanceField timetoalign.core.provenance.ProvenanceField",
     "MatchClaimField timetoalign.alignment.claims.MatchClaimField",

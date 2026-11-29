@@ -727,7 +727,7 @@ def _repeated_rows(table: pa.Table, keys: list[str]) -> tuple[int, str] | None:
 
 def _refuse_malformed(data: pa.StructArray) -> None:
     """Implement :meth:`MatchClaimField._refuse_malformed`."""
-    from timetoalign.alignment.claims import MatchClaimField, _flat_nodes
+    from timetoalign.alignment.claims import MatchClaimField, _flat_nodes, _rows_with
 
     n = len(data)
     if n == 0:
@@ -744,11 +744,6 @@ def _refuse_malformed(data: pa.StructArray) -> None:
     start = _struct_child(flat, "start")
     end = _struct_child(flat, "end")
     nomatch = _filled(_compared("equal", events, NOMATCH), pa.scalar(False))
-
-    def rows_with(node_mask: pa.Array) -> pa.Array:
-        """Per row whether a node *node_mask* keeps is among its nodes."""
-        kept = pc.filter(parents, _filled(node_mask, pa.scalar(False)))
-        return pc.is_in(pa.array(np.arange(n, dtype=np.int64)), value_set=kept)
 
     def repeated(mask: pa.Array, keys: list[str]) -> tuple[int, str] | None:
         """The first row holding two nodes of *mask* equal in *keys*."""
@@ -790,7 +785,7 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         (
             pc.and_(
                 pc.invert(_filled(synchronous, pa.scalar(True))),
-                pc.invert(rows_with(pc.invert(nomatch))),
+                pc.invert(_rows_with(pc.invert(nomatch), parents, n)),
             ),
             None,
             f"names {NOMATCH} on every node; a NOMATCH MatchClaim names an event "
@@ -820,7 +815,10 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         (
             pc.and_(
                 _filled(synchronous, pa.scalar(False)),
-                pc.and_(rows_with(end.is_valid()), rows_with(end.is_null())),
+                pc.and_(
+                    _rows_with(end.is_valid(), parents, n),
+                    _rows_with(end.is_null(), parents, n),
+                ),
             ),
             None,
             "is synchronous and holds an end on some of its nodes only; every "

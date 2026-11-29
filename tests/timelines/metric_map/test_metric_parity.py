@@ -121,6 +121,7 @@ REASONS: dict[str, tuple[str, ...]] = {
     "metric_oscillator_without_meter": (
         "oscillator 'oscillator_3' states neither a meter nor a hypermeter",
     ),
+    "metric_overrides_false": ("overrides is true or a definition's name, not false",),
     "metric_overrides_unknown": ("names 'five_bars', which is no hypermeter",),
     "metric_overrides_without_varies": (
         "the meter of oscillator 'oscillator_2' overrides, but reading 'reading_1' "

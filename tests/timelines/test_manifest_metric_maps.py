@@ -7,7 +7,6 @@ naming its timeline; a timeline holds its one map as ``Timeline.metric_map``.
 from __future__ import annotations
 
 from fractions import Fraction
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,12 +24,10 @@ from timetoalign.timelines import (
     Timeline,
 )
 
-FIXTURE = (
-    Path(timetoshare.__file__).resolve().parents[3]
-    / "fixtures"
-    / timetoshare.SCHEMA_VERSION
-    / "bundles"
-    / "bundle_metric_maps.yaml"
+(FIXTURE,) = (
+    path
+    for path in timetoshare.fixture_paths()
+    if path.parent.name == "bundles" and path.name == "bundle_metric_maps.yaml"
 )
 
 

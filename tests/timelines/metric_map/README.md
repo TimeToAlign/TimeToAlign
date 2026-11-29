@@ -395,11 +395,13 @@ by the code under test. The cases:
    lengths 1, 4, 4), nothing unchecked; (b) the same opening stating the
    offset 3 (a `MeasureConstituent`, as a DCML measures table states an
    upbeat) gives the same meter, downbeat and matches; (c) the same opening
-   stating the offset 0 (`zero_offsets={"1"}`) is no pickup: the meter is
-   the plain `four_four`, measure 1 begins at 0, where floating measures
-   read 1.0, the first measure is not checked (`irregular_length`), the two
-   bars after it, at 1 and 5, meet no barline of the reading (`not_met`),
-   and nothing matches or differs; (d) a first bar split into two records
+   stating the offset 0 (`zero_offsets={"1"}`) is no pickup: the first
+   meter is the plain `four_four`, measure 1 begins at 0, where floating
+   measures read 1.0, the first measure is not checked (`irregular_length`);
+   a bar of a quarter, it ends its oscillator (`until: {measure: 1, beat:
+   2}`) and a second one begins at 1 (section 8), so the two bars after it,
+   at 1 and 5, match that one's measures 1 and 2, 4 long, and nothing
+   differs; (d) a first bar split into two records
    numbered 1 (2 quarters, then a constituent of 2 at offset 2) and a bar
    numbered 2 (starts 0, 2, 4; end 8) is no pickup: the plain `four_four`,
    measure 1 at 0 where floating measures read 1.0, the two records not
@@ -417,8 +419,8 @@ by the code under test. The cases:
 
 `MetricMap.from_measure_map` generates, from a measure map's time signatures,
 the metric map whose one reading is the default reading: one meter per
-distinct signature and one oscillator per stretch of measures of one
-signature. What proves it:
+distinct signature and one oscillator per stretch of measures in phase with
+one signature's meter. What proves it:
 
 - **Every signature gives the stated layers.** For each signature of the
   table of default meters in `test_metric_default.py` (2/4, 2/2, 3/4, 4/4,
@@ -463,9 +465,45 @@ signature. What proves it:
   states), and their measure layers agreeing with the tables' measures over
   the stated stretches.
 - **What has no default meter is reported.** A stretch stating no signature
-  or a cadenza has no oscillator, the next oscillator is placed by counting
-  measures on the one before it (counted, not measured, as every irregular
-  measure other than the pickup), and a warning names the measures left out.
+  or a cadenza has no oscillator, the next oscillator begins at the downbeat
+  of the measure after it (an address on the oscillator before it, counted
+  past that one's end), and a warning names the measures left out.
+- **The reading stays in phase across bars of irregular length.** A measure
+  map states where every measure begins; the default reading is right only
+  if its downbeats are those positions. So each case is proved by the list
+  of measure ticks of every oscillator (each oscillator's own ticks, from
+  its start to its end) compared with a list written by hand from the
+  measures: every measure start is a downbeat, except a pickup and a later
+  part of a split bar, which begin inside their bar; the only other
+  downbeats are the cycle starts of the meter that fit inside a bar longer
+  than its signature; and the pulse tick before a measure start that is no
+  pulse tick of the oscillator before it is a downbeat of neither, since
+  the old oscillator ends there and the new one's cycle starts at the
+  measure. Equality of the whole list proves both that no downbeat is
+  missing and that none is added. Beside it, the oscillators are compared
+  whole (meter, `start_beat`, `from`, `until`) with values computed by hand:
+  where the new oscillator begins on the old one's pulse, the fewest counts
+  naming that tick (`{measure: 4, beat: 2}` in 2/2, `{measure: 2, beat: 2,
+  pulse: 3}` in 6/8), and the `start_beat` that puts its cycle start at the
+  measure. The cases, each a small measure map: 2/2 with one bar of 7/2
+  quarters mid-piece and the measures after it in phase (the first
+  movement of Beethoven's Op. 106); the same bar as a first ending followed
+  by the second ending, which begins on a downbeat, and, as the control,
+  endings of full length, which leave one oscillator; a pickup followed by a
+  short bar, the addresses then counting from the downbeat after the
+  pickup; a split bar adding up to one bar (one oscillator, the second part
+  no downbeat) and one adding up to less; a bar longer than its signature
+  ending on a pulse tick (a downbeat inside it) and one ending off the pulse
+  (the cycle start inside it is the old oscillator's end: a downbeat of
+  neither); a cadenza of whole quarters and one ending off the pulse; a
+  signature change after an irregular bar. On the corpus: Couperin's
+  courante has a first ending half a quarter short (the pickup completes it
+  on the repeat) and a second ending on the downbeat; Ravel's Alborada and
+  Noctuelles have bars of irregular length (3/4 bars of 7/2 quarters, a
+  5/4 bar of 21/4 before a 4/4); there every measure start of the measures
+  table (its `quarterbeats` column, the length from `act_dur`, the meter
+  from `timesig`, read from the TSV, not through the library) is checked
+  as above over the whole piece. No corpus of the test data holds Op. 106.
 - **The form is the format's.** Every generated map is written with
   `to_dict`, read back with `from_dict` and written again: the two
   dictionaries are equal.

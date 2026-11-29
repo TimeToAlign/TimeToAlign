@@ -30,9 +30,11 @@ exact: a fraction axis receives and returns ``Fraction`` values, never floats.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from numbers import Rational, Real
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeAlias, get_args
 
@@ -80,6 +82,7 @@ from timetoalign.timelines.manifest import (
 
 if TYPE_CHECKING:
     from timetoalign.timelines import metric_reading
+    from timetoalign.timelines.metric_reading import _Engine, _Placed
     from timetoalign.timelines.structure import MeasureMap
 
 __all__ = [
@@ -1528,18 +1531,91 @@ def _start_beat(beats: tuple[Fraction, ...], offset: Fraction) -> int | Fraction
     raise ValueError(f"the offset {offset} lies past a measure of {sum(beats)}")
 
 
-def _signature_stretches(
-    measures: Iterable[Measure],
-) -> list[tuple[str | None, list[tuple[int, Measure]]]]:
-    """The measures with their indices, in stretches of one time signature."""
-    stretches: list[tuple[str | None, list[tuple[int, Measure]]]] = []
-    for index, measure in enumerate(measures):
-        signature = measure.time_signature
-        if stretches and stretches[-1][0] == signature:
-            stretches[-1][1].append((index, measure))
-        else:
-            stretches.append((signature, [(index, measure)]))
-    return stretches
+@dataclass
+class _DefaultStretch:
+    """One oscillator of a default reading while it is planned.
+
+    Positions are on the score's axis in quarters. The stretch is placed
+    alone, from 0, to find its ticks and its addresses: an address counts on
+    the oscillator's own cycle starts, wherever it begins.
+
+    Attributes:
+        name: The meter's name.
+        definition: The meter.
+        beats: The meter's beats, in whole notes.
+        start: Where the oscillator begins: the coordinate of the first, a
+            pulse tick of the oscillator before it for every later one.
+        start_beat: The beat it begins on, ``None`` at a cycle start.
+        until: Where it ends, a pulse tick of its own; ``None`` while it
+            runs on.
+    """
+
+    name: str
+    definition: MetricDefinition
+    beats: tuple[Fraction, ...]
+    start: Fraction
+    start_beat: int | Fraction | None
+    until: Fraction | None = None
+
+    @property
+    def use(self) -> DefinitionUse:
+        """The meter as the oscillator states it."""
+        if self.start_beat is None:
+            return self.name
+        return DefinitionReference(use=self.name, start_beat=self.start_beat)
+
+    @cached_property
+    def _placed(self) -> tuple[_Engine, _Placed]:
+        from timetoalign.timelines.metric_reading import _Engine
+
+        oscillator = Oscillator(id="oscillator_0", meter=self.use)
+        engine = _Engine(
+            {self.name: self.definition},
+            {},
+            [Reading(id="reading_0", oscillators=(oscillator,))],
+        )
+        return engine, engine.first
+
+    def last_tick(self, position: Fraction) -> Fraction:
+        """The last tick of the pulse at or before *position*."""
+        ticks = self._placed[1].layer("pulse").ticks
+        return self.start + 4 * ticks.at(
+            ticks.last_index_to((position - self.start) / 4)
+        )
+
+    def counts(self, tick: Fraction) -> dict[str, int]:
+        """The fewest counts naming a pulse *tick*: the measure, then the beat, then the pulse."""
+        engine, placed = self._placed
+        relative = (tick - self.start) / 4
+        keys: list[str] = []
+        for key in ("measure", "beat", "pulse"):
+            index = placed.keys.get(key)
+            if index is not None and index not in {placed.place(held) for held in keys}:
+                keys.append(key)
+        for size in range(1, len(keys) + 1):
+            try:
+                address = engine.address(relative, placed, keys[:size])
+            except ValueError:
+                continue
+            if engine.resolve(address) == relative:
+                return dict(address.counts)
+        raise ValueError(
+            f"quarter {format_number(tick)} is no pulse tick of {self.name}"
+        )
+
+
+def _stop_default_stretch(plan: list[_DefaultStretch], position: Fraction) -> None:
+    """End the last planned oscillator at its last pulse tick at or before *position*.
+
+    An oscillator that would end where it begins holds no tick before
+    *position*: it is dropped, and the one before it ends there instead.
+    """
+    while plan:
+        tick = plan[-1].last_tick(position)
+        if tick > plan[-1].start:
+            plan[-1].until = tick
+            return
+        plan.pop()
 
 
 # endregion
@@ -1671,7 +1747,8 @@ class MetricMap(_MetricValue):
         """Generate the default reading of a measure map's time signatures.
 
         The map holds one meter per distinct signature and one reading, the
-        default one: an oscillator per stretch of measures of one signature.
+        default one: an oscillator per stretch of measures in phase with one
+        signature's meter.
         A meter's pulse is the signature's unit; its beats are the default
         beats of the signature, provisionally music21's: a stated sum
         (``3+2/8``) groups the stated sizes, a numerator that is a multiple
@@ -1680,22 +1757,43 @@ class MetricMap(_MetricValue):
         other signature beats its unit; the measure groups the beats. No
         other layer is added.
 
-        The first oscillator starts with the first measure, at its
-        ``qstamp`` (stated as ``from`` where it is not 0). A first measure
-        shorter than its signature that floating measures read as an
-        anacrusis (a pickup) is measure 0, ending where the signature's
-        measure ends: the oscillator's ``start_beat`` names the beat at its
-        offset within the bar, the one its source states or, where it states
-        none, ``nominal_length - actual_length`` (the anacrusis convention of
+        Every measure begins on a downbeat (a cycle start, ``|``) of the
+        oscillator covering it, except where it begins inside its bar: the
+        first measure that floating measures read as an anacrusis (a
+        pickup), and a part of a split bar. The pickup is measure 0, ending
+        where the signature's measure ends: the oscillator's ``start_beat``
+        names the beat at its offset within the bar, the one its source
+        states or, where it states none, ``nominal_length - actual_length``
+        (the anacrusis convention of
         :meth:`QuartersToFloatingMeasures.from_measure_map
         <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
         A short first measure stating the offset 0, and the first part of a
-        split first bar, begin at the downbeat: measure 1. Every later oscillator starts at the
-        measure where the signature changes, an address counting measures
-        on the oscillator before it (``{previous: {measure: n}}``), and that
-        one stops there (``until: {measure: n}``). Measures are counted, not
-        measured: a measure of irregular length other than the pickup is
-        counted as a measure of its signature.
+        split first bar, begin at the downbeat: measure 1. A later part of a
+        split bar begins at the offset its source states, or, where it
+        states none and adjacency joins it to the measure before it (the
+        same number and no different volta brackets, as floating measures
+        join them), where that measure ends.
+
+        An oscillator runs on while each measure begins where the meter
+        puts it: one cycle after the bar before it, or at its offset in the
+        same bar. Wherever that fails, a new oscillator starts at the
+        measure's start: where the signature changes, after a bar whose
+        length differs from its signature's (an irregular bar, a first
+        ending shorter than its signature, two parts of a split bar adding
+        up to more or less than one), and after measures without an
+        oscillator. The bar after a first ending is the second ending's
+        first, which begins on a downbeat. Every later oscillator starts at
+        an address counting on the oscillator before it, which ends there
+        (``until``): ``{previous: {measure: n}}`` where the new one begins
+        at a cycle start of the old one, with ``beat`` (and ``pulse``) where
+        it begins inside a measure of it (``{previous: {measure: 4, beat:
+        4}}``). An address names a tick, so where the measure's start is no
+        pulse tick of the oscillator before it (a bar of seven eighths in
+        2/2), the new oscillator starts at the last pulse tick before the
+        measure, with the ``start_beat`` that puts its cycle start at the
+        measure's start; that tick then belongs to neither oscillator. A
+        bar longer than its signature holds the meter's cycles that fit in
+        it, so the reading has a cycle start inside it.
 
         Args:
             measure_map: The measure map whose signatures are read.
@@ -1712,7 +1810,9 @@ class MetricMap(_MetricValue):
             cannot be read (a cadenza), have no oscillator.
 
         Raises:
-            ValueError: If *unit* is not quarters or whole notes.
+            ValueError: If *unit* is not quarters or whole notes, or a
+                measure states no ``qstamp`` and the measure before it no
+                end.
 
         Warns:
             UserWarning: Naming the measures left without an oscillator and
@@ -1736,66 +1836,104 @@ class MetricMap(_MetricValue):
                 "a default reading is generated on a score's axis, in quarters or whole "
                 f"notes, not {unit.value}"
             )
-        meters: dict[str, MetricDefinition] = {}
-        skipped: list[str] = []
-        #: Per stretch with a meter: its use, its first measure, that
-        #: measure's index and count on the oscillator (0 for a pickup), and
-        #: the index after its last measure.
-        plan: list[tuple[DefinitionUse, Measure, int, int, int]] = []
+        measures = measure_map.measures
+        #: The compound measure of each measure, by index: runs in order.
+        compound = [
+            index
+            for index, run in enumerate(
+                QuartersToFloatingMeasures._compound_measures(measure_map)
+            )
+            for _ in run
+        ]
         opening = QuartersToFloatingMeasures._opening_offset(measure_map)
-        for signature, stretch in _signature_stretches(measure_map):
-            first_index, first = stretch[0]
-            end = stretch[-1][0] + 1
+        #: Per run of measures without a meter: its signature, first and last.
+        skipped: list[tuple[str | None, Measure, Measure]] = []
+        plan: list[_DefaultStretch] = []
+        #: The bar of the measure before, if it has a meter: its signature,
+        #: its meter's cycle in quarters and its downbeat.
+        bar: tuple[str, Fraction, Fraction] | None = None
+        end: Fraction | None = None
+        for index, measure in enumerate(measures):
+            start = measure.qstamp if measure.qstamp is not None else end
+            if start is None:
+                raise ValueError(
+                    f"measure {measure.name!r} states no position, so the default "
+                    "reading cannot place it"
+                )
+            length = (
+                measure.nominal_length
+                if measure.actual_length is None
+                else measure.actual_length
+            )
+            end = None if length is None else start + length
+            signature = measure.time_signature
             try:
                 if signature is None:
                     raise ValueError("no time signature")
                 name, definition, beats = _default_meter(signature)
             except ValueError:
-                skipped.append(
-                    f"{first.name}-{stretch[-1][1].name} ({signature or 'none'})"
-                )
+                if skipped and bar is None and skipped[-1][0] == signature:
+                    skipped[-1] = (signature, skipped[-1][1], measure)
+                else:
+                    skipped.append((signature, measure, measure))
+                if bar is not None:
+                    _stop_default_stretch(plan, start)
+                bar = None
                 continue
-            meters.setdefault(name, definition)
-            nominal, actual = first.nominal_length, first.actual_length
+            cycle = 4 * sum(beats, Fraction(0))
+            phase = cls._default_phase(
+                measure_map, index, opening, start, bar, compound
+            )
+            if not 0 < phase < cycle:
+                phase = Fraction(0)
             if (
-                first_index == 0
-                and opening > 0
-                and nominal is not None
-                and actual is not None
-                and actual < nominal
+                bar is not None
+                and bar[0] == signature
+                and start == bar[2] + (phase or bar[1])
             ):
-                start_beat = _start_beat(beats, opening / 4)
-                use: DefinitionUse = DefinitionReference(
-                    use=name, start_beat=start_beat
+                bar = (signature, cycle, start - phase)
+                continue
+            if bar is not None:
+                _stop_default_stretch(plan, start)
+            begins = plan[-1].last_tick(start) if plan else start
+            offset = (phase - (start - begins)) % cycle
+            plan.append(
+                _DefaultStretch(
+                    name,
+                    definition,
+                    beats,
+                    begins,
+                    None if offset == 0 else _start_beat(beats, offset / 4),
                 )
-                plan.append((use, first, 0, 0, end))
-            else:
-                plan.append((name, first, first_index, 1, end))
+            )
+            bar = (signature, cycle, start - phase)
         if skipped:
+            listed = ", ".join(
+                f"{first.name}-{last.name} ({signature or 'none'})"
+                for signature, first, last in skipped
+            )
             warnings.warn(
                 f"measure map {quote_id(measure_map.id)}: no default meter for the "
-                f"measures {', '.join(skipped)}; they have no oscillator",
+                f"measures {listed}; they have no oscillator",
                 stacklevel=2,
             )
-        total = len(measure_map)
         with minting_from(seed):
             oscillators: list[Oscillator] = []
-            for position, (meter, first, first_index, count, end) in enumerate(plan):
-                values: dict[str, Any] = {"meter": meter}
+            for position, stretch in enumerate(plan):
+                values: dict[str, Any] = {"meter": stretch.use}
                 if oscillators:
-                    _, _, before_index, before_count, _ = plan[position - 1]
                     values["from_"] = MetricAddress.of(
-                        {"measure": before_count + first_index - before_index},
-                        oscillators[-1].id,
+                        plan[position - 1].counts(stretch.start), oscillators[-1].id
                     )
-                else:
-                    values["from_"] = cls._default_reading_start(
-                        first, unit, number_type
+                elif stretch.start != 0:
+                    value = (
+                        stretch.start
+                        if unit is TimeUnit.quarters
+                        else stretch.start / 4
                     )
-                if end < total:
-                    values["until"] = MetricAddress.of(
-                        {"measure": count + end - first_index}
-                    )
+                    values["from_"] = Coordinate(value, unit, number_type=number_type)
+                if stretch.until is not None:
+                    values["until"] = MetricAddress.of(stretch.counts(stretch.until))
                 oscillators.append(Oscillator(**values))
             readings = (
                 (
@@ -1819,24 +1957,40 @@ class MetricMap(_MetricValue):
                 timeline=timeline,
                 unit=unit,
                 number_type=number_type,
-                meters=meters,
+                meters={stretch.name: stretch.definition for stretch in plan},
                 readings=readings,
             )
 
     @staticmethod
-    def _default_reading_start(
-        measure: Measure, unit: TimeUnit, number_type: NumberType
-    ) -> Coordinate | None:
-        """Where a default reading begins: its first measure's ``qstamp``, absent at 0."""
-        if measure.qstamp is None:
-            raise ValueError(
-                f"measure {measure.name!r} states no position, so the default reading "
-                "cannot begin there"
-            )
-        if measure.qstamp == 0:
-            return None
-        value = measure.qstamp if unit is TimeUnit.quarters else measure.qstamp / 4
-        return Coordinate(value, unit, number_type=number_type)
+    def _default_phase(
+        measure_map: MeasureMap,
+        index: int,
+        opening: Fraction,
+        start: Fraction,
+        bar: tuple[str, Fraction, Fraction] | None,
+        compound: Sequence[int],
+    ) -> Fraction:
+        """Where measure *index* of a default reading begins within its bar, in quarters.
+
+        The first measure: the opening anacrusis, if floating measures read
+        one. A later one: the offset its source states; where it states
+        none, where the measure before it ends in their bar, if adjacency
+        joins the two (*compound* holds each measure's compound measure, by
+        index); 0 otherwise.
+        """
+        measures = measure_map.measures
+        measure = measures[index]
+        if index == 0:
+            nominal, actual = measure.nominal_length, measure.actual_length
+            if nominal is not None and actual is not None and actual < nominal:
+                return opening
+            return Fraction(0)
+        stated = None if measure.id is None else measure_map.stated_offset(measure.id)
+        if stated is not None:
+            return stated
+        if bar is not None and compound[index] == compound[index - 1]:
+            return start - bar[2]
+        return Fraction(0)
 
     @field_validator("readings", "tempo_maps", mode="before")
     @classmethod

@@ -409,7 +409,9 @@ readings:
 printed otherwise.
 
 **The default readings** have one oscillator per stored signature, in
-succession, each with the layers its signature gives:
+succession, and a new one after each measure of irregular length (the meter
+restarts at the next measure; `tests/timelines/metric_map/README.md`,
+section 8), each with the layers its signature gives:
 
 | Signature | Layers |
 |---|---|
@@ -420,12 +422,16 @@ succession, each with the layers its signature gives:
 
 **What proves it.**
 
-- **Changes at the score's measures**, up to the first measure of irregular
-  length: in *Noctuelles* the oscillators of mm. 13 (3/8), 14 (5/8) and 16
-  (6/8) begin at the downbeats of those measures, and the measure layer
-  agrees with the MeasureMap over mm. 1–18; in *Alborada* the oscillators
-  of mm. 30 (3/8), 31 (9/8), 35 (6/8), 36 (9/8) and 41 (6/8) do, and the
-  measure layer agrees over mm. 1–57.
+- **Changes at the score's measures**: in *Noctuelles* the oscillators of
+  mm. 13 (3/8), 14 (5/8) and 16 (6/8) begin at the downbeats of those
+  measures, and the one of m. 16 ends where m. 20 begins, after m. 19, the
+  first measure of irregular length (a 6/8 bar of 4 quarters); in
+  *Alborada* the oscillators of mm. 30 (3/8), 31 (9/8), 35 (6/8), 36 (9/8)
+  and 41 (6/8) do, the last ending where m. 59 begins, after m. 58 (a 6/8
+  bar of 7/2 quarters). Over the whole of both pieces the measure layer
+  has its downbeats where the measures table puts the score's (each on an
+  oscillator of its bar's meter), as section 8 of
+  `tests/timelines/metric_map/README.md` states it.
 - **The doubled signature is two meters at once.** A reading of the printed
   signatures holds, from m. 16, a 6/8 and a 3/4 oscillator overlapping.
   Both bars are 3/4 of a whole note long, so the measure ticks once; at the
@@ -433,8 +439,9 @@ succession, each with the layers its signature gives:
   dotted quarters of 6/8, quarters of 3/4, the eighth pulse). The reading
   varies the default one and adds the 3/4 oscillator over the stretch of the
   printed pair, `{meter: three_four, from: {S: {measure: 1}}, until: {S:
-  {measure: 6}}}`, `S` the 6/8 oscillator of m. 16, which itself ends at its
-  measure 6, m. 21 (2/4). The 3/4 measures begin at the score's downbeats of
+  {measure: 6}}}`, `S` the 6/8 oscillator of m. 16, which itself ends
+  earlier, where m. 20 begins (after the irregular m. 19), while the 3/4
+  counts on past it. The 3/4 measures begin at the score's downbeats of
   mm. 16–18. The pair is the file's: on both staves of the score the
   `TimeSig` of `mc` 16 and of `mc` 98, and no other, states `sigN` 6,
   `sigD` 8 with the text `6  3` over `8  4`.
@@ -452,6 +459,9 @@ succession, each with the layers its signature gives:
   modelled, so `mc` 19–20 are not checked either) and `mc` 21 (final,
   11/8); *Noctuelles* mm. 19, 31, 36, 51, 103, 115, 120, 121;
   *Alborada* mm. 58, 70, 71, 72, 74, 80, 86, 88, 96, 191, 195, 228, 229.
+  The default readings themselves restart their meter after each of them,
+  so the measures after them are met again (checked in
+  `tests/timelines/metric_map/`).
 - **Decimal beats of RomanText** (`b1.67`) are not turned into fractions;
   only integer beat labels (`b3`) are read as start beats.
 - **Hypermeter of *Ao Céu* and *Bye Bye*.** Their form analyses are in the
@@ -459,9 +469,8 @@ succession, each with the layers its signature gives:
   partial segmentations as hypermeter would be mere grouping. Only their
   beat layers are checked.
 - **The second 6/8 3/4 stretch of *Noctuelles*** (mm. 98–104) and the 6/8
-  against 3/4 bars of *Alborada* (from m. 71) lie after measures of
-  irregular length, where the default reading no longer meets the score's
-  downbeats.
+  against 3/4 bars of *Alborada* (from m. 71) are not read as doubled
+  signatures.
 - **Seconds in the stretch without beats** of the Chopin performances
   (mm. 33–37) and in m. 32, where the beat files hold three of twelve
   eighths: the tests check the positions of the rows that exist, not what

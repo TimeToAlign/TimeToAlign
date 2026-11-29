@@ -434,7 +434,9 @@ def test_couperin_the_stored_reading_is_the_default_one(
     courante_measures: MeasureMap,
 ) -> None:
     default = MetricMap.from_measure_map(courante_measures, timeline="clt_1")
-    assert _first_oscillator(default) == {"meter": STORED}
+    # The first ending (mc 18) is half a quarter short, so the reading
+    # restarts for the second; the first oscillator's meter is the stored one.
+    assert _first_oscillator(default)["meter"] == STORED
     assert default.meters["six_four"].to_dict() == SIX_FOUR
 
 
@@ -547,7 +549,11 @@ def noctuelles() -> MetricMap:
     (reading,) = data["readings"]
     # The fourth stored signature is the 6/8 of m. 16 (metadata.tsv: 1, 13, 14, 16).
     six_eight = reading["oscillators"][3]
-    assert (six_eight["meter"], six_eight["until"]) == ("six_eight", {"measure": 6})
+    # It ends where m. 20 begins, after the 6/8 bar of 4 quarters of m. 19.
+    assert (six_eight["meter"], six_eight["until"]) == (
+        "six_eight",
+        {"measure": 5, "beat": 1, "pulse": 3},
+    )
     data["readings"].append(
         {
             "id": "reading_printed",

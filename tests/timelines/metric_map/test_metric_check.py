@@ -637,9 +637,9 @@ def _split_first_bar() -> MeasureMap:
 def _default_reading(
     measure_map: MeasureMap,
 ) -> tuple[MetricMap, Any, Coordinate, float]:
-    """The default reading, its meter, its first downbeat and the fm read there."""
+    """The default reading, its first meter, its first downbeat and the fm read there."""
     metric_map = MetricMap.from_measure_map(measure_map, timeline="clt_check")
-    (oscillator,) = metric_map.readings[0].oscillators
+    oscillator = metric_map.readings[0].oscillators[0]
     meter = oscillator.meter
     downbeat = metric_map.resolve().get_coordinate_for(
         MetricAddress.of({"measure": 1}, oscillator.id)
@@ -692,13 +692,20 @@ def test_an_upbeat_stating_offset_0_is_no_pickup() -> None:
 
     assert meter == "four_four"
     assert (downbeat, floating) == (_q(0), 1.0)
-    assert check.matches == ()
-    assert check.differences == ()
-    assert _unchecked(check.not_checked) == [
-        (1, "irregular_length"),
-        (2, "not_met"),
-        (3, "not_met"),
+    # The bar of a quarter at the downbeat is irregular: the meter restarts
+    # where measure 2 begins, at quarter 1, and the next measures are met.
+    first, second = check.oscillators
+    assert first == metric_map.readings[0].oscillators[0].id
+    assert metric_map.readings[0].oscillators[0].to_dict()["until"] == {
+        "measure": 1,
+        "beat": 2,
+    }
+    assert _pairs(check.matches) == [
+        (2, 1, {second: {"measure": 1}}, _q(1), _q(1), _d(4), _d(4)),
+        (3, 2, {second: {"measure": 2}}, _q(5), _q(5), _d(4), _d(4)),
     ]
+    assert check.differences == ()
+    assert _unchecked(check.not_checked) == [(1, "irregular_length")]
 
 
 def test_a_split_first_bar_is_no_pickup() -> None:

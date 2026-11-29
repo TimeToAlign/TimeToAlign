@@ -7,6 +7,7 @@ follow ``tests/loader/metric/README.md``, cases 4 to 7.
 from __future__ import annotations
 
 import csv
+import warnings
 from fractions import Fraction
 from typing import Any
 
@@ -62,6 +63,18 @@ def _oscillators(metric_map: MetricMap) -> list[dict[str, Any]]:
             item["from"] = {positions[target]: counts}
         written.append(item)
     return written
+
+
+def _downbeats(metric_map: MetricMap, end: Fraction) -> list[Fraction]:
+    """The measure ticks of every oscillator of the default reading before *end*."""
+    reading = metric_map.resolve()
+    ticks: list[Fraction] = []
+    for oscillator in reading.oscillators:
+        ticks += [
+            Fraction(tick.value)
+            for tick in reading.get_ticks("measure", oscillator=oscillator.id, end=end)
+        ]
+    return ticks
 
 
 def _round_trips(metric_map: MetricMap) -> None:
@@ -322,11 +335,13 @@ def test_a_cadenza_has_no_oscillator_and_is_reported() -> None:
     )
     with pytest.warns(UserWarning, match=r"for the measures 3-3 \(cadenza\)"):
         metric_map = _generate(measures)
-    # The second oscillator counts measures on the first, past its until.
+    # The second oscillator begins at quarter 15, where measure 4 begins: an
+    # address on the first, counted past its until.
     assert _oscillators(metric_map) == [
         {"meter": "four_four", "until": {"measure": 3}},
-        {"meter": "four_four", "from": {"#1": {"measure": 4}}},
+        {"meter": "four_four", "from": {"#1": {"measure": 4, "beat": 4}}},
     ]
+    assert _downbeats(metric_map, Fraction(23)) == [0, 4, 15, 19]
     _round_trips(metric_map)
 
 
@@ -336,6 +351,246 @@ def test_measures_without_a_signature_are_reported() -> None:
         metric_map = _generate(measures)
     assert metric_map.readings == ()
     assert metric_map.meters == {}
+
+
+# endregion
+
+
+# region Bars of irregular length
+
+#: Each case: the measure map's rows, the end of its last measure (quarters),
+#: the oscillators (computed by hand) and the measure ticks of the reading,
+#: which are the measure starts but where the case's comment says otherwise.
+IRREGULAR: dict[str, tuple[list[dict[str, Any]], Fraction, list[Any], list[Any]]] = {
+    # Op. 106/i: a bar of 7/2 quarters at 12 in 2/2. The half pulse ticks at
+    # 14 (measure 4, beat 2), the last before 31/2; the new oscillator begins
+    # there 3/2 quarters before its cycle start: 5/8 whole notes into the
+    # bar, beat 2 + 1/4.
+    "a short bar mid-piece": (
+        [
+            {"count": 1, "time_signature": "2/2"},
+            {"count": 4, "actual_length": [7, 2]},
+            {"count": 5},
+            {"count": 6},
+        ],
+        Fraction(47, 2),
+        [
+            {"meter": "two_two", "until": {"measure": 4, "beat": 2}},
+            {
+                "meter": {"use": "two_two", "start_beat": [9, 4]},
+                "from": {"#1": {"measure": 4, "beat": 2}},
+            },
+        ],
+        [0, 4, 8, 12, Fraction(31, 2), Fraction(39, 2)],
+    ),
+    # The same bar as a first ending: the second ending begins on a downbeat.
+    "a short first ending": (
+        [
+            {"count": 1, "time_signature": "2/2"},
+            {"count": 4, "number": 4, "volta": 1, "actual_length": [7, 2]},
+            {"count": 5, "number": 4, "volta": 2},
+            {"count": 6, "number": 5},
+        ],
+        Fraction(47, 2),
+        [
+            {"meter": "two_two", "until": {"measure": 4, "beat": 2}},
+            {
+                "meter": {"use": "two_two", "start_beat": [9, 4]},
+                "from": {"#1": {"measure": 4, "beat": 2}},
+            },
+        ],
+        [0, 4, 8, 12, Fraction(31, 2), Fraction(39, 2)],
+    ),
+    # Endings of full length: one oscillator, as without them.
+    "endings of full length": (
+        [
+            {"count": 1, "time_signature": "2/2"},
+            {"count": 4, "number": 4, "volta": 1},
+            {"count": 5, "number": 4, "volta": 2},
+            {"count": 6, "number": 5},
+        ],
+        Fraction(24),
+        [{"meter": "two_two"}],
+        [0, 4, 8, 12, 16, 20],
+    ),
+    # A pickup of a quarter (no downbeat at 0), then a bar of 3 quarters at
+    # 5: measure 4 begins at 8, beat 4 of the bar from 5 on the first
+    # oscillator, whose measures count from the downbeat at 1.
+    "a pickup and a short bar": (
+        [
+            {"count": 1, "time_signature": "4/4", "actual_length": [1, 1]},
+            {"count": 3, "actual_length": [3, 1]},
+            {"count": 4, "actual_length": [4, 1]},
+            {"count": 5},
+        ],
+        Fraction(16),
+        [
+            {
+                "meter": {"use": "four_four", "start_beat": 4},
+                "until": {"measure": 2, "beat": 4},
+            },
+            {"meter": "four_four", "from": {"#1": {"measure": 2, "beat": 4}}},
+        ],
+        [1, 5, 8, 12],
+    ),
+    # Measure 2 split into 2 + 1 quarters, joined by their number: one bar,
+    # its second part (at 5) no downbeat.
+    "a split bar of one bar": (
+        [
+            {"count": 1, "time_signature": "3/4"},
+            {"count": 2, "number": 2, "actual_length": [2, 1]},
+            {"count": 3, "number": 2, "actual_length": [1, 1]},
+            {"count": 4, "number": 3},
+        ],
+        Fraction(9),
+        [{"meter": "three_four"}],
+        [0, 3, 6],
+    ),
+    # Measure 2 split into 2 + 1/2 quarters: the bar ends at 11/2, no
+    # quarter tick; the new oscillator begins at 5 (measure 2, beat 3), half
+    # a quarter before its cycle start: beat 7/2. The second part (at 5) is
+    # no downbeat.
+    "a split bar of less than one bar": (
+        [
+            {"count": 1, "time_signature": "3/4"},
+            {"count": 2, "number": 2, "actual_length": [2, 1]},
+            {"count": 3, "number": 2, "actual_length": [1, 2]},
+            {"count": 4, "number": 3},
+            {"count": 5},
+        ],
+        Fraction(23, 2),
+        [
+            {"meter": "three_four", "until": {"measure": 2, "beat": 3}},
+            {
+                "meter": {"use": "three_four", "start_beat": [7, 2]},
+                "from": {"#1": {"measure": 2, "beat": 3}},
+            },
+        ],
+        [0, 3, Fraction(11, 2), Fraction(17, 2)],
+    ),
+    # A bar of 4 quarters in 3/4 at 3: the cycle that fits in it gives a
+    # downbeat at 6; the next measure begins at 7, measure 3, beat 2.
+    "a bar longer than its signature": (
+        [
+            {"count": 1, "time_signature": "3/4"},
+            {"count": 2, "actual_length": [4, 1]},
+            {"count": 3, "actual_length": [3, 1]},
+            {"count": 4},
+        ],
+        Fraction(13),
+        [
+            {"meter": "three_four", "until": {"measure": 3, "beat": 2}},
+            {"meter": "three_four", "from": {"#1": {"measure": 3, "beat": 2}}},
+        ],
+        [0, 3, 6, 7, 10],
+    ),
+    # A bar of 9/2 quarters in 4/4 at 4: the next measure (17/2) is no
+    # quarter tick, so the new oscillator begins at 8, the first's measure
+    # 3, which ends it: the cycle start at 8 is a downbeat of neither.
+    "a longer bar ending off the pulse": (
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2, "actual_length": [9, 2]},
+            {"count": 3, "actual_length": [4, 1]},
+            {"count": 4},
+        ],
+        Fraction(33, 2),
+        [
+            {"meter": "four_four", "until": {"measure": 3}},
+            {
+                "meter": {"use": "four_four", "start_beat": [9, 2]},
+                "from": {"#1": {"measure": 3}},
+            },
+        ],
+        [0, 4, Fraction(17, 2), Fraction(25, 2)],
+    ),
+    # A cadenza of 15/2 quarters at 4 (no oscillator): measure 3 begins at
+    # 23/2, after the first's quarter tick 11 (measure 3, beat 4).
+    "a cadenza ending off the pulse": (
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2, "time_signature": "cadenza", "actual_length": [15, 2]},
+            {"count": 3, "time_signature": "4/4", "actual_length": [4, 1]},
+            {"count": 4},
+        ],
+        Fraction(39, 2),
+        [
+            {"meter": "four_four", "until": {"measure": 2}},
+            {
+                "meter": {"use": "four_four", "start_beat": [9, 2]},
+                "from": {"#1": {"measure": 3, "beat": 4}},
+            },
+        ],
+        [0, Fraction(23, 2), Fraction(31, 2)],
+    ),
+    # Noctuelles, m. 51-52: a 5/4 bar of 21/4 quarters at 5, then 4/4 at
+    # 41/4, no quarter tick of 5/4: the 4/4 begins at 10, the first's
+    # measure 3, a quarter before its cycle start (beat 19/4); the cycle
+    # start at 10 is a downbeat of neither.
+    "a change of signature after a longer bar": (
+        [
+            {"count": 1, "time_signature": "5/4"},
+            {"count": 2, "actual_length": [21, 4]},
+            {"count": 3, "time_signature": "4/4", "actual_length": [4, 1]},
+            {"count": 4},
+        ],
+        Fraction(73, 4),
+        [
+            {"meter": "five_four", "until": {"measure": 3}},
+            {
+                "meter": {"use": "four_four", "start_beat": [19, 4]},
+                "from": {"#1": {"measure": 3}},
+            },
+        ],
+        [0, 5, Fraction(41, 4), Fraction(57, 4)],
+    ),
+    # A bar of five eighths in 6/8 at 3: measure 3 begins at 11/2, an
+    # eighth tick but no beat: measure 2, beat 2, pulse 3.
+    "a short bar ending inside a beat": (
+        [
+            {"count": 1, "time_signature": "6/8"},
+            {"count": 2, "actual_length": [5, 2]},
+            {"count": 3, "actual_length": [3, 1]},
+            {"count": 4},
+        ],
+        Fraction(23, 2),
+        [
+            {"meter": "six_eight", "until": {"measure": 2, "beat": 2, "pulse": 3}},
+            {
+                "meter": "six_eight",
+                "from": {"#1": {"measure": 2, "beat": 2, "pulse": 3}},
+            },
+        ],
+        [0, 3, Fraction(11, 2), Fraction(17, 2)],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(IRREGULAR))
+def test_the_reading_stays_in_phase_across_irregular_bars(name: str) -> None:
+    rows, end, oscillators, downbeats = IRREGULAR[name]
+    with warnings.catch_warnings():
+        # The cadenza's warning is pinned by its own test.
+        warnings.simplefilter("ignore")
+        metric_map = _generate(_signatures(*rows))
+    assert _oscillators(metric_map) == oscillators
+    assert _downbeats(metric_map, end) == downbeats
+    _round_trips(metric_map)
+
+
+def test_each_new_oscillator_begins_at_the_tick_ending_the_one_before() -> None:
+    # A from and the until before it name one instant, counted on two
+    # oscillators: 14 in Op. 106's case.
+    rows, _, _, _ = IRREGULAR["a short bar mid-piece"]
+    metric_map = _generate(_signatures(*rows))
+    reading = metric_map.resolve()
+    first, second = metric_map.readings[0].oscillators
+    assert first.until is not None and second.from_ is not None
+    assert isinstance(second.from_, MetricAddress)
+    until = reading.get_coordinate_for(
+        MetricAddress.of(dict(first.until.counts), first.id)
+    )
+    assert until.value == reading.get_coordinate_for(second.from_).value == 14
 
 
 # endregion
@@ -479,31 +734,80 @@ def _stored_signatures(piece: str) -> list[tuple[int, str]]:
     return [(int(mc), signature.strip()) for mc, signature in pairs]
 
 
-def _downbeats(metric_map: MetricMap, end: Fraction) -> list[Fraction]:
-    """The measure ticks of every oscillator of the default reading before *end*."""
-    reading = metric_map.resolve()
-    ticks: list[Fraction] = []
-    for oscillator in reading.oscillators:
-        ticks += [
-            Fraction(tick.value)
-            for tick in reading.get_ticks("measure", oscillator=oscillator.id, end=end)
-        ]
-    return ticks
+def _table_measures(path: Any) -> list[tuple[int, Fraction, Fraction, str, Fraction]]:
+    """Each ``mc`` of a measures table, in printed order: where it begins and
+    its length (``act_dur``), its signature (``timesig``) and its offset
+    within its bar (``mc_offset``), in quarters, read from the TSV."""
+    starts = _quarterbeats(path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    return [
+        (
+            int(row["mc"]),
+            starts[int(row["mc"])],
+            4 * Fraction(row["act_dur"]),
+            row["timesig"],
+            4 * Fraction(row["mc_offset"]),
+        )
+        for row in rows
+    ]
+
+
+def _table_downbeats(path: Any) -> list[tuple[Fraction, str]]:
+    """The downbeats of a reading in phase with every bar of a measures table,
+    each with the signature of its bar.
+
+    A bar's downbeat lies where its measure begins less the measure's offset
+    in it; the downbeats in a measure are that one and every cycle of the
+    signature after it, as far as the measure reaches (a pickup or a later
+    part of a split bar holds none; a bar longer than its signature holds
+    the cycles that fit in it). Where a measure begins on no pulse tick of
+    the bar before it, the reading restarts at the last pulse tick before
+    it, which is then a downbeat of neither.
+    """
+    downbeats: list[tuple[Fraction, str]] = []
+    before: tuple[Fraction, Fraction] | None = None
+    for _, start, length, signature, offset in _table_measures(path):
+        if before is not None:
+            bar, pulse = before
+            if (start - bar) % pulse:
+                tick = bar + (start - bar) // pulse * pulse
+                if downbeats and downbeats[-1][0] == tick:
+                    downbeats.pop()
+        cycle = 4 * Fraction(signature)
+        bar = start - offset
+        tick = bar if offset == 0 else bar + cycle
+        while tick < start + length:
+            downbeats.append((tick, signature))
+            tick += cycle
+        before = (bar, Fraction(4, int(signature.split("/")[1])))
+    return downbeats
 
 
 def test_couperin_stored_six_four_with_its_pickup() -> None:
     metric_map = _generate(Ms3Loader().load(COURANTE).measure_map)
+    # mc 18, the first ending of m. 16, is half a quarter short (the pickup
+    # completes it on the repeat); mc 19, the second ending, begins on the
+    # downbeat (quarter 96), after the six-four's quarter tick 191/2:
+    # measure 16, beat 2, pulse 3.
     assert _oscillators(metric_map) == [
-        {"meter": {"use": "six_four", "start_beat": [17, 6]}}
+        {
+            "meter": {"use": "six_four", "start_beat": [17, 6]},
+            "until": {"measure": 16, "beat": 2, "pulse": 3},
+        },
+        {
+            "meter": {"use": "six_four", "start_beat": [17, 6]},
+            "from": {"#1": {"measure": 16, "beat": 2, "pulse": 3}},
+        },
     ]
     assert metric_map.meters["six_four"].to_dict() == {"layers": TABLE["6/4"][1]}
-    starts = _quarterbeats(COURANTE)
-    # mc 1 is the pickup (measure 0); mc 2-7 and 10-17 are checked, mc 8 and 9
-    # (measure 7 split at a repeat) add up to one bar.
-    assert _downbeats(metric_map, starts[8]) == [starts[mc] for mc in range(2, 8)]
-    assert [
-        tick for tick in _downbeats(metric_map, starts[18]) if tick >= starts[10]
-    ] == [starts[mc] for mc in range(10, 18)]
+    measures = _table_measures(COURANTE)
+    _, last, length, _, _ = measures[-1]
+    downbeats = [tick for tick, _ in _table_downbeats(COURANTE)]
+    # mc 1 (the pickup) and mc 9 (the second part of m. 7, split at a repeat)
+    # begin inside their bars; every other mc begins on a downbeat.
+    assert downbeats == [start for mc, start, _, _, _ in measures if mc not in (1, 9)]
+    assert _downbeats(metric_map, last + length) == downbeats
     _round_trips(metric_map)
 
 
@@ -524,48 +828,68 @@ RAVEL_TABLE = {
 
 
 @pytest.mark.parametrize(
-    ("path", "piece", "changes", "agreeing"),
+    ("path", "piece", "regular", "restart"),
     [
-        (NOCTUELLES, "Ravel_-_Miroirs_I._Noctuelles", (13, 14, 16), 18),
+        # mc 19 (6/8) lasts 4 quarters: mc 20 begins at 111/2, two eighths
+        # after the measure 5 (109/2) of the 6/8 from mc 16 (85/2).
+        (
+            NOCTUELLES,
+            "Ravel_-_Miroirs_I._Noctuelles",
+            4,
+            {"measure": 5, "beat": 1, "pulse": 3},
+        ),
+        # mc 58 (6/8) lasts 7/2 quarters: mc 59 begins at 373/2, one eighth
+        # after the measure 19 (186) of the 6/8 from mc 41 (132).
         (
             ALBORADA,
             "Ravel_-_Miroirs_IV._Alborada_del_gracioso",
-            (30, 31, 35, 36, 41),
-            57,
+            6,
+            {"measure": 19, "beat": 1, "pulse": 2},
         ),
     ],
 )
-def test_ravel_one_oscillator_per_stored_signature(
-    path: Any, piece: str, changes: tuple[int, ...], agreeing: int
+def test_ravel_one_oscillator_per_stored_signature_and_irregular_bar(
+    path: Any, piece: str, regular: int, restart: dict[str, int]
 ) -> None:
     metric_map = _generate(Ms3Loader().load(path).measure_map)
     stored = _stored_signatures(piece)
+    # Up to the first bar of irregular length, one oscillator per stored
+    # signature; the last of them ends where the meter restarts after it.
     expected: list[dict[str, Any]] = []
-    for index, (mc, signature) in enumerate(stored):
+    for index, (mc, signature) in enumerate(stored[:regular]):
         item: dict[str, Any] = {"meter": RAVEL_TABLE[signature][0]}
         if index:
             item["from"] = {f"#{index}": {"measure": mc - stored[index - 1][0] + 1}}
-        if index + 1 < len(stored):
-            item["until"] = {"measure": stored[index + 1][0] - mc + 1}
+        item["until"] = (
+            {"measure": stored[index + 1][0] - mc + 1}
+            if index + 1 < regular
+            else restart
+        )
         expected.append(item)
-    assert _oscillators(metric_map) == expected
+    written = _oscillators(metric_map)
+    assert written[:regular] == expected
+    assert written[regular]["meter"] == expected[-1]["meter"]
+    assert written[regular]["from"] == {f"#{regular}": restart}
     assert {name: value.to_dict() for name, value in metric_map.meters.items()} == {
         RAVEL_TABLE[signature][0]: {"layers": RAVEL_TABLE[signature][1]}
         for _, signature in stored
     }
-    starts = _quarterbeats(path)
+    # Over the whole piece: the downbeats are the table's, each on an
+    # oscillator of its bar's meter.
+    _, last, length, _, _ = _table_measures(path)[-1]
     reading = metric_map.resolve()
-    begins = {mc: index for index, (mc, _) in enumerate(stored)}
-    for mc in changes:
-        oscillator = reading.oscillators[begins[mc]]
-        assert (
-            reading.get_coordinate_for(
-                MetricAddress.of({"measure": 1}, oscillator.id)
-            ).value
-            == starts[mc]
-        )
-    assert _downbeats(metric_map, starts[agreeing + 1]) == [
-        starts[mc] for mc in range(1, agreeing + 1)
+    found: list[tuple[Fraction, str]] = []
+    for oscillator in reading.oscillators:
+        meter = oscillator.meter
+        name = meter if isinstance(meter, str) else meter.use
+        found += [
+            (Fraction(tick.value), name)
+            for tick in reading.get_ticks(
+                "measure", oscillator=oscillator.id, end=last + length
+            )
+        ]
+    assert found == [
+        (tick, RAVEL_TABLE[signature][0]) for tick, signature in _table_downbeats(path)
     ]
     _round_trips(metric_map)
 

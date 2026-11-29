@@ -21,14 +21,18 @@ import pytest
 import timetoshare
 
 from tests.timelines.metric_map.examples import metric_map as example_map
+from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import iri_reference
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
 from timetoalign.loader.tabular import BeatTableLoader, RwcBeatLoader
 from timetoalign.testdata import ensure_data
-from timetoalign.timelines import Timeline
+from timetoalign.timelines import Timeline, metric_beats
 from timetoalign.timelines.metric import MetricAddress, MetricMap
-from timetoalign.timelines.metric_beats import metric_map_from_beats
+from timetoalign.timelines.metric_beats import (
+    NoMetricReadingError,
+    metric_map_from_beats,
+)
 
 METRIC = ensure_data("metric")
 RWC = METRIC / "rwc_annotations" / "RWC_C025B.csv"
@@ -424,16 +428,41 @@ def test_a_beat_table_s_timeline_holds_its_map_whichever_comes_first(
     _reaches_a_manifest(timeline)
 
 
+def _ids(metric_map: MetricMap) -> set[str]:
+    """The IDs of the map and of every reading, oscillator and tempo map it holds."""
+    return {
+        metric_map.id,
+        *(reading.id for reading in metric_map.readings),
+        *(
+            oscillator.id
+            for reading in metric_map.readings
+            for oscillator in reading.oscillators
+        ),
+        *(tempo_map.id for tempo_map in metric_map.tempo_maps),
+    }
+
+
 def test_a_beat_table_timeline_given_an_id_holds_the_map_naming_it() -> None:
     loader = BeatTableLoader.from_file(TECHNO)
     timeline = loader.create_timeline(uid="beats")
-    held = timeline.metric_map
-    assert timeline.id == "beats"
-    assert held is not None
-    assert held.timeline == "beats"
-    assert held.model_copy(
-        update={"timeline": loader.create_metric_map().timeline}
-    ) == (loader.create_metric_map())
+    other = loader.create_timeline(uid="more_beats")
+    own = loader.create_metric_map()
+    held, also = timeline.metric_map, other.metric_map
+    assert (timeline.id, other.id) == ("beats", "more_beats")
+    assert held is not None and also is not None
+    assert (held.timeline, also.timeline) == ("beats", "more_beats")
+    # Maps of their own: no ID shared, the same reading of the rows.
+    assert len(_ids(held) | _ids(also) | _ids(own)) == 3 * len(_ids(own)) == 12
+    assert form(held) == form(also) == form(own)
+    assert loader.create_timeline(uid="beats").metric_map is held
+    assert loader.create_timeline().metric_map is own
+    bundle = AlignmentBundle(name="beats")
+    bundle.add_timeline(timeline)
+    bundle.add_timeline(other)
+    assert [entry["timeline"] for entry in bundle.to_dict()["metric_maps"]] == [
+        "#beats",
+        "#more_beats",
+    ]
     _reaches_a_manifest(timeline)
 
 
@@ -764,6 +793,43 @@ def test_a_beat_table_whose_labels_break_the_count_is_refused(tmp_path: Path) ->
         loader.create_metric_map()
 
 
+def test_every_refusal_of_the_rows_is_a_refusal_of_a_metric_reading() -> None:
+    for times, labels in (
+        ([0.0, 1.0, 2.0], [1, 2, 4]),
+        ([0.0, 1.0], [1, 2, 3]),
+        ([], []),
+        ([0.0, 2.0, 1.0], [1, 2, 3]),
+        ([0.0, 1.0], [1, 0]),
+    ):
+        with pytest.raises(NoMetricReadingError):
+            metric_map_from_beats(times, labels, timeline="cpt_1")
+    assert issubclass(NoMetricReadingError, ValueError)
+    with pytest.raises(
+        NoMetricReadingError,
+        match=r"row 2 times its beat at 1 seconds, not after row 1's 2 seconds: the "
+        r"times of a list of beats must increase",
+    ):
+        metric_map_from_beats([0, 2, 1], [1, 2, 3], timeline="cpt_1")
+
+
+def test_a_defect_building_the_map_is_raised_not_warned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def defect(*args: Any, **kwargs: Any) -> MetricMap:
+        raise ValueError("a defect")
+
+    monkeypatch.setattr(metric_beats, "metric_map_from_beats", defect)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="^a defect$"):
+            RwcBeatLoader.from_file(RWC).create_timeline()
+        loader = _tilia(
+            {"components": [{"time": 0.5}, {"time": 1.0}], "beats_in_measure": [2]}
+        )
+        with pytest.raises(ValueError, match="^a defect$"):
+            loader.create_timeline("Beats")
+
+
 def test_a_beat_table_without_its_label_column_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "beats.csv"
     path.write_text("time,beat\n0.5,1\n", encoding="utf-8")
@@ -787,7 +853,7 @@ def test_a_tilia_beat_timeline_whose_measures_miscount_its_beats_is_refused() ->
         {"components": [{"time": 0.5}, {"time": 1.0}], "beats_in_measure": [3]}
     )
     with pytest.raises(
-        ValueError, match=r"hold 3 beats \(beats_in_measure\), but it lists 2"
+        NoMetricReadingError, match=r"hold 3 beats \(beats_in_measure\), but it lists 2"
     ):
         loader.create_metric_map("Beats")
     with pytest.warns(UserWarning) as warned:
@@ -798,7 +864,7 @@ def test_a_tilia_beat_timeline_whose_measures_miscount_its_beats_is_refused() ->
         "'Beats' hold 3 beats (beats_in_measure), but it lists 2"
     ]
     loader = _tilia({"components": [{"time": 0.5}]})
-    with pytest.raises(ValueError, match="states no beats_in_measure"):
+    with pytest.raises(NoMetricReadingError, match="states no beats_in_measure"):
         loader.create_metric_map("Beats")
     with pytest.warns(UserWarning, match="'Beats' states no beats_in_measure"):
         assert loader.create_timeline("Beats").metric_map is None

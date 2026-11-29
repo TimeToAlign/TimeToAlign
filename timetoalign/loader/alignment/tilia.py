@@ -740,11 +740,13 @@ class TiliaJsonLoader(JsonLoader):
         if tl_id in self._timelines_cache:
             return self._timelines_cache[tl_id]
 
+        from timetoalign.timelines.metric_beats import NoMetricReadingError
+
         metric_map: MetricMap | None = None
         if spec["kind"] == "BEAT_TIMELINE":
             try:
                 metric_map = self._beat_metric_map(spec)
-            except ValueError as refused:
+            except NoMetricReadingError as refused:
                 warnings.warn(
                     f"beat timeline {spec['name']!r} holds no metric map: {refused}",
                     UserWarning,
@@ -834,9 +836,13 @@ class TiliaJsonLoader(JsonLoader):
         Raises:
             RuntimeError: If ``load()`` has not been called.
             KeyError: If no timeline matches *uid*.
-            ValueError: If *uid* names no beat timeline, or the timeline
-                states no ``beats_in_measure`` or its measures hold more or
-                fewer beats than it lists.
+            ValueError: If *uid* names no beat timeline.
+            NoMetricReadingError: If the beats have no reading as a metric
+                map: the timeline states no ``beats_in_measure``, its
+                measures hold more or fewer beats than it lists, or a rule
+                of :func:`~timetoalign.timelines.metric_beats.metric_map_from_beats`
+                refuses them. A ``ValueError``, the one error
+                :meth:`create_timeline` turns into a warning.
         """
         if not self._timeline_specs:
             raise RuntimeError(
@@ -972,7 +978,10 @@ class TiliaJsonLoader(JsonLoader):
     def _beat_metric_map(self, spec: dict[str, Any]) -> MetricMap:
         """The metric map of the beat timeline *spec*, built once (see
         :meth:`create_metric_map`)."""
-        from timetoalign.timelines.metric_beats import metric_map_from_beats
+        from timetoalign.timelines.metric_beats import (
+            NoMetricReadingError,
+            metric_map_from_beats,
+        )
 
         metric_map = self._metric_maps.get(spec["id"])
         if metric_map is not None:
@@ -983,12 +992,12 @@ class TiliaJsonLoader(JsonLoader):
         )
         lengths = raw.get("beats_in_measure")
         if not isinstance(lengths, list):
-            raise ValueError(
+            raise NoMetricReadingError(
                 f"beat timeline {spec['name']!r} states no beats_in_measure, so its "
                 "beats have no labels"
             )
         if sum(lengths) != len(times):
-            raise ValueError(
+            raise NoMetricReadingError(
                 f"the measures of beat timeline {spec['name']!r} hold {sum(lengths)} "
                 f"beats (beats_in_measure), but it lists {len(times)}"
             )

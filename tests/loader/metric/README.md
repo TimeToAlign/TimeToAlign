@@ -563,9 +563,23 @@ loader's map. The timeline then reaches a manifest: `to_dict()` passes
 reference, see below), lists exactly one metric map naming the
 timeline, and reads back through `Timeline.from_dict` as a timeline holding
 an equal map that writes the same dictionary. A beat table given its
-timeline's ID holds a copy of the map naming that ID. Rows that have no
-reading as a metric map are refused by `create_metric_map` (rule 6) and
-leave the timeline without one, with a warning.
+timeline's ID holds a map of its own naming that ID: two timelines of one
+beat table given two IDs hold two maps whose IDs (map, reading,
+oscillators, tempo map) share none, so one bundle takes both timelines
+(it refused two elements of one ID), and each map equals the loader's own
+map once IDs are compared by reference; the same ID given twice gives the
+same map. Rows that have no reading as a metric map are refused by
+`create_metric_map` (rule 6) and leave the timeline without one, with a
+warning.
+
+**Only that refusal is warned about.** Every refusal of rule 6 is a
+`NoMetricReadingError` (a `ValueError`), the one error the loaders turn into
+a warning; any other error building a map propagates. The test makes the
+builder raise a plain `ValueError` (a defect, not a refusal of the rows) in
+a beat table loader and a TiLiA loader: `create_timeline` raises it rather
+than warning. Each refusal of rule 6 is checked to be a
+`NoMetricReadingError`, and the times that do not increase are refused
+naming the row before the tempo map is built.
 
 **The basis names the file as an IRI reference.** Every loader that writes a
 file name or a relative path as a `basis` (the beat tables, TiLiA, Rekordbox,

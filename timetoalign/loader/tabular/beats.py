@@ -46,7 +46,8 @@ class BeatTableLoader(CsvLoader):
 
     The loader reads one table. :meth:`create_timeline` builds the timeline of
     the beats, which holds the metric map of the same rows, and
-    :meth:`create_metric_map` returns that map, which names the timeline.
+    :meth:`create_metric_map` returns that map, which names the timeline. A
+    timeline given another ID holds a map of its own, naming that ID.
 
     Examples:
         >>> from timetoalign.testdata import ensure_data
@@ -73,7 +74,8 @@ class BeatTableLoader(CsvLoader):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._timeline_id: str | None = None
-        self._metric_map: MetricMap | None = None
+        #: The metric map of every timeline ID, built once each.
+        self._metric_maps: dict[str, MetricMap] = {}
 
     # region Loading
 
@@ -107,10 +109,10 @@ class BeatTableLoader(CsvLoader):
         return result
 
     def clear(self) -> None:
-        """Clear the loaded table, the ID of its timeline and its metric map."""
+        """Clear the loaded table, the ID of its timeline and its metric maps."""
         super().clear()
         self._timeline_id = None
-        self._metric_map = None
+        self._metric_maps = {}
 
     # endregion
 
@@ -131,20 +133,27 @@ class BeatTableLoader(CsvLoader):
         :attr:`~timetoalign.timelines.base.Timeline.metric_map`. Rows whose
         labels have no reading as a metric map are still the timeline's
         events: the timeline then holds no map, and a warning gives the
-        reason :meth:`create_metric_map` raises.
+        reason :meth:`create_metric_map` raises
+        (:class:`~timetoalign.timelines.metric_beats.NoMetricReadingError`;
+        any other error propagates).
 
         Args:
             uid: The timeline's ID; left out, the ID the metric map of
                 :meth:`create_metric_map` names. A timeline given another ID
-                holds a copy of the map naming it.
+                holds a map of its own naming it, built once for that ID with
+                IDs minted for it, so two timelines of the table given two
+                IDs share no ID and can stand in one bundle.
             store_filters: As for every event loader.
             include_stores: As for every event loader.
             exclude_stores: As for every event loader.
             flatten: As for every event loader.
         """
+        from timetoalign.timelines.metric_beats import NoMetricReadingError
+
+        timeline_id = uid or self._loaded_timeline_id()
         try:
-            metric_map: MetricMap | None = self.create_metric_map()
-        except ValueError as refused:
+            metric_map: MetricMap | None = self._metric_map_of(timeline_id)
+        except NoMetricReadingError as refused:
             warnings.warn(
                 f"the beats of {self._sources[-1].name!r} hold no metric map: "
                 f"{refused}",
@@ -153,15 +162,13 @@ class BeatTableLoader(CsvLoader):
             )
             metric_map = None
         timeline = super().create_timeline(
-            uid=uid or self._loaded_timeline_id(),
+            uid=timeline_id,
             store_filters=store_filters,
             include_stores=include_stores,
             exclude_stores=exclude_stores,
             flatten=flatten,
         )
         if metric_map is not None:
-            if metric_map.timeline != timeline.id:
-                metric_map = metric_map.model_copy(update={"timeline": timeline.id})
             timeline.add_metric_map(metric_map)
         return timeline
 
@@ -177,14 +184,22 @@ class BeatTableLoader(CsvLoader):
 
         Raises:
             RuntimeError: If no table is loaded.
-            ValueError: If the labels break the rules of
+            NoMetricReadingError: If the labels break the rules of
                 :func:`~timetoalign.timelines.metric_beats.metric_map_from_beats`
-                (naming the row) or the times do not increase.
+                or the times do not increase (naming the row); a
+                ``ValueError``.
         """
+        return self._metric_map_of(self._loaded_timeline_id())
+
+    # endregion
+
+    def _metric_map_of(self, timeline_id: str) -> MetricMap:
+        """The metric map of the rows naming *timeline_id*, built once for it."""
         from timetoalign.timelines.metric_beats import metric_map_from_beats
 
-        if self._metric_map is not None:
-            return self._metric_map
+        held = self._metric_maps.get(timeline_id)
+        if held is not None:
+            return held
         table = self.table
         if table is None or not self._sources:
             raise RuntimeError("No beat table loaded. Call load() first.")
@@ -193,10 +208,10 @@ class BeatTableLoader(CsvLoader):
         # Every cell as read; the builder refuses an empty one, naming its row.
         times: list[Any] = table.column(start).to_pylist()
         labels: list[Any] = table.column(self.label_column).to_pylist()
-        self._metric_map = metric_map_from_beats(
+        metric_map = self._metric_maps[timeline_id] = metric_map_from_beats(
             times,
             labels,
-            timeline=self._loaded_timeline_id(),
+            timeline=timeline_id,
             unit=self._unit,
             number_type=self._number_type,
             provenance={
@@ -205,9 +220,7 @@ class BeatTableLoader(CsvLoader):
                 "note": "the beat labels",
             },
         )
-        return self._metric_map
-
-    # endregion
+        return metric_map
 
     def _loaded_timeline_id(self) -> str:
         if self._timeline_id is None:

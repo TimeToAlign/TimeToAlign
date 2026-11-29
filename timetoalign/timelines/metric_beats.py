@@ -27,8 +27,10 @@ The rules:
 5. One observed tempo map ``per: pulse``: an unknown pulse counts beats, so
    the *k*-th time is the *k*-th beat, whichever oscillator holds it.
 
-A missing beat inside a measure (labels ``1, 2, 4``) breaks rule 1 and is
-refused. A missing stretch that begins at a downbeat does not show in the
+A list that breaks these rules (a missing beat inside a measure, labels
+``1, 2, 4``, breaks rule 1), lists no beat or different numbers of times and
+labels, or whose times do not increase has no reading as a metric map and is
+refused with a :class:`NoMetricReadingError`. A missing stretch that begins at a downbeat does not show in the
 labels: the beats around it are read as consecutive, and a measure of which
 only the first beat is listed as a measure of one beat.
 """
@@ -56,7 +58,17 @@ from timetoalign.timelines.metric import (
     TempoMap,
 )
 
-__all__ = ["metric_map_from_beats"]
+__all__ = ["NoMetricReadingError", "metric_map_from_beats"]
+
+
+class NoMetricReadingError(ValueError):
+    """A list of beats that has no reading as a metric map.
+
+    Raised for the rows of a source, never for a defect of the library: a
+    loader keeps such beats as the events of their timeline, without a map,
+    and warns, while every other error propagates.
+    """
+
 
 _NUMBER_WORDS = (
     "one",
@@ -115,10 +127,10 @@ def metric_map_from_beats(
         The metric map.
 
     Raises:
-        ValueError: If there are no beats, times and labels differ in
-            number, a label is no integer from 1 or does not count up by one
-            inside its measure (naming the row, from 0), or the times do not
-            increase.
+        NoMetricReadingError: If there are no beats, times and labels differ
+            in number, a label is no integer from 1 or does not count up by
+            one inside its measure, or the times do not increase (naming the
+            row, from 0).
 
     Examples:
         >>> metric_map = metric_map_from_beats(
@@ -136,13 +148,21 @@ def metric_map_from_beats(
         [(2.87, {'measure': 0, 'beat': 4}), (4.01, {'measure': 1, 'beat': 1})]
     """
     if len(times) != len(labels):
-        raise ValueError(
+        raise NoMetricReadingError(
             f"a list of beats states a time and a label for every beat, not "
             f"{len(times)} times and {len(labels)} labels"
         )
     if not labels:
-        raise ValueError("a list of beats holds at least one beat")
+        raise NoMetricReadingError("a list of beats holds at least one beat")
     number_type = unit.resolve_number_type(number_type)
+    coordinates = tuple(_coordinate(time, unit, number_type) for time in times)
+    for row in range(1, len(coordinates)):
+        earlier, later = coordinates[row - 1], coordinates[row]
+        if not later.value > earlier.value:
+            raise NoMetricReadingError(
+                f"row {row} times its beat at {later}, not after row {row - 1}'s "
+                f"{earlier}: the times of a list of beats must increase"
+            )
     measures = _measures(labels)
     runs = _runs(_beats_per_measure(measures))
     meters = {
@@ -156,7 +176,7 @@ def metric_map_from_beats(
     }
     oscillators: list[Oscillator] = []
     pickup = measures[0].first != 1
-    place: MetricAddress | Coordinate = _coordinate(times[0], unit, number_type)
+    place: MetricAddress | Coordinate = coordinates[0]
     for index, (size, count) in enumerate(runs):
         name = _meter_name(size)
         meter: DefinitionUse = name
@@ -189,7 +209,7 @@ def metric_map_from_beats(
             TempoMap(
                 kind="observed",
                 per="pulse",
-                times=tuple(_coordinate(time, unit, number_type) for time in times),
+                times=coordinates,
             ),
         ),
     )
@@ -200,7 +220,7 @@ def _measures(labels: Sequence[int]) -> list[_Measure]:
     measures: list[_Measure] = []
     for row, label in enumerate(labels):
         if isinstance(label, bool) or not isinstance(label, int) or label < 1:
-            raise ValueError(
+            raise NoMetricReadingError(
                 f"row {row} labels its beat {label!r}: a beat's label is an integer "
                 "from 1"
             )
@@ -209,7 +229,7 @@ def _measures(labels: Sequence[int]) -> list[_Measure]:
         elif row == 0 or label == 1:
             measures.append(_Measure(row, label, label))
         else:
-            raise ValueError(
+            raise NoMetricReadingError(
                 f"row {row} labels its beat {label} after beat {measures[-1].last}: "
                 "inside a measure the labels count up by one, and a measure begins "
                 "at beat 1 (only the first may begin later); a skipped or repeated "

@@ -1815,21 +1815,27 @@ class _Part:
         """Its rows the write keeps, a row group at a time, in their order,
         each location naming a table the write moves (*relocations*) naming
         where it lies once written."""
+        for rows in self._rows(~self.removed):
+            yield _relocated(rows, relocations)
+
+    def gone(self) -> pa.Table:
+        """Its rows the write removes, read a row group at a time."""
+        schema = pq.read_schema(self.path)
+        return pa.concat_tables([schema.empty_table(), *self._rows(self.removed)])
+
+    def _rows(self, wanted: np.ndarray) -> Iterator[pa.Table]:
+        """Its rows *wanted* (row for row), a row group at a time, in their
+        order, a row group holding none skipped."""
         start = 0
         with pq.ParquetFile(self.path) as file:
             for batch in file.iter_batches(batch_size=_ROW_GROUP_SIZE):
                 stop = start + batch.num_rows
-                keep = ~self.removed[start:stop]
+                mask = wanted[start:stop]
                 start = stop
+                if not mask.any():
+                    continue
                 rows = pa.Table.from_batches([batch])
-                if not keep.all():
-                    rows = rows.filter(pa.array(keep))
-                if rows.num_rows:
-                    yield _relocated(rows, relocations)
-
-    def gone(self) -> pa.Table:
-        """Its rows the write removes."""
-        return pq.read_table(self.path).filter(pa.array(self.removed))
+                yield rows if mask.all() else rows.filter(pa.array(mask))
 
 
 @dataclass(frozen=True)

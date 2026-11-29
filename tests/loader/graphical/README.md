@@ -61,7 +61,9 @@ the loader returns, not on its internals:
    with its position, `parses.parquet` the parse those rows
    name) and their content in the pre-parsed `boxes.parquet`. For each
    reader of Boxes one volume is put
-   in an `AlignmentBundle`, written to `tmp_path` and read back, and the
+   in an `AlignmentBundle`, written to `tmp_path` (its source beside the
+   package's folder named by an address, `published={tmp_path:
+   "https://example.org/sources"}`) and read back, and the
    tree read is compared with literals, never with the volume written: a
    writer and a reader that dropped or moved the same thing would agree
    with each other and still be wrong.

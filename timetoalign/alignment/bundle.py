@@ -228,6 +228,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     _shared_tables: frozenset[str] = field(
         default_factory=frozenset, init=False, repr=False, compare=False
     )
+    # Where the files the parses read are published, each local path with its
+    # URL, while ``to_file`` writes (its ``published``); empty otherwise.
+    _published: tuple[tuple[Path, str], ...] = field(
+        default=(), init=False, repr=False, compare=False
+    )
 
     # The manifest's statements and provenance as the file writes them, and
     # the prefixes its ``@context`` declares beyond the catalogue's.
@@ -3257,6 +3262,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         serialization: Serialization | None = None,
         events: bool | None = None,
         external_references: bool | None = None,
+        published: Mapping[str | PathLike[str], str] | None = None,
     ) -> Path:
         """Write the package: the manifest and, beside it, the bundle's tables.
 
@@ -3283,22 +3289,50 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         package with :meth:`Package.write_bundle
         <timetoalign.alignment.Package.write_bundle>`.
 
+        The Parse table names no path of the machine writing it: a source
+        that *published* maps is written as its public URL, any other lying
+        under the manifest's folder as its path from the folder, and one
+        lying elsewhere is refused.
+
+        Args:
+            path: As :meth:`ManifestFileMixin.to_file
+                <timetoalign.timelines.manifest.ManifestFileMixin.to_file>`.
+            minimal: As there.
+            styling: As there.
+            serialization: As there.
+            events: As there.
+            external_references: As there.
+            published: Where the files the bundle's parses read are
+                published, as :meth:`Package.write_bundle
+                <timetoalign.alignment.Package.write_bundle>` takes it: each
+                local folder, archive or file with the absolute URL it is
+                published at, such as ``{"MTD.zip":
+                "https://zenodo.org/records/1/files/MTD.zip"}``.
+
         Raises:
             ValueError: As :meth:`ManifestFileMixin.to_file
                 <timetoalign.timelines.manifest.ManifestFileMixin.to_file>`
-                and :meth:`_write_tables` refuse.
+                and :meth:`_write_tables` refuse; if an address *published*
+                gives is no absolute URL (a path, or a ``file:`` URL); if a
+                parse's source lies outside the manifest's folder and
+                *published* maps neither it nor a folder holding it, naming
+                the source, before any file is written.
             NotImplementedError: As :meth:`_write_tables` refuses a table
                 resource naming a folder or a package's table, before any
                 file is written.
         """
-        return super().to_file(
-            path,
-            minimal=minimal,
-            styling=styling,
-            serialization=serialization,
-            events=events,
-            external_references=external_references,
-        )
+        self._published = package._published_addresses(published)
+        try:
+            return super().to_file(
+                path,
+                minimal=minimal,
+                styling=styling,
+                serialization=serialization,
+                events=events,
+                external_references=external_references,
+            )
+        finally:
+            self._published = ()
 
     def _file_text(self, form: FileForm) -> str:
         """The manifest file's text, as the mixin writes it, without event
@@ -3317,8 +3351,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         parses, each at its location from the manifest's folder,
         sorted by location and ID) followed by the event rows (sorted by
         parse, timeline, exact start and ID); the Parse table,
-        each source written as its path from the manifest's folder where the
-        file lies under it, else as its ``file:`` URI; one pre-parsed table
+        each source written as its public URL where :meth:`to_file`'s
+        ``published`` maps it, else as its path from the manifest's folder
+        where the file lies under it (one lying elsewhere is refused); one
+        pre-parsed table
         per kind whose events hold more than their IDs, each event's
         ``location`` naming it (a kind holding nothing but IDs, a Projection
         always, lies in its registry rows alone, and an event with nothing
@@ -3365,9 +3401,12 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 MatchClaim table, or as
                 :func:`~timetoalign.timelines.manifest.event_tables` refuses
                 an event ID held by two timelines, or if a new entry's id is
-                held in the manifest, before any file is written.
+                held in the manifest, or a parse's source lies outside the
+                manifest's folder unmapped, before any file is written.
         """
-        return package._write_tables(self, path, events=events)
+        return package._write_tables(
+            self, path, events=events, published=self._published
+        )
 
     def to_dict(
         self,

@@ -267,16 +267,60 @@ def _location_path(root: Path, location: str) -> Path | None:
     return resource_path(root, location)
 
 
-def _reference(path: Path, root: Path) -> str:
-    """*path* as a source a package lying at *root* names: its path from
-    *root* (a URI reference resolved against it) where it lies under it,
-    else its ``file:`` URI."""
+#: Where local files are published, as :func:`_published_addresses` reads
+#: a writer's ``published`` argument: each local path (resolved) with its
+#: public URL, the deepest path first.
+_Addresses = tuple[tuple[Path, str], ...]
+
+
+def _published_addresses(
+    published: Mapping[str | os.PathLike[str], str] | None,
+) -> _Addresses:
+    """A writer's *published* argument as the source writer reads it: each
+    local folder or file, resolved, with the public URL it is published at,
+    the deepest path first, so that a mapping of an archive wins over one of
+    the folder holding it.
+
+    Examples:
+        >>> addresses = _published_addresses(
+        ...     {"/data": "https://a.org/raw", "/data/set.zip": "https://a.org/set.zip"}
+        ... )
+        >>> [(path.as_posix(), address) for path, address in addresses]
+        [('/data/set.zip', 'https://a.org/set.zip'), ('/data', 'https://a.org/raw')]
+
+    Raises:
+        ValueError: If an address is not an absolute URL (it has no scheme,
+            or is a ``file:`` URL, which names a path of the machine
+            writing), naming it.
+    """
+    addresses: list[tuple[Path, str]] = []
+    for local, address in (published or {}).items():
+        scheme = urlsplit(address).scheme
+        if len(scheme) < 2 or scheme == "file":
+            raise ValueError(
+                f"published maps {os.fspath(local)!r} to {address!r}, which is no "
+                f"public address: a local file is published at an absolute URL "
+                f"(https:, ...), never a path or a file: URL; nothing is written."
+            )
+        addresses.append((Path(local).resolve(), address))
+    return tuple(sorted(addresses, key=lambda item: -len(item[0].parts)))
+
+
+def _reference(path: Path, root: Path, published: _Addresses) -> str | None:
+    """*path* as a source a package lying at *root* names: its public URL
+    where *published* maps it (the file itself, or a folder holding it,
+    its path from that folder appended), else its path from *root* (a URI
+    reference resolved against it) where it lies under it, else None."""
     absolute = path.resolve()
-    try:
-        inside = absolute.relative_to(root.resolve())
-    except ValueError:
-        return absolute.as_uri()
-    return quote(inside.as_posix(), safe="/")
+    for local, address in published:
+        if absolute == local:
+            return address
+        if absolute.is_relative_to(local):
+            relative = quote(absolute.relative_to(local).as_posix(), safe="/")
+            return f"{address.removesuffix('/')}/{relative}"
+    if not absolute.is_relative_to(root.resolve()):
+        return None
+    return quote(absolute.relative_to(root.resolve()).as_posix(), safe="/")
 
 
 def _file_path(text: str) -> Path | None:
@@ -290,39 +334,59 @@ def _file_path(text: str) -> Path | None:
     return Path(text)
 
 
-def _source_written(source: str | None, root: Path) -> str | None:
+def _source_written(
+    source: str | None, root: Path, published: _Addresses = ()
+) -> str | None:
     """A parse's *source* as a package lying at *root* (a manifest
     alone: its folder) writes it, so that the package names no path of the
-    machine that wrote it where its source lies in it.
+    machine that wrote it.
 
-    A file lying under *root* is written as its path from *root*, a URI
-    reference resolved against it; any other file as its ``file:`` URI; a
-    member of a ZIP archive (``jar:<archive URI>!/<member>``) keeps its
-    member, its archive written by the same rule; a URI of any other scheme
-    as it stands. A source as the library holds it is a path (absolute, or
-    relative to the current folder) or a ``jar:`` URI
-    (:meth:`Parse.of_source <timetoalign.storage.Parse.of_source>`).
+    A file that *published* maps (the file, or a folder holding it) is
+    written as its public URL; any other file lying under *root* as its
+    path from *root*, a URI reference resolved against it. A member of a
+    ZIP archive (``jar:<archive URI>!/<member>``) keeps its member, its
+    archive written by the same rule (``jar:<archive URL>!/<member>``). A
+    URI of any other scheme is written as it stands. A source as the library
+    holds it is a path (absolute, or relative to the current folder) or a
+    ``jar:`` URI (:meth:`Parse.of_source <timetoalign.storage.Parse.of_source>`).
 
     Examples:
         >>> from pathlib import Path
         >>> root = Path("/data/package")
         >>> _source_written("/data/package/scores/a b.mid", root)
         'scores/a%20b.mid'
-        >>> _source_written("/elsewhere/a.mid", root)
-        'file:///elsewhere/a.mid'
         >>> _source_written("jar:file:///data/package/MTD.zip!/MTD/x.mid", root)
         'jar:MTD.zip!/MTD/x.mid'
+        >>> published = _published_addresses({"/elsewhere": "https://example.org/raw/0123abc"})
+        >>> _source_written("/elsewhere/a b.mid", root, published)
+        'https://example.org/raw/0123abc/a%20b.mid'
+
+    Raises:
+        ValueError: If a file lies outside *root* and *published* maps
+            neither it nor a folder holding it, naming the source and the
+            argument: the package would name a path of the machine writing.
     """
     if source is None:
         return None
     if source.startswith("jar:"):
-        archive, mark, member = source.removeprefix("jar:").partition("!/")
-        path = _file_path(archive)
-        if path is None or not mark:
+        text, mark, member = source.removeprefix("jar:").partition("!/")
+        if not mark:
             return source
-        return f"jar:{_reference(path, root)}{mark}{member}"
-    path = _file_path(source)
-    return source if path is None else _reference(path, root)
+    else:
+        text, mark, member = source, "", ""
+    path = _file_path(text)
+    if path is None:
+        return source
+    reference = _reference(path, root, published)
+    if reference is None:
+        raise ValueError(
+            f"The parse source {source!r} lies outside the package's root "
+            f"'{root.resolve()}': written, the package would name a path of the "
+            f"machine writing it. Name where the file is published with "
+            f"published={{<the folder or archive holding it>: <its public URL>}}; "
+            f"nothing is written."
+        )
+    return f"jar:{reference}{mark}{member}" if mark else reference
 
 
 def _source_read(source: str | None, root: Path) -> str | None:
@@ -356,9 +420,10 @@ def _source_read(source: str | None, root: Path) -> str | None:
     return (root / unquote(source)).as_posix()
 
 
-def _parse_written(parse: Parse, root: Path) -> Parse:
-    """*parse* with its source as a package lying at *root* writes it."""
-    source = _source_written(parse.source, root)
+def _parse_written(parse: Parse, root: Path, published: _Addresses = ()) -> Parse:
+    """*parse* with its source as a package lying at *root* writes it, the
+    files *published* maps named by their public URLs."""
+    source = _source_written(parse.source, root, published)
     return parse if source == parse.source else replace(parse, source=source)
 
 
@@ -671,9 +736,12 @@ def _non_event_rows_of(
     return non_event_table(joined)
 
 
-def _kept_parses(tables: EventTables, target: Path, root: Path) -> pa.Table:
+def _kept_parses(
+    tables: EventTables, target: Path, root: Path, published: _Addresses
+) -> pa.Table:
     """The Parse table of *tables* to write at *target*, for a manifest
-    alone in the folder *root*: each source written as that folder holds it
+    alone in the folder *root*: each source written as that folder holds it,
+    the files *published* maps by their public URLs
     (:func:`_source_written`); a parse the table lying there holds
     under its ID, of the same content but its date, is that parse,
     written with the date it was first written with; every other as the
@@ -684,7 +752,7 @@ def _kept_parses(tables: EventTables, target: Path, root: Path) -> pa.Table:
             held.setdefault(row["id"], Parse.from_row(row))
     rows = []
     for parse in tables.parses:
-        parse = _parse_written(parse, root)
+        parse = _parse_written(parse, root, published)
         kept = held.get(parse.id)
         same = kept is not None and _undated(kept) == _undated(parse)
         rows.append(kept if kept is not None and same else parse)
@@ -716,7 +784,13 @@ def _stale_pre_parsed(registry: Path, root: Path, written: set[Path]) -> list[Pa
     return stale
 
 
-def _write_tables(self: AlignmentBundle, path: Path, *, events: bool = False) -> bool:
+def _write_tables(
+    self: AlignmentBundle,
+    path: Path,
+    *,
+    events: bool = False,
+    published: _Addresses = (),
+) -> bool:
     """Implement :meth:`AlignmentBundle._write_tables`."""
     directory = path.parent
     tables = event_tables(self.registry, events=events)
@@ -820,7 +894,9 @@ def _write_tables(self: AlignmentBundle, path: Path, *, events: bool = False) ->
         files.append((resource_path(directory, planned["Registry"].url), registry, ()))
         if len(parse_ids):
             target = resource_path(directory, parse_url)
-            files.append((target, _kept_parses(tables, target, directory), ()))
+            files.append(
+                (target, _kept_parses(tables, target, directory, published), ())
+            )
         for kind, content in tables.contents.items():
             files.append((resource_path(directory, urls[kind]), content, ()))
     stale = (
@@ -1065,6 +1141,8 @@ class _Written:
         carried: Each table the bundle carries, by its resource ID.
         moved: The single files listed for a type that the write moves into
             the type's folder.
+        published: Where the files its parses read are published
+            (:func:`_published_addresses`).
     """
 
     url: str
@@ -1080,6 +1158,7 @@ class _Written:
     removed: frozenset[str]
     carried: dict[str, _Copy]
     moved: tuple[_Move, ...] = ()
+    published: _Addresses = ()
 
 
 def _collision(
@@ -1596,7 +1675,13 @@ class Package:
             )
         return AlignmentBundle.from_file(resource_path(self._path.parent, url))
 
-    def write_bundle(self, bundle: AlignmentBundle, url: str) -> None:
+    def write_bundle(
+        self,
+        bundle: AlignmentBundle,
+        url: str,
+        *,
+        published: Mapping[str | os.PathLike[str], str] | None = None,
+    ) -> None:
         """Write *bundle* into the package as its manifest at *url*.
 
         The manifest lies at *url* under the package's root, its resources
@@ -1636,11 +1721,11 @@ class Package:
         (``timetoshare.tables.write_registry``: the non-event rows by
         ``location`` and ``id``, then the event rows by ``timeline_id``,
         exact ``start`` and ``id``). Their parses go into the Parse table
-        (``tables/parses.parquet``, each parse once, its source
-        written as a path from the package's root where the file lies under
-        it, else as its ``file:`` URI, so that the package names no path of
-        the machine that wrote it; read back, the source is the file's path
-        again), their
+        (``tables/parses.parquet``, each parse once), so that the package
+        names no path of the machine that wrote it: a source that
+        *published* maps is written as its public URL, any other lying
+        under the package's root as its path from the root (read back, the
+        file's path again), and one lying elsewhere is refused. Their
         content into the pre-parsed table of their kind and their
         MatchClaims (each row with its own provenance) into the MatchClaim
         table: each write adds one new file per kind and one of MatchClaims,
@@ -1699,21 +1784,41 @@ class Package:
             bundle: The bundle.
             url: The manifest's location relative to the package's root,
                 such as ``bach.tts.yaml``.
+            published: Where the files the bundle's parses read are
+                published: each local folder, archive or file, a path, with
+                the absolute URL it is published at. A file it maps, or one
+                lying in a folder it maps, is written as that URL, the
+                file's path from the folder appended (percent-encoded); a
+                member of a ZIP archive as ``jar:<archive URL>!/<member>``,
+                the archive's URL found by the same rule. The deepest path
+                mapped wins, and a mapping wins over the package's root.
+                So a dataset read from a local copy names its files where
+                its readers find them, for instance ``{"MTD.zip":
+                "https://zenodo.org/records/1/files/MTD.zip"}`` or
+                ``{"data": "https://github.com/o/r/raw/<commit>"}``. The
+                files are read nowhere: the parses keep their IDs and
+                digests.
 
         Raises:
-            ValueError: If *url* leaves the package's root or names no file
-                in it, an ID collides, the bundle cannot be written as a
+            ValueError: If an address *published* gives is no absolute URL
+                (a path, or a ``file:`` URL); if *url* leaves the package's
+                root or names no file in it, an ID collides, the bundle cannot be written as a
                 manifest, names a table of a type it holds no rows of that
                 it does not carry or whose file no longer lies where it was
                 read (the writer has nothing to copy), or its
                 MatchClaims do not keep the ones the package holds for it,
                 or an opened package is of another format version or names
-                a folder for its registry, before anything is written; if
+                a folder for its registry, before anything is written; if a
+                parse's source lies outside the package's root and
+                *published* maps neither it nor a folder holding it, naming
+                the source, before anything is written (for a package not
+                written yet, when :meth:`to_file` writes it); if
                 the package check refuses the package written, with
                 everything restored.
         """
+        addresses = _published_addresses(published)
         url = self._manifest_url(url)
-        written = self._prepared(bundle, url)
+        written = replace(self._prepared(bundle, url), published=addresses)
         entries = self._document["manifests"]
         listed = url in self.manifests
         previous = self._staged.add(written)
@@ -1761,8 +1866,9 @@ class Package:
             ValueError: If *path* is not named ``package.yaml``, a new package
                 would be written over a file lying there, a package lying
                 elsewhere would be written at *path*, an opened package is
-                of another format version, or the package check finds a
-                problem.
+                of another format version, a parse's source lies outside the
+                package's root unmapped (:meth:`write_bundle`'s
+                ``published``), or the package check finds a problem.
         """
         path = Path(path)
         if self._path is None:
@@ -2278,9 +2384,10 @@ class Package:
 
         Raises:
             ValueError: If an opened package is of another format version,
-                or a parse is held under its ID with other content
-                (before anything is written), or the package check finds a
-                problem, its first.
+                or a parse is held under its ID with other content, or
+                names a source outside the root that its bundle's
+                ``published`` does not map (before anything is written), or
+                the package check finds a problem, its first.
         """
         assert self._path is not None
         version = self._document.get("timetoshare")
@@ -2497,7 +2604,8 @@ class Package:
         Raises:
             ValueError: If a parse is held, on disk or by another
                 bundle, under its ID with other content (its date aside),
-                naming it; nothing is written then.
+                naming it, or its source lies outside *root* unmapped
+                (:func:`_source_written`); nothing is written then.
         """
         url = next(
             (entry["url"] for entry in entries if entry["type"] == "Parse"),
@@ -2511,7 +2619,7 @@ class Package:
         new: dict[str, Parse] = {}
         for written in pending:
             for parse in written.parses:
-                parse = _parse_written(parse, root)
+                parse = _parse_written(parse, root, written.published)
                 known = held.get(parse.id) or new.get(parse.id)
                 if known is None:
                     new[parse.id] = parse

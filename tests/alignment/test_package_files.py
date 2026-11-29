@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import zipfile
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -1001,25 +1002,45 @@ class TestWritersOfLoneManifests:
         ]
 
 
+#: The public addresses of ``_published_sources``' archive and folder.
+_ARCHIVE_URL = "https://zenodo.org/records/1/files/set.zip"
+_FOLDER_URL = "https://example.org/repo/raw/0123abc"
+
+
+def _published_sources(
+    tmp_path: Path,
+) -> tuple[Path, tuple[Timeline, Parse], tuple[Timeline, Parse]]:
+    """The folder ``data`` (resolved) holding ``set.zip``, whose member
+    ``dir/notes 1.csv`` the root ``archived`` reads, and ``scores/a b.csv``,
+    which the root ``filed`` reads; each root with its parse."""
+    data = (tmp_path / "data").resolve()
+    (data / "scores").mkdir(parents=True)
+    with zipfile.ZipFile(data / "set.zip", "w") as archive:
+        archive.writestr("dir/notes 1.csv", b"a\n1\n")
+    (data / "scores" / "a b.csv").write_bytes(b"a\n2\n")
+    member = zipfile.Path(zipfile.ZipFile(data / "set.zip"), at="dir/notes 1.csv")
+    return (
+        data,
+        _sourced("archived", member),
+        _sourced("filed", data / "scores" / "a b.csv"),
+    )
+
+
 class TestParseSources:
     """Values in tests/alignment/README.md, "A source is written where the
-    manifest lies" and "A source is written from the package's root"."""
+    manifest lies", "A source outside the folder is written where it is
+    published" and "A source is written from the package's root"."""
 
-    @pytest.mark.parametrize("where", ["beside", "elsewhere", "member"])
+    @pytest.mark.parametrize("where", ["beside", "member"])
     def test_a_source_is_written_where_the_manifest_lies(
         self, tmp_path: Path, where: str
     ) -> None:
         folder = (tmp_path / "lone").resolve()
-        (tmp_path / "elsewhere").mkdir()
         folder.mkdir()
         if where == "beside":
             source: Path | zipfile.Path = folder / "notes 1.csv"
             source.write_bytes(b"a\n1\n")
             written = "notes%201.csv"
-        elif where == "elsewhere":
-            source = (tmp_path / "elsewhere" / "notes.csv").resolve()
-            source.write_bytes(b"a\n1\n")
-            written = source.as_uri()
         else:
             with zipfile.ZipFile(folder / "archive.zip", "w") as archive:
                 archive.writestr("dir/notes.csv", b"a\n1\n")
@@ -1042,7 +1063,11 @@ class TestParseSources:
         (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
         score, parse = _sourced("score", root / "sources" / "notes.csv")
         package = Package()
-        package.write_bundle(_bundle_of(score), "score.tts.yaml")
+        package.write_bundle(
+            _bundle_of(score),
+            "score.tts.yaml",
+            published={tmp_path / "data": _FOLDER_URL},
+        )
 
         path = package.to_file(root / "package.yaml")
 
@@ -1056,6 +1081,130 @@ class TestParseSources:
         opened.write_bundle(read, "score.tts.yaml")
         assert table.read_bytes() == before
         assert package_problems(path) == []
+
+    @pytest.mark.parametrize(
+        ("published", "member_url"),
+        [
+            ("both", f"jar:{_ARCHIVE_URL}!/dir/notes%201.csv"),
+            ("folder", f"jar:{_FOLDER_URL}/set.zip!/dir/notes%201.csv"),
+        ],
+    )
+    def test_a_source_outside_is_written_where_it_is_published(
+        self, tmp_path: Path, published: str, member_url: str
+    ) -> None:
+        data, (archived, member), (filed, file) = _published_sources(tmp_path)
+        file_url = f"{_FOLDER_URL}/scores/a%20b.csv"
+        addresses = {data: _FOLDER_URL}
+        if published == "both":
+            addresses[data / "set.zip"] = _ARCHIVE_URL
+        folder = (tmp_path / "lone").resolve()
+        folder.mkdir()
+
+        _bundle_of(archived, filed).to_file(
+            folder / "a.yaml", events=True, published=addresses
+        )
+
+        rows = pq.read_table(folder / "parses.parquet").to_pylist()
+        assert sorted((row["id"], row["source"]) for row in rows) == sorted(
+            [(member.id, member_url), (file.id, file_url)]
+        )
+        read = AlignmentBundle.from_file(folder / "a.yaml")
+        assert sorted(read.registry.parses, key=lambda parse: parse.id) == sorted(
+            [replace(member, source=member_url), replace(file, source=file_url)],
+            key=lambda parse: parse.id,
+        )
+
+    def test_a_package_names_a_source_where_it_is_published(
+        self, tmp_path: Path
+    ) -> None:
+        data, (archived, member), (filed, file) = _published_sources(tmp_path)
+        member_url = f"jar:{_ARCHIVE_URL}!/dir/notes%201.csv"
+        file_url = f"{_FOLDER_URL}/scores/a%20b.csv"
+        root = (tmp_path / "package").resolve()
+        root.mkdir()
+        package = Package()
+        package.write_bundle(
+            _bundle_of(archived, filed),
+            "piece.tts.yaml",
+            published={data / "set.zip": _ARCHIVE_URL, data: _FOLDER_URL},
+        )
+
+        path = package.to_file(root / "package.yaml")
+
+        rows = pq.read_table(root / "tables" / "parses.parquet").to_pylist()
+        assert sorted((row["id"], row["source"]) for row in rows) == sorted(
+            [(member.id, member_url), (file.id, file_url)]
+        )
+        read = Package.from_file(path).bundle("piece.tts.yaml")
+        assert sorted(read.registry.parses, key=lambda parse: parse.id) == sorted(
+            [replace(member, source=member_url), replace(file, source=file_url)],
+            key=lambda parse: parse.id,
+        )
+        assert package_problems(path) == []
+
+    def test_an_unmapped_source_outside_is_refused(self, tmp_path: Path) -> None:
+        _, _, (filed, file) = _published_sources(tmp_path)
+        folder = (tmp_path / "lone").resolve()
+        folder.mkdir()
+        refusal = (
+            f"The parse source {file.source!r} lies outside the package's root "
+            f"'{folder}': written, the package would name a path of the machine "
+            f"writing it. Name where the file is published with "
+            f"published={{<the folder or archive holding it>: <its public URL>}}; "
+            f"nothing is written."
+        )
+
+        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
+            _bundle_of(filed).to_file(folder / "a.yaml", events=True)
+
+        assert list(folder.iterdir()) == []
+
+    def test_an_opened_package_refuses_an_unmapped_source(self, tmp_path: Path) -> None:
+        _, _, (filed, file) = _published_sources(tmp_path)
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n3\n")
+        score, _ = _sourced("score", root / "sources" / "notes.csv")
+        package = Package()
+        package.write_bundle(_bundle_of(score), "score.tts.yaml")
+        path = package.to_file(root / "package.yaml")
+        before = _files(root)
+        refusal = (
+            f"The parse source {file.source!r} lies outside the package's root "
+            f"'{root}': written, the package would name a path of the machine "
+            f"writing it. Name where the file is published with "
+            f"published={{<the folder or archive holding it>: <its public URL>}}; "
+            f"nothing is written."
+        )
+
+        opened = Package.from_file(path)
+        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
+            opened.write_bundle(_bundle_of(filed), "filed.tts.yaml")
+
+        assert _files(root) == before
+        assert opened.manifests == ["score.tts.yaml"]
+
+    @pytest.mark.parametrize("address", ["raw/0123abc", "file:///srv/raw/0123abc"])
+    def test_a_local_address_is_refused(self, tmp_path: Path, address: str) -> None:
+        data, _, (filed, _) = _published_sources(tmp_path)
+        folder = (tmp_path / "lone").resolve()
+        folder.mkdir()
+        refusal = (
+            f"published maps {str(data)!r} to {address!r}, which is no public "
+            f"address: a local file is published at an absolute URL (https:, ...), "
+            f"never a path or a file: URL; nothing is written."
+        )
+
+        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
+            _bundle_of(filed).to_file(
+                folder / "a.yaml", events=True, published={data: address}
+            )
+        with pytest.raises(ValueError, match=f"^{re.escape(refusal)}$"):
+            Package().write_bundle(
+                _bundle_of(filed), "filed.tts.yaml", published={data: address}
+            )
+
+        assert list(folder.iterdir()) == []
 
 
 class TestPackage:

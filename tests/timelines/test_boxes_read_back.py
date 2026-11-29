@@ -367,7 +367,11 @@ class TestRoundTrips:
         bundle.add_timeline(page)
         directory = tmp_path / "package"
         directory.mkdir()
-        bundle.to_file(directory / "boxes.tts.yaml")
+        # The page's source lies beside the folder, published at an address.
+        bundle.to_file(
+            directory / "boxes.tts.yaml",
+            published={tmp_path: "https://example.org/pages"},
+        )
         assert sorted(path.name for path in directory.iterdir()) == [
             "boxes.parquet",
             "boxes.tts.yaml",

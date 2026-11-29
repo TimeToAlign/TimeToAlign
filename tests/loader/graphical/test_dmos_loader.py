@@ -793,7 +793,10 @@ class TestPackageRoundTrip:
         volume = DmosLoader.from_file(scan).create_timeline(uid="scan", box_ids="m{n}")
         bundle = AlignmentBundle(id="gallica")
         bundle.add_timeline(volume)
-        path = bundle.to_file(tmp_path / "package" / "gallica.tts.yaml")
+        path = bundle.to_file(
+            tmp_path / "package" / "gallica.tts.yaml",
+            published={tmp_path: "https://example.org/sources"},
+        )
         assert sorted(entry.name for entry in path.parent.iterdir()) == [
             "boxes.parquet",
             "gallica.tts.yaml",

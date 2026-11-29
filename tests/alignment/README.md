@@ -2947,15 +2947,42 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   package check would find it.
 - **A source is written where the manifest lies** (`TestParseSources`).
   A parse's `source` names its file as the package's folder sees
-  it, never a path of the machine that wrote it where the file lies in
-  the folder: a Note of a parse of `notes 1.csv` lying beside the
-  manifest is written with the source `notes%201.csv` (a URI reference,
-  percent-encoded); of `notes.csv` lying in another folder, its `file:`
-  URI; of the member `dir/notes.csv` of `archive.zip` lying beside the
-  manifest, `jar:archive.zip!/dir/notes.csv`. Read back, each parse's
-  source is the library's form again (the file's path under the folder, the
-  path of the `file:` URI, the member's `jar:` URI of the archive's path),
-  equal to the parse the bundle held; its ID unchanged.
+  it, never a path of the machine that wrote it: a Note of a parse of
+  `notes 1.csv` lying beside the manifest is written with the source
+  `notes%201.csv` (a URI reference, percent-encoded); of the member
+  `dir/notes.csv` of `archive.zip` lying beside the manifest,
+  `jar:archive.zip!/dir/notes.csv`. Read back, each parse's source is the
+  library's form again (the file's path under the folder, the member's
+  `jar:` URI of the archive's path), equal to the parse the bundle held;
+  its ID unchanged.
+- **A source outside the folder is written where it is published.** The
+  proof that no local path leaks is the Parse table's bytes themselves:
+  each row's `source` is compared with the exact public URI, and the
+  bundle read back holds the parse with that URI and nothing else of it
+  changed (ID, digest, parser), so the mapping renames the source and
+  touches nothing that identifies the parse. Two sources lie in a folder
+  `data` outside the manifest's: the member `dir/notes 1.csv` of
+  `data/set.zip`, and the file `data/scores/a b.csv`. Written with
+  `published={data/set.zip: "https://zenodo.org/records/1/files/set.zip",
+  data: "https://example.org/repo/raw/0123abc"}`, the member's source is
+  `jar:https://zenodo.org/records/1/files/set.zip!/dir/notes%201.csv`
+  (the archive's mapping, the more specific of the two, wins over the
+  folder's) and the file's
+  `https://example.org/repo/raw/0123abc/scores/a%20b.csv`; mapped by the
+  folder alone, the member's source is
+  `jar:https://example.org/repo/raw/0123abc/set.zip!/dir/notes%201.csv`
+  (the archive found by the folder rule, its member kept); the same
+  bundle written through a `Package` (staged, then `to_file`) gives
+  `tables/parses.parquet` the same two sources, read back through the
+  package. A source of the folder `data` lying outside the folder and
+  unmapped (written without `published`) is refused before any file is
+  written (`The parse source '<path>' lies outside the package's root
+  '<root>' ... published= ...`, the source and the argument named), the
+  folder left empty; through an opened package, the refusal leaves every
+  file of the package with its bytes. A mapping to an address without a
+  scheme (`"raw/0123abc"`) or to a `file:` URL is refused naming it, by
+  `AlignmentBundle.to_file` and `Package.write_bundle` alike, nothing
+  written.
 - **A rewrite leaves no pre-parsed file of a kind it no longer holds.**
   `a` written with `events=True`, then written again at the same path
   without `events`: the folder holds exactly `a.yaml`, `boxes.parquet`,
@@ -3252,7 +3279,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   and written: `tables/parses.parquet` names the source
   `sources/notes.csv`; read through the package, the parse's source
   is that file's path; written back through the opened package, the
-  Parse table keeps its bytes.
+  Parse table keeps its bytes. A source lying under the root is written
+  from it as before even where `published` maps another folder.
 - **Staging many bundles checks each against them all.** Six bundles
   `s0` … `s5`, each a root `s<i>_score` holding the Note `s<i>_n1`, staged
   in order; a seventh at `s6.tts.yaml` holding the Note `s0_n1` is

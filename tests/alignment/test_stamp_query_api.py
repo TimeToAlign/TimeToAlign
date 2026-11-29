@@ -26,7 +26,7 @@ from __future__ import annotations
 import pytest
 
 from timetoalign.alignment.bundle import AlignmentBundle
-from timetoalign.alignment.claims import AlignmentAnchor, MatchClaim
+from timetoalign.alignment.claims import ClaimNode, MatchClaim
 from timetoalign.alignment.graph import MatchGraph
 from timetoalign.alignment.graph import MatchStamp as MatchStampType
 from timetoalign.core import (
@@ -40,7 +40,7 @@ from timetoalign.core import (
 from timetoalign.timelines import Timeline
 
 from .helpers import make_match_stamp as MatchStamp
-from .helpers import match_claim
+from .helpers import match_claim, nomatch_claim
 
 # region Helpers
 
@@ -64,13 +64,7 @@ def _claim(
 
 def _nomatch(timeline_a: str, timeline_b: str) -> MatchClaim:
     """A NOMATCH claim naming the fixture event ``orphan`` on *timeline_a*."""
-    return MatchClaim(
-        timeline_a_id=timeline_a,
-        timeline_b_id=timeline_b,
-        is_synchronous=False,
-        event_a_id="orphan",
-        event_b_id=NOMATCH,
-    )
+    return nomatch_claim(timeline_a, "orphan", timeline_b)
 
 
 def _number_timeline(uid: str, length: float = 1000) -> Timeline:
@@ -814,8 +808,8 @@ class TestMatchClaimEventStorage:
             {"id": "e000001", "start": 10.0}, {"id": "e000042", "start": 128.0}
         )
 
-        assert claim.event_a_id == "e000001"
-        assert claim.event_b_id == "e000042"
+        assert claim.nodes[0].event_id == "e000001"
+        assert claim.nodes[1].event_id == "e000042"
 
     def test_from_events_stores_event_names(self):
         """from_events() extracts and stores event names from event dicts."""
@@ -824,8 +818,8 @@ class TestMatchClaimEventStorage:
             {"id": "e002", "name": "Verse 1", "start": 0.0},
         )
 
-        assert claim.event_a_name == "Intro"
-        assert claim.event_b_name == "Verse 1"
+        assert claim.nodes[0].event_name == "Intro"
+        assert claim.nodes[1].event_name == "Verse 1"
 
     def test_from_events_needs_an_id_and_no_name(self):
         """An event without a name gives None; a dict without an ID is CHUNK.
@@ -838,14 +832,20 @@ class TestMatchClaimEventStorage:
         claim = self._from_events(
             {"id": "e1", "start": 10.0}, {"id": "e2", "start": 20.0}
         )
-        assert claim.event_a_name is None
-        assert claim.event_b_name is None
+        assert claim.nodes[0].event_name is None
+        assert claim.nodes[1].event_name is None
 
         chunk_a = self._from_events({"start": 10.0}, {"id": "e2", "start": 20.0})
         chunk_b = self._from_events({"id": "e1", "start": 10.0}, {"start": 20.0})
-        assert (chunk_a.event_a_id, chunk_a.event_b_id) == ("CHUNK_SENTINEL", "e2")
-        assert (chunk_b.event_a_id, chunk_b.event_b_id) == ("e1", "CHUNK_SENTINEL")
-        assert chunk_a.start_anchor == chunk_b.start_anchor == claim.start_anchor
+        assert (chunk_a.nodes[0].event_id, chunk_a.nodes[1].event_id) == (
+            "CHUNK_SENTINEL",
+            "e2",
+        )
+        assert (chunk_b.nodes[0].event_id, chunk_b.nodes[1].event_id) == (
+            "e1",
+            "CHUNK_SENTINEL",
+        )
+        assert chunk_a.anchors() == chunk_b.anchors() == claim.anchors()
 
     def test_projection_stands_for_a_side_without_event(self):
         """A position on the target side is given a Projection naming the source event.
@@ -869,13 +869,13 @@ class TestMatchClaimEventStorage:
             [("e100", "source", {"start": 10.0}, "target")]
         )
 
-        assert claim.event_a_id == "e100"
-        assert claim.event_a_name == "Beat 1"
-        assert target.events.table.column("id").to_pylist() == [claim.event_b_id]
-        assert claim.event_b_name is None
-        assert claim.start_anchor.coordinate_b == Coordinate(10.0, TimeUnit.number)
-        assert target.get_event(claim.event_b_id)["event_type"] == "Projection"
-        assert target.get_event(claim.event_b_id)["projection_of"] == {
+        assert claim.nodes[0].event_id == "e100"
+        assert claim.nodes[0].event_name == "Beat 1"
+        assert target.events.table.column("id").to_pylist() == [claim.nodes[1].event_id]
+        assert claim.nodes[1].event_name is None
+        assert claim.anchors()[0].coordinate_b == Coordinate(10.0, TimeUnit.number)
+        assert target.get_event(claim.nodes[1].event_id)["event_type"] == "Projection"
+        assert target.get_event(claim.nodes[1].event_id)["projection_of"] == {
             "timeline_id": "source",
             "event_id": "e100",
         }
@@ -886,9 +886,9 @@ class TestMatchClaimEventStorage:
 
         claim = MatchClaim.nomatch(event, _number_timeline("score"), "perf")
 
-        assert claim.event_a_id == "e999"
-        assert claim.event_a_name == "Orphan Note"
-        assert claim.event_b_id == NOMATCH
+        assert claim.nodes[0].event_id == "e999"
+        assert claim.nodes[0].event_name == "Orphan Note"
+        assert claim.nodes[1].event_id == NOMATCH
 
     def test_str_displays_event_ids(self):
         """__str__ includes event IDs when present."""
@@ -941,10 +941,10 @@ class TestMatchClaimEventStorage:
         )
 
         d = claim.to_dict()
-        assert d["event_a_id"] == "e001"
-        assert d["event_a_name"] == "Note A"
-        assert d["event_b_id"] == "e002"
-        assert d["event_b_name"] == "Note B"
+        assert d["nodes"][0]["event_id"] == "e001"
+        assert d["nodes"][0]["event_name"] == "Note A"
+        assert d["nodes"][1]["event_id"] == "e002"
+        assert d["nodes"][1]["event_name"] == "Note B"
 
     def test_from_dict_restores_event_info(self):
         """from_dict() restores event ID and name fields."""
@@ -956,32 +956,34 @@ class TestMatchClaimEventStorage:
         d = original.to_dict()
         restored = MatchClaim.from_dict(d)
 
-        assert restored.event_a_id == "e001"
-        assert restored.event_a_name == "Beat"
-        assert restored.event_b_id == "e002"
-        assert restored.event_b_name == "Onset"
+        assert restored.nodes[0].event_id == "e001"
+        assert restored.nodes[0].event_name == "Beat"
+        assert restored.nodes[1].event_id == "e002"
+        assert restored.nodes[1].event_name == "Onset"
 
     def test_direct_construction_with_event_info(self):
         """MatchClaim can be constructed directly with event info."""
         claim = MatchClaim(
-            timeline_a_id="tl_a",
-            timeline_b_id="tl_b",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="tl_a",
-                coordinate_a=Coordinate(0.0, TimeUnit.number),
-                timeline_b_id="tl_b",
-                coordinate_b=Coordinate(0.0, TimeUnit.number),
-            ),
-            event_a_id="ev_a",
-            event_a_name="Event A",
-            event_b_id="ev_b",
-            event_b_name="Event B",
+            nodes=(
+                ClaimNode(
+                    timeline_id="tl_a",
+                    event_id="ev_a",
+                    event_name="Event A",
+                    start=Coordinate(0.0, TimeUnit.number),
+                ),
+                ClaimNode(
+                    timeline_id="tl_b",
+                    event_id="ev_b",
+                    event_name="Event B",
+                    start=Coordinate(0.0, TimeUnit.number),
+                ),
+            )
         )
 
-        assert claim.event_a_id == "ev_a"
-        assert claim.event_a_name == "Event A"
-        assert claim.event_b_id == "ev_b"
-        assert claim.event_b_name == "Event B"
+        assert claim.nodes[0].event_id == "ev_a"
+        assert claim.nodes[0].event_name == "Event A"
+        assert claim.nodes[1].event_id == "ev_b"
+        assert claim.nodes[1].event_name == "Event B"
 
 
 # endregion

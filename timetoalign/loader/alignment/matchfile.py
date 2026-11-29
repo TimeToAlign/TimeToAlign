@@ -70,25 +70,15 @@ def _with_timeline_id(claim: MatchClaim, old_id: str, new_id: str) -> MatchClaim
     """
     if old_id == new_id or old_id not in claim.timelines:
         return claim
-
-    def renamed(timeline_id: str) -> str:
-        """Return *new_id* for *old_id*, any other timeline id unchanged."""
-        return new_id if timeline_id == old_id else timeline_id
-
-    updates: dict[str, Any] = {
-        "timeline_a_id": renamed(claim.timeline_a_id),
-        "timeline_b_id": renamed(claim.timeline_b_id),
-    }
-    for name in ("start_anchor", "end_anchor"):
-        anchor = getattr(claim, name)
-        if anchor is not None:
-            updates[name] = anchor.model_copy(
-                update={
-                    "timeline_a_id": renamed(anchor.timeline_a_id),
-                    "timeline_b_id": renamed(anchor.timeline_b_id),
-                }
-            )
-    return claim.model_copy(update=updates)
+    nodes = tuple(
+        (
+            node.model_copy(update={"timeline_id": new_id})
+            if node.timeline_id == old_id
+            else node
+        )
+        for node in claim.nodes
+    )
+    return claim.model_copy(update={"nodes": nodes})
 
 
 class MatchfileLoader(AlignmentLoader):

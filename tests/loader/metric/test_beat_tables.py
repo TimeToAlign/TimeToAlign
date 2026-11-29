@@ -117,10 +117,13 @@ def test_an_rwc_beat_file_yields_the_form_of_its_labels() -> None:
         "meters": {"four_beats": FOUR_BEATS},
         "readings": [
             {
-                "provenance": {
-                    "method": "imported",
-                    "basis": "RWC_C025B.csv, beat labels",
-                },
+                "provenance": [
+                    {
+                        "method": "imported",
+                        "basis": ["RWC_C025B.csv"],
+                        "note": "the beat labels",
+                    }
+                ],
                 "oscillators": [
                     {"meter": {"use": "four_beats", "start_beat": 2}, "from": 0.59}
                 ],
@@ -176,10 +179,13 @@ def test_the_techno_table_yields_the_form_of_its_labels() -> None:
         "meters": {"four_beats": FOUR_BEATS},
         "readings": [
             {
-                "provenance": {
-                    "method": "imported",
-                    "basis": "01. See Me Coming.beats.csv, beat labels",
-                },
+                "provenance": [
+                    {
+                        "method": "imported",
+                        "basis": ["01. See Me Coming.beats.csv"],
+                        "note": "the beat labels",
+                    }
+                ],
                 "oscillators": [
                     {"meter": {"use": "four_beats", "start_beat": 3}, "from": 0.082}
                 ],
@@ -266,10 +272,13 @@ def test_a_tilia_beat_timeline_yields_the_form_of_its_measures(
         "meters": {"four_beats": FOUR_BEATS},
         "readings": [
             {
-                "provenance": {
-                    "method": "imported",
-                    "basis": f"{file}, beat timeline 'Measures'",
-                },
+                "provenance": [
+                    {
+                        "method": "imported",
+                        "basis": [file],
+                        "note": "the beat timeline 'Measures'",
+                    }
+                ],
                 "oscillators": [{"meter": "four_beats", "from": float(first)}],
             }
         ],
@@ -332,10 +341,13 @@ def test_a_tilia_beat_timeline_agrees_with_the_beats_it_labels_itself() -> None:
     assert form(metric_map)["meters"] == {"three_beats": THREE_BEATS}
     assert form(metric_map)["readings"] == [
         {
-            "provenance": {
-                "method": "imported",
-                "basis": "Bruckner5_Scherzo.json, beat timeline 'Takte'",
-            },
+            "provenance": [
+                {
+                    "method": "imported",
+                    "basis": ["Bruckner5_Scherzo.json"],
+                    "note": "the beat timeline 'Takte'",
+                }
+            ],
             "oscillators": [{"meter": "three_beats", "from": 0.503632128238678}],
         }
     ]

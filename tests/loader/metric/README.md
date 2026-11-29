@@ -71,7 +71,7 @@ meters:
       - {pulse: [1, 4], role: beat}       # Metro="4/4": four quarters
       - {grouping: 4, role: measure}
 readings:
-  - provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+  - provenance: [{method: imported, basis: [rekordbox.xml], note: "the TEMPO row"}]
     oscillators:
       - meter: {use: four_four, start_beat: 3}             # Battito="3"
         from: 0.082                                        # Inizio
@@ -128,7 +128,7 @@ meters:
       - {pulse: unknown, role: beat}      # the file counts beats and states no note value
       - {grouping: 4, role: measure}
 readings:
-  - provenance: {method: imported, basis: "RWC_C025B.csv, beat labels"}
+  - provenance: [{method: imported, basis: [RWC_C025B.csv], note: "the beat labels"}]
     oscillators:
       - meter: {use: four_beats, start_beat: 2}            # the first label
         from: 0.590
@@ -188,7 +188,7 @@ hypermeters:
     layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}, {grouping: 2}, {grouping: 2}, {grouping: 2}]
 readings:
   - name: form hierarchy read as hypermeter
-    provenance: {method: inferred, basis: "bass_kick.tla, nested units of the form hierarchy, built up in twos"}
+    provenance: [{method: inferred, basis: [bass_kick.tla], note: "nested units of the form hierarchy, built up in twos"}]
     oscillators:
       - id: A
         meter: four_four

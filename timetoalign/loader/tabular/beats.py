@@ -166,7 +166,8 @@ class BeatTableLoader(CsvLoader):
             number_type=self._number_type,
             provenance={
                 "method": "imported",
-                "basis": f"{self._sources[-1].name}, beat labels",
+                "basis": [self._sources[-1].name],
+                "note": "the beat labels",
             },
         )
 

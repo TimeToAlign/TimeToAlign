@@ -626,10 +626,13 @@ def _metric_map(
         "readings": [
             {
                 "id": reading_id,
-                "provenance": {
-                    "method": "imported",
-                    "basis": f"{track.source_name or 'Rekordbox XML'}, TEMPO row{plural}",
-                },
+                "provenance": [
+                    {
+                        "method": "imported",
+                        **({"basis": [track.source_name]} if track.source_name else {}),
+                        "note": f"the TEMPO row{plural}",
+                    }
+                ],
                 "oscillators": [_oscillator(item) for item in oscillators],
             }
         ],

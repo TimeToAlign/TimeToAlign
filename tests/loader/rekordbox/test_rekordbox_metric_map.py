@@ -118,7 +118,9 @@ def test_see_me_coming_is_a_meter_a_start_beat_and_a_steady_tempo(
 
     assert _bare(maps[index].to_dict()) == {
         "meters": {"4/4": FOUR_FOUR},
-        "provenance": {"method": "imported", "basis": "rekordbox.xml, TEMPO row"},
+        "provenance": [
+            {"method": "imported", "basis": ["rekordbox.xml"], "note": "the TEMPO row"}
+        ],
         "oscillators": [{"meter": {"use": "4/4", "start_beat": 3}, "from": 0.082}],
         "entries": [_entry(0.082, 160)],
     }
@@ -192,10 +194,13 @@ def test_every_row_of_both_exports_follows_the_rule(
         plural = "" if len(track.tempos) == 1 else "s"
         assert form == {
             "meters": {"4/4": FOUR_FOUR},
-            "provenance": {
-                "method": "imported",
-                "basis": f"{export}, TEMPO row{plural}",
-            },
+            "provenance": [
+                {
+                    "method": "imported",
+                    "basis": [export],
+                    "note": f"the TEMPO row{plural}",
+                }
+            ],
             "oscillators": [{"meter": meter, "from": float(first.inizio)}],
             "entries": _rows_rule(track),
         }, track.name
@@ -512,7 +517,9 @@ def test_the_knife_edge_and_a_row_that_breaks_the_count(tmp_path: Path) -> None:
 
     assert _bare(metric_map.to_dict()) == {
         "meters": {"4/4": FOUR_FOUR},
-        "provenance": {"method": "imported", "basis": "rekordbox.xml, TEMPO rows"},
+        "provenance": [
+            {"method": "imported", "basis": ["rekordbox.xml"], "note": "the TEMPO rows"}
+        ],
         "oscillators": [
             {
                 "meter": {"use": "4/4", "start_beat": 4},

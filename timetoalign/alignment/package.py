@@ -2293,10 +2293,12 @@ def _streamed(
     schema: pa.Schema,
     out: _Parts,
     loose: _Parts | None = None,
+    head: _Source | None = None,
 ) -> list[tuple[Path, Path]]:
     """Stream the rows of *sources*, in order, conformed to *schema*, into
     *out*, a registry's non-event rows into *loose* where it is given (once
-    one comes); every part written, each hidden file with the part it
+    one comes), after the rows of *head*, the part *loose* replaces, where
+    that is given; every part written, each hidden file with the part it
     becomes."""
     try:
         for source in sources:
@@ -2305,6 +2307,10 @@ def _streamed(
                 if loose is not None:
                     mask = _is_non_event(rows)
                     if pc.any(mask).as_py():
+                        if head is not None:
+                            for held in head.pieces():
+                                loose.write(_conformed(held, schema))
+                            head = None
                         loose.write(rows.filter(mask))
                         rows = rows.filter(pc.invert(mask))
                 if rows.num_rows:
@@ -2338,7 +2344,9 @@ def _apply(
     parts closed at the limit (:class:`Chunks`). A part no row of which the
     write changes is not written. In a registry folder, the non-event rows
     of a part rewritten go into its first part (:data:`_FIRST_PART`), which
-    no event row ever goes into.
+    no event row ever goes into, after the rows the first part holds where
+    it is not itself rewritten: the non-event rows of a source that cannot
+    be read are never rebuilt, so none of them may be lost.
 
     Returns:
         Each hidden file written with the part it becomes.
@@ -2358,17 +2366,35 @@ def _apply(
         if change.converted or layout == "file"
         else [part for part in change.parts if part.touched]
     )
-    sources = [
-        _Source(
+
+    def kept(part: _Part) -> _Source:
+        return _Source(
             f"'{part.path.relative_to(root).as_posix()}'",
             pq.read_schema(part.path),
-            lambda part=part: part.kept(change.relocations),
+            lambda: part.kept(change.relocations),
         )
-        for part in rewritten
-        if not part.removed.all()
-    ] + change.added.sources()
+
+    sources = [kept(part) for part in rewritten if not part.removed.all()]
+    sources += change.added.sources()
+    first = folder / _FIRST_PART
+    held_first = [part for part in change.parts if part.path == first]
+    head = (
+        kept(held_first[0])
+        if kind == "Registry"
+        and change.url.endswith("/")
+        and held_first
+        and all(part.path != first for part in rewritten)
+        and any(part.loose for part in rewritten)
+        else None
+    )
     schema = (
-        joined_schema([(source.holder, source.schema) for source in sources], kind)
+        joined_schema(
+            [
+                (source.holder, source.schema)
+                for source in (sources if head is None else [head, *sources])
+            ],
+            kind,
+        )
         if sources
         else change.added.schema
     ).with_metadata({TYPE_METADATA_KEY: kind})
@@ -2379,11 +2405,11 @@ def _apply(
     else:
         out = _Parts(kind, schema, folder, None, undo, taken, first=target)
     loose = (
-        _Parts(kind, schema, folder, None, undo, taken, first=folder / _FIRST_PART)
+        _Parts(kind, schema, folder, None, undo, taken, first=first)
         if kind == "Registry" and change.url.endswith("/")
         else None
     )
-    written = _streamed(sources, schema, out, loose)
+    written = _streamed(sources, schema, out, loose, head)
     finals = {final for _, final in written}
     for part in rewritten:
         if part.path not in finals:

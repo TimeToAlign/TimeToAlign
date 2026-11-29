@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 import timetoshare
@@ -728,6 +729,38 @@ class TestNonEventRows:
             for p in tmp_path.rglob("*")
             if p.is_file()
         ) == sorted(before)
+
+    def test_a_rewritten_mixed_part_keeps_the_first_part_s_rows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = _written(tmp_path, _LIMIT, {f"{m}.tts.yaml": _piece(m) for m in "xyz"})
+        registry = tmp_path / "registry"
+        (event,) = [
+            p
+            for p in sorted(registry.glob("*.parquet"))
+            if "y_t1_n0" in pq.read_table(p, columns=["id"]).column("id").to_pylist()
+        ]
+        held, events = pq.read_table(registry / _FIRST), pq.read_table(event)
+        at_y = pc.equal(held.column("location"), "y.tts.yaml")
+        pq.write_table(pa.concat_tables([events, held.filter(at_y)]), event)
+        pq.write_table(held.filter(pc.invert(at_y)), registry / _FIRST)
+        z = tmp_path / "z.tts.yaml"
+        z.write_text(
+            z.read_text(encoding="utf-8").replace(
+                f'timetoshare: "{timetoshare.SCHEMA_VERSION}"', 'timetoshare: "9.9.9"'
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(package_module, "package_problems", lambda at: [])
+        opened = Package.from_file(path, parquet_layout=_LIMIT)
+
+        opened.write_bundle(_piece("y", n=299), "y.tts.yaml")
+
+        first = pq.read_table(registry / _FIRST, columns=["id", "location"])
+        assert sorted(zip(*first.to_pydict().values(), strict=True)) == sorted(
+            zip(*held.select(["id", "location"]).to_pydict().values(), strict=True)
+        )
+        assert [run[3] for run in _runs(tmp_path, "registry")] == [0, 0, 0, 18]
 
 
 class TestColumnTypes:

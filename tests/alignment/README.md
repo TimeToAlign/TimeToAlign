@@ -3683,6 +3683,18 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   they rolled over into, named from its bytes and renamed straight into
   place, is removed with every other file the write created, and the
   package's files, every one, are again those before, byte for byte.
+- **A rewritten mixed part never replaces the first part's rows.** A
+  registry folder as another writer may leave it: the chunked package of
+  `x`, `y` and `z`, `y`'s four non-event rows moved out of the first part
+  into the event part (a mixed part), then `z`'s manifest made unreadable
+  (another format version). `y` written again with 299 Notes a root rewrites
+  the mixed part, whose non-event rows go into the first part, which the
+  write does not otherwise touch; the non-event rewrite cannot rebuild
+  `z`'s rows and keeps them where they lie. With the package check, which
+  refuses the unreadable manifest, set aside: the first part holds all 18
+  non-event rows, `z`'s four among them, and no other part holds one.
+  Were the first part replaced by the moved rows alone, `z`'s rows would
+  be gone.
 - **A column's type is never lost to a rewrite.** In each layout, `v`
   written with `velocity` of one type and written again with another:
   `int` → `float`, `float` → `int`, `str` → `int`; read back through a

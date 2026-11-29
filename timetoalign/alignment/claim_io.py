@@ -29,9 +29,9 @@ from timetoalign.core.fields import (
     _inferred_array,
     _struct_array,
     _struct_array_of,
+    _struct_array_rows,
     _struct_child,
     _struct_members,
-    _struct_rows,
 )
 from timetoalign.core.ids import CHUNK, NOMATCH, IdMinter, given_minter, quote_id
 from timetoalign.core.provenance import Provenance, provenance_array
@@ -733,7 +733,7 @@ def _used_prefixes(self: MatchClaimField) -> list[str]:
 
 def _to_dict(self: MatchClaimField) -> dict[str, Any]:
     """Implement :meth:`MatchClaimField.to_dict`."""
-    rows = _struct_rows(self._struct_array())
+    rows = _struct_array_rows(self._struct_array())
     paths = list(_coordinate_paths(self.struct_schema()))
     for row in rows:
         for path in paths:

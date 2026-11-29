@@ -1621,6 +1621,29 @@ provenance) equals the same rows each carrying it; one row without it, one
 belief added to one claim, another set of rows each make the tables
 unequal; two empty tables are equal.
 
+### Materialising every row at once (`TestToClaimsAsRowByRow`)
+
+`to_claims` reads the table's rows in one pass (member by member, not
+through PyArrow's struct conversion) and builds each claim from its own
+fresh row, where it used to index the field row by row, copy each row and
+look the coordinate cells' paths up again for every claim; a bundle's
+`get_match_claims` of 61,772 MatchClaims spent most of its time there. The
+shortcut is right only if it gives what reading the rows one by one gives,
+so the proof compares the two paths, not the claims with a literal: on the
+gold vector (one provenance held by the field), on the five claims of every
+kind with no provenance and with one of their own each (one of them none,
+one holding a belief), `to_claims()` equals `[field[i] for i in ...]` and
+equals `MatchClaim.from_row` of each row of `to_pylist()` (the copy the row
+reader made), given the field's provenance where it holds one; the claims
+come in the same order, with the same IDs, the same provenance and the same
+end anchors, and every anchor coordinate keeps its Python type and unit
+(`Fraction` quarters and `float` seconds for the interval claim, `int` ticks
+and samples, `float` quarters on the timeline declaring `float`), compared
+separately because `Fraction(3, 2) == 1.5` would let a number type change
+pass an equality. `MatchClaim.from_row` still leaves the row it is given
+unchanged: it copies a row a caller hands it, while the bulk path builds
+from rows made for it.
+
 ### `from_columns`: event matches on their timelines
 
 The vectorized constructor takes the two timeline-id columns, the two

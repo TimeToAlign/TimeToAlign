@@ -2839,6 +2839,28 @@ shared implementation and its constructor) and a shared-axis `IntervalField`:
 - the field returned equals the one built without the ignored keyword:
   same class, rows (`to_pylist()`), name and `metadata_dict()`.
 
+**Reading rows faster gives the same rows.** Two readers were made faster
+for a MatchClaim table of tens of thousands of rows, and each must give
+exactly what the slower one gave:
+
+- *Indexing a field over a chunked array* no longer joins every chunk for
+  each row read. A `StringField` over the chunked array `["a", "b"]`,
+  `["c"]` answers `field[0] == "a"`, `field[2] == "c"` (a row of the second
+  chunk) and `field[-1] == "c"`, and raises `IndexError` for `3` and `-4`,
+  as a field over the one array `["a", "b", "c"]` does.
+- *A struct array's rows built member by member* (`_struct_array_rows`)
+  equal `to_pylist()` of the array, compared with `==` and as JSON text (so
+  every row's keys, at every depth, come in the same order): on a struct
+  holding an int, a string, a list of strings and a nested struct, with a
+  null row, a valid row whose nested struct is null, and a valid row whose
+  members are null; on that array sliced (an offset into it, a null row
+  first); on a struct every row of which is null; on an empty one. A struct
+  of no member reads `{}` per valid row and a struct whose member names
+  repeat is handed to `to_pylist()` itself, which refuses it with the
+  `ValueError` it raises on the array. The equality is the proof: a reader
+  that dropped a null row, filled a null nested struct with a dict of
+  nulls, lost the slice offset or reordered the keys fails it.
+
 ### `test_field_repr_html.py` - Field affordance `_repr_html_`
 
 Validates the rich-HTML affordance card every `DataField` / `SemanticField`

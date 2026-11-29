@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import pickle
 import warnings
 from fractions import Fraction
@@ -23,6 +24,7 @@ from timetoalign.core.fields import (
     SemanticField,
     StringField,
     StructField,
+    _struct_array_rows,
 )
 from timetoalign.core.protocols import CoordinateLike, SemanticTypeLike
 from timetoalign.core.time import (
@@ -177,10 +179,82 @@ class TestStringField:
         with pytest.raises(TypeError, match="StringField requires a string type"):
             StringField(arr, field)
 
+    def test_a_chunked_field_is_indexed_across_its_chunks(self) -> None:
+        """A row of any chunk, from either end, as over one array."""
+        field = pa.field("text", pa.string())
+        chunked = StringField(pa.chunked_array([["a", "b"], ["c"]]), field)
+        whole = StringField(pa.array(["a", "b", "c"]), field)
+        for i in (0, 1, 2, -1, -3):
+            assert chunked[i] == whole[i]
+        assert (chunked[0], chunked[2], chunked[-1]) == ("a", "c", "c")
+        for i in (3, -4):
+            with pytest.raises(IndexError):
+                _ = chunked[i]
+
 
 # ---------------------------------------------------------------------------
 # StructField
 # ---------------------------------------------------------------------------
+
+
+_ROW_TYPE = pa.struct(
+    [
+        pa.field("n", pa.int64()),
+        pa.field("s", pa.string()),
+        pa.field("tags", pa.list_(pa.string())),
+        pa.field(
+            "cell",
+            pa.struct([pa.field("value", pa.float64()), pa.field("unit", pa.string())]),
+        ),
+    ]
+)
+_ROWS = [
+    {"n": 1, "s": "x", "tags": ["a", "b"], "cell": {"value": 0.5, "unit": "seconds"}},
+    None,
+    {"n": 2, "s": "y", "tags": [], "cell": None},
+    {"n": None, "s": None, "tags": None, "cell": {"value": None, "unit": None}},
+]
+
+
+class TestStructArrayRows:
+    """``_struct_array_rows`` gives ``to_pylist()``'s rows, keys in order."""
+
+    @staticmethod
+    def _same(array: pa.StructArray) -> None:
+        """Equal rows, and the keys at every depth in the same order (JSON
+        writes them in their order)."""
+        rows = _struct_array_rows(array)
+        assert rows == array.to_pylist()
+        assert json.dumps(rows) == json.dumps(array.to_pylist())
+
+    def test_nulls_at_every_depth(self) -> None:
+        array = pa.array(_ROWS, type=_ROW_TYPE)
+        assert _struct_array_rows(array) == _ROWS
+        self._same(array)
+
+    def test_a_slice_keeps_its_offset(self) -> None:
+        array = pa.array(_ROWS, type=_ROW_TYPE)
+        assert _struct_array_rows(array[1:]) == _ROWS[1:]
+        self._same(array[1:3])
+
+    def test_every_row_null_and_no_row(self) -> None:
+        assert _struct_array_rows(pa.array([None, None], type=_ROW_TYPE)) == [
+            None,
+            None,
+        ]
+        assert _struct_array_rows(pa.array([], type=_ROW_TYPE)) == []
+
+    def test_no_member_and_repeated_member_names_read_as_to_pylist(self) -> None:
+        empty = pa.array([{}, None], type=pa.struct([]))
+        assert _struct_array_rows(empty) == empty.to_pylist() == [{}, None]
+        repeated = pa.StructArray.from_arrays(
+            [pa.array([1, 2]), pa.array(["p", "q"])], names=["k", "k"]
+        )
+        refusal = "not supported when duplicate field names are present"
+        with pytest.raises(ValueError, match=refusal):
+            repeated.to_pylist()
+        with pytest.raises(ValueError, match=refusal):
+            _struct_array_rows(repeated)
 
 
 class TestStructField:

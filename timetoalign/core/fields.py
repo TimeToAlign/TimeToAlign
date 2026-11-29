@@ -334,8 +334,8 @@ class DataField(ABC):
         """
         if self._data is None:
             raise TypeError(f"Cannot index schema-only field {self.name!r}")
-        if isinstance(self._data, pa.ChunkedArray):
-            return self._data.combine_chunks()[i].as_py()
+        # A chunked array is indexed as it stands: combining its chunks
+        # would copy every row for each one read.
         return self._data[i].as_py()
 
     def __repr__(self) -> str:
@@ -1772,6 +1772,39 @@ class SemanticField(DataField, FieldVocabulary, Generic[T]):
         if not pa.types.is_struct(pa_field.type):
             return False
         return _struct_types_match(pa_field.type, expected)
+
+
+def _struct_array_rows(array: pa.StructArray) -> list[dict[str, Any] | None]:
+    """The rows of *array* as ``array.to_pylist()`` gives them, built member by member.
+
+    Each member is read with one ``to_pylist()`` (a struct member by this
+    function again) and the rows are zipped from the members: one ``dict``
+    per valid row, its keys in the struct's order, and ``None`` per null
+    row. PyArrow's own conversion of a struct array builds every nested
+    value through a scalar of its own, several times slower for the nested
+    structs of a MatchClaim row; the values are the same. A struct whose
+    member names repeat, or which has none, is read by ``to_pylist()``
+    itself.
+    """
+    names = [member.name for member in array.type]
+    if not names or len(set(names)) != len(names):
+        return _struct_rows(array)
+    if array.null_count == len(array):
+        # Every row null (an end anchor no instant claim has): no member to read.
+        return [None] * len(array)
+    columns = [
+        (
+            _struct_array_rows(member)
+            if isinstance(member, pa.StructArray)
+            else member.to_pylist()
+        )
+        for member in _struct_members(array)
+    ]
+    rows = (dict(zip(names, values)) for values in zip(*columns))
+    if not array.null_count:
+        return list(rows)
+    valid = array.is_valid().to_pylist()
+    return [row if keep else None for keep, row in zip(valid, rows)]
 
 
 def _resolve_scalar_cls(cls: type) -> type[BaseModel] | None:

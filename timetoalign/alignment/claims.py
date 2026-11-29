@@ -38,6 +38,7 @@ Design:
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import logging
 import os
@@ -134,6 +135,7 @@ from timetoalign.core.fields import (
     _if_else,
     _struct_array,
     _struct_array_of,
+    _struct_array_rows,
     _struct_child,
     _valid_struct_cell,
 )
@@ -239,6 +241,12 @@ _ANCHOR_KEYS: tuple[str, ...] = ("coordinate_a", "coordinate_b")
 """The keys of an anchor in a MatchClaim's dictionary and in a row of the
 MatchClaim table: its two coordinates. Its timelines are the claim's own
 (``timeline_a_id``, ``timeline_b_id``), stated once."""
+
+
+@functools.cache
+def _claim_coordinate_paths() -> tuple[tuple[str, ...], ...]:
+    """The path of every coordinate cell in a MatchClaim row, found once."""
+    return tuple(_coordinate_paths(MatchClaimField.struct_schema()))
 
 
 class MatchClaim(BaseModel):
@@ -1173,8 +1181,14 @@ class MatchClaim(BaseModel):
         Returns:
             A reconstructed :class:`MatchClaim`.
         """
-        payload = copy.deepcopy(row)
-        for path in _coordinate_paths(MatchClaimField.struct_schema()):
+        return cls._from_own_row(copy.deepcopy(row))
+
+    @classmethod
+    def _from_own_row(cls, payload: dict[str, Any]) -> "MatchClaim":
+        """:meth:`from_row` on a row dict handed over to it, such as one of
+        a ``to_pylist()`` made for it: its coordinate cells are replaced in
+        place by their coordinates, so the caller keeps no use of it."""
+        for path in _claim_coordinate_paths():
             holder = _holder(payload, path)
             if holder is not None and holder[path[-1]] is not None:
                 holder[path[-1]] = cell_coordinate(holder[path[-1]])
@@ -2131,8 +2145,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
             i += n
         if i < 0 or i >= n:
             raise IndexError(f"MatchClaimField index {i} out of range (len={n})")
-        row = self._raw[i]
-        claim = MatchClaim.from_row(row)
+        claim = MatchClaim._from_own_row(self._raw[i])
         if self._provenance is not None:
             claim = claim.model_copy(update={"provenance": self._provenance})
         return claim
@@ -2595,7 +2608,14 @@ class MatchClaimField(SemanticField[MatchClaim]):
         Returns:
             A list of claims, one per row.
         """
-        return [self[i] for i in range(len(self))]
+        claims = [
+            MatchClaim._from_own_row(row)
+            for row in _struct_array_rows(self._struct_array())
+        ]
+        if self._provenance is None:
+            return claims
+        update = {"provenance": self._provenance}
+        return [claim.model_copy(update=update) for claim in claims]
 
     def to_dict(self) -> dict[str, Any]:
         """Render the :attr:`table` as a plain dictionary (inverse of :meth:`from_dict`).

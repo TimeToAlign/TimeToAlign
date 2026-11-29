@@ -379,6 +379,81 @@ class TestGetItem:
         ]
         assert all(c.end_anchor is None for c in claims)
 
+    def test_from_row_leaves_its_row_as_given(
+        self, gold_field: MatchClaimField
+    ) -> None:
+        row = gold_field._struct_array().to_pylist()[0]
+        given = copy.deepcopy(row)
+        MatchClaim.from_row(row)
+        assert row == given
+
+
+def _axes(claims: list[MatchClaim]) -> list[list[tuple[type, TimeUnit]]]:
+    """Each claim's anchor coordinates as (Python type of the value, unit)."""
+    return [
+        [
+            (type(coordinate.value), coordinate.unit)
+            for anchor in (claim.start_anchor, claim.end_anchor)
+            if anchor is not None
+            for coordinate in anchor.coordinates
+        ]
+        for claim in claims
+    ]
+
+
+_OWN = [
+    Provenance(method="manual"),
+    None,
+    SHARED,
+    Provenance(method="manual", beliefs=[_belief("ana", "true")]),
+    Provenance(method="imported"),
+]
+"""A provenance of its own for each of the five claims, one none."""
+
+
+class TestToClaimsAsRowByRow:
+    """``to_claims`` reads every row at once and gives what reading the rows
+    one by one gives (tests/alignment/README.md, "Materialising every row
+    at once")."""
+
+    @pytest.fixture(params=["shared", "none", "own"])
+    def field(self, request: pytest.FixtureRequest, gold_field: MatchClaimField):
+        if request.param == "shared":
+            return gold_field
+        provenance = NONE5 if request.param == "none" else _OWN
+        return MatchClaimField.from_claims(_every_kind(provenance))
+
+    def test_the_claims_of_every_row(self, field: MatchClaimField) -> None:
+        claims = field.to_claims()
+        by_row = [field[i] for i in range(len(field))]
+        # The row read on its own, as a copy, then given the shared provenance.
+        rows = [MatchClaim.from_row(row) for row in field._struct_array().to_pylist()]
+        if field.provenance is not None:
+            rows = [c.model_copy(update={"provenance": field.provenance}) for c in rows]
+        assert claims == by_row == rows
+        assert [c.id for c in claims] == [c.id for c in rows]
+        assert _axes(claims) == _axes(by_row) == _axes(rows)
+        assert [c.provenance for c in claims] == [c.provenance for c in rows]
+        assert [c.end_anchor is None for c in claims] == [
+            c.end_anchor is None for c in rows
+        ]
+
+    def test_the_number_types_read(self) -> None:
+        claims = MatchClaimField.from_claims(_every_kind(_OWN)).to_claims()
+        assert _axes(claims) == [
+            [
+                (Fraction, TimeUnit.quarters),
+                (float, TimeUnit.seconds),
+                (Fraction, TimeUnit.quarters),
+                (float, TimeUnit.seconds),
+            ],
+            [(int, TimeUnit.ticks), (int, TimeUnit.samples)],
+            [(float, TimeUnit.quarters), (float, TimeUnit.seconds)],
+            [],
+            [],
+        ]
+        assert [c.provenance for c in claims] == _OWN
+
 
 # endregion
 

@@ -75,35 +75,60 @@ def _staged(layout: ParquetLayout) -> Package:
 
 
 #: The SHA-256 of every file of each package of the README (but the Parse
-#: table's parts), read once from the writer that held every table in memory.
+#: table's parts), read once from the writer streaming each table in the
+#: order staged.
 _PINNED: dict[str, dict[str, str]] = {
     "chunks": {
         "package.yaml": (
             "857c85b81df0ba3569f27a468f503453dcb020f7b29a1a28604e3eaf295046b0"
         ),
         "registry/part_0000000000000.parquet": (
-            "68deaa61017257e2cdf16f96d54c4a062a596ea6153ddd946358a5b24ae146f9"
+            "e969f5ca2600575eed19cb0322d3ebd36aebe07343a4d7d875d039413a70d6ff"
         ),
-        "registry/part_04dp1xpwhen2a.parquet": (
-            "949bc8095a2424b90c363b8dda6a6cfd3b4e31264bcedb48586978dd4353bcfd"
+        "registry/part_0jy80lcbefj6t.parquet": (
+            "99a6223382f5df49a0fa87dc93ebf023a79331b9d9b739a1e86f0286759a44ab"
         ),
-        "registry/part_0e5awi3a0pvjm.parquet": (
-            "6fbada7c2396381f58de139d7158f111224c40f580a599df6b8c60e45a04b76d"
+        "registry/part_0ortg0efsu01y.parquet": (
+            "fd73014dbd60e2391617b2f50f91399d8f3452a7959b4639288c5b454820732f"
         ),
-        "registry/part_3u2ptmqkiud9q.parquet": (
-            "10fdfc4296cafdae66615e2f4ee310e0ef495695e991f8ee5219dee71269ae02"
+        "registry/part_0sa8bzjuhw0vv.parquet": (
+            "7ccab344cf1b8a2e42fabcadcb1cd686c870f5943984944a16817bc60710c6df"
         ),
-        "tables/MatchClaim/part_04n0vzko0grur.parquet": (
-            "3b61f1828ade420782e1e467471f7f11ba909a8d4ff1a0c3eb352c34f01249d4"
+        "registry/part_182na4a2cpeii.parquet": (
+            "860784da96843f3a73921fc7649199673a59c0eb159af9f15b768e6cb5e79da8"
         ),
-        "tables/MatchClaim/part_36pcfwys4oxt5.parquet": (
-            "72fd7002f34398ad361321eb304e99758314a6bd42c790284b0354aaab854a6c"
+        "registry/part_1b99adnqtlq71.parquet": (
+            "34974ff0d8afdefb4e8a3e0c4b2d5c66f3c060dbf9d5f2f73ac214528239e297"
         ),
-        "tables/Note/part_06bst0u2hfutf.parquet": (
-            "d6861b2be4f7f19d642b4954d47e0a9734c4ed88b5e846dbe9c653f9843512e0"
+        "registry/part_2heejycc0etsm.parquet": (
+            "a570051b90a997cfa4e1f10b73318f8f2f0f09688c5c6b5f2b44c758db5da87a"
         ),
-        "tables/Note/part_2j539ztdx8qpj.parquet": (
-            "656c9c553f0a51822a621966df48e8cf802b7d4044ab8534dc96c4b3f4c98a77"
+        "registry/part_2p05ck3ld65v7.parquet": (
+            "4b60052d394bad220666641e63341b67ceb436c419247b36cc47111f64b390ad"
+        ),
+        "tables/MatchClaim/part_0ocmcjv2paybe.parquet": (
+            "f58a34b88e6f5f8fe1c6243f315786d8b9adc20a09ffbd57d20afa4552c1340f"
+        ),
+        "tables/MatchClaim/part_24493ssqg5tgj.parquet": (
+            "c00ed2751d64a1fc4fc9693e2f5d6965b3c310e39398f8414b1b916d61d38487"
+        ),
+        "tables/MatchClaim/part_25p428nvk3262.parquet": (
+            "ea52195fa5dbe491f63e8e8ae8d8887ccdf279b7936acd6210767ed19ad85f48"
+        ),
+        "tables/MatchClaim/part_2xbb56l1o23rl.parquet": (
+            "45585ef7b958f021a6be4aeb5b2a63cd1731f54f62fa61b6354d60b2243ac5d5"
+        ),
+        "tables/MatchClaim/part_3lqh99stmeaoj.parquet": (
+            "3fab4bdddd19f6f5f080470d06235d30a881fa9f053aeaacb5bb901fd7d9741a"
+        ),
+        "tables/Note/part_21bhwjo5cxzmm.parquet": (
+            "d7459237b596b2759e14bd1ef949f33b7ff96e0d10c072eb704b3245fe8cd2f2"
+        ),
+        "tables/Note/part_2pgkhzgdn31iw.parquet": (
+            "6a6632df808cdfa67ee6632acf26f942b56504bfdf1c795d954413afb6527873"
+        ),
+        "tables/Note/part_3gfsfabtpopo4.parquet": (
+            "8145c3b04ea90506d1487aee6f07dd61839f07b0911b66450ff8f79faf7536ea"
         ),
         "x.tts.yaml": (
             "f3f73752a027cbbc9d8072f60d89ec068a6d06cca8bd1f5e67e1b9e00c4490ff"
@@ -120,16 +145,16 @@ _PINNED: dict[str, dict[str, str]] = {
             "857c85b81df0ba3569f27a468f503453dcb020f7b29a1a28604e3eaf295046b0"
         ),
         "registry/part_0000000000000.parquet": (
-            "6e6050c7079a59c61cc46dcf696f250252c82912c872a95cce6c0b9695960e3c"
+            "a4fed60147b9657548e1a7e7dce381a990482a9e8745c5cea387dd8ac74096bd"
         ),
-        "registry/part_0e5awi3a0pvjm.parquet": (
-            "241b76e9b68aab7cb8386ba498d1789721b439f7789605494e466316aa01837f"
+        "registry/part_34jtqdz32vbao.parquet": (
+            "33b76acf3f6752bebc940e5412f2b68c7cee93c6678d2cb6b3436e827014b8e1"
         ),
-        "tables/MatchClaim/part_04n0vzko0grur.parquet": (
-            "a59a2874e6c2b26bd954e00f43240e06633bf0baba07d49ade740cf0053cdee1"
+        "tables/MatchClaim/part_27u6e6bngux29.parquet": (
+            "352106c5bf1882a5d37368e996b4cba6e74223c5596929f80846f0f4a9781a58"
         ),
-        "tables/Note/part_2j539ztdx8qpj.parquet": (
-            "adaba22b7c878b022319999479f7a53f94fad72b8dc734b6d79a692d3caf5e61"
+        "tables/Note/part_2hhmbb8j8zh4n.parquet": (
+            "3d571a11be536ed11348a5120eed64caa01c1b89c304b9dcd4a92aa973307b92"
         ),
         "x.tts.yaml": (
             "f3f73752a027cbbc9d8072f60d89ec068a6d06cca8bd1f5e67e1b9e00c4490ff"
@@ -146,13 +171,13 @@ _PINNED: dict[str, dict[str, str]] = {
             "0962cc0be1d467ebd4f84382f45af9eccf28827b235bfb50deaf9b7b8560f4db"
         ),
         "registry.parquet": (
-            "8cf9b6e7cb513402924b4014f8dd6ca11464b917cd5b524fb718a4a4da0cd0c3"
+            "26137ed742504236ef45428c651890c5f20c1a1e9e80334630a43f5bd23447c7"
         ),
         "tables/MatchClaim.parquet": (
-            "a59a2874e6c2b26bd954e00f43240e06633bf0baba07d49ade740cf0053cdee1"
+            "352106c5bf1882a5d37368e996b4cba6e74223c5596929f80846f0f4a9781a58"
         ),
         "tables/Note.parquet": (
-            "adaba22b7c878b022319999479f7a53f94fad72b8dc734b6d79a692d3caf5e61"
+            "3d571a11be536ed11348a5120eed64caa01c1b89c304b9dcd4a92aa973307b92"
         ),
         "x.tts.yaml": (
             "4d7174796b47f928e465d6ce4089d6b5ef8f4625269af49e79b8b52420b3d259"
@@ -169,31 +194,61 @@ _PINNED: dict[str, dict[str, str]] = {
             "857c85b81df0ba3569f27a468f503453dcb020f7b29a1a28604e3eaf295046b0"
         ),
         "registry/part_0000000000000.parquet": (
-            "1a8b9d52c0eb5d266487288c33f3b787d8e00eb62bd727a6630a6e5f857236a0"
+            "1f6563d3115a005806baa52ca86fd1f8b46e016e2ebd578c60111decbb2474c3"
         ),
-        "registry/part_04dp1xpwhen2a.parquet": (
-            "949bc8095a2424b90c363b8dda6a6cfd3b4e31264bcedb48586978dd4353bcfd"
+        "registry/part_05xwnkemnlarw.parquet": (
+            "83057b21cd29502cd226d5713416d05204a1a6750a523b9b5ec79e1dcf9843fe"
         ),
-        "registry/part_0e5awi3a0pvjm.parquet": (
-            "6fbada7c2396381f58de139d7158f111224c40f580a599df6b8c60e45a04b76d"
+        "registry/part_0jy80lcbefj6t.parquet": (
+            "99a6223382f5df49a0fa87dc93ebf023a79331b9d9b739a1e86f0286759a44ab"
         ),
-        "registry/part_3u2ptmqkiud9q.parquet": (
-            "c7ea6d689cb1feeeebf58db623797e9eb5eb5cd2fde91b69b31a04942a893377"
+        "registry/part_0ortg0efsu01y.parquet": (
+            "fd73014dbd60e2391617b2f50f91399d8f3452a7959b4639288c5b454820732f"
         ),
-        "tables/MatchClaim/part_04n0vzko0grur.parquet": (
-            "3b61f1828ade420782e1e467471f7f11ba909a8d4ff1a0c3eb352c34f01249d4"
+        "registry/part_0sa8bzjuhw0vv.parquet": (
+            "7ccab344cf1b8a2e42fabcadcb1cd686c870f5943984944a16817bc60710c6df"
         ),
-        "tables/MatchClaim/part_36pcfwys4oxt5.parquet": (
-            "72fd7002f34398ad361321eb304e99758314a6bd42c790284b0354aaab854a6c"
+        "registry/part_182na4a2cpeii.parquet": (
+            "860784da96843f3a73921fc7649199673a59c0eb159af9f15b768e6cb5e79da8"
         ),
-        "tables/Note/part_05u9tlbse8pm4.parquet": (
-            "02fce482517726a8f7c39c80c9f0adc4eafba506c16332a72c1f9c302070ddd0"
+        "registry/part_1olkqzn5a1wlu.parquet": (
+            "2d8d3478b319106a589286661e843f6dc1c01df864799cfc898d785403d6241f"
         ),
-        "tables/Note/part_06bst0u2hfutf.parquet": (
-            "e40d9c263b8c9665e01272ef7aad48fdd2c91094265d6ba96cdb692bbc48a79a"
+        "registry/part_1ylsaxb70bkcn.parquet": (
+            "ceb6bfb34773d8224bc045d34122c020a56c24edc353f5145da6b1e7747f76a1"
         ),
-        "tables/Note/part_2j539ztdx8qpj.parquet": (
-            "656c9c553f0a51822a621966df48e8cf802b7d4044ab8534dc96c4b3f4c98a77"
+        "registry/part_23f19lpajk01f.parquet": (
+            "3c8b6461c5e78a4ae74d796556934499c3a8396e9735139cc30e7f5a38e1a49b"
+        ),
+        "registry/part_2heejycc0etsm.parquet": (
+            "a570051b90a997cfa4e1f10b73318f8f2f0f09688c5c6b5f2b44c758db5da87a"
+        ),
+        "tables/MatchClaim/part_0ocmcjv2paybe.parquet": (
+            "f58a34b88e6f5f8fe1c6243f315786d8b9adc20a09ffbd57d20afa4552c1340f"
+        ),
+        "tables/MatchClaim/part_24493ssqg5tgj.parquet": (
+            "c00ed2751d64a1fc4fc9693e2f5d6965b3c310e39398f8414b1b916d61d38487"
+        ),
+        "tables/MatchClaim/part_25p428nvk3262.parquet": (
+            "ea52195fa5dbe491f63e8e8ae8d8887ccdf279b7936acd6210767ed19ad85f48"
+        ),
+        "tables/MatchClaim/part_2xbb56l1o23rl.parquet": (
+            "45585ef7b958f021a6be4aeb5b2a63cd1731f54f62fa61b6354d60b2243ac5d5"
+        ),
+        "tables/MatchClaim/part_3lqh99stmeaoj.parquet": (
+            "3fab4bdddd19f6f5f080470d06235d30a881fa9f053aeaacb5bb901fd7d9741a"
+        ),
+        "tables/Note/part_0bqv30g3ofjn4.parquet": (
+            "cc4b0bcabe4738a78f71da5ab8abadb2df9c547594b7dc23fb2102ef03def3f2"
+        ),
+        "tables/Note/part_1e0rbccww3ec6.parquet": (
+            "18550f48c4b202fcd97fd3d24fa98435942a7d26777adb9187dce9ef7bc42a29"
+        ),
+        "tables/Note/part_2nucsg30x4i1u.parquet": (
+            "f1000de41b5b013a1fa0de21556f3227600c551d70c6e38b438516c57cebb050"
+        ),
+        "tables/Note/part_2pgkhzgdn31iw.parquet": (
+            "6a6632df808cdfa67ee6632acf26f942b56504bfdf1c795d954413afb6527873"
         ),
         "x.tts.yaml": (
             "f3f73752a027cbbc9d8072f60d89ec068a6d06cca8bd1f5e67e1b9e00c4490ff"

@@ -1295,19 +1295,19 @@ Anchors are value objects — identified entirely by their coordinates. Immutabi
 
 ### What We're Validating
 
-**Design:** MatchClaim has `timeline_a_id` and `timeline_b_id` as **top-level
-fields** (not derived from anchors). Anchors are `Optional` — only synchronous
-claims have them. A MatchClaim **names an event or a sentinel on each
-side**: a synchronous claim an event or `CHUNK` (a position the anchor holds
-on a timeline holding no event for it), a non-synchronous claim two events
-(conceptual) or one event and `NOMATCH` on the other side. The sentinels
-are reserved strings (`NOMATCH_SENTINEL`, `CHUNK_SENTINEL`), never a null
-(the CHUNK section below). Two case-specific constructors:
+**Design:** a MatchClaim is a set of nodes (`ClaimNode`: timeline, event or
+sentinel, `start`, `end`), at least two; anchors are never stored, they are
+derived from pairs of nodes of a synchronous claim (`anchors()`). Each node
+**names an event or a sentinel**: on a synchronous claim an event or `CHUNK`
+(a position on a timeline holding no event for it), on a non-synchronous
+claim an event (conceptual) or `NOMATCH`. The sentinels are reserved strings
+(`NOMATCH_SENTINEL`, `CHUNK_SENTINEL`), never a null (the CHUNK section
+below). Two case-specific constructors:
 
-| Constructor | Case | Synchronous | Anchors |
-|-------------|------|-------------|---------|
-| `from_events(event_a, timeline_a, event_b, timeline_b)` | Two sides correspond (a dict without `id` is CHUNK) | Yes (default); `is_synchronous=False` gives a conceptual claim, between two events | From the sides' coordinates, on the two timelines' axes |
-| `nomatch(event, timeline, other_timeline)` | An event has no counterpart | No | None, and no coordinate at all |
+| Constructor | Case | Synchronous | Coordinates |
+|-------------|------|-------------|-------------|
+| `from_events(event, timeline, event, timeline, ...)` | Nodes correspond (a dict without `id` is CHUNK) | Yes (default); `is_synchronous=False` gives a conceptual claim | From the event dicts, on each node's timeline's axis |
+| `nomatch(event, timeline, *others)` | An event has no counterpart | No | None at all |
 
 What a MatchGraph infers through groups is no MatchClaim (`MatchGraph`
 section, `InferredEdge`). The properties `id_minted`, `is_explicit`,
@@ -1316,27 +1316,28 @@ property it does not have (`extra="forbid"`): passing one of the four is a
 `ValidationError` (`Extra inputs are not permitted`), so a caller still
 writing `is_explicit=False` is told, never silently given a stated claim.
 
-**Every side names an event or the sentinel its kind admits.** Both event
-IDs are required strings (a claim without `event_b_id` is a pydantic
-`missing` error, `None` a `string_type` one). The validator refuses
-`NOMATCH` on a synchronous claim, `CHUNK` on one that is not, `NOMATCH` on
-both sides, and a name on a NOMATCH side (a CHUNK side may carry one,
-naming the stated position), so no path — direct
-construction, `from_dict`, a factory — makes a claim of no kind. `nomatch`
-refuses an event dict without `id`, and `from_events` one on a claim that is
-not synchronous (a conceptual claim names two events), naming the side. The
-messages are asserted exactly, because they tell the caller what to do.
+**Every node names an event or the sentinel its kind admits.** A node's
+event ID is a required string (a node without one is a pydantic `missing`
+error). The validators refuse `NOMATCH` on a synchronous claim, `NOMATCH` on
+every node, and a name on a NOMATCH node (a CHUNK node may carry one, naming
+the stated position), and a synchronous node without a start, so no path —
+direct construction, `from_dict`, a factory — makes a claim of no kind.
+`nomatch` refuses an event dict without `id`. The messages are asserted
+exactly, because they tell the caller what to do. Whether CHUNK may stand on
+a claim that is not synchronous is open and asserted neither way.
 
-**Coordinates are on the timelines' axes.** `check_on_timelines(timeline_a,
-timeline_b)` is the one check: every coordinate of the claim (both of each
-anchor) must be in its timeline's unit **and** declared number type, else
-`ValueError` with the message naming the coordinate, its unit and number
-type, and the timeline's. It takes a timeline or its `(unit, number_type)`
-pair, refuses a timeline whose id is not the one the claim names, and
-returns the claim. What proves it is a refusal for each half of the rule —
-an anchor in `seconds` on a `samples` timeline (unit), and a `fraction` on a
-`quarters` timeline declared `float` (number type) — beside acceptance of
-the same claim against the right axes, and of a `(unit, number_type)` pair.
+**Coordinates are on the timelines' axes.** `check_on_timelines(timelines)`
+is the one check: every coordinate of the claim (each node's `start` and
+`end`) must be in its node's timeline's unit **and** declared number type,
+else `ValueError` with the message naming the coordinate (`nodes[1].start`),
+its unit and number type, and the timeline's. It takes timelines, or a
+mapping from a timeline id to a timeline or its `(unit, number_type)` pair,
+refuses a node holding a coordinate on a timeline whose axis is not given,
+and returns the claim. What proves it is a refusal for each half of the rule
+— a coordinate in `seconds` on a `samples` timeline (unit), and a `fraction`
+on a `quarters` timeline declared `float` (number type) — beside acceptance
+of the same claim against the right axes, and of a `(unit, number_type)`
+pair.
 
 `from_events` and `nomatch` receive the timelines and run that check on the
 claim they make. A raw number from an event is a position on the timeline:
@@ -1352,14 +1353,6 @@ converts. A `Coordinate` already in the timeline's unit is **not** rewritten:
 a `float` quarters coordinate on a `fraction` timeline is refused by the
 check, which is what keeps one position from appearing as two coordinates.
 
-**The rules of TimeToShare's MatchClaim table hold for the scalar.** A
-MatchClaim connects two timelines: one naming the same timeline twice is
-refused (`A MatchClaim connects two timelines; both sides are 'tl1'.`). Each
-anchor joins the claim's timeline A and timeline B **in that order**, the
-order of the table's cells: an anchor written the other way round, and an
-end anchor on another pair of timelines, are refused with the message naming
-both pairs.
-
 **Certainty and provenance.** `certainty` is the claim's own property,
 `1.0` by default, refused outside `[0, 1]` (`Certainty must be in [0, 1],
 got -0.1`), the boundaries `0.0` and `1.0` accepted, and `None` accepted as
@@ -1368,45 +1361,36 @@ a certainty not stated (TimeToShare's table allows a null cell). `provenance` ho
 `test_provenance.py`); `to_dict` writes it as `Provenance.to_dict()` (absent
 keys left out) and `from_dict` reads it back equal, asserted on a whole
 literal dictionary of one claim. That dictionary's keys are the MatchClaim
-table's columns in its order (`timeline_a_id`, `timeline_b_id`,
-`start_anchor`, `end_anchor`, `is_synchronous`, `provenance`, `certainty`,
-`event_a_id`, `event_a_name`, `event_b_id`, `event_b_name`, `id`), and an
-anchor is `{coordinate_a, coordinate_b}` (coordinate dicts): `from_dict`
-rebuilds the `AlignmentAnchor` on the claim's two timelines, and refuses an
-anchor mapping holding anything else (`timeline_a_id` included), naming the
-keys it must hold.
+table's columns in its order (`id`, `is_synchronous`, `nodes`, `certainty`,
+`provenance`), each node a dictionary of `timeline_id`, `event_id`,
+`event_name`, `start`, `end`, `parse_id` (coordinates as coordinate dicts):
+`from_dict` gives the claim back equal, its anchor the pair of its nodes'
+starts.
 
 **The matchstamp query uses the claim's own coordinate.**
-`get_matchstamp()` asks the bundle at the start anchor's coordinate **for the
-claim's timeline A**, as an `IdCoordinate`: the stamp of a `score` (8
-quarters) ↔ `perf` (20.0 seconds) claim reads `score` 8 quarters and `perf`
-20.0 seconds, from the bundle's graph and reduced alike; the same claim with
-its anchor written the other way round is refused before any query.
+`get_matchstamp()` asks the bundle at a node's coordinate: the stamp of a
+`score` (8 quarters) ↔ `perf` (20.0 seconds) claim reads `score` 8 quarters
+and `perf` 20.0 seconds, from the bundle's graph and reduced alike.
 
 ### Key Evidence
 
 | Test | Validates |
 |------|-----------|
-| `test_instant_creation` | Single anchor → `is_interval == False`, timeline IDs are top-level |
-| `test_interval_creation` | Two anchors → `is_interval == True`; both ends read back per timeline |
+| `test_instant_creation` | nodes without ends → `is_interval == False`; its one anchor is the pair of starts |
+| `test_interval_creation` | nodes with ends → `is_interval == True`; the anchors of the starts and the ends; both ends read back per timeline |
 | `test_auto_generated_and_explicit_id` | a claim made without an id holds one from construction, `claim_` + 13 base-36 characters, and an equal claim built after it holds another (the minting itself: Claim Ids); a given id is kept |
 | `test_removed_properties_are_refused` | `id_minted`, `is_explicit`, `source_claim_id`, `source_coordinate` are no fields and each is refused as an extra input |
-| `test_mismatched_anchors_raises` | **Critical invariant**: an end anchor on another pair of timelines is refused, naming both pairs |
-| `test_anchor_timeline_mismatch_raises` | an anchor on other timelines, and one in the wrong order, are refused with the message naming both pairs |
-| `test_one_timeline_twice_refused` | a claim naming one timeline on both sides is refused |
-| `test_synchronous_requires_anchor` | a synchronous claim without anchors is refused |
-| `test_non_synchronous_rejects_anchor` | a non-synchronous claim with anchors is refused |
-| `test_claim_names_its_events` | a synchronous claim naming `NOMATCH`, a non-synchronous one naming `CHUNK`, `NOMATCH` on both sides, a name on a NOMATCH side and a missing event ID are refused with the exact messages |
+| `test_synchronous_requires_a_start` | a synchronous claim whose nodes hold no start is refused |
+| `test_claim_names_its_events` | `NOMATCH` on a synchronous claim, `NOMATCH` on every node, a name on a NOMATCH node and a node without an event ID are refused with the exact messages |
 | `test_from_events_places_numbers_on_the_axes` | raw numbers on `quarters` / `seconds` / `ticks` timelines, and a storage cell on `seconds`, take the timeline's unit and number type |
 | `test_from_events_converts_another_unit` | `3.16952381` seconds → `139776` samples through the C-Map; an `IdCoordinate` of another timeline and an unconvertible unit are refused |
 | `test_from_events_refuses_another_number_type` | a `float` quarters coordinate on a `fraction` timeline is refused with the check's exact message |
-| `test_from_events_requires_event_ids` | on a conceptual claim an event dict without `id` is refused, naming `event_a` / `event_b` (on a synchronous one it is CHUNK: CHUNK section) |
-| `test_check_on_timelines` | the unit half and the number-type half each refused; the same claim accepted against `(unit, number_type)` pairs that state its coordinates; a timeline of another id refused |
+| `test_check_on_timelines` | the unit half and the number-type half each refused; the same claim accepted against `(unit, number_type)` pairs that state its coordinates; a node whose timeline's axis is not given refused |
 | `test_a_claim_without_anchors_holds_no_coordinate` | a NOMATCH claim passes the check whatever axes are given, none included: it holds no coordinate |
-| `test_nomatch_factory` | `nomatch()` has no anchors, `is_synchronous=False`, `event_b_id` the string `NOMATCH_SENTINEL`, no coordinate in its dictionary (the event's `start` is the event's); the other timeline may be given by id |
+| `test_nomatch_factory` | `nomatch()` has no anchors, `is_synchronous=False`, its second node's event the string `NOMATCH_SENTINEL`, no coordinate on any node (the event's `start` is the event's); the other timeline may be given by id |
 | `test_certainty_validation` / `test_certainty_boundaries` | the range rule, its two boundaries and `None` |
-| `test_to_dict_literal_with_provenance` | one claim with a given id, a certainty and a provenance holding a belief, as a whole literal, keys in the table's column order, anchors of two coordinates; `from_dict` gives it back equal, its anchor on the claim's timelines; an anchor stating a timeline id is refused |
-| `test_matchstamp_query_reads_the_claim_s_timeline` | the claim's stamp, and the refusal of its swapped anchor, as above |
+| `test_to_dict_literal_with_provenance` | one claim with a given id, a certainty and a provenance holding a belief, as a whole literal, keys in the table's column order, two node dictionaries; `from_dict` gives it back equal, its anchor on the nodes' timelines |
+| `test_matchstamp_query_reads_the_claim_s_timeline` | the claim's stamp, as above |
 
 ### NOMATCH Claims & Repr
 
@@ -1416,35 +1400,20 @@ a second copy that could disagree (minimal schema). `nomatch()` reads only
 the event's `id` and `name`; a `start` in the event dict is not kept.
 `to_dict()`/`from_dict()` round-trip the claim.
 
-The `__repr__` of a NOMATCH claim names the two timelines and tags the claim
+The `__repr__` of a NOMATCH claim names the timelines and tags the claim
 with the flag word `NOMATCH` (not the internal field name
-"non-synchronous"); its `str` names the timelines, the event, and
-`NOMATCH` as event B (the sentinel by its name, never the reserved
-string), no coordinate.
+"non-synchronous"); its `str` names each node's timeline and event, the
+sentinel by its name (`NOMATCH`, never the reserved string), no coordinate.
 
 | Test | Validates |
 |------|-----------|
 | `test_repr_non_synchronous` | NOMATCH claim repr carries the `NOMATCH` flag and never the literal "non-synchronous" |
-| `test_repr_nomatch_names_the_timelines` | Exact strings: repr `MatchClaim(score:clt_1 <-> perf:Chopin_Ashkenazy [NOMATCH])` for an event stating `start` 188.8; `str` the header `MatchClaim (NOMATCH)`, timeline A, event A, timeline B, `Event B:     NOMATCH` |
+| `test_repr_nomatch_names_the_timelines` | Exact strings: repr `MatchClaim(score:clt_1 <-> perf:Chopin_Ashkenazy [NOMATCH])` for an event stating `start` 188.8; `str` the header `MatchClaim (NOMATCH)`, node 1 and its event, node 2, `Event 2:     NOMATCH` |
 | `test_nomatch_roundtrip` | `from_dict(to_dict())` equals the original |
 | `test_repr_synchronous_instant_with_units` | a synchronous instant repr carries no badge |
 | `test_str_shows_certainty_provenance_and_beliefs` | the whole multi-line `str` of a claim with certainty `0.9`, paradata and a belief |
 
 These assertions are exact strings (ZERO TOLERANCE).
-
-### The Mismatch Test in Detail
-
-```python
-def test_mismatched_anchors_raises(self):
-    start = AlignmentAnchor(timeline_a_id="tl1", ..., timeline_b_id="tl2", ...)
-    end = AlignmentAnchor(timeline_a_id="tl1", ..., timeline_b_id="tl3", ...)  # Different!
-
-    with pytest.raises(ValueError, match="An anchor of a MatchClaim joins ..."):
-        MatchClaim(timeline_a_id="tl1", timeline_b_id="tl2",
-                   start_anchor=start, end_anchor=end)
-```
-
-This prevents creating semantically invalid claims. An interval match between `(tl1, tl2)` and `(tl1, tl3)` would represent... what? The constraint catches this at construction time.
 
 ---
 

@@ -22,8 +22,8 @@ from timetoalign.alignment import (
     MatchClaimField,
     Provenance,
 )
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.core import (
-    CHUNK,
     NOMATCH,
     Coordinate,
     IdCoordinate,
@@ -81,14 +81,31 @@ def basic_anchor() -> AlignmentAnchor:
     )
 
 
-def _claim(anchor: AlignmentAnchor, **fields: object) -> MatchClaim:
-    """An explicit synchronous claim on *anchor* between two named events."""
+def _claim(
+    anchor: AlignmentAnchor,
+    end_anchor: AlignmentAnchor | None = None,
+    **fields: object,
+) -> MatchClaim:
+    """A synchronous claim of two named events whose starts are *anchor*.
+
+    With *end_anchor* (on the same two timelines), the nodes' ends are its
+    coordinates: an interval claim.
+    """
     return MatchClaim(
-        timeline_a_id=anchor.timeline_a_id,
-        timeline_b_id=anchor.timeline_b_id,
-        start_anchor=anchor,
-        event_a_id="a1",
-        event_b_id="b1",
+        nodes=(
+            ClaimNode(
+                timeline_id=anchor.timeline_a_id,
+                event_id="a1",
+                start=anchor.coordinate_a,
+                end=None if end_anchor is None else end_anchor.coordinate_a,
+            ),
+            ClaimNode(
+                timeline_id=anchor.timeline_b_id,
+                event_id="b1",
+                start=anchor.coordinate_b,
+                end=None if end_anchor is None else end_anchor.coordinate_b,
+            ),
+        ),
         **fields,
     )
 
@@ -246,17 +263,16 @@ class TestMatchClaim:
     def test_instant_creation(self, basic_anchor: AlignmentAnchor) -> None:
         claim = _claim(basic_anchor)
         assert claim.is_interval is False
-        assert claim.start_anchor is basic_anchor
-        assert claim.end_anchor is None
+        assert [node.end for node in claim.nodes] == [None, None]
         assert claim.timelines == ("score:1", "recording:1")
-        assert claim.anchors == [basic_anchor]
+        assert claim.anchors() == [basic_anchor]
 
     def test_interval_creation(self) -> None:
         start = _anchor("dgt_1", _number(0.0), "dgt_2", _number(0.0))
         end = _anchor("dgt_1", _number(975.0), "dgt_2", _number(866.0))
         claim = _claim(start, end_anchor=end)
         assert claim.is_interval is True
-        assert claim.anchors == [start, end]
+        assert claim.anchors() == [start, end]
         assert claim.get_interval_for("dgt_1").end.value == 975.0
         assert claim.get_interval_for("dgt_2").end.value == 866.0
 
@@ -288,108 +304,64 @@ class TestMatchClaim:
         ):
             _claim(basic_anchor, **{name: value})
 
-    def test_mismatched_anchors_raises(self) -> None:
-        start = _anchor("tl1", _number(0.0), "tl2", _number(0.0))
-        end = _anchor("tl1", _number(100.0), "tl3", _number(100.0))
+    def test_synchronous_requires_a_start(self) -> None:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "An anchor of a MatchClaim joins its timeline A and its timeline B "
-                "in that order: the claim joins 'tl1' and 'tl2', the anchor 'tl1' "
-                "and 'tl3'."
+                "Node 0 of the synchronous MatchClaim (timeline 'tl1') has no "
+                "start: every node of a synchronous MatchClaim has one."
             ),
         ):
-            _claim(start, end_anchor=end)
-
-    def test_anchor_timeline_mismatch_raises(self) -> None:
-        anchor = _anchor("tl1", _number(0.0), "tl2", _number(0.0))
-        for timeline_a, timeline_b in (("tl1", "tl3"), ("tl2", "tl1")):
-            with pytest.raises(
-                ValueError,
-                match=re.escape(
-                    f"the claim joins '{timeline_a}' and '{timeline_b}', the "
-                    f"anchor 'tl1' and 'tl2'."
-                ),
-            ):
-                MatchClaim(
-                    timeline_a_id=timeline_a,
-                    timeline_b_id=timeline_b,
-                    start_anchor=anchor,
-                    event_a_id="a",
-                    event_b_id="b",
+            MatchClaim(
+                nodes=(
+                    ClaimNode(timeline_id="tl1", event_id="a"),
+                    ClaimNode(timeline_id="tl2", event_id="b"),
                 )
-
-    def test_one_timeline_twice_refused(self) -> None:
-        with pytest.raises(
-            ValueError,
-            match=re.escape(
-                "A MatchClaim connects two timelines; both sides are 'tl1'."
-            ),
-        ):
-            MatchClaim(
-                timeline_a_id="tl1",
-                timeline_b_id="tl1",
-                is_synchronous=False,
-                event_a_id="a",
-                event_b_id="b",
             )
-
-    def test_synchronous_requires_anchor(self) -> None:
-        with pytest.raises(ValueError, match="require a start_anchor"):
-            MatchClaim(
-                timeline_a_id="tl1", timeline_b_id="tl2", event_a_id="a", event_b_id="b"
-            )
-
-    def test_non_synchronous_rejects_anchor(self) -> None:
-        anchor = _anchor("tl1", _number(0.0), "tl2", _number(0.0))
-        with pytest.raises(ValueError, match="must not have anchors"):
-            _claim(anchor, is_synchronous=False)
 
     def test_claim_names_its_events(self, basic_anchor: AlignmentAnchor) -> None:
-        synchronous = {
-            "timeline_a_id": "score:1",
-            "timeline_b_id": "recording:1",
-            "start_anchor": basic_anchor,
-        }
-        not_synchronous = {
-            "timeline_a_id": "score:1",
-            "timeline_b_id": "recording:1",
-            "is_synchronous": False,
-        }
+        score = ClaimNode(
+            timeline_id="score:1", event_id="a1", start=basic_anchor.coordinate_a
+        )
         refused = (
             (
-                {**synchronous, "event_a_id": "a1", "event_b_id": NOMATCH},
-                "NOMATCH_SENTINEL stands only on a MatchClaim that is not "
-                "synchronous: a synchronous MatchClaim names an event or "
-                "CHUNK_SENTINEL on each side.",
+                lambda: MatchClaim(
+                    nodes=(
+                        score,
+                        ClaimNode(timeline_id="recording:1", event_id=NOMATCH),
+                    )
+                ),
+                "Node 1 of the MatchClaim is NOMATCH_SENTINEL, which stands only "
+                "on a MatchClaim that is not synchronous: each node of a "
+                "synchronous MatchClaim is an event or CHUNK_SENTINEL.",
             ),
             (
-                {**not_synchronous, "event_a_id": CHUNK, "event_b_id": "b1"},
-                "CHUNK_SENTINEL stands only on a synchronous MatchClaim, whose "
-                "anchor holds its coordinate.",
+                lambda: MatchClaim(
+                    is_synchronous=False,
+                    nodes=(
+                        ClaimNode(timeline_id="score:1", event_id=NOMATCH),
+                        ClaimNode(timeline_id="recording:1", event_id=NOMATCH),
+                    ),
+                ),
+                "A NOMATCH MatchClaim names an event on at least one node.",
             ),
             (
-                {**not_synchronous, "event_a_id": NOMATCH, "event_b_id": NOMATCH},
-                "A NOMATCH MatchClaim names an event on its other side.",
+                lambda: ClaimNode(
+                    timeline_id="recording:1", event_id=NOMATCH, event_name="bar 1"
+                ),
+                "The node on timeline 'recording:1' is NOMATCH_SENTINEL and names "
+                "'bar 1': a NOMATCH node has no name.",
             ),
             (
-                {
-                    **not_synchronous,
-                    "event_a_id": "a1",
-                    "event_b_id": NOMATCH,
-                    "event_b_name": "bar 1",
-                },
-                "event_b_name is 'bar 1', but side B is NOMATCH_SENTINEL: a "
-                "NOMATCH side has no name.",
-            ),
-            (
-                {**synchronous, "event_a_id": "a1"},
-                "event_b_id\n  Field required",
+                lambda: ClaimNode(
+                    timeline_id="recording:1", start=basic_anchor.coordinate_b
+                ),
+                "event_id\n  Field required",
             ),
         )
-        for properties, message in refused:
+        for make, message in refused:
             with pytest.raises(ValidationError, match=re.escape(message)):
-                MatchClaim(**properties)
+                make()
 
     def test_get_coordinate_for(self, basic_anchor: AlignmentAnchor) -> None:
         claim = _claim(basic_anchor)
@@ -399,7 +371,12 @@ class TestMatchClaim:
         with pytest.raises(KeyError, match="other"):
             claim.get_coordinate_for("other")
         nomatch = MatchClaim.nomatch({"id": "x"}, SCORE, RECORDING)
-        with pytest.raises(ValueError, match="no anchors"):
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                "The node on timeline 'score:1' (event x) holds no coordinate."
+            ),
+        ):
             nomatch.get_coordinate_for("score:1")
 
     def test_connects(self, basic_anchor: AlignmentAnchor) -> None:
@@ -452,22 +429,35 @@ class TestCertaintyAndProvenance:
         )
         data = claim.to_dict()
         assert data == {
-            "timeline_a_id": "score:1",
-            "timeline_b_id": "recording:1",
-            "start_anchor": {
-                "coordinate_a": {
-                    "unit": "quarters",
-                    "number_type": "fraction",
-                    "value": [7, 3],
-                },
-                "coordinate_b": {
-                    "unit": "seconds",
-                    "number_type": "float",
-                    "value": 1.25,
-                },
-            },
-            "end_anchor": None,
+            "id": "c7",
             "is_synchronous": True,
+            "nodes": [
+                {
+                    "timeline_id": "score:1",
+                    "event_id": "note_7",
+                    "event_name": "C♯4",
+                    "start": {
+                        "unit": "quarters",
+                        "number_type": "fraction",
+                        "value": [7, 3],
+                    },
+                    "end": None,
+                    "parse_id": None,
+                },
+                {
+                    "timeline_id": "recording:1",
+                    "event_id": "onset_7",
+                    "event_name": None,
+                    "start": {
+                        "unit": "seconds",
+                        "number_type": "float",
+                        "value": 1.25,
+                    },
+                    "end": None,
+                    "parse_id": None,
+                },
+            ],
+            "certainty": 0.75,
             "provenance": {
                 "stated_by": ["https://orcid.org/0000-0001"],
                 "method": "manual",
@@ -475,38 +465,20 @@ class TestCertaintyAndProvenance:
                     {"actor": "jo", "belief": "unlikely", "date": "2026-11-21"}
                 ],
             },
-            "certainty": 0.75,
-            "event_a_id": "note_7",
-            "event_a_name": "C♯4",
-            "event_b_id": "onset_7",
-            "event_b_name": None,
-            "id": "c7",
         }
         # The keys are the MatchClaim table's columns, in its order.
         assert list(data) == MatchClaimField.pa_schema.names
         json.dumps(data)
         restored = MatchClaim.from_dict(data)
         assert restored == claim
-        assert restored.start_anchor == AlignmentAnchor(
-            timeline_a_id="score:1",
-            coordinate_a=Coordinate(Fraction(7, 3), TimeUnit.quarters),
-            timeline_b_id="recording:1",
-            coordinate_b=Coordinate(1.25, TimeUnit.seconds),
-        )
-        stated_twice = {
-            **data,
-            "start_anchor": {**data["start_anchor"], "timeline_a_id": "score:1"},
-        }
-        with pytest.raises(
-            ValueError,
-            match=re.escape(
-                "A MatchClaim's start_anchor holds the keys ['coordinate_a', "
-                "'coordinate_b'], not ['coordinate_a', 'coordinate_b', "
-                "'timeline_a_id']: its timelines are the claim's timeline_a_id "
-                "and timeline_b_id."
-            ),
-        ):
-            MatchClaim.from_dict(stated_twice)
+        assert restored.anchors() == [
+            AlignmentAnchor(
+                timeline_a_id="score:1",
+                coordinate_a=Coordinate(Fraction(7, 3), TimeUnit.quarters),
+                timeline_b_id="recording:1",
+                coordinate_b=Coordinate(1.25, TimeUnit.seconds),
+            )
+        ]
 
 
 # endregion
@@ -525,12 +497,11 @@ class TestFromEvents:
             {"id": "t96", "start": 96},
             MIDI,
         )
-        assert claim.start_anchor.coordinate_a == Coordinate(
-            Fraction(8, 1), TimeUnit.quarters
-        )
-        assert type(claim.start_anchor.coordinate_b.value) is int
-        assert claim.start_anchor.coordinate_b == Coordinate(96, TimeUnit.ticks)
-        assert (claim.event_a_id, claim.event_a_name, claim.event_b_id) == (
+        score, midi = claim.nodes
+        assert score.start == Coordinate(Fraction(8, 1), TimeUnit.quarters)
+        assert type(midi.start.value) is int
+        assert midi.start == Coordinate(96, TimeUnit.ticks)
+        assert (score.event_id, score.event_name, midi.event_id) == (
             "n8",
             "Note C4",
             "t96",
@@ -541,8 +512,8 @@ class TestFromEvents:
             {"id": "o1", "start": {"value": 2.5, "numerator": 5, "denominator": 2}},
             RECORDING,
         )
-        assert cell.start_anchor.coordinate_b.value == 2.5
-        assert cell.start_anchor.coordinate_b.number_type is NumberType.float
+        assert cell.nodes[1].start.value == 2.5
+        assert cell.nodes[1].start.number_type is NumberType.float
 
     def test_from_events_interval_and_conceptual(self) -> None:
         interval = MatchClaim.from_events(
@@ -563,7 +534,7 @@ class TestFromEvents:
             MIDI,
             is_synchronous=False,
         )
-        assert (conceptual.is_synchronous, conceptual.anchors) == (False, [])
+        assert (conceptual.is_synchronous, conceptual.anchors()) == (False, [])
 
     def test_from_events_converts_another_unit(self) -> None:
         wav = _wav()
@@ -573,8 +544,8 @@ class TestFromEvents:
             {"id": "o1", "start": Coordinate(3.16952381, TimeUnit.seconds)},
             wav,
         )
-        assert type(claim.start_anchor.coordinate_b.value) is int
-        assert claim.start_anchor.coordinate_b == Coordinate(139776, TimeUnit.samples)
+        assert type(claim.nodes[1].start.value) is int
+        assert claim.nodes[1].start == Coordinate(139776, TimeUnit.samples)
         as_dict = MatchClaim.from_events(
             {"id": "n1", "start": 1},
             SCORE,
@@ -588,12 +559,10 @@ class TestFromEvents:
             },
             wav,
         )
-        assert as_dict.start_anchor.coordinate_b == Coordinate(850176, TimeUnit.samples)
+        assert as_dict.nodes[1].start == Coordinate(850176, TimeUnit.samples)
         with pytest.raises(
             ValueError,
-            match=re.escape(
-                "start_anchor.coordinate_b names timeline 'other', not 'wav'"
-            ),
+            match=re.escape("nodes[1].start names timeline 'other', not 'wav'"),
         ):
             MatchClaim.from_events(
                 {"id": "n1", "start": 1},
@@ -620,7 +589,7 @@ class TestFromEvents:
             ValueError,
             match=re.escape(
                 _off_axis(
-                    "start_anchor.coordinate_a",
+                    "nodes[0].start",
                     "quarters",
                     "float",
                     "score:1",
@@ -646,24 +615,7 @@ class TestFromEvents:
             {"id": "o1", "start": 3},
             MIDI,
         )
-        assert kept.start_anchor.coordinate_a.number_type is NumberType.float
-
-    def test_from_events_requires_event_ids(self) -> None:
-        for event_a, event_b, side in (
-            ({"start": 0}, {"id": "b", "start": 0}, "event_a"),
-            ({"id": "a", "start": 0}, {"start": 0}, "event_b"),
-        ):
-            with pytest.raises(
-                ValueError,
-                match=re.escape(
-                    f"{side} names no event id: a conceptual MatchClaim names two "
-                    f"events. Give a position without an event of its own a "
-                    f"Projection event first."
-                ),
-            ):
-                MatchClaim.from_events(
-                    event_a, SCORE, event_b, MIDI, is_synchronous=False
-                )
+        assert kept.nodes[0].start.number_type is NumberType.float
 
 
 class TestCheckOnTimelines:
@@ -683,7 +635,7 @@ class TestCheckOnTimelines:
             ValueError,
             match=re.escape(
                 _off_axis(
-                    "start_anchor.coordinate_b",
+                    "nodes[1].start",
                     "seconds",
                     "float",
                     "wav",
@@ -691,9 +643,11 @@ class TestCheckOnTimelines:
                 )
             ),
         ):
-            seconds_on_samples.check_on_timelines(SCORE, wav)
+            seconds_on_samples.check_on_timelines([SCORE, wav])
         assert (
-            seconds_on_samples.check_on_timelines(SCORE, ("seconds", "float"))
+            seconds_on_samples.check_on_timelines(
+                {"score:1": SCORE, "wav": ("seconds", "float")}
+            )
             is seconds_on_samples
         )
 
@@ -709,7 +663,7 @@ class TestCheckOnTimelines:
             ValueError,
             match=re.escape(
                 _off_axis(
-                    "start_anchor.coordinate_a",
+                    "nodes[0].start",
                     "quarters",
                     "fraction",
                     "float_score",
@@ -717,28 +671,34 @@ class TestCheckOnTimelines:
                 )
             ),
         ):
-            fraction_on_float.check_on_timelines(FLOAT_SCORE, MIDI)
+            fraction_on_float.check_on_timelines([FLOAT_SCORE, MIDI])
         assert (
-            fraction_on_float.check_on_timelines(("quarters", "fraction"), MIDI)
+            fraction_on_float.check_on_timelines(
+                {"float_score": ("quarters", "fraction"), "midi": MIDI}
+            )
             is fraction_on_float
         )
 
         with pytest.raises(
             ValueError,
-            match=re.escape("timeline_b is 'wav', but the MatchClaim names 'midi'"),
+            match=re.escape(
+                "nodes[1].start is on timeline 'midi', whose axis is not given"
+            ),
         ):
-            fraction_on_float.check_on_timelines(FLOAT_SCORE, wav)
+            fraction_on_float.check_on_timelines(
+                {"float_score": ("quarters", "fraction"), "wav": wav}
+            )
 
     def test_a_claim_without_anchors_holds_no_coordinate(self) -> None:
         nomatch = MatchClaim(
-            timeline_a_id="recording:1",
-            timeline_b_id="score:1",
             is_synchronous=False,
-            event_a_id=NOMATCH,
-            event_b_id="n9",
+            nodes=(
+                ClaimNode(timeline_id="recording:1", event_id=NOMATCH),
+                ClaimNode(timeline_id="score:1", event_id="n9"),
+            ),
         )
-        assert nomatch.check_on_timelines(RECORDING, SCORE) is nomatch
-        assert nomatch.check_on_timelines(None, None) is nomatch
+        assert nomatch.check_on_timelines([RECORDING, SCORE]) is nomatch
+        assert nomatch.check_on_timelines([]) is nomatch
 
 
 class TestNomatch:
@@ -749,23 +709,24 @@ class TestNomatch:
             "perf:Chopin_Ashkenazy",
             certainty=0.5,
         )
-        assert (claim.is_synchronous, claim.anchors, claim.certainty) == (
+        assert (claim.is_synchronous, claim.anchors(), claim.certainty) == (
             False,
             [],
             0.5,
         )
-        assert (claim.timeline_a_id, claim.timeline_b_id) == (
-            "score:1",
-            "perf:Chopin_Ashkenazy",
-        )
-        assert (claim.event_a_id, claim.event_a_name, claim.event_b_id) == (
+        assert claim.timelines == ("score:1", "perf:Chopin_Ashkenazy")
+        event, nomatch = claim.nodes
+        assert (event.event_id, event.event_name, nomatch.event_id) == (
             "orphan",
             "E5",
             "NOMATCH_SENTINEL",
         )
         # A NOMATCH claim holds no coordinate: the event's own start is the
         # event's, read from its timeline, never repeated in the claim.
-        assert claim.to_dict()["start_anchor"] is None
+        assert [(node.start, node.end) for node in claim.nodes] == [
+            (None, None),
+            (None, None),
+        ]
         assert "source_coordinate" not in claim.to_dict()
         with pytest.raises(ValueError, match=re.escape("event names no event id")):
             MatchClaim.nomatch({"start": 1}, SCORE, RECORDING)
@@ -788,11 +749,11 @@ class TestSerialisationAndDisplay:
         )
         assert MatchClaim.from_dict(interval.to_dict()) == interval
         conceptual = MatchClaim(
-            timeline_a_id="tl1",
-            timeline_b_id="tl2",
             is_synchronous=False,
-            event_a_id="a",
-            event_b_id="b",
+            nodes=(
+                ClaimNode(timeline_id="tl1", event_id="a"),
+                ClaimNode(timeline_id="tl2", event_id="b"),
+            ),
         )
         assert MatchClaim.from_dict(conceptual.to_dict()) == conceptual
 
@@ -808,11 +769,11 @@ class TestSerialisationAndDisplay:
 
     def test_repr_non_synchronous(self) -> None:
         claim = MatchClaim(
-            timeline_a_id="tl1",
-            timeline_b_id="tl2",
             is_synchronous=False,
-            event_a_id="e_orphan",
-            event_b_id=NOMATCH,
+            nodes=(
+                ClaimNode(timeline_id="tl1", event_id="e_orphan"),
+                ClaimNode(timeline_id="tl2", event_id=NOMATCH),
+            ),
         )
         assert repr(claim) == "MatchClaim(tl1 <-> tl2 [NOMATCH])"
 
@@ -827,10 +788,10 @@ class TestSerialisationAndDisplay:
         )
         assert str(claim) == (
             "MatchClaim (NOMATCH)\n"
-            "  Timeline A:  score:clt_1\n"
-            "  Event A:     orphan\n"
-            "  Timeline B:  perf:Chopin_Ashkenazy\n"
-            "  Event B:     NOMATCH"
+            "  Node 1:      score:clt_1\n"
+            "  Event 1:     orphan\n"
+            "  Node 2:      perf:Chopin_Ashkenazy\n"
+            "  Event 2:     NOMATCH"
         )
 
     def test_nomatch_roundtrip(self) -> None:
@@ -865,10 +826,10 @@ class TestSerialisationAndDisplay:
         )
         assert str(claim) == (
             "MatchClaim (synchronous, interval)\n"
-            "  Timeline A:  score:1  [0 quarters -- 1/2 quarters]\n"
-            '  Event A:     e001 "Intro"\n'
-            "  Timeline B:  midi  [0 ticks -- 261 ticks]\n"
-            '  Event B:     e042 "Intro"\n'
+            "  Node 1:      score:1  [0 quarters -- 1/2 quarters]\n"
+            '  Event 1:     e001 "Intro"\n'
+            "  Node 2:      midi  [0 ticks -- 261 ticks]\n"
+            '  Event 2:     e042 "Intro"\n'
             "  Certainty:   0.9\n"
             "  Provenance:  stated_by=ana jo, method=imported\n"
             "  Beliefs:     ana true (2026-11-21); jo false (2026-11-22)"
@@ -878,11 +839,11 @@ class TestSerialisationAndDisplay:
             "<span style='background: #e3f2fd; padding: 0 4px; border-radius: 3px; "
             "font-size: 0.8em;'>synchronous, interval</span><table "
             "style='border-collapse: collapse; margin-top: 4px;'><tbody><tr><td>"
-            "Timeline A</td><td><strong>score:1</strong></td><td>[0 quarters &ndash; "
+            "Node 1</td><td><strong>score:1</strong></td><td>[0 quarters &ndash; "
             "1/2 quarters]</td></tr><tr style='color: #555; font-size: 0.9em;'><td>"
-            'Event A</td><td>e001</td><td>"Intro"</td></tr><tr><td>Timeline B</td>'
+            'Event 1</td><td>e001</td><td>"Intro"</td></tr><tr><td>Node 2</td>'
             "<td><strong>midi</strong></td><td>[0 ticks &ndash; 261 ticks]</td></tr>"
-            "<tr style='color: #555; font-size: 0.9em;'><td>Event B</td><td>e042</td>"
+            "<tr style='color: #555; font-size: 0.9em;'><td>Event 2</td><td>e042</td>"
             "<td>\"Intro\"</td></tr><tr style='color: #666;'><td>Certainty</td>"
             "<td colspan='2'>0.9</td></tr><tr style='color: #666;'><td>Provenance</td>"
             "<td colspan='2'>stated_by=ana jo, method=imported</td></tr><tr "
@@ -900,31 +861,20 @@ class TestMatchstampQuery:
         perf = ContinuousPhysicalTimeline(length=40.0, uid="perf")
         bundle.add_timeline(score, as_group="score")
         bundle.add_timeline(perf, as_group="perf")
-        with pytest.raises(ValueError, match="An anchor of a MatchClaim joins"):
-            MatchClaim(
-                timeline_a_id="score",
-                timeline_b_id="perf",
-                start_anchor=_anchor(
-                    "perf",
-                    Coordinate(20.0, TimeUnit.seconds),
-                    "score",
-                    Coordinate(8, TimeUnit.quarters),
-                ),
-                event_a_id="note_8",
-                event_b_id="onset_8",
-            )
         claim = MatchClaim(
-            timeline_a_id="score",
-            timeline_b_id="perf",
-            start_anchor=_anchor(
-                "score",
-                Coordinate(8, TimeUnit.quarters),
-                "perf",
-                Coordinate(20.0, TimeUnit.seconds),
-            ),
-            event_a_id="note_8",
-            event_b_id="onset_8",
-        ).check_on_timelines(score, perf)
+            nodes=(
+                ClaimNode(
+                    timeline_id="score",
+                    event_id="note_8",
+                    start=Coordinate(8, TimeUnit.quarters),
+                ),
+                ClaimNode(
+                    timeline_id="perf",
+                    event_id="onset_8",
+                    start=Coordinate(20.0, TimeUnit.seconds),
+                ),
+            )
+        ).check_on_timelines([score, perf])
         bundle.add_match_claims([claim])
         stamp = claim.get_matchstamp()
         assert stamp.get_coordinate_for("score", format="coordinate") == Coordinate(

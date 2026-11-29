@@ -83,7 +83,8 @@ ul.task-list li input[type="checkbox"] {
 
     const options = {
       valueNames: ['listing-title','listing-description',{ data: ['index'] },{ data: ['categories'] },{ data: ['listing-date-sort'] },{ data: ['listing-title-sort'] }],
-      
+      page: 30,
+    pagination: { item: "<li class='page-item'><a class='page page-link' href='#'></a></li>" },
       searchColumns: ["listing-title","listing-author"],
     };
 
@@ -269,6 +270,12 @@ window.Quarto = {
   <div class="sidebar-item-container"> 
   <a href="./howto/how01_audiveris_books.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Read an Audiveris Book</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -491,7 +498,7 @@ Description
 </thead>
 <tbody class="list">
 
-<tr data-index="0" data-listing-file-modified-sort="1795895031523" data-listing-reading-time-sort="1" data-listing-word-count-sort="98" data-listing-title-sort="How to Use Advanced Conversion Maps" data-listing-filename-sort="how01_advanced_cmaps.ipynb">
+<tr data-index="0" data-listing-file-modified-sort="1795968295013" data-listing-reading-time-sort="1" data-listing-word-count-sort="98" data-listing-title-sort="How to Use Advanced Conversion Maps" data-listing-filename-sort="how01_advanced_cmaps.ipynb">
 <td>
 <a href="./howto/how01_advanced_cmaps.html" class="title listing-title">How to Use Advanced Conversion Maps</a>
 </td>
@@ -501,7 +508,7 @@ Description
 
 </tr>
 
-<tr data-index="1" data-listing-file-modified-sort="1795895031523" data-listing-reading-time-sort="1" data-listing-word-count-sort="134" data-listing-title-sort="How to Query Timestamps" data-listing-filename-sort="how01_advanced_timestamps.ipynb">
+<tr data-index="1" data-listing-file-modified-sort="1795968295013" data-listing-reading-time-sort="1" data-listing-word-count-sort="161" data-listing-title-sort="How to Query Timestamps" data-listing-filename-sort="how01_advanced_timestamps.ipynb">
 <td>
 <a href="./howto/how01_advanced_timestamps.html" class="title listing-title">How to Query Timestamps</a>
 </td>
@@ -511,7 +518,7 @@ Description
 
 </tr>
 
-<tr data-index="2" data-listing-file-modified-sort="1795895031523" data-listing-reading-time-sort="4" data-listing-word-count-sort="677" data-listing-title-sort="How to Read an Audiveris Book" data-listing-filename-sort="how01_audiveris_books.ipynb">
+<tr data-index="2" data-listing-file-modified-sort="1795968295014" data-listing-reading-time-sort="4" data-listing-word-count-sort="677" data-listing-title-sort="How to Read an Audiveris Book" data-listing-filename-sort="how01_audiveris_books.ipynb">
 <td>
 <a href="./howto/how01_audiveris_books.html" class="title listing-title">How to Read an Audiveris Book</a>
 </td>
@@ -521,17 +528,17 @@ Description
 
 </tr>
 
-<tr data-index="3" data-listing-file-modified-sort="1795895031523" data-listing-reading-time-sort="7" data-listing-word-count-sort="1309" data-listing-title-sort="How to Build Beat Grids" data-listing-filename-sort="how01_beat_grids.ipynb">
+<tr data-index="3" data-listing-file-modified-sort="1795968295014" data-listing-reading-time-sort="6" data-listing-word-count-sort="1034" data-listing-title-sort="How to Build Beat Grids" data-listing-filename-sort="how01_beat_grids.ipynb">
 <td>
 <a href="./howto/how01_beat_grids.html" class="title listing-title">How to Build Beat Grids</a>
 </td>
 <td>
-<span class="listing-description">BeatGrid, tempo segments, beat tables, measure/beat queries, and annotation-tool export</span>
+<span class="listing-description">A recording’s beat grid as a metric map: a meter, a start beat and a steady tempo map rendered at the beat layer, addresses in both directions, a tempo change, a re-anchored count, Rekordbox collections, and annotation-file export</span>
 </td>
 
 </tr>
 
-<tr data-index="4" data-listing-file-modified-sort="1795895031523" data-listing-reading-time-sort="2" data-listing-word-count-sort="331" data-listing-title-sort="How to Do Coordinate Math" data-listing-filename-sort="how01_coordinate_math.ipynb">
+<tr data-index="4" data-listing-file-modified-sort="1795968295014" data-listing-reading-time-sort="2" data-listing-word-count-sort="331" data-listing-title-sort="How to Do Coordinate Math" data-listing-filename-sort="how01_coordinate_math.ipynb">
 <td>
 <a href="./howto/how01_coordinate_math.html" class="title listing-title">How to Do Coordinate Math</a>
 </td>
@@ -541,7 +548,7 @@ Description
 
 </tr>
 
-<tr data-index="5" data-listing-file-modified-sort="1795895031524" data-listing-reading-time-sort="11" data-listing-word-count-sort="2152" data-listing-title-sort="How to Encode and Play Flow Control" data-listing-filename-sort="how01_flow_control.ipynb">
+<tr data-index="5" data-listing-file-modified-sort="1795968295014" data-listing-reading-time-sort="11" data-listing-word-count-sort="2152" data-listing-title-sort="How to Encode and Play Flow Control" data-listing-filename-sort="how01_flow_control.ipynb">
 <td>
 <a href="./howto/how01_flow_control.html" class="title listing-title">How to Encode and Play Flow Control</a>
 </td>
@@ -551,7 +558,7 @@ Description
 
 </tr>
 
-<tr data-index="6" data-listing-file-modified-sort="1795895031524" data-listing-reading-time-sort="13" data-listing-word-count-sort="2490" data-listing-title-sort="How to Represent Areas of Page Images as Boxes" data-listing-filename-sort="how01_graphical_boxes.ipynb">
+<tr data-index="6" data-listing-file-modified-sort="1795968295015" data-listing-reading-time-sort="13" data-listing-word-count-sort="2490" data-listing-title-sort="How to Represent Areas of Page Images as Boxes" data-listing-filename-sort="how01_graphical_boxes.ipynb">
 <td>
 <a href="./howto/how01_graphical_boxes.html" class="title listing-title">How to Represent Areas of Page Images as Boxes</a>
 </td>
@@ -561,7 +568,7 @@ Description
 
 </tr>
 
-<tr data-index="7" data-listing-file-modified-sort="1795895031524" data-listing-reading-time-sort="3" data-listing-word-count-sort="435" data-listing-title-sort="How to Work with Graphical Timelines" data-listing-filename-sort="how01_graphical_timelines.ipynb">
+<tr data-index="7" data-listing-file-modified-sort="1795968295015" data-listing-reading-time-sort="3" data-listing-word-count-sort="435" data-listing-title-sort="How to Work with Graphical Timelines" data-listing-filename-sort="how01_graphical_timelines.ipynb">
 <td>
 <a href="./howto/how01_graphical_timelines.html" class="title listing-title">How to Work with Graphical Timelines</a>
 </td>
@@ -571,7 +578,7 @@ Description
 
 </tr>
 
-<tr data-index="8" data-listing-file-modified-sort="1795895031525" data-listing-reading-time-sort="5" data-listing-word-count-sort="956" data-listing-title-sort="How to Load Data" data-listing-filename-sort="how01_loading_data.ipynb">
+<tr data-index="8" data-listing-file-modified-sort="1795968295016" data-listing-reading-time-sort="6" data-listing-word-count-sort="1076" data-listing-title-sort="How to Load Data" data-listing-filename-sort="how01_loading_data.ipynb">
 <td>
 <a href="./howto/how01_loading_data.html" class="title listing-title">How to Load Data</a>
 </td>
@@ -581,7 +588,7 @@ Description
 
 </tr>
 
-<tr data-index="9" data-listing-file-modified-sort="1795895031526" data-listing-reading-time-sort="2" data-listing-word-count-sort="239" data-listing-title-sort="How to Construct Timelines Manually" data-listing-filename-sort="how01_manual_timeline_construction.ipynb">
+<tr data-index="9" data-listing-file-modified-sort="1795968295016" data-listing-reading-time-sort="2" data-listing-word-count-sort="287" data-listing-title-sort="How to Construct Timelines Manually" data-listing-filename-sort="how01_manual_timeline_construction.ipynb">
 <td>
 <a href="./howto/how01_manual_timeline_construction.html" class="title listing-title">How to Construct Timelines Manually</a>
 </td>
@@ -591,7 +598,17 @@ Description
 
 </tr>
 
-<tr data-index="10" data-listing-file-modified-sort="1795895031526" data-listing-reading-time-sort="5" data-listing-word-count-sort="806" data-listing-title-sort="How to Load Tabular Data" data-listing-filename-sort="how01_tabular_loaders.ipynb">
+<tr data-index="10" data-listing-file-modified-sort="1795968295016" data-listing-reading-time-sort="11" data-listing-word-count-sort="2163" data-listing-title-sort="How to Describe Meter and Hypermeter with Metric Maps" data-listing-filename-sort="how01_metric_maps.ipynb">
+<td>
+<a href="./howto/how01_metric_maps.html" class="title listing-title">How to Describe Meter and Hypermeter with Metric Maps</a>
+</td>
+<td>
+<span class="listing-description">MetricMap: meters and hypermeters as layer lists with their text plots, cycle_shift, start_beat and phase_shift, addresses on an oscillator’s layers, succession and overlap, readings that vary and override others, tempo maps, the default reading of a MeasureMap and the MeasureMap check, Rekordbox and beat tables read as metric maps, and a timeline’s metric map in a manifest</span>
+</td>
+
+</tr>
+
+<tr data-index="11" data-listing-file-modified-sort="1795968295017" data-listing-reading-time-sort="5" data-listing-word-count-sort="806" data-listing-title-sort="How to Load Tabular Data" data-listing-filename-sort="how01_tabular_loaders.ipynb">
 <td>
 <a href="./howto/how01_tabular_loaders.html" class="title listing-title">How to Load Tabular Data</a>
 </td>
@@ -601,7 +618,7 @@ Description
 
 </tr>
 
-<tr data-index="11" data-listing-file-modified-sort="1795895031526" data-listing-reading-time-sort="8" data-listing-word-count-sort="1538" data-listing-title-sort="How to Transfer Annotations Between Graphical Analyses" data-listing-filename-sort="how01_thoresen_annotation_transfer.ipynb">
+<tr data-index="12" data-listing-file-modified-sort="1795968295017" data-listing-reading-time-sort="8" data-listing-word-count-sort="1538" data-listing-title-sort="How to Transfer Annotations Between Graphical Analyses" data-listing-filename-sort="how01_thoresen_annotation_transfer.ipynb">
 <td>
 <a href="./howto/how01_thoresen_annotation_transfer.html" class="title listing-title">How to Transfer Annotations Between Graphical Analyses</a>
 </td>
@@ -611,7 +628,7 @@ Description
 
 </tr>
 
-<tr data-index="12" data-listing-file-modified-sort="1795895031526" data-listing-reading-time-sort="11" data-listing-word-count-sort="2058" data-listing-title-sort="How to Save and Load Timelines, Groups and Bundles" data-listing-filename-sort="how02_group_and_bundle_files.ipynb">
+<tr data-index="13" data-listing-file-modified-sort="1795968295017" data-listing-reading-time-sort="11" data-listing-word-count-sort="2058" data-listing-title-sort="How to Save and Load Timelines, Groups and Bundles" data-listing-filename-sort="how02_group_and_bundle_files.ipynb">
 <td>
 <a href="./howto/how02_group_and_bundle_files.html" class="title listing-title">How to Save and Load Timelines, Groups and Bundles</a>
 </td>
@@ -621,7 +638,7 @@ Description
 
 </tr>
 
-<tr data-index="13" data-listing-file-modified-sort="1795895031527" data-listing-reading-time-sort="10" data-listing-word-count-sort="1900" data-listing-title-sort="How to Align a Piano Roll (SUPRA)" data-listing-filename-sort="how02_supra_piano_roll.ipynb">
+<tr data-index="14" data-listing-file-modified-sort="1795968295018" data-listing-reading-time-sort="10" data-listing-word-count-sort="1939" data-listing-title-sort="How to Align a Piano Roll (SUPRA)" data-listing-filename-sort="how02_supra_piano_roll.ipynb">
 <td>
 <a href="./howto/how02_supra_piano_roll.html" class="title listing-title">How to Align a Piano Roll (SUPRA)</a>
 </td>
@@ -631,7 +648,7 @@ Description
 
 </tr>
 
-<tr data-index="14" data-listing-file-modified-sort="1795895031528" data-listing-reading-time-sort="14" data-listing-word-count-sort="2635" data-listing-title-sort="How to Align Multimodal Data (Beethoven)" data-listing-filename-sort="how03_beethoven_multimodal.ipynb">
+<tr data-index="15" data-listing-file-modified-sort="1795968295018" data-listing-reading-time-sort="14" data-listing-word-count-sort="2641" data-listing-title-sort="How to Align Multimodal Data (Beethoven)" data-listing-filename-sort="how03_beethoven_multimodal.ipynb">
 <td>
 <a href="./howto/how03_beethoven_multimodal.html" class="title listing-title">How to Align Multimodal Data (Beethoven)</a>
 </td>
@@ -641,7 +658,7 @@ Description
 
 </tr>
 
-<tr data-index="15" data-listing-file-modified-sort="1795895031528" data-listing-reading-time-sort="4" data-listing-word-count-sort="740" data-listing-title-sort="How to Create a Note Alignment" data-listing-filename-sort="how03_create_note_alignment.ipynb">
+<tr data-index="16" data-listing-file-modified-sort="1795968295019" data-listing-reading-time-sort="4" data-listing-word-count-sort="740" data-listing-title-sort="How to Create a Note Alignment" data-listing-filename-sort="how03_create_note_alignment.ipynb">
 <td>
 <a href="./howto/how03_create_note_alignment.html" class="title listing-title">How to Create a Note Alignment</a>
 </td>
@@ -651,7 +668,7 @@ Description
 
 </tr>
 
-<tr data-index="16" data-listing-file-modified-sort="1795895031528" data-listing-reading-time-sort="9" data-listing-word-count-sort="1624" data-listing-title-sort="How to Describe What a Bundle and Its Timelines Stand For" data-listing-filename-sort="how03_describe_the_work.ipynb">
+<tr data-index="17" data-listing-file-modified-sort="1795968295019" data-listing-reading-time-sort="9" data-listing-word-count-sort="1624" data-listing-title-sort="How to Describe What a Bundle and Its Timelines Stand For" data-listing-filename-sort="how03_describe_the_work.ipynb">
 <td>
 <a href="./howto/how03_describe_the_work.html" class="title listing-title">How to Describe What a Bundle and Its Timelines Stand For</a>
 </td>
@@ -661,7 +678,7 @@ Description
 
 </tr>
 
-<tr data-index="17" data-listing-file-modified-sort="1795895031529" data-listing-reading-time-sort="7" data-listing-word-count-sort="1368" data-listing-title-sort="How to Align an Engraved Score with a Recording and a Drawn Time Axis" data-listing-filename-sort="how03_engraved_score_alignment.ipynb">
+<tr data-index="18" data-listing-file-modified-sort="1795968295019" data-listing-reading-time-sort="7" data-listing-word-count-sort="1368" data-listing-title-sort="How to Align an Engraved Score with a Recording and a Drawn Time Axis" data-listing-filename-sort="how03_engraved_score_alignment.ipynb">
 <td>
 <a href="./howto/how03_engraved_score_alignment.html" class="title listing-title">How to Align an Engraved Score with a Recording and a Drawn Time Axis</a>
 </td>
@@ -671,7 +688,7 @@ Description
 
 </tr>
 
-<tr data-index="18" data-listing-file-modified-sort="1795895031529" data-listing-reading-time-sort="7" data-listing-word-count-sort="1254" data-listing-title-sort="How to Load an IEEE 1599 Document" data-listing-filename-sort="how03_ieee1599.ipynb">
+<tr data-index="19" data-listing-file-modified-sort="1795968295019" data-listing-reading-time-sort="7" data-listing-word-count-sort="1281" data-listing-title-sort="How to Load an IEEE 1599 Document" data-listing-filename-sort="how03_ieee1599.ipynb">
 <td>
 <a href="./howto/how03_ieee1599.html" class="title listing-title">How to Load an IEEE 1599 Document</a>
 </td>
@@ -681,7 +698,7 @@ Description
 
 </tr>
 
-<tr data-index="19" data-listing-file-modified-sort="1795895031529" data-listing-reading-time-sort="7" data-listing-word-count-sort="1314" data-listing-title-sort="How to Load an Audio-to-Audio Alignment (Listen Here!)" data-listing-filename-sort="how03_listen_here.ipynb">
+<tr data-index="20" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="7" data-listing-word-count-sort="1316" data-listing-title-sort="How to Load an Audio-to-Audio Alignment (Listen Here!)" data-listing-filename-sort="how03_listen_here.ipynb">
 <td>
 <a href="./howto/how03_listen_here.html" class="title listing-title">How to Load an Audio-to-Audio Alignment (Listen Here!)</a>
 </td>
@@ -691,7 +708,7 @@ Description
 
 </tr>
 
-<tr data-index="20" data-listing-file-modified-sort="1795895031529" data-listing-reading-time-sort="5" data-listing-word-count-sort="809" data-listing-title-sort="How to Load the Vienna 4x22 Corpus" data-listing-filename-sort="how03_loading_vienna_corpus.ipynb">
+<tr data-index="21" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="5" data-listing-word-count-sort="809" data-listing-title-sort="How to Load the Vienna 4x22 Corpus" data-listing-filename-sort="how03_loading_vienna_corpus.ipynb">
 <td>
 <a href="./howto/how03_loading_vienna_corpus.html" class="title listing-title">How to Load the Vienna 4x22 Corpus</a>
 </td>
@@ -701,7 +718,7 @@ Description
 
 </tr>
 
-<tr data-index="21" data-listing-file-modified-sort="1795895031530" data-listing-reading-time-sort="8" data-listing-word-count-sort="1432" data-listing-title-sort="How to Keep MatchClaims, Projections and Beliefs in a Package" data-listing-filename-sort="how03_match_claims_package.ipynb">
+<tr data-index="22" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="8" data-listing-word-count-sort="1463" data-listing-title-sort="How to Keep MatchClaims, Projections and Beliefs in a Package" data-listing-filename-sort="how03_match_claims_package.ipynb">
 <td>
 <a href="./howto/how03_match_claims_package.html" class="title listing-title">How to Keep MatchClaims, Projections and Beliefs in a Package</a>
 </td>
@@ -711,7 +728,7 @@ Description
 
 </tr>
 
-<tr data-index="22" data-listing-file-modified-sort="1795895031530" data-listing-reading-time-sort="8" data-listing-word-count-sort="1594" data-listing-title-sort="How to Load an MPM-Toolbox Project (Score, Modelled Performance, Observed Alignment)" data-listing-filename-sort="how03_mpm_toolbox.ipynb">
+<tr data-index="23" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="9" data-listing-word-count-sort="1626" data-listing-title-sort="How to Load an MPM-Toolbox Project (Score, Modelled Performance, Observed Alignment)" data-listing-filename-sort="how03_mpm_toolbox.ipynb">
 <td>
 <a href="./howto/how03_mpm_toolbox.html" class="title listing-title">How to Load an MPM-Toolbox Project (Score, Modelled Performance, Observed Alignment)</a>
 </td>
@@ -721,7 +738,7 @@ Description
 
 </tr>
 
-<tr data-index="23" data-listing-file-modified-sort="1795895031530" data-listing-reading-time-sort="6" data-listing-word-count-sort="1102" data-listing-title-sort="How to Load Musical Themes Aligned to Recordings (MTD)" data-listing-filename-sort="how03_mtd_themes.ipynb">
+<tr data-index="24" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="6" data-listing-word-count-sort="1102" data-listing-title-sort="How to Load Musical Themes Aligned to Recordings (MTD)" data-listing-filename-sort="how03_mtd_themes.ipynb">
 <td>
 <a href="./howto/how03_mtd_themes.html" class="title listing-title">How to Load Musical Themes Aligned to Recordings (MTD)</a>
 </td>
@@ -731,7 +748,7 @@ Description
 
 </tr>
 
-<tr data-index="24" data-listing-file-modified-sort="1795895031530" data-listing-reading-time-sort="7" data-listing-word-count-sort="1361" data-listing-title-sort="How to Load a parangonada Note Alignment Across Several Performances" data-listing-filename-sort="how03_parangonada.ipynb">
+<tr data-index="25" data-listing-file-modified-sort="1795968295020" data-listing-reading-time-sort="7" data-listing-word-count-sort="1371" data-listing-title-sort="How to Load a parangonada Note Alignment Across Several Performances" data-listing-filename-sort="how03_parangonada.ipynb">
 <td>
 <a href="./howto/how03_parangonada.html" class="title listing-title">How to Load a parangonada Note Alignment Across Several Performances</a>
 </td>
@@ -741,17 +758,17 @@ Description
 
 </tr>
 
-<tr data-index="25" data-listing-file-modified-sort="1795895031530" data-listing-reading-time-sort="6" data-listing-word-count-sort="1179" data-listing-title-sort="How to Load an Audio-to-Score Alignment Corpus and Compare Performances" data-listing-filename-sort="how03_performance_precision.ipynb">
+<tr data-index="26" data-listing-file-modified-sort="1795968295021" data-listing-reading-time-sort="7" data-listing-word-count-sort="1317" data-listing-title-sort="How to Load an Audio-to-Score Alignment Corpus and Compare Performances" data-listing-filename-sort="how03_performance_precision.ipynb">
 <td>
 <a href="./howto/how03_performance_precision.html" class="title listing-title">How to Load an Audio-to-Score Alignment Corpus and Compare Performances</a>
 </td>
 <td>
-<span class="listing-description">PerformancePrecisionLoader, MetricMap, granularity-tagged MatchClaims, tempo comparison</span>
+<span class="listing-description">PerformancePrecisionLoader, the MeasureMap of a Verovio timemap, granularity-tagged MatchClaims, tempo comparison</span>
 </td>
 
 </tr>
 
-<tr data-index="26" data-listing-file-modified-sort="1795895031531" data-listing-reading-time-sort="8" data-listing-word-count-sort="1595" data-listing-title-sort="How to Write the Registry and Share Tables in a Package" data-listing-filename-sort="how03_registry_and_packages.ipynb">
+<tr data-index="27" data-listing-file-modified-sort="1795968295021" data-listing-reading-time-sort="12" data-listing-word-count-sort="2354" data-listing-title-sort="How to Write the Registry and Share Tables in a Package" data-listing-filename-sort="how03_registry_and_packages.ipynb">
 <td>
 <a href="./howto/how03_registry_and_packages.html" class="title listing-title">How to Write the Registry and Share Tables in a Package</a>
 </td>
@@ -761,7 +778,7 @@ Description
 
 </tr>
 
-<tr data-index="27" data-listing-file-modified-sort="1795895031531" data-listing-reading-time-sort="5" data-listing-word-count-sort="858" data-listing-title-sort="How to Encode Song Genesis (Hendrix)" data-listing-filename-sort="how04_hendrix_song_genesis.ipynb">
+<tr data-index="28" data-listing-file-modified-sort="1795968295021" data-listing-reading-time-sort="5" data-listing-word-count-sort="858" data-listing-title-sort="How to Encode Song Genesis (Hendrix)" data-listing-filename-sort="how04_hendrix_song_genesis.ipynb">
 <td>
 <a href="./howto/how04_hendrix_song_genesis.html" class="title listing-title">How to Encode Song Genesis (Hendrix)</a>
 </td>
@@ -771,7 +788,7 @@ Description
 
 </tr>
 
-<tr data-index="28" data-listing-file-modified-sort="1795895031533" data-listing-reading-time-sort="6" data-listing-word-count-sort="1114" data-listing-title-sort="How to Load Anything" data-listing-filename-sort="how04_load_anything.ipynb">
+<tr data-index="29" data-listing-file-modified-sort="1795968295022" data-listing-reading-time-sort="6" data-listing-word-count-sort="1167" data-listing-title-sort="How to Load Anything" data-listing-filename-sort="how04_load_anything.ipynb">
 <td>
 <a href="./howto/how04_load_anything.html" class="title listing-title">How to Load Anything</a>
 </td>
@@ -781,7 +798,7 @@ Description
 
 </tr>
 
-<tr data-index="29" data-listing-file-modified-sort="1795895031533" data-listing-reading-time-sort="7" data-listing-word-count-sort="1280" data-listing-title-sort="How to Load CSV/TSV with column_specs and field_specs" data-listing-filename-sort="how04_loading_csv.ipynb">
+<tr data-index="30" data-listing-file-modified-sort="1795968295022" data-listing-reading-time-sort="7" data-listing-word-count-sort="1314" data-listing-title-sort="How to Load CSV/TSV with column_specs and field_specs" data-listing-filename-sort="how04_loading_csv.ipynb">
 <td>
 <a href="./howto/how04_loading_csv.html" class="title listing-title">How to Load CSV/TSV with column_specs and field_specs</a>
 </td>
@@ -794,6 +811,9 @@ Description
 </tbody>
 </table>
 <div class="listing-no-matching d-none">No matching items</div>
+<nav id="howto-listing-pagination" class="listing-pagination" aria-label="Page Navigation">
+  <ul class="pagination"></ul>
+</nav>
 </div>
 </section>
 <section id="topics-at-a-glance" class="level2">
@@ -812,7 +832,8 @@ Description
 <li><a href="./howto/how01_thoresen_annotation_transfer.html">How to Transfer Annotations Between Graphical Analyses</a> — SegmentLine, ConstantMap, MatchClaims with Projections, y-coordinate transfer.</li>
 <li><a href="./howto/how01_graphical_boxes.html">How to Represent Areas of Page Images as Boxes</a> — BoundingBox, Quadrilateral and Box events, the time path of a page made from its boxes, pages built of accolades, DmosLoader, MeiFacsimileLoader, an IIIF volume along given paths, and Boxes in a package.</li>
 <li><a href="./howto/how01_audiveris_books.html">How to Read an Audiveris Book</a> — AudiverisLoader and AudiverisLayoutLoader: measures by their nominal lengths, spelled notes with their noteheads on the page, and the page layout of sheets, systems and measures as Boxes.</li>
-<li><a href="./howto/how01_beat_grids.html">How to Build Beat Grids</a> — BeatGrid, tempo segments, beat tables, measure/beat queries, and annotation-tool export.</li>
+<li><a href="./howto/how01_metric_maps.html">How to Describe Meter and Hypermeter with Metric Maps</a> — Meters and hypermeters as lists of layers with their text plots, where a cycle starts, addresses, succession and overlap, readings that vary others, tempo maps, the default reading of a score’s MeasureMap and the check against it, beat grids from sources, and the manifest.</li>
+<li><a href="./howto/how01_beat_grids.html">How to Build Beat Grids</a> — A recording’s beat grid as a meter, a start beat and a tempo map: beat tables, addresses in both directions, tempo changes, Rekordbox collections, and annotation-file export.</li>
 <li><a href="./howto/how01_flow_control.html">How to Encode and Play Flow Control</a> — Jumps, jump targets, breaks, section breaks and barlines; playing flow control and its findings; repairing it; atomic sections, FlowMaps and virtual timelines.</li>
 </ul>
 </section>
@@ -829,7 +850,7 @@ Description
 <li><a href="./howto/how03_create_note_alignment.html">How to Create a Note Alignment</a> — MatchClaims, AlignmentBundle, MatchLines, and cross-group MatchStamps.</li>
 <li><a href="./howto/how03_beethoven_multimodal.html">How to Align Multimodal Data (Beethoven)</a> — AlignmentBundle, flow control and the played-through score, OMR, 16+ timelines across 3 domains.</li>
 <li><a href="./howto/how03_loading_vienna_corpus.html">How to Load the Vienna 4x22 Corpus</a> — MatchfileLoader, 22 performances, AlignmentBundle.</li>
-<li><a href="./howto/how03_performance_precision.html">How to Load an Audio-to-Score Alignment Corpus and Compare Performances</a> — PerformancePrecisionLoader, MetricMap from a Verovio timemap, granularity-tagged MatchClaims, cross-performer tempo comparison.</li>
+<li><a href="./howto/how03_performance_precision.html">How to Load an Audio-to-Score Alignment Corpus and Compare Performances</a> — PerformancePrecisionLoader, the MeasureMap of a Verovio timemap, granularity-tagged MatchClaims, cross-performer tempo comparison.</li>
 <li><a href="./howto/how03_parangonada.html">How to Load a parangonada Note Alignment Across Several Performances</a> — ParangonadaLoader, one multimodal AlignmentBundle across five performances, divs/quarters and samples/seconds C-Maps, synchronous and NOMATCH MatchClaims.</li>
 <li><a href="./howto/how03_mpm_toolbox.html">How to Load an MPM-Toolbox Project (Score, Modelled Performance, Observed Alignment)</a> — MpmLoader, the score in ticks and quarters with MPM markup carried as events, a modelled quarters/seconds TableMap, and the observed alignment as MatchClaims.</li>
 <li><a href="./howto/how03_listen_here.html">How to Load an Audio-to-Audio Alignment (Listen Here!)</a> — ListenHereLoader, a dense audio-to-audio alignment matrix, the columnar MatchClaimField holding the complete pairwise topology, and a single point placed across every recording at once.</li>

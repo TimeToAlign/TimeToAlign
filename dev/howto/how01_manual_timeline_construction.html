@@ -252,6 +252,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -462,7 +468,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="how-to-construct-timelines-manually" class="level1">
 <h1>How to Construct Timelines Manually</h1>
 <p>Building timelines by hand, adding events via dictionaries, creating parent/child hierarchies, and serialisation.</p>
-<div id="5694fb90" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:37.459076Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:37.458911Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.203554Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.202987Z&quot;}}" data-execution_count="1">
+<div id="6785cca3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:28.373161Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:28.372812Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.031817Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.031078Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fractions <span class="im">import</span> Fraction</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines <span class="im">import</span> (</span>
@@ -473,7 +479,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <section id="creating-timelines" class="level2">
 <h2 class="anchored" data-anchor-id="creating-timelines">Creating Timelines</h2>
-<div id="cf0711e8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.205843Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.205645Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.223794Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.223296Z&quot;}}" data-execution_count="2">
+<div id="79bd33be" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.033404Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.033165Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.041998Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.041219Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>audio_tl <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="fl">10.0</span>, uid<span class="op">=</span><span class="st">"audio"</span>)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>audio_tl</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="2">
@@ -481,7 +487,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                       0 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 10 seconds</pre>
 </div>
 </div>
-<div id="5f257e20" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.225359Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.225216Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.229749Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.229102Z&quot;}}" data-execution_count="3">
+<div id="449306e0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.043377Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.043234Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.049565Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.048886Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>score_tl <span class="op">=</span> ContinuousLogicalTimeline(length<span class="op">=</span><span class="dv">16</span>, uid<span class="op">=</span><span class="st">"score"</span>)</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>score_tl_frac <span class="op">=</span> ContinuousLogicalTimeline(length<span class="op">=</span>Fraction(<span class="dv">33</span>, <span class="dv">2</span>), uid<span class="op">=</span><span class="st">"score_frac"</span>)</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -491,7 +497,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'fraction length': Coordinate(Fraction(33, 2), quarters)}</code></pre>
 </div>
 </div>
-<div id="3b8567b7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.231230Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.231085Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.234827Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.234317Z&quot;}}" data-execution_count="4">
+<div id="de736b40" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.051117Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.050958Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.055522Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.054944Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>midi_tl <span class="op">=</span> DiscreteLogicalTimeline(length<span class="op">=</span><span class="dv">1920</span>, uid<span class="op">=</span><span class="st">"midi"</span>)</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"unit"</span>: midi_tl.unit, <span class="st">"domain"</span>: midi_tl.domain, <span class="st">"length"</span>: midi_tl.length}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="4">
@@ -523,7 +529,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td><code>event_type</code></td>
 <td>Yes</td>
-<td>e.g.&nbsp;<code>"Note"</code>, <code>"Beat"</code></td>
+<td>e.g.&nbsp;<code>"MidiNote"</code>, <code>"Beat"</code></td>
 </tr>
 <tr class="even">
 <td><code>instant</code></td>
@@ -537,7 +543,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
-<div id="7b0d0b37" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.236532Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.236393Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.249150Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.248489Z&quot;}}" data-execution_count="5">
+<p>The event type names what the source states. A note is a <code>ScoreNote</code> (a spelled note, written on a staff, in a voice) or a <code>MidiNote</code> (a note given by its MIDI pitch), as the notes of a recording below; <code>Note</code> is the type both derive from, which <code>get_events(event_type="Note")</code> reads for either.</p>
+<div id="aa47d4b9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.057164Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.057019Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.073462Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.072953Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>audio_tl.add_events(</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    [</span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>        {<span class="st">"id"</span>: <span class="st">"b1"</span>, <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>, <span class="st">"event_type"</span>: <span class="st">"Beat"</span>, <span class="st">"instant"</span>: <span class="fl">0.0</span>},</span>
@@ -551,14 +558,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>        {</span>
 <span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"n1"</span>,</span>
 <span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"interval"</span>,</span>
-<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"Note"</span>,</span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"MidiNote"</span>,</span>
 <span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>            <span class="st">"start"</span>: <span class="fl">0.0</span>,</span>
 <span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>            <span class="st">"end"</span>: <span class="fl">0.4</span>,</span>
 <span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>        },</span>
 <span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>        {</span>
 <span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"n2"</span>,</span>
 <span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"interval"</span>,</span>
-<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"Note"</span>,</span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"MidiNote"</span>,</span>
 <span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>            <span class="st">"start"</span>: <span class="fl">0.5</span>,</span>
 <span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>            <span class="st">"end"</span>: <span class="fl">0.9</span>,</span>
 <span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>        },</span>
@@ -602,13 +609,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th">3</th>
 <td>n1</td>
 <td>interval</td>
-<td>Note</td>
+<td>MidiNote</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">4</th>
 <td>n2</td>
 <td>interval</td>
-<td>Note</td>
+<td>MidiNote</td>
 </tr>
 </tbody>
 </table>
@@ -619,7 +626,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="event-validation" class="level3">
 <h3 class="anchored" data-anchor-id="event-validation">Event Validation</h3>
 <p>A root timeline grows to hold the events you add. A locked timeline, one built with <code>locked=True</code> (see the lock below), keeps its length: an event beyond its end raises <code>ValueError</code> and nothing is added, unless <code>allow_expansion=True</code> lets the timeline grow.</p>
-<div id="4d3f0cbb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.250655Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.250506Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.254459Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.253759Z&quot;}}" data-execution_count="6">
+<div id="47ae2605" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.075428Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.075259Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.081425Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.080761Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>clip <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="fl">10.0</span>, uid<span class="op">=</span><span class="st">"clip"</span>, locked<span class="op">=</span><span class="va">True</span>)</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>late_beat <span class="op">=</span> {</span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"id"</span>: <span class="st">"late"</span>,</span>
@@ -635,7 +642,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>ValueError: Adding content ending at 15 exceeds timeline length 10. Timeline is locked. Use allow_expansion=True to override.</code></pre>
 </div>
 </div>
-<div id="6949730f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.255817Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.255675Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.260438Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.259635Z&quot;}}" data-execution_count="7">
+<div id="822f37c3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.083259Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.082975Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.090052Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.089478Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>clip.add_events([late_beat], allow_expansion<span class="op">=</span><span class="va">True</span>)</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"n_events"</span>: clip.n_events, <span class="st">"length"</span>: clip.length}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="7">
@@ -645,7 +652,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="filtering-events" class="level3">
 <h3 class="anchored" data-anchor-id="filtering-events">Filtering Events</h3>
-<div id="2f1e874c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.261910Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.261738Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.266985Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.266516Z&quot;}}" data-execution_count="8">
+<div id="e11d6704" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.092233Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.092003Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.096682Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.096109Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>beat_store <span class="op">=</span> audio_tl.get_events(event_type<span class="op">=</span><span class="st">"Beat"</span>)</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>interval_store <span class="op">=</span> audio_tl.get_events(temporal_type<span class="op">=</span><span class="st">"interval"</span>)</span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>{<span class="st">"beats"</span>: <span class="bu">len</span>(beat_store), <span class="st">"intervals"</span>: <span class="bu">len</span>(interval_store)}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -658,7 +665,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="child-timelines-hierarchies" class="level2">
 <h2 class="anchored" data-anchor-id="child-timelines-hierarchies">Child Timelines (Hierarchies)</h2>
 <p>Children share the parent’s unit, are placed at an offset, and are locked after being added.</p>
-<div id="14d3a0c4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.268402Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.268262Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.278475Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.277806Z&quot;}}" data-execution_count="9">
+<div id="81c44135" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.098349Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.098214Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.118009Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.117255Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>parent <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">100</span>, uid<span class="op">=</span><span class="st">"parent"</span>)</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>child1 <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">20</span>, uid<span class="op">=</span><span class="st">"verse1"</span>)</span>
@@ -702,7 +709,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   └─ chorus          50                  ~~~~~             65 (1 events)</pre>
 </div>
 </div>
-<div id="27025280" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.279875Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.279719Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.282479Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.281862Z&quot;}}" data-execution_count="10">
+<div id="df578297" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.119551Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.119409Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.122117Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.121506Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> offset, child <span class="kw">in</span> parent.iter_children():</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"  </span><span class="sc">{</span>child<span class="sc">.</span><span class="bu">id</span><span class="sc">}</span><span class="ss">: offset=</span><span class="sc">{</span>offset<span class="sc">.</span>value<span class="sc">}</span><span class="ss">, length=</span><span class="sc">{</span>child<span class="sc">.</span>length<span class="sc">.</span>value<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
@@ -711,7 +718,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>A root timeline is unlocked unless it is built with <code>locked=True</code>, so it grows to hold whatever you add. <code>lock()</code> locks it after construction, the state <code>add_child</code> puts every child in: the timeline no longer grows, so events and children must fit inside its length. A child that would overrun it raises <code>ValueError</code>, and <code>append_child</code> refuses outright. A lock cannot be lifted.</p>
-<div id="cf3d61ab" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.283812Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.283634Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.288427Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.287731Z&quot;}}" data-execution_count="11">
+<div id="8af01fa9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.123667Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.123531Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.129286Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.128627Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>locked_before <span class="op">=</span> parent.is_locked</span>
 <span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>parent.lock()</span>
 <span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
@@ -728,7 +735,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <section id="nested-hierarchies" class="level3">
 <h3 class="anchored" data-anchor-id="nested-hierarchies">Nested Hierarchies</h3>
-<div id="b5b2e57d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.289942Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.289718Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.298801Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.298093Z&quot;}}" data-execution_count="12">
+<div id="878bd232" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.130707Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.130566Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.147694Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.147053Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>piece <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">600</span>, uid<span class="op">=</span><span class="st">"symphony"</span>)</span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>movement1 <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">300</span>, uid<span class="op">=</span><span class="st">"mov1"</span>)</span>
 <span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>section1a <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">60</span>, uid<span class="op">=</span><span class="st">"exposition"</span>)</span>
@@ -752,7 +759,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="serialisation" class="level2">
 <h2 class="anchored" data-anchor-id="serialisation">Serialisation</h2>
 <p><code>to_dict()</code> writes a TimeToShare manifest holding the timeline as its one root, beside the version marker and the inline JSON-LD <code>@context</code> every manifest carries. With <code>events=True</code>, the timeline’s object in <code>timelines</code> also carries its event rows under <code>events</code>, a key the library reads back but the TimeToShare format does not define. Manifests themselves are the subject of <a href="../howto/how02_group_and_bundle_files.html">How to Save and Load Timelines, Groups and Bundles</a>.</p>
-<div id="c4d611bb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.300303Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.300147Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.514565Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.513864Z&quot;}}" data-execution_count="13">
+<div id="ff64a278" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.149186Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.149038Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.432354Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.431711Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>tl <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">10</span>, uid<span class="op">=</span><span class="st">"test"</span>)</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>tl.add_events(</span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    [</span>
@@ -767,7 +774,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>{'keys': ['timetoshare', 'timelines', '@context'], 'events': 2}</code></pre>
 </div>
 </div>
-<div id="9f34ba3a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-22T04:27:38.516223Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-22T04:27:38.516002Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-22T04:27:38.523466Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-22T04:27:38.522734Z&quot;}}" data-execution_count="14">
+<div id="d9cda015" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:29.434409Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:29.434170Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:29.442497Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:29.441959Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>restored <span class="op">=</span> ContinuousPhysicalTimeline.from_dict(data)</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"id"</span>: restored.<span class="bu">id</span>, <span class="st">"n_events"</span>: restored.n_events}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="14">

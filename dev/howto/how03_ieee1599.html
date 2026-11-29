@@ -253,6 +253,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -470,7 +476,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="how-to-load-an-ieee-1599-document" class="level1">
 <h1>How to Load an IEEE 1599 Document</h1>
 <p><strong>IEEE 1599</strong> is a multi-layer XML standard for encoding a single musical work once and relating every representation of it — the score, engraved page images, audio recordings, analytical annotations — back to a common axis. That axis is the <code>&lt;spine&gt;</code>: a flat, ordered list of abstract events in <em>virtual time units</em> (VTU), unit-less by design. Every other layer states where in <strong>its own</strong> coordinate space one of those spine events falls, via an <code>event_ref</code>. The spine is the hub; the layers refer to it; <code>event_ref</code> is the correspondence — exactly the shape of an alignment.</p>
-<p><code>Ieee1599Loader</code> reads one such document into a single multimodal <button class="glossary" title="">AlignmentBundle</button>: the spine as one <button class="glossary" title="">Timeline</button> in ticks, the logically-organised-symbols (LOS) layer of notes, rests and lyrics on another, one graphical timeline per engraved edition, one physical timeline per audio track, and the whole set of correspondences as one columnar <button class="glossary" title="">MatchClaimField</button>. The document’s own analytical layer — a segmentation of the spine resolving to places of a Petri net — is carried too, not as timing but as an external reference.</p>
+<p><code>Ieee1599Loader</code> reads one such document into a single multimodal <button class="glossary" title="A collection of TimelineGroups with inter-group MatchClaim connections; provides coordinate transfer via offset arithmetic, interpolation, and WarpMaps.">AlignmentBundle</button>: the spine as one <button class="glossary" title="">Timeline</button> in ticks, the logically-organised-symbols (LOS) layer of notes, rests and lyrics on another, one graphical timeline per engraved edition, one physical timeline per audio track, and the whole set of correspondences as one columnar <button class="glossary" title="The MatchClaim table: a columnar, PyArrow-backed store holding a set of MatchClaims of every kind as Arrow columns, one per property of a MatchClaim (the two timeline IDs, the start and end anchors, each holding coordinate_a and coordinate_b only, the row’s timelines being theirs, is_synchronous, the provenance and certainty, the event IDs, each an event’s ID or a sentinel’s string and never null, the event names, and id), rather than as one frozen MatchClaim object per claim; its columns are TimeToShare’s MatchClaim table. Each anchor coordinate is a cell naming its own unit and number_type beside its number. In memory (table) the number keeps both sides, value and the exact numerator / denominator; the package form (package_table, the table to_parquet() writes) writes it once, in the member its number type names (an int as numerator alone, a fraction as numerator and denominator, a float as value alone), the others null, and from_package_table() reads that form back, refusing a cell that does not stand as its number type says and a null coordinate. A fraction is read in any terms (2/4 is the value 1/2), and a claim gives an end on both sides or on neither. Either way a claim’s coordinate comes back in its axis’s declared number type instead of being flattened on the way through the column. Individual MatchClaims are materialised on demand when a row is indexed or iterated. Built vectorized via from_columns(), it is the scalable backing for dense alignment matrices, where the complete pairwise topology of a whole work runs to roughly a million claims, and an AlignmentBundle keeps all its claims in one, match_claim_table. In memory a provenance shared by every claim may be held once at field level; the table property gives the field as an Arrow table stating each claim’s provenance in its own row, as every file does, and from_table() reads it back; to_parquet() and from_parquet() write and read match_claims.parquet in the package form. An AlignmentBundle’s to_file() writes its table there, beside the manifest, named in the manifest’s resources, and from_file() reads it back; writing over an existing table keeps every claim it holds (the succession rule: same timelines, events and anchors, only the provenance may differ). to_dict() renders the same table as {“provenance”: …, “rows”: […]}, one mapping per claim keyed by the columns, and from_dict() reads it back.">MatchClaimField</button>. The document’s own analytical layer — a segmentation of the spine resolving to places of a Petri net — is carried too, not as timing but as an external reference.</p>
 <p>We <strong>load an existing document</strong>; nothing here runs an aligner. The correspondences are the document’s own <code>event_ref</code> cross-references; the loader’s job is to read them faithfully.</p>
 <p>The work is Erik Satie’s <em>Gymnopédie No.&nbsp;1</em>.</p>
 <p>The arc:</p>
@@ -478,12 +484,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Load the document in one call and read its title.</li>
 <li>The spine, in ticks — a cumulative virtual-time axis — and the LOS layer of notes and rests sitting at spine coordinates.</li>
 <li>The graphical editions as nested <code>SegmentLine</code>s of pages and accolades, in pixels, and the audio tracks, in seconds.</li>
-<li>The correspondences, reached through the uniform <button class="glossary" title="">MatchClaimField</button> API, and the cross-section they describe over spine coordinates.</li>
+<li>The correspondences, reached through the uniform <button class="glossary" title="The MatchClaim table: a columnar, PyArrow-backed store holding a set of MatchClaims of every kind as Arrow columns, one per property of a MatchClaim (the two timeline IDs, the start and end anchors, each holding coordinate_a and coordinate_b only, the row’s timelines being theirs, is_synchronous, the provenance and certainty, the event IDs, each an event’s ID or a sentinel’s string and never null, the event names, and id), rather than as one frozen MatchClaim object per claim; its columns are TimeToShare’s MatchClaim table. Each anchor coordinate is a cell naming its own unit and number_type beside its number. In memory (table) the number keeps both sides, value and the exact numerator / denominator; the package form (package_table, the table to_parquet() writes) writes it once, in the member its number type names (an int as numerator alone, a fraction as numerator and denominator, a float as value alone), the others null, and from_package_table() reads that form back, refusing a cell that does not stand as its number type says and a null coordinate. A fraction is read in any terms (2/4 is the value 1/2), and a claim gives an end on both sides or on neither. Either way a claim’s coordinate comes back in its axis’s declared number type instead of being flattened on the way through the column. Individual MatchClaims are materialised on demand when a row is indexed or iterated. Built vectorized via from_columns(), it is the scalable backing for dense alignment matrices, where the complete pairwise topology of a whole work runs to roughly a million claims, and an AlignmentBundle keeps all its claims in one, match_claim_table. In memory a provenance shared by every claim may be held once at field level; the table property gives the field as an Arrow table stating each claim’s provenance in its own row, as every file does, and from_table() reads it back; to_parquet() and from_parquet() write and read match_claims.parquet in the package form. An AlignmentBundle’s to_file() writes its table there, beside the manifest, named in the manifest’s resources, and from_file() reads it back; writing over an existing table keeps every claim it holds (the succession rule: same timelines, events and anchors, only the provenance may differ). to_dict() renders the same table as {“provenance”: …, “rows”: […]}, one mapping per claim keyed by the columns, and from_dict() reads it back.">MatchClaimField</button> API, and the cross-section they describe over spine coordinates.</li>
 <li>The structural layer: a Petri-net analysis carried as external references on the spine.</li>
 </ol>
 <section id="setup" class="level2">
 <h2 class="anchored" data-anchor-id="setup">Setup</h2>
-<div id="009ab836" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:22.069025Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:22.068494Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:24.482705Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:24.481887Z&quot;}}" data-execution_count="1">
+<div id="ec508ac3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:44.010625Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:44.009917Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.131807Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.131152Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> __future__ <span class="im">import</span> annotations</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pyarrow.compute <span class="im">as</span> pc</span>
@@ -500,7 +506,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="load-the-document-in-one-call" class="level2">
 <h2 class="anchored" data-anchor-id="load-the-document-in-one-call">1. Load the document in one call</h2>
 <p><code>Ieee1599Loader</code> parses the whole document — spine, LOS, every graphical edition, every audio track, and the structural analysis — into curated tables, then assembles them into timelines and a claim field. <code>from_file()</code> is the one-line form of the standard two-step loader pattern: parse, then build.</p>
-<div id="d1c1e45e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:24.484600Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:24.484299Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:24.631940Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:24.631211Z&quot;}}" data-execution_count="2">
+<div id="d402ce01" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.134056Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.133732Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.335742Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.335103Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>loader <span class="op">=</span> Ieee1599Loader.from_file(document_path)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>loader</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="2">
@@ -557,7 +563,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>The document states its own bibliographic metadata, read straight off <code>&lt;general&gt;&lt;description&gt;</code>:</p>
-<div id="7cc07dc8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:24.633642Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:24.633489Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:24.636971Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:24.636361Z&quot;}}" data-execution_count="3">
+<div id="ee0626d3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.337246Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.337095Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.340589Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.340017Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"title"</span>: loader.file_metadata.get(<span class="st">"title"</span>),</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"work_title"</span>: loader.file_metadata.get(<span class="st">"work_title"</span>),</span>
@@ -569,8 +575,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'authors': [{'name': 'Erik Satie', 'type': 'composer'}]}</code></pre>
 </div>
 </div>
-<p><code>create_bundle()</code> builds the <button class="glossary" title="">AlignmentBundle</button>: six standalone timelines — the spine, the LOS layer, two engraved editions and two audio tracks — tied together by the MatchClaims. Each timeline lives in its own <button class="glossary" title="">TimelineGroup</button>; MatchClaims carry the connections between those groups.</p>
-<div id="0c0df217" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:24.638384Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:24.638246Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:24.990670Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:24.989884Z&quot;}}" data-execution_count="4">
+<p><code>create_bundle()</code> builds the <button class="glossary" title="A collection of TimelineGroups with inter-group MatchClaim connections; provides coordinate transfer via offset arithmetic, interpolation, and WarpMaps.">AlignmentBundle</button>: six standalone timelines — the spine, the LOS layer, two engraved editions and two audio tracks — tied together by the MatchClaims. Each timeline lives in its own <button class="glossary" title="An array of member timelines that share the same graphical start and end: every member’s 0 coincides with every other member’s 0, and every member’s length with every other member’s length. Placing timelines in a group asserts commensurability regardless of their units. A position in between converts linearly and exactly (p on member A is p · len_B / len_A on member B) and is written in the target member’s number type. When only part of a timeline takes part, the member is a child of that timeline at its exact offset; a member is never placed partially. No member is an ancestor or a descendant of another member of the same group, since a child sits at its offset inside its parent. A group answers with the same TimeStamp class as a Timeline; to_dict() and from_dict() write and read it with every timeline it needs.">TimelineGroup</button>; MatchClaims carry the connections between those groups.</p>
+<div id="0682efd4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.342150Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.341982Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.771386Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.770795Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>bundle <span class="op">=</span> loader.create_bundle()</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(bundle.diagram())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
@@ -589,60 +595,60 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   └────────────────────────────────────────────────────────────────────────────┘
 
   TimelineGroup[group_3cktebugzyrdb] (1 timelines)
-  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-  │ SegmentLine[SegmentLine[DiscreteGraphicalTimeline]][eng_montreal_les_editions_outremontaises_2006:dgt_1hzqx7i07y8mc] (4 children, 1 cmaps) │
-  │                        0 ∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶ 7686 pixels                                                                 │
-  │   ├─ page_1            0 ∶∶∶∶∶∶∶∶                              1694                                                                        │
-  │   │  ├─ accolade_1     0 ∶∶                                    426 (22 events)                                                             │
-  │   │  ├─ accolade_2   426   ∶∶                                  846 (22 events)                                                             │
-  │   │  ├─ accolade_3   846     ∶∶                                1262 (16 events)                                                            │
-  │   │  └─ accolade_4  1262       ∶∶                              1694 (26 events)                                                            │
-  │   ├─ page_2         1694         ∶∶∶∶∶∶∶∶∶∶                    3846                                                                        │
-  │   │  ├─ accolade_1  1694         ∶∶                            2111 (16 events)                                                            │
-  │   │  ├─ accolade_2  2111           ∶∶                          2533 (22 events)                                                            │
-  │   │  ├─ accolade_3  2533             ∶∶                        2976 (23 events)                                                            │
-  │   │  ├─ accolade_4  2976               ∶∶                      3423 (23 events)                                                            │
-  │   │  └─ accolade_5  3423                 ∶∶                    3846 (24 events)                                                            │
-  │   ├─ page_3         3846                   ∶∶∶∶∶∶∶∶∶∶          5951                                                                        │
-  │   │  ├─ accolade_1  3846                   ∶∶                  4266 (16 events)                                                            │
-  │   │  ├─ accolade_2  4266                     ∶∶                4687 (22 events)                                                            │
-  │   │  ├─ accolade_3  4687                       ∶∶              5102 (16 events)                                                            │
-  │   │  ├─ accolade_4  5102                         ∶∶            5523 (22 events)                                                            │
-  │   │  └─ accolade_5  5523                           ∶∶          5951 (20 events)                                                            │
-  │   └─ page_4         5951                             ∶∶∶∶∶∶∶∶∶ 7686                                                                        │
-  │      ├─ accolade_1  5951                             ∶∶        6372 (22 events)                                                            │
-  │      ├─ accolade_2  6372                               ∶∶      6813 (23 events)                                                            │
-  │      ├─ accolade_3  6813                                 ∶∶    7260 (23 events)                                                            │
-  │      └─ accolade_4  7260                                   ∶∶∶ 7686 (24 events)                                                            │
-  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  ┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ SegmentLine[DiscreteGraphicalTimeline][eng_montreal_les_editions_outremontaises_2006:dgt_1hzqx7i07y8mc] (4 children, 1 cmaps) │
+  │                        0 ∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶ 7686 pixels                                                    │
+  │   ├─ page_1            0 ∶∶∶∶∶∶∶∶                              1694                                                           │
+  │   │  ├─ accolade_1     0 ∶∶                                    426 (22 events)                                                │
+  │   │  ├─ accolade_2   426   ∶∶                                  846 (22 events)                                                │
+  │   │  ├─ accolade_3   846     ∶∶                                1262 (16 events)                                               │
+  │   │  └─ accolade_4  1262       ∶∶                              1694 (26 events)                                               │
+  │   ├─ page_2         1694         ∶∶∶∶∶∶∶∶∶∶                    3846                                                           │
+  │   │  ├─ accolade_1  1694         ∶∶                            2111 (16 events)                                               │
+  │   │  ├─ accolade_2  2111           ∶∶                          2533 (22 events)                                               │
+  │   │  ├─ accolade_3  2533             ∶∶                        2976 (23 events)                                               │
+  │   │  ├─ accolade_4  2976               ∶∶                      3423 (23 events)                                               │
+  │   │  └─ accolade_5  3423                 ∶∶                    3846 (24 events)                                               │
+  │   ├─ page_3         3846                   ∶∶∶∶∶∶∶∶∶∶          5951                                                           │
+  │   │  ├─ accolade_1  3846                   ∶∶                  4266 (16 events)                                               │
+  │   │  ├─ accolade_2  4266                     ∶∶                4687 (22 events)                                               │
+  │   │  ├─ accolade_3  4687                       ∶∶              5102 (16 events)                                               │
+  │   │  ├─ accolade_4  5102                         ∶∶            5523 (22 events)                                               │
+  │   │  └─ accolade_5  5523                           ∶∶          5951 (20 events)                                               │
+  │   └─ page_4         5951                             ∶∶∶∶∶∶∶∶∶ 7686                                                           │
+  │      ├─ accolade_1  5951                             ∶∶        6372 (22 events)                                               │
+  │      ├─ accolade_2  6372                               ∶∶      6813 (23 events)                                               │
+  │      ├─ accolade_3  6813                                 ∶∶    7260 (23 events)                                               │
+  │      └─ accolade_4  7260                                   ∶∶∶ 7686 (24 events)                                               │
+  └───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
   TimelineGroup[group_3ka6vsfgsunqe] (1 timelines)
-  ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-  │ SegmentLine[SegmentLine[DiscreteGraphicalTimeline]][eng_transcription_2012:dgt_113lqyug5868m] (4 children, 1 cmaps) │
-  │                        0 ∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶ 7356 pixels                                          │
-  │   ├─ page_1            0 ∶∶∶∶∶∶∶∶                              1625                                                 │
-  │   │  ├─ accolade_1     0 ∶∶                                    408 (22 events)                                      │
-  │   │  ├─ accolade_2   408   ∶∶                                  812 (22 events)                                      │
-  │   │  ├─ accolade_3   812     ∶∶                                1211 (16 events)                                     │
-  │   │  └─ accolade_4  1211       ∶∶                              1625 (26 events)                                     │
-  │   ├─ page_2         1625         ∶∶∶∶∶∶∶∶∶∶                    3681                                                 │
-  │   │  ├─ accolade_1  1625         ∶∶                            2024 (16 events)                                     │
-  │   │  ├─ accolade_2  2024           ∶∶                          2428 (22 events)                                     │
-  │   │  ├─ accolade_3  2428             ∶∶                        2851 (23 events)                                     │
-  │   │  ├─ accolade_4  2851               ∶∶                      3279 (23 events)                                     │
-  │   │  └─ accolade_5  3279                 ∶∶                    3681 (24 events)                                     │
-  │   ├─ page_3         3681                   ∶∶∶∶∶∶∶∶∶∶          5700                                                 │
-  │   │  ├─ accolade_1  3681                   ∶∶                  4084 (16 events)                                     │
-  │   │  ├─ accolade_2  4084                     ∶∶                4487 (22 events)                                     │
-  │   │  ├─ accolade_3  4487                       ∶∶              4887 (16 events)                                     │
-  │   │  ├─ accolade_4  4887                         ∶∶            5291 (22 events)                                     │
-  │   │  └─ accolade_5  5291                           ∶∶          5700 (20 events)                                     │
-  │   └─ page_4         5700                             ∶∶∶∶∶∶∶∶∶ 7356                                                 │
-  │      ├─ accolade_1  5700                             ∶∶        6105 (22 events)                                     │
-  │      ├─ accolade_2  6105                               ∶∶      6528 (23 events)                                     │
-  │      ├─ accolade_3  6528                                 ∶∶    6954 (23 events)                                     │
-  │      └─ accolade_4  6954                                   ∶∶∶ 7356 (24 events)                                     │
-  └─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ SegmentLine[DiscreteGraphicalTimeline][eng_transcription_2012:dgt_113lqyug5868m] (4 children, 1 cmaps) │
+  │                        0 ∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶ 7356 pixels                             │
+  │   ├─ page_1            0 ∶∶∶∶∶∶∶∶                              1625                                    │
+  │   │  ├─ accolade_1     0 ∶∶                                    408 (22 events)                         │
+  │   │  ├─ accolade_2   408   ∶∶                                  812 (22 events)                         │
+  │   │  ├─ accolade_3   812     ∶∶                                1211 (16 events)                        │
+  │   │  └─ accolade_4  1211       ∶∶                              1625 (26 events)                        │
+  │   ├─ page_2         1625         ∶∶∶∶∶∶∶∶∶∶                    3681                                    │
+  │   │  ├─ accolade_1  1625         ∶∶                            2024 (16 events)                        │
+  │   │  ├─ accolade_2  2024           ∶∶                          2428 (22 events)                        │
+  │   │  ├─ accolade_3  2428             ∶∶                        2851 (23 events)                        │
+  │   │  ├─ accolade_4  2851               ∶∶                      3279 (23 events)                        │
+  │   │  └─ accolade_5  3279                 ∶∶                    3681 (24 events)                        │
+  │   ├─ page_3         3681                   ∶∶∶∶∶∶∶∶∶∶          5700                                    │
+  │   │  ├─ accolade_1  3681                   ∶∶                  4084 (16 events)                        │
+  │   │  ├─ accolade_2  4084                     ∶∶                4487 (22 events)                        │
+  │   │  ├─ accolade_3  4487                       ∶∶              4887 (16 events)                        │
+  │   │  ├─ accolade_4  4887                         ∶∶            5291 (22 events)                        │
+  │   │  └─ accolade_5  5291                           ∶∶          5700 (20 events)                        │
+  │   └─ page_4         5700                             ∶∶∶∶∶∶∶∶∶ 7356                                    │
+  │      ├─ accolade_1  5700                             ∶∶        6105 (22 events)                        │
+  │      ├─ accolade_2  6105                               ∶∶      6528 (23 events)                        │
+  │      ├─ accolade_3  6528                                 ∶∶    6954 (23 events)                        │
+  │      └─ accolade_4  6954                                   ∶∶∶ 7356 (24 events)                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 
   TimelineGroup[group_27509j6ie2boz] (1 timelines)
   ┌──────────────────────────────────────────────────────────────────────────────────────┐
@@ -666,7 +672,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-spine-a-cumulative-virtual-time-axis" class="level3">
 <h3 class="anchored" data-anchor-id="the-spine-a-cumulative-virtual-time-axis">The spine: a cumulative virtual-time axis</h3>
 <p>The spine’s <code>timing</code> attribute is a <em>relative</em> integer delta against the previous <code>&lt;event&gt;</code>; the loader accumulates it into an absolute coordinate, so the stored value is the running sum — the cumulative VTU. Events notated as simultaneous carry <code>timing="0"</code> and land on the same coordinate. The spine is a <code>DiscreteLogicalTimeline</code> in <code>ticks</code>:</p>
-<div id="ae4e58bc" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:24.992419Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:24.992205Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:24.997342Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:24.996623Z&quot;}}" data-execution_count="5">
+<div id="3ad28bd7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.772853Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.772706Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.776869Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.776307Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>spine <span class="op">=</span> bundle.get_timeline(loader.spine_uid)</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>spine</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="5">
@@ -674,7 +680,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                        0 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,, 236544 ticks</pre>
 </div>
 </div>
-<div id="7fc77d93" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:24.998818Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:24.998678Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.009514Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.008705Z&quot;}}" data-execution_count="6">
+<div id="5c8a5630" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.778549Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.778382Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.789681Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.789114Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>spine.get_events().head(<span class="dv">5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="6">
 <div>
@@ -760,7 +766,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-los-layer-notes-and-rests-at-spine-coordinates" class="level3">
 <h3 class="anchored" data-anchor-id="the-los-layer-notes-and-rests-at-spine-coordinates">The LOS layer: notes and rests at spine coordinates</h3>
 <p>Every LOS event — a <code>Note</code>, a <code>Rest</code>, or a lyric <code>Syllable</code> — sits at the VTU coordinate of the spine event its <code>event_ref</code> names; that reference <em>is</em> its temporal position; the LOS layer carries no timing of its own. It is a second <code>DiscreteLogicalTimeline</code>, sharing the spine’s unit and length but its own event set — 557 LOS events against 382 spine events, since a chord’s several noteheads and a measure’s clefs and key signatures do not correspond one-to-one.</p>
-<div id="9161980e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.011448Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.011194Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.016051Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.015418Z&quot;}}" data-execution_count="7">
+<div id="f36c034a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.791418Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.791267Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.795551Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.795174Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>los <span class="op">=</span> bundle.get_timeline(loader.los_uid)</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>los</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="7">
@@ -768,8 +774,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                        0 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,, 236544 ticks</pre>
 </div>
 </div>
-<p>Notated durations are kept as the verbatim <code>num</code>/<code>den</code> pair rather than a reduced fraction, so a duration notated <code>1/4</code> never silently becomes something else; the exact value is <code>Fraction(duration_num, duration_den)</code>. The opening melodic notes — each a quarter note (<code>duration_num=1</code>, <code>duration_den=4</code>) — carry their pitch as a step, octave and accidental, e.g.&nbsp;the first is F♯6:</p>
-<div id="b23611b2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.017657Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.017504Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.036891Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.036231Z&quot;}}" data-execution_count="8">
+<p>Notated durations are kept as the verbatim <code>num</code>/<code>den</code> pair rather than a reduced fraction, so a duration notated <code>1/4</code> never silently becomes something else; the exact value is <code>Fraction(duration_num, duration_den)</code>. The opening melodic notes — each a quarter note (<code>duration_num=1</code>, <code>duration_den=4</code>) — carry their pitch as a spelled pitch, <code>specific_pitch</code>: its position on the line of fifths (<code>fifths</code>, C = 0, each sharp +7) and its <code>octave</code>. The <code>name</code> spells it as IEEE 1599 does, so the first note, F♯6, is <code>F6 sharp</code> with <code>fifths</code> 6:</p>
+<div id="992fc524" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.797200Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.797038Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.822538Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.821933Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>notes <span class="op">=</span> los.get_events(event_type<span class="op">=</span><span class="st">"Note"</span>).to_dataframe()</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>notes.head(<span class="dv">5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="8">
@@ -787,18 +793,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th">start</th>
 <th data-quarto-table-cell-role="th">end</th>
 <th data-quarto-table-cell-role="th">duration</th>
-<th data-quarto-table-cell-role="th">actual_accidental</th>
 <th data-quarto-table-cell-role="th">augmentation_dots</th>
 <th data-quarto-table-cell-role="th">duration_den</th>
-<th data-quarto-table-cell-role="th">...</th>
+<th data-quarto-table-cell-role="th">duration_num</th>
 <th data-quarto-table-cell-role="th">event_ref</th>
 <th data-quarto-table-cell-role="th">measure</th>
 <th data-quarto-table-cell-role="th">notehead_index</th>
 <th data-quarto-table-cell-role="th">octave</th>
 <th data-quarto-table-cell-role="th">part</th>
 <th data-quarto-table-cell-role="th">printed_accidental</th>
+<th data-quarto-table-cell-role="th">specific_pitch</th>
 <th data-quarto-table-cell-role="th">staff</th>
-<th data-quarto-table-cell-role="th">step</th>
 <th data-quarto-table-cell-role="th">tie</th>
 <th data-quarto-table-cell-role="th">voice</th>
 </tr>
@@ -806,128 +811,122 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tbody>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">0</th>
-<td>note_39kn43wqimvqg</td>
-<td>NaN</td>
+<td>scorenote_39kn43wqimvqg</td>
+<td>F6 sharp</td>
 <td>instant</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>13312</td>
 <td>None</td>
 <td>None</td>
-<td>sharp</td>
 <td>NaN</td>
 <td>4</td>
-<td>...</td>
+<td>1</td>
 <td>part_1_voice0_measure5_ev1</td>
 <td>5</td>
 <td>0</td>
 <td>6</td>
 <td>part_1</td>
 <td>NaN</td>
+<td>{'fifths': 6, 'octave': 6}</td>
 <td>part_1_staff</td>
-<td>F</td>
 <td>False</td>
 <td>part_1_0_voice</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
-<td>note_1vq9j9w1s8nq5</td>
-<td>NaN</td>
+<td>scorenote_1vq9j9w1s8nq5</td>
+<td>A6 natural</td>
 <td>instant</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>14336</td>
 <td>None</td>
 <td>None</td>
-<td>natural</td>
 <td>NaN</td>
 <td>4</td>
-<td>...</td>
+<td>1</td>
 <td>part_1_voice0_measure5_ev2</td>
 <td>5</td>
 <td>0</td>
 <td>6</td>
 <td>part_1</td>
 <td>NaN</td>
+<td>{'fifths': 3, 'octave': 6}</td>
 <td>part_1_staff</td>
-<td>A</td>
 <td>False</td>
 <td>part_1_0_voice</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
-<td>note_1k8ryle4z0kxu</td>
-<td>NaN</td>
+<td>scorenote_1k8ryle4z0kxu</td>
+<td>G6 natural</td>
 <td>instant</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>15360</td>
 <td>None</td>
 <td>None</td>
-<td>natural</td>
 <td>NaN</td>
 <td>4</td>
-<td>...</td>
+<td>1</td>
 <td>part_1_voice0_measure6_ev0</td>
 <td>6</td>
 <td>0</td>
 <td>6</td>
 <td>part_1</td>
 <td>NaN</td>
+<td>{'fifths': 1, 'octave': 6}</td>
 <td>part_1_staff</td>
-<td>G</td>
 <td>False</td>
 <td>part_1_0_voice</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">3</th>
-<td>note_2cychjznig2cv</td>
-<td>NaN</td>
+<td>scorenote_2cychjznig2cv</td>
+<td>F6 sharp</td>
 <td>instant</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>16384</td>
 <td>None</td>
 <td>None</td>
-<td>sharp</td>
 <td>NaN</td>
 <td>4</td>
-<td>...</td>
+<td>1</td>
 <td>part_1_voice0_measure6_ev1</td>
 <td>6</td>
 <td>0</td>
 <td>6</td>
 <td>part_1</td>
 <td>NaN</td>
+<td>{'fifths': 6, 'octave': 6}</td>
 <td>part_1_staff</td>
-<td>F</td>
 <td>False</td>
 <td>part_1_0_voice</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">4</th>
-<td>note_1jjqwqfi4r2ue</td>
-<td>NaN</td>
+<td>scorenote_1jjqwqfi4r2ue</td>
+<td>C6 sharp</td>
 <td>instant</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>17408</td>
 <td>None</td>
 <td>None</td>
-<td>sharp</td>
 <td>NaN</td>
 <td>4</td>
-<td>...</td>
+<td>1</td>
 <td>part_1_voice0_measure6_ev2</td>
 <td>6</td>
 <td>0</td>
 <td>6</td>
 <td>part_1</td>
 <td>NaN</td>
+<td>{'fifths': 7, 'octave': 6}</td>
 <td>part_1_staff</td>
-<td>C</td>
 <td>False</td>
 <td>part_1_0_voice</td>
 </tr>
 </tbody>
 </table>
 
-<p>5 rows × 21 columns</p>
 </div>
 </div>
 </div>
@@ -939,7 +938,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="per-edition-graphical-segmentlines" class="level3">
 <h3 class="anchored" data-anchor-id="per-edition-graphical-segmentlines">Per-edition graphical SegmentLines</h3>
 <p>Each <code>&lt;graphic_instance_group&gt;</code> — one engraved edition of the score — is its own nested <code>SegmentLine</code>, in unit <code>pixels</code>. An edition is printed on pages, and a page is one image file with its own pixel origin, so the edition’s segments are its pages and a page’s segments are the accolades engraved on it. Within a page, x coordinates zig-zag along the spine: when a new system begins beyond half of that page’s x-span, the reset starts a new accolade. Both gymnopédie editions have four pages carrying 4 + 5 + 5 + 4 accolades.</p>
-<div id="e9870e06" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.038573Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.038431Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.041794Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.040954Z&quot;}}" data-execution_count="9">
+<div id="85b5f9da" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.824204Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.824043Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.826929Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.826290Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> uid <span class="kw">in</span> loader.edition_uids:</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    edition <span class="op">=</span> bundle.get_timeline(uid)</span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>edition<span class="sc">.</span><span class="bu">id</span><span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>edition<span class="sc">.</span>name<span class="sc">!r}</span><span class="ss">, </span><span class="sc">{</span>edition<span class="sc">.</span>length<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -948,7 +947,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 eng_transcription_2012:dgt_113lqyug5868m: 'eng:Transcription (2012)', 7356 pixels</code></pre>
 </div>
 </div>
-<div id="6d43f773" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.043479Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.043309Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.078868Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.078198Z&quot;}}" data-execution_count="10">
+<div id="91e251f5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.828515Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.828374Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.863203Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.862608Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>edition <span class="op">=</span> bundle.get_timeline(loader.edition_uids[<span class="dv">0</span>])</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>graphical_events <span class="op">=</span> edition.get_events().to_dataframe()</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>graphical_events.head()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1057,14 +1056,14 @@ eng_transcription_2012:dgt_113lqyug5868m: 'eng:Transcription (2012)', 7356 pixel
 </div>
 </div>
 <p>The edition’s segments are its pages; each page’s segments are its accolades. <code>iter_segments()</code> yields both levels in spine order, together with each child’s offset in its parent’s coordinates. A page carries its <code>&lt;graphic_instance&gt;</code> attributes — the image <code>file_name</code> above all — in <code>meta["page"]</code>:</p>
-<div id="346a3e1a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.080352Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.080198Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.083313Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.082823Z&quot;}}" data-execution_count="11">
+<div id="b54b2990" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.864961Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.864772Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.868307Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.867589Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>edition<span class="sc">.</span>class_name<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>edition<span class="sc">.</span>n_segments<span class="sc">}</span><span class="ss"> pages"</span>)</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _, page_offset, page <span class="kw">in</span> edition.iter_segments():</span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>page<span class="sc">.</span>name<span class="sc">}</span><span class="ss"> at x=</span><span class="sc">{</span>page_offset<span class="sc">.</span>value<span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>page<span class="sc">.</span>meta[<span class="st">'page'</span>][<span class="st">'file_name'</span>]<span class="sc">}</span><span class="ss">"</span>)</span>
 <span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> _, offset, accolade <span class="kw">in</span> page.iter_segments():</span>
 <span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(<span class="ss">f"    </span><span class="sc">{</span>accolade<span class="sc">.</span>name<span class="sc">}</span><span class="ss"> at x=</span><span class="sc">{</span>offset<span class="sc">.</span>value<span class="sc">}</span><span class="ss">, length=</span><span class="sc">{</span>accolade<span class="sc">.</span>length<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
-<pre><code>SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]: 4 pages
+<pre><code>SegmentLine[DiscreteGraphicalTimeline]: 4 pages
 page_1 at x=0: score/Montreal/IMSLP01599-Satie_Gymnopedies-1.png
     accolade_1 at x=0, length=426 pixels
     accolade_2 at x=426, length=420 pixels
@@ -1090,7 +1089,7 @@ page_4 at x=5951: score/Montreal/IMSLP01599-Satie_Gymnopedies-4.png
 </div>
 </div>
 <p>An <code>IntervalToConstantMap</code> on the edition resolves any edition-wide x coordinate to the page-image <code>file_name</code> that contains it, without descending the hierarchy. The first graphical event provides one such coordinate:</p>
-<div id="94fb7290" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.085064Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.084921Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.088636Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.088091Z&quot;}}" data-execution_count="12">
+<div id="129679ea" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.869826Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.869686Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.873498Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.872897Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>page_image_map <span class="op">=</span> <span class="bu">next</span>(</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    cmap</span>
 <span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> cmap <span class="kw">in</span> edition._conversion_maps.values()</span>
@@ -1103,7 +1102,7 @@ page_4 at x=5951: score/Montreal/IMSLP01599-Satie_Gymnopedies-4.png
 </div>
 </div>
 <p>Graphical geometry is kept as one nested <code>bbox</code> struct rather than split coordinate columns. Its <code>ul</code> and <code>lr</code> members preserve the upper-left and lower-right pixel coordinates of the graphical event:</p>
-<div id="7c815ded" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.090065Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.089932Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.093732Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.092938Z&quot;}}" data-execution_count="13">
+<div id="a912f165" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.875118Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.874939Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.878654Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.877982Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>bbox <span class="op">=</span> first_graphical_event[<span class="st">"bbox"</span>]</span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bbox"</span>: bbox,</span>
@@ -1120,7 +1119,7 @@ page_4 at x=5951: score/Montreal/IMSLP01599-Satie_Gymnopedies-4.png
 <section id="per-track-audio-timelines" class="level3">
 <h3 class="anchored" data-anchor-id="per-track-audio-timelines">Per-track audio timelines</h3>
 <p>Each <code>&lt;track&gt;</code> — one recording — is its own <code>ContinuousPhysicalTimeline</code> in <code>seconds</code>. The performers and the media file name the document states ride along in <code>meta</code>; the media file itself is never opened:</p>
-<div id="56ed9b0e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.095261Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.095109Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.097735Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.097272Z&quot;}}" data-execution_count="14">
+<div id="7c872ef8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.880113Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.879963Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.882749Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.882108Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> uid <span class="kw">in</span> loader.track_uids:</span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>    track <span class="op">=</span> bundle.get_timeline(uid)</span>
 <span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>track<span class="sc">.</span><span class="bu">id</span><span class="sc">}</span><span class="ss">: </span><span class="sc">{</span>track<span class="sc">.</span>meta[<span class="st">'performers'</span>]<span class="sc">}</span><span class="ss">, </span><span class="sc">{</span>track<span class="sc">.</span>length<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1129,7 +1128,7 @@ page_4 at x=5951: score/Montreal/IMSLP01599-Satie_Gymnopedies-4.png
 satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'piano'}], 192.22 seconds</code></pre>
 </div>
 </div>
-<div id="be0d0539" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.099309Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.099168Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.108944Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.108299Z&quot;}}" data-execution_count="15">
+<div id="8e7fd95d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.884193Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.884045Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.893471Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.892939Z&quot;}}" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>track <span class="op">=</span> bundle.get_timeline(loader.track_uids[<span class="dv">0</span>])</span>
 <span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>track.get_events().head(<span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="15">
@@ -1200,7 +1199,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <section id="the-correspondences-as-one-columnar-claim-field" class="level2">
 <h2 class="anchored" data-anchor-id="the-correspondences-as-one-columnar-claim-field">4. The correspondences, as one columnar claim field</h2>
 <p>Every LOS, graphical and audio event contributes one synchronous <button class="glossary" title="A claim of equivalence between two events on different timelines, each coordinate on its own timeline’s axis, with its Provenance (how it was made and who believes it) and a certainty. A side without an event of its own is given a Projection, or is the sentinel CHUNK on a synchronous claim stated from positions. May be synchronous (producing AlignmentAnchors) or not: conceptual (structural equivalence without temporal commitment) or NOMATCH (an event on one side, the sentinel on the other). A MatchClaim is always stated: what a MatchGraph infers through groups is the graph’s own (its inferred edges), never a MatchClaim. A person stating claims is recorded as believing them “true” (create_match_claims(…, actor=)). A claim is never deleted: who disagrees records a belief “false” in it (AlignmentBundle.add_match_claim_belief()), and every reader of claims, the MatchStamp and coordinate getters included, takes the belief filter (believer=, beliefs=; see Provenance). Readers of claims take the same timeline filters: timeline_ids keeps a claim with any of the named timelines on either side, within a claim whose both timelines are in the set. Held individually, or in the bundle’s one MatchClaim table, a MatchClaimField. Its ID never changes: a claim given none is minted one when it is constructed (claim_ and 13 random characters, seeded from the claim’s content or by seed=), and joining an AlignmentBundle mints nothing. A MatchClaim is addressed by its ID alone: a bundle or field already holding an ID refuses a second claim under it, and merging bundles (from_bundles()) refuses, before anything is merged, two sources holding one ID.">MatchClaim</button> joining it to the spine event it references; both sides are events, each at its own timeline’s coordinate. All three layers go into <strong>one</strong> field — the alignment they express is one alignment, hub-and-spoke around the spine — reached through the uniform field API:</p>
-<div id="ad70623d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.110874Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.110681Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.114373Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.113741Z&quot;}}" data-execution_count="16">
+<div id="bcece7f7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.895183Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.895012Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.898607Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.897863Z&quot;}}" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>field <span class="op">=</span> loader.get_field(MatchClaim)</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -1212,7 +1211,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </div>
 </div>
 <p>The <code>MatchClaimField</code> remains columnar: its table has one column per property of a <code>MatchClaim</code> (the two timeline ids, the anchors, the synchronous flag, the provenance and certainty, the event ids and names and the claim id). Showing its head makes that stored representation visible before any individual <code>MatchClaim</code> is materialised:</p>
-<div id="92d52a4d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.116290Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.116082Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.135139Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.134648Z&quot;}}" data-execution_count="17">
+<div id="deda255f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.900075Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.899937Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.923304Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.922519Z&quot;}}" data-execution_count="17">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>field.table.to_pandas().head()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="17">
 <div>
@@ -1244,7 +1243,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <td>{'coordinate_a': {'value': 0.0, 'numerator': 0...</td>
 <td>None</td>
 <td>True</td>
-<td>None</td>
+<td>{'stated_by': None, 'date': None, 'method': 'i...</td>
 <td>1.0</td>
 <td>rest_0s2i38c6r8o2t</td>
 <td>NaN</td>
@@ -1259,7 +1258,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <td>{'coordinate_a': {'value': 3072.0, 'numerator'...</td>
 <td>None</td>
 <td>True</td>
-<td>None</td>
+<td>{'stated_by': None, 'date': None, 'method': 'i...</td>
 <td>1.0</td>
 <td>rest_32x7de1tfhi5y</td>
 <td>NaN</td>
@@ -1274,7 +1273,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <td>{'coordinate_a': {'value': 6144.0, 'numerator'...</td>
 <td>None</td>
 <td>True</td>
-<td>None</td>
+<td>{'stated_by': None, 'date': None, 'method': 'i...</td>
 <td>1.0</td>
 <td>rest_3okd4m4v950s8</td>
 <td>NaN</td>
@@ -1289,7 +1288,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <td>{'coordinate_a': {'value': 9216.0, 'numerator'...</td>
 <td>None</td>
 <td>True</td>
-<td>None</td>
+<td>{'stated_by': None, 'date': None, 'method': 'i...</td>
 <td>1.0</td>
 <td>rest_1byf4lmmmj1us</td>
 <td>NaN</td>
@@ -1304,7 +1303,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <td>{'coordinate_a': {'value': 12288.0, 'numerator...</td>
 <td>None</td>
 <td>True</td>
-<td>None</td>
+<td>{'stated_by': None, 'date': None, 'method': 'i...</td>
 <td>1.0</td>
 <td>rest_39oz26c52r33v</td>
 <td>NaN</td>
@@ -1319,7 +1318,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </div>
 </div>
 <p>Indexing the field materialises one <code>MatchClaim</code> on demand. This mid-document row is more illustrative than the first row because it shows an ordinary in-document correspondence rather than the special opening coordinate:</p>
-<div id="041340cb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.136806Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.136660Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.140218Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.139656Z&quot;}}" data-execution_count="18">
+<div id="22a8d79d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.924926Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.924771Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:46.928902Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:46.928201Z&quot;}}" data-execution_count="18">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>field[<span class="bu">len</span>(field) <span class="op">//</span> <span class="dv">2</span>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="18">
 <div style="font-family: monospace;"><strong>MatchClaim</strong> <span style="background: #e8f5e9; padding: 0 4px; border-radius: 3px; font-size: 0.8em;">synchronous, instant</span>
@@ -1355,7 +1354,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <section id="the-cross-section-over-spine-coordinates" class="level3">
 <h3 class="anchored" data-anchor-id="the-cross-section-over-spine-coordinates">The cross-section over spine coordinates</h3>
 <p><code>get_matchstamp_table(from_graph=True)</code> collapses the claims into one row per connected component of the alignment graph — one row per spine coordinate that at least one layer reaches, every participating layer filled in the same row. It is the cross-section of all six timelines over the spine:</p>
-<div id="8c49fbdf" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.141589Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.141440Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.240024Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.239213Z&quot;}}" data-execution_count="19">
+<div id="10106280" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:46.930312Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:46.930162Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:47.009811Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:47.009171Z&quot;}}" data-execution_count="19">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>cross_section <span class="op">=</span> bundle.get_matchstamp_table(from_graph<span class="op">=</span><span class="va">True</span>, <span class="bu">format</span><span class="op">=</span><span class="st">"dataframe"</span>)</span>
 <span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>{<span class="st">"rows"</span>: <span class="bu">len</span>(cross_section), <span class="st">"columns"</span>: <span class="bu">list</span>(cross_section.columns)}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1369,7 +1368,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
   'satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm (seconds)']}</code></pre>
 </div>
 </div>
-<div id="4b23aa84" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.241393Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.241246Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.248244Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.247697Z&quot;}}" data-execution_count="20">
+<div id="462cc147" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:47.011686Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:47.011529Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:47.021694Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:47.020092Z&quot;}}" data-execution_count="20">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>cross_section.head(<span class="dv">5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="20">
 <div>
@@ -1445,7 +1444,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 <section id="the-structural-layer-an-analysis-resolved-to-a-petri-net" class="level2">
 <h2 class="anchored" data-anchor-id="the-structural-layer-an-analysis-resolved-to-a-petri-net">5. The structural layer: an analysis resolved to a Petri net</h2>
 <p>An <code>&lt;analysis&gt;</code> partitions the spine into <code>&lt;segment&gt;</code> elements, each listing the spine events it covers; a sibling <code>&lt;petri_nets&gt;</code> block names <code>.pnml</code> files and binds one place of one net to one segment. That is a reference <em>into</em> an external resource, not a timing statement, so it is carried as <code>spine.external_references</code> — one row per <code>(segment_event, place)</code> pair — rather than as events or claims:</p>
-<div id="d57060ca" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.249576Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.249424Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.252561Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.252107Z&quot;}}" data-execution_count="21">
+<div id="b3150f88" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:47.024656Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:47.024505Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:47.030612Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:47.028256Z&quot;}}" data-execution_count="21">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>refs <span class="op">=</span> spine.external_references</span>
 <span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>refs.num_rows</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="21">
@@ -1453,7 +1452,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </div>
 </div>
 <p>Filtering to one segment shows the resolution end to end: every spine event of segment <code>Analisi_1_L1_A</code> resolves to place <code>p2</code> of the Petri net stored in <code>Analisi_1/L1.pnml</code> — read straight off the document, with the <code>.pnml</code> file itself never opened:</p>
-<div id="2c4f6b0e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.254104Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.253955Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.269903Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.269274Z&quot;}}" data-execution_count="22">
+<div id="2ceed292" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:47.036156Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:47.035966Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:47.075521Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:47.070069Z&quot;}}" data-execution_count="22">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb32"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>segment_a <span class="op">=</span> refs.<span class="bu">filter</span>(pc.equal(refs[<span class="st">"comment"</span>], <span class="st">"Analisi_1_L1_A"</span>))</span>
 <span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>segment_a.to_pandas()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="22">
@@ -1702,7 +1701,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </div>
 </div>
 <p>A segment no <code>&lt;place&gt;</code> names keeps its row rather than being dropped: <code>external_id</code> falls back to the segment id, <code>access_points</code> is empty, and the comment records why. Exactly one segment of this analysis is unmapped:</p>
-<div id="4cbfd84c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:25.271285Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:25.271138Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:25.277972Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:25.277269Z&quot;}}" data-execution_count="23">
+<div id="2e5cfd9e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:47.079811Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:47.079628Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:47.094453Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:47.093430Z&quot;}}" data-execution_count="23">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>unmapped <span class="op">=</span> refs.<span class="bu">filter</span>(pc.equal(pc.list_value_length(refs[<span class="st">"access_points"</span>]), <span class="dv">0</span>))</span>
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>unmapped.to_pandas()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="23">
@@ -1770,7 +1769,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </tr>
 <tr class="even">
 <td>Every reference to the spine</td>
-<td>one columnar <button class="glossary" title="">MatchClaimField</button> via <code>loader.get_field(MatchClaim)</code></td>
+<td>one columnar <button class="glossary" title="The MatchClaim table: a columnar, PyArrow-backed store holding a set of MatchClaims of every kind as Arrow columns, one per property of a MatchClaim (the two timeline IDs, the start and end anchors, each holding coordinate_a and coordinate_b only, the row’s timelines being theirs, is_synchronous, the provenance and certainty, the event IDs, each an event’s ID or a sentinel’s string and never null, the event names, and id), rather than as one frozen MatchClaim object per claim; its columns are TimeToShare’s MatchClaim table. Each anchor coordinate is a cell naming its own unit and number_type beside its number. In memory (table) the number keeps both sides, value and the exact numerator / denominator; the package form (package_table, the table to_parquet() writes) writes it once, in the member its number type names (an int as numerator alone, a fraction as numerator and denominator, a float as value alone), the others null, and from_package_table() reads that form back, refusing a cell that does not stand as its number type says and a null coordinate. A fraction is read in any terms (2/4 is the value 1/2), and a claim gives an end on both sides or on neither. Either way a claim’s coordinate comes back in its axis’s declared number type instead of being flattened on the way through the column. Individual MatchClaims are materialised on demand when a row is indexed or iterated. Built vectorized via from_columns(), it is the scalable backing for dense alignment matrices, where the complete pairwise topology of a whole work runs to roughly a million claims, and an AlignmentBundle keeps all its claims in one, match_claim_table. In memory a provenance shared by every claim may be held once at field level; the table property gives the field as an Arrow table stating each claim’s provenance in its own row, as every file does, and from_table() reads it back; to_parquet() and from_parquet() write and read match_claims.parquet in the package form. An AlignmentBundle’s to_file() writes its table there, beside the manifest, named in the manifest’s resources, and from_file() reads it back; writing over an existing table keeps every claim it holds (the succession rule: same timelines, events and anchors, only the provenance may differ). to_dict() renders the same table as {“provenance”: …, “rows”: […]}, one mapping per claim keyed by the columns, and from_dict() reads it back.">MatchClaimField</button> via <code>loader.get_field(MatchClaim)</code></td>
 </tr>
 <tr class="odd">
 <td>The cross-section over spine coordinates</td>
@@ -1782,7 +1781,7 @@ satie_gymnopedie1_pfaul:cpt_1ygg0tl9wbtlm: [{'name': 'Andreas Pfaul', 'type': 'p
 </tr>
 </tbody>
 </table>
-<p>One IEEE 1599 document — one spine, several layers referring to it, one analytical annotation layer — loaded into a single <button class="glossary" title="">AlignmentBundle</button> in which every representation of the work stays reachable from the axis the document itself defines.</p>
+<p>One IEEE 1599 document — one spine, several layers referring to it, one analytical annotation layer — loaded into a single <button class="glossary" title="A collection of TimelineGroups with inter-group MatchClaim connections; provides coordinate transfer via offset arithmetic, interpolation, and WarpMaps.">AlignmentBundle</button> in which every representation of the work stays reachable from the axis the document itself defines.</p>
 
 
 </section>

@@ -252,6 +252,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -460,14 +466,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="how-to-query-timestamps" class="level1">
 <h1>How to Query Timestamps</h1>
 <p>Boundary tables, filtered timestamps, the <code>TimeStamp</code> / <code>TimeIntervalStamp</code> objects, and the underlying PyArrow tables.</p>
-<div id="06f1784e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:54.447021Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:54.446844Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.480859Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.480162Z&quot;}}" data-execution_count="1">
+<div id="038e7ad3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:25.656912Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:25.656643Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.304452Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.303716Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines <span class="im">import</span> ContinuousPhysicalTimeline</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <section id="setup-a-hierarchical-timeline" class="level2">
 <h2 class="anchored" data-anchor-id="setup-a-hierarchical-timeline">Setup: A Hierarchical Timeline</h2>
-<div id="e98c3f19" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.482725Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.482562Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.536252Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.535553Z&quot;}}" data-execution_count="2">
+<div id="45b99f69" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.306257Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.306094Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.324512Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.323949Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>parent <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">100</span>, uid<span class="op">=</span><span class="st">"parent"</span>)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>parent.add_events(</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    [</span>
@@ -479,30 +485,40 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>child1 <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">20</span>, uid<span class="op">=</span><span class="st">"child1"</span>)</span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>child1.add_events(</span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    [</span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>        {<span class="st">"id"</span>: <span class="st">"c1a"</span>, <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>, <span class="st">"event_type"</span>: <span class="st">"Note"</span>, <span class="st">"instant"</span>: <span class="fl">0.0</span>},</span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>        {</span>
-<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"c1b"</span>,</span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>,</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"Note"</span>,</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>            <span class="st">"instant"</span>: <span class="fl">10.0</span>,</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>        },</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    ]</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>child2 <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">15</span>, uid<span class="op">=</span><span class="st">"child2"</span>)</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>child2.add_events(</span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>    [</span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>        {<span class="st">"id"</span>: <span class="st">"c2a"</span>, <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>, <span class="st">"event_type"</span>: <span class="st">"Note"</span>, <span class="st">"instant"</span>: <span class="fl">5.0</span>},</span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>    ]</span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>parent.add_child(child1, offset<span class="op">=</span><span class="dv">10</span>)  <span class="co"># child1 spans [10, 30] on parent</span></span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>parent.add_child(child2, offset<span class="op">=</span><span class="dv">60</span>)  <span class="co"># child2 spans [60, 75] on parent</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>        {</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"c1a"</span>,</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>,</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"MidiNote"</span>,</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>            <span class="st">"instant"</span>: <span class="fl">0.0</span>,</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>        },</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>        {</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"c1b"</span>,</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"MidiNote"</span>,</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>            <span class="st">"instant"</span>: <span class="fl">10.0</span>,</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>        },</span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>    ]</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>child2 <span class="op">=</span> ContinuousPhysicalTimeline(length<span class="op">=</span><span class="dv">15</span>, uid<span class="op">=</span><span class="st">"child2"</span>)</span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>child2.add_events(</span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>    [</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>        {</span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>            <span class="st">"id"</span>: <span class="st">"c2a"</span>,</span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>            <span class="st">"temporal_type"</span>: <span class="st">"instant"</span>,</span>
+<span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>            <span class="st">"event_type"</span>: <span class="st">"MidiNote"</span>,</span>
+<span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>            <span class="st">"instant"</span>: <span class="fl">5.0</span>,</span>
+<span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>        },</span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>    ]</span>
+<span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>parent.add_child(child1, offset<span class="op">=</span><span class="dv">10</span>)  <span class="co"># child1 spans [10, 30] on parent</span></span>
+<span id="cb2-40"><a href="#cb2-40" aria-hidden="true" tabindex="-1"></a>parent.add_child(child2, offset<span class="op">=</span><span class="dv">60</span>)  <span class="co"># child2 spans [60, 75] on parent</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="custom-coordinates" class="level2">
 <h2 class="anchored" data-anchor-id="custom-coordinates">Custom Coordinates</h2>
-<div id="d3ee21ce" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.537838Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.537681Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.560638Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.559941Z&quot;}}" data-execution_count="3">
+<div id="f0bea6f7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.326275Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.326123Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.339007Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.338277Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>coords <span class="op">=</span> [<span class="fl">0.0</span>, <span class="fl">15.0</span>, <span class="fl">25.0</span>, <span class="fl">50.0</span>, <span class="fl">65.0</span>, <span class="fl">100.0</span>]</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>parent.get_timestamp_table(coords, <span class="bu">format</span><span class="op">=</span><span class="st">"dataframe"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="3">
@@ -561,7 +577,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<div id="6a696e41" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.562371Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.562211Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.573195Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.572566Z&quot;}}" data-execution_count="4">
+<div id="b40f9a6f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.340427Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.340282Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.351136Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.350601Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Efficient numpy array query</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>coords <span class="op">=</span> np.linspace(<span class="dv">0</span>, <span class="dv">100</span>, <span class="dv">21</span>)</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>parent.get_timestamp_table(coords, <span class="bu">format</span><span class="op">=</span><span class="st">"dataframe"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -715,7 +731,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="boundary-tables" class="level2">
 <h2 class="anchored" data-anchor-id="boundary-tables">Boundary Tables</h2>
 <p><code>get_boundary_table()</code> is a narrower exit onto the same table builder: it collects the child boundaries instead of the events. Asking <code>get_timestamp_table()</code> for the boundaries directly is the way to choose the output format.</p>
-<div id="6afc2291" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.574898Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.574750Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.585995Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.585321Z&quot;}}" data-execution_count="5">
+<div id="97b38096" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.352601Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.352458Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.361764Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.360964Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>parent.get_timestamp_table(</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    include_events<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    include_boundaries<span class="op">=</span><span class="va">True</span>,</span>
@@ -780,7 +796,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="filtering-events" class="level2">
 <h2 class="anchored" data-anchor-id="filtering-events">Filtering Events</h2>
-<div id="1b3799c5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.587770Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.587613Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.620753Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.620026Z&quot;}}" data-execution_count="6">
+<p>The children’s events are <code>MidiNote</code>s, notes as a performance states them. <code>Note</code> is the type every kind of note derives from, so <code>event_type="Note"</code> takes them, and a <code>ScoreNote</code> as well.</p>
+<div id="573c6f48" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.363291Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.363131Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.375280Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.374720Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>parent.get_events(event_type<span class="op">=</span><span class="st">"Note"</span>, include_children<span class="op">=</span><span class="va">True</span>).to_dataframe()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="6">
 <div>
@@ -806,7 +823,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>c1a</td>
 <td>NaN</td>
 <td>instant</td>
-<td>Note</td>
+<td>MidiNote</td>
 <td>10.0</td>
 <td>None</td>
 <td>None</td>
@@ -817,7 +834,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>c1b</td>
 <td>NaN</td>
 <td>instant</td>
-<td>Note</td>
+<td>MidiNote</td>
 <td>20.0</td>
 <td>None</td>
 <td>None</td>
@@ -828,7 +845,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>c2a</td>
 <td>NaN</td>
 <td>instant</td>
-<td>Note</td>
+<td>MidiNote</td>
 <td>65.0</td>
 <td>None</td>
 <td>None</td>
@@ -840,7 +857,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<div id="4e0dfa5e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.622902Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.622698Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.635457Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.634746Z&quot;}}" data-execution_count="7">
+<div id="25ada3c0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.376721Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.376545Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.389092Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.388312Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>parent.get_events(event_type<span class="op">=</span><span class="st">"Beat"</span>, include_children<span class="op">=</span><span class="va">True</span>).to_dataframe()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="7">
 <div>
@@ -893,7 +910,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="pyarrow-tables" class="level2">
 <h2 class="anchored" data-anchor-id="pyarrow-tables">PyArrow Tables</h2>
 <p>For large datasets, <code>get_timestamp_table()</code> returns a PyArrow Table directly. Its cells are coordinate structs rather than bare numbers, which is what keeps an authored ratio exact through a parquet round-trip. Ask for the pandas shape with <code>format="dataframe"</code> rather than calling <code>.to_pandas()</code> on the Arrow table, which would hand you one dict per cell.</p>
-<div id="9bde802b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.637153Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.636979Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.642739Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.642153Z&quot;}}" data-execution_count="8">
+<div id="92005d07" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.390613Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.390450Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.396850Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.396317Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> parent.get_timestamp_table()</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rows"</span>: table.num_rows,</span>
@@ -903,7 +920,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>{'rows': 8, 'columns': ['parent', 'child1', 'child2']}</code></pre>
 </div>
 </div>
-<div id="5cde5837" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.644351Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.644203Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.655624Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.655104Z&quot;}}" data-execution_count="9">
+<div id="4443cd1f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.398461Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.398317Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.410120Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.409463Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>parent.get_timestamp_table(<span class="bu">format</span><span class="op">=</span><span class="st">"dataframe"</span>).head()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="9">
 <div>
@@ -965,7 +982,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-timestamp-object" class="level2">
 <h2 class="anchored" data-anchor-id="the-timestamp-object">The TimeStamp Object</h2>
 <p>Query a <strong>single coordinate</strong> and get all related values on demand.</p>
-<div id="4c864c8e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.657147Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.656992Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.660578Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.659891Z&quot;}}" data-execution_count="10">
+<div id="23cf9d90" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.411575Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.411430Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.415016Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.414335Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>ts <span class="op">=</span> parent.get_timestamp(<span class="fl">15.0</span>)</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>ts.to_dict()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="10">
@@ -973,7 +990,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'child1': {'unit': 'seconds', 'number_type': 'float', 'value': 5.0}}</code></pre>
 </div>
 </div>
-<div id="7ec9411b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.661895Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.661752Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.665412Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.664868Z&quot;}}" data-execution_count="11">
+<div id="bd98a2cc" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.416646Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.416484Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.420064Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.419550Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Access child coordinates by timeline ID. Only the children that actually</span></span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="co"># cover the queried position are present; an absent ID raises KeyError.</span></span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -994,7 +1011,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="timeintervalstamp" class="level2">
 <h2 class="anchored" data-anchor-id="timeintervalstamp">TimeIntervalStamp</h2>
-<div id="9d78db89" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.666927Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.666757Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.670811Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.670098Z&quot;}}" data-execution_count="12">
+<div id="ccf9db82" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.421651Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.421514Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.425181Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.424645Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>interval <span class="op">=</span> parent.get_interval_stamp(<span class="fl">20.0</span>, <span class="fl">60.0</span>)</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"axis_interval"</span>: interval.get_interval(<span class="st">"parent"</span>),</span>
@@ -1007,7 +1024,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'present': ['parent']}</code></pre>
 </div>
 </div>
-<div id="2ddbff9f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.672252Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.672108Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.675241Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.674602Z&quot;}}" data-execution_count="13">
+<div id="47e17d4f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.426902Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.426762Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.430360Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.429642Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>interval.get_intervals()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="13">
 <pre><code>{'parent': Interval(start=Coordinate(20.0, seconds), end=Coordinate(60.0, seconds))}</code></pre>
@@ -1017,7 +1034,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="coordinates-with-units" class="level2">
 <h2 class="anchored" data-anchor-id="coordinates-with-units">Coordinates with Units</h2>
 <p><code>TimeStamp</code> and <code>TimeIntervalStamp</code> can produce proper <code>Coordinate</code> objects that carry their unit.</p>
-<div id="338c753a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.676585Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.676445Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.680256Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.679592Z&quot;}}" data-execution_count="14">
+<div id="221ae855" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.431889Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.431753Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.435147Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.434699Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>ts <span class="op">=</span> parent.get_timestamp(<span class="fl">25.0</span>)</span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>axis_coord <span class="op">=</span> ts.axis</span>
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -1029,7 +1046,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>{'value': 25.0, 'unit': "seconds", 'timeline_id': 'parent'}</code></pre>
 </div>
 </div>
-<div id="e32674b3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.681767Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.681618Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.684984Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.684400Z&quot;}}" data-execution_count="15">
+<div id="4b99aced" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.436610Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.436472Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.439805Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.439273Z&quot;}}" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>child1_coord <span class="op">=</span> ts.get_coordinate_for(<span class="st">"child1"</span>)</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"child1 value"</span>: child1_coord.value,</span>
@@ -1042,7 +1059,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="unit-metadata-in-pyarrow-tables" class="level2">
 <h2 class="anchored" data-anchor-id="unit-metadata-in-pyarrow-tables">Unit Metadata in PyArrow Tables</h2>
-<div id="c1c7c356" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-19T22:16:55.686805Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-19T22:16:55.686637Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-19T22:16:55.691816Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-19T22:16:55.691098Z&quot;}}" data-execution_count="16">
+<div id="0a1c04ab" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:26.441529Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:26.441346Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:26.447581Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:26.446948Z&quot;}}" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> parent.get_timestamp_table([<span class="fl">0.0</span>, <span class="fl">25.0</span>, <span class="fl">50.0</span>])</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> field <span class="kw">in</span> table.schema:</span>

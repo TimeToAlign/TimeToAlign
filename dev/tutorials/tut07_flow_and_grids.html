@@ -301,9 +301,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#segmenting-the-folded-score" id="toc-segmenting-the-folded-score" class="nav-link" data-scroll-target="#segmenting-the-folded-score">Segmenting the folded score</a></li>
   <li><a href="#beats-as-a-queryable-grid" id="toc-beats-as-a-queryable-grid" class="nav-link" data-scroll-target="#beats-as-a-queryable-grid">Beats as a queryable grid</a></li>
   <li><a href="#both-directions" id="toc-both-directions" class="nav-link" data-scroll-target="#both-directions">Both directions</a></li>
-  <li><a href="#the-beat-table-and-its-exports" id="toc-the-beat-table-and-its-exports" class="nav-link" data-scroll-target="#the-beat-table-and-its-exports">The beat table and its exports</a></li>
+  <li><a href="#the-grid-and-an-export" id="toc-the-grid-and-an-export" class="nav-link" data-scroll-target="#the-grid-and-an-export">The grid and an export</a></li>
   <li><a href="#when-the-tempo-changes" id="toc-when-the-tempo-changes" class="nav-link" data-scroll-target="#when-the-tempo-changes">When the tempo changes</a></li>
-  <li><a href="#two-numberings-of-one-lattice" id="toc-two-numberings-of-one-lattice" class="nav-link" data-scroll-target="#two-numberings-of-one-lattice">Two numberings of one lattice</a></li>
   <li><a href="#what-you-learned" id="toc-what-you-learned" class="nav-link" data-scroll-target="#what-you-learned">What you learned</a></li>
   <li><a href="#next" id="toc-next" class="nav-link" data-scroll-target="#next">Next</a></li>
   <li><a href="#go-deeper" id="toc-go-deeper" class="nav-link" data-scroll-target="#go-deeper">Go deeper</a></li>
@@ -342,35 +341,37 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1>Flow Control and Grids</h1>
 <section id="what-you-will-build" class="level2">
 <h2 class="anchored" data-anchor-id="what-you-will-build">What you will build</h2>
-<p>You will build a folded <button class="glossary" title="">Timeline</button>, describe its played order as a <button class="glossary" title="One order in which stretches of one root timeline are played: an ordered list of chunks, each the ID of a Region, a child timeline or a virtual timeline of that timeline’s tree, or a Gap in which nothing of the timeline is played. A FlowMap holds no interval; resolved against its timeline it places each stretch where the one before it ends and converts positions both ways (unfold: a position of the timeline to every position it is played at; fold: a position of the flow to the position it plays, or None in a gap). Timeline.create_flow_map(chunks) creates and attaches one; Timeline.create_flow_maps_from_flow_control() writes the flows of the flow control (default, single, printed) as FlowMaps over the atomic sections.">FlowMap</button>, and convert positions between the page and the performance. You will read the flow control a score loader writes, play it, and check the result. You will also build a <button class="glossary" title="An ordered set of BeatGridSegments and the beats they generate on a seconds axis. Each segment states one stretch of a recording — an anchor instant, a tempo, a BeatPolicy, and which beat of a bar the anchor is — and generates beats without end; the grid orders the segments, bounds each by its successor’s start and the last by its extent, and labels the resulting beats with measure and beat numbers. A BeatGrid is not a Timeline and stores nothing per beat.">BeatGrid</button> whose measures and beats can be queried in either direction, survive a tempo change, and be exported for annotation software.</p>
+<p>You will build a folded <button class="glossary" title="">Timeline</button>, describe its played order as a <button class="glossary" title="">FlowMap</button>, and convert positions between the page and the performance. You will read the flow control a score loader writes, play it, and check the result. You will also build a beat grid from a recording’s metric map, whose measures and beats can be queried in either direction, survive a tempo change, and be exported for annotation software.</p>
 </section>
 <section id="before-you-start" class="level2">
 <h2 class="anchored" data-anchor-id="before-you-start">Before you start</h2>
 <p>Complete <a href="../tutorials/tut02_nesting_and_timestamps.html">Nesting and Timestamps</a>, <a href="../tutorials/tut04_loading_data.html">Loading Real Data</a>, and <a href="../tutorials/tut05_timeline_groups.html">Timeline Groups</a> first. This notebook follows <a href="../tutorials/tut06_alignment_bundles.html">Alignment Bundles</a> in reading order but does not depend on its bundles or claims.</p>
-<div id="630e9fa2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:16.777732Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:16.777126Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.125634Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.124974Z&quot;}}" data-execution_count="1">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fractions <span class="im">import</span> Fraction</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tempfile <span class="im">import</span> TemporaryDirectory</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign <span class="im">import</span> (</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    BeatGrid,</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    BeatGridSegment,</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    BeatPolicy,</span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    ContinuousLogicalTimeline,</span>
+<div id="bf426176" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:36.528978Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:36.528638Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.415395Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.414025Z&quot;}}" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> csv</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fractions <span class="im">import</span> Fraction</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tempfile <span class="im">import</span> TemporaryDirectory</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign <span class="im">import</span> (</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    ContinuousLogicalTimeline,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    MetricAddress,</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    MetricMap,</span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    Ms3Loader,</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.testdata <span class="im">import</span> ensure_data</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines <span class="im">import</span> FlowMap</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines.flow <span class="im">import</span> measure_ranges</span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>score_data <span class="op">=</span> ensure_data(<span class="st">"score"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    NumberType,</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    TimeUnit,</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.testdata <span class="im">import</span> ensure_data</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines <span class="im">import</span> FlowMap</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.timelines.flow <span class="im">import</span> measure_ranges</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>score_data <span class="op">=</span> ensure_data(<span class="st">"score"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="a-page-is-not-a-performance" class="level2">
 <h2 class="anchored" data-anchor-id="a-page-is-not-a-performance">A page is not a performance</h2>
 <p>A repeat sign or <em>Da Capo</em> changes traversal order without changing the page. The written timeline is <strong>folded</strong>; the route actually played is <strong>unfolded</strong>.</p>
-<div id="c510072a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.128564Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.128216Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.139928Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.139270Z&quot;}}" data-execution_count="2">
+<div id="b306da4d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.418648Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.418026Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.440961Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.439122Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>written_score <span class="op">=</span> ContinuousLogicalTimeline.from_events(</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    [</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>        {</span>
@@ -402,12 +403,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'played order': ['A', 'A', 'C']}</code></pre>
 </div>
 </div>
-<p>The length is a <button class="glossary" title="A position on a timeline, expressed as the distance from the origin in the timeline’s measuring unit. Combines a numeric value with a TimeUnit. The unit alone decides the number policy: quarters and beats are exact Fractions, discrete units (ticks, samples, frames, pixels) are locked to int, and the remaining continuous units (seconds, points, centimeters, …) are float. That declared number type is preserved at every boundary — authored, converted, interpolated, queried or retrieved — so a fraction-canonical axis always yields Fractions and a float-canonical axis always yields floats. An explicit number_type= overrides the default, and exact input is never degraded.">Coordinate</button> measured in quarters. The page contains A, B, and C once each, but the performance repeats A and skips B.</p>
+<p>The length is a <button class="glossary" title="">Coordinate</button> measured in quarters. The page contains A, B, and C once each, but the performance repeats A and skips B.</p>
 </section>
 <section id="naming-the-played-spans" class="level2">
 <h2 class="anchored" data-anchor-id="naming-the-played-spans">Naming the played spans</h2>
-<p>A <button class="glossary" title="A part of a timeline defined by a TimeInterval, identified by its element id and displayed by its name (e.g., “Chorus”, “Verse”). Regions are not timelines and cannot hold events or maps directly.">Region</button> gives a stable id to a span of the written score. We reuse <code>create_region</code> from the nesting tutorial, giving each span its letter as its id.</p>
-<div id="89a39617" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.141739Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.141548Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.146955Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.146203Z&quot;}}" data-execution_count="3">
+<p>A <button class="glossary" title="">Region</button> gives a stable id to a span of the written score. We reuse <code>create_region</code> from the nesting tutorial, giving each span its letter as its id.</p>
+<div id="3408e60f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.444344Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.444012Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.453441Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.452380Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>created_regions <span class="op">=</span> [</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    written_score.create_region(start, end, <span class="bu">id</span><span class="op">=</span>span_id)</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> span_id, (start, end) <span class="kw">in</span> span_bounds.items()</span>
@@ -428,8 +429,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="building-the-map" class="level2">
 <h2 class="anchored" data-anchor-id="building-the-map">Building the map</h2>
-<p>A <button class="glossary" title="One order in which stretches of one root timeline are played: an ordered list of chunks, each the ID of a Region, a child timeline or a virtual timeline of that timeline’s tree, or a Gap in which nothing of the timeline is played. A FlowMap holds no interval; resolved against its timeline it places each stretch where the one before it ends and converts positions both ways (unfold: a position of the timeline to every position it is played at; fold: a position of the flow to the position it plays, or None in a gap). Timeline.create_flow_map(chunks) creates and attaches one; Timeline.create_flow_maps_from_flow_control() writes the flows of the flow control (default, single, printed) as FlowMaps over the atomic sections.">FlowMap</button> lists the spans of one timeline in the order they are played. <code>create_flow_map(chunks)</code> takes them as region ids or Region objects, builds the map, attaches it to the timeline, and returns it. A FlowMap you build yourself joins a timeline with <code>add_flow_map</code>.</p>
-<div id="7abde345" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.148598Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.148408Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.154130Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.153494Z&quot;}}" data-execution_count="4">
+<p>A <button class="glossary" title="">FlowMap</button> lists the spans of one timeline in the order they are played. <code>create_flow_map(chunks)</code> takes them as region ids or Region objects, builds the map, attaches it to the timeline, and returns it. A FlowMap you build yourself joins a timeline with <code>add_flow_map</code>.</p>
+<div id="f8f97ab7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.456761Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.456436Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.467373Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.466127Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>flow_chunks <span class="op">=</span> [played_order[<span class="dv">0</span>], opening_region, closing_region]</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>performance_map <span class="op">=</span> written_score.create_flow_map(flow_chunks, <span class="bu">id</span><span class="op">=</span><span class="st">"performance"</span>)</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>written_score.add_flow_map(FlowMap(<span class="st">"written_score"</span>, written_order, <span class="bu">id</span><span class="op">=</span><span class="st">"as_written"</span>))</span>
@@ -452,7 +453,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="unfolding-one-position" class="level2">
 <h2 class="anchored" data-anchor-id="unfolding-one-position">Unfolding one position</h2>
 <p><code>resolve()</code> reads a FlowMap against its timeline: each span becomes a stretch of the page, placed where the one before it ends in the performance. Its <code>unfold(coord)</code> takes one folded position and returns a list, because repeated material can occur at several positions in performance.</p>
-<div id="fc5c7109" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.155712Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.155528Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.160948Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.159887Z&quot;}}" data-execution_count="5">
+<div id="ce41d0b9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.470151Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.469824Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.479491Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.478612Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>performance <span class="op">=</span> performance_map.resolve(written_score)</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>repeated_folded <span class="op">=</span> written_score.get_coordinate(Fraction(<span class="dv">1</span>))</span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>skipped_folded <span class="op">=</span> written_score.get_coordinate(Fraction(<span class="dv">5</span>))</span>
@@ -478,7 +479,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="folding-back" class="level2">
 <h2 class="anchored" data-anchor-id="folding-back">Folding back</h2>
 <p><code>fold(coord)</code> goes in the other direction: many possible performance positions collapse to one position on the written page.</p>
-<div id="10c55e89" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.162762Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.162585Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.166741Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.166019Z&quot;}}" data-execution_count="6">
+<div id="827528e3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.482742Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.482428Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.489466Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.488436Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>later_unfolded <span class="op">=</span> repeated_unfolded[<span class="dv">1</span>]</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>folded_position <span class="op">=</span> performance.fold(later_unfolded)</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>fold_report <span class="op">=</span> {</span>
@@ -498,7 +499,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-performance-as-a-timeline-of-its-own" class="level2">
 <h2 class="anchored" data-anchor-id="the-performance-as-a-timeline-of-its-own">The performance as a timeline of its own</h2>
 <p>A virtual timeline states that a FlowMap was applied to its timeline. It has an id, the written timeline’s unit, and the performance’s length, and holds nothing else: no events and no children. Positions convert through it in both directions, given the timeline it comes from.</p>
-<div id="6f3585f5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.168237Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.168096Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:19.172997Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:19.172391Z&quot;}}" data-execution_count="7">
+<div id="2e4eface" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.493136Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.492839Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:41.500851Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:41.499741Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>performed <span class="op">=</span> written_score.create_virtual_timeline(performance_map, <span class="bu">id</span><span class="op">=</span><span class="st">"performed"</span>)</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>performed_overview <span class="op">=</span> {</span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"virtual timeline"</span>: performed,</span>
@@ -518,7 +519,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="inspecting-repeat-signs" class="level2">
 <h2 class="anchored" data-anchor-id="inspecting-repeat-signs">Inspecting repeat signs</h2>
 <p>A score’s measure table records its repeat signs. Inspecting those rows first makes the flow control a loader writes from them easier to read.</p>
-<div id="1d2d54ad" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:19.174464Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:19.174317Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.453475Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.452721Z&quot;}}" data-execution_count="8">
+<div id="beaa7fa8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:41.503322Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:41.503069Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.029094Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.027817Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>score_dir <span class="op">=</span> score_data <span class="op">/</span> <span class="st">"beethoven_woo71"</span></span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>score_loader <span class="op">=</span> Ms3Loader.from_file(</span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    score_dir <span class="op">/</span> <span class="st">"WoO71.notes.tsv"</span>,</span>
@@ -610,7 +611,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="ids-and-names-of-flow-control-elements">Ids and names of flow-control elements</h2>
 <p>A loader writes these signs as the timeline’s <strong>flow control</strong>: a list of elements of five kinds. A jump is where the flow may leave the axis, with one destination for every place it may go on at; a jump target is a place a destination names (a repeat start, a segno, a coda, a bracket); a break is a place the flow does not go on across (a <em>Fine</em>, the end of a first bracket); a section break ends a section; a barline is a barline the source prints.</p>
 <p>Every element of a timeline (a region, a jump, a jump target, a break) has an <code>id</code> that identifies it, unique across everything you save together in one manifest, and may have a name for display. A loader gives ids where the source has none: one prefix per kind followed by a random suffix, <code>jump_…</code>, <code>jump_target_…</code>, <code>break_…</code>, <code>section_break_…</code>, <code>barline_…</code>. A short score with a <em>Fine</em>, a segno and a coda shows them.</p>
-<div id="d5d38867" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.455053Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.454905Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.492599Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.491630Z&quot;}}" data-execution_count="9">
+<div id="4bda42fb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.032077Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.031698Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.083816Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.082922Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>flow_dir <span class="op">=</span> score_data <span class="op">/</span> <span class="st">"flow_control"</span> <span class="op">/</span> <span class="st">"flow_only"</span></span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> warnings.catch_warnings(record<span class="op">=</span><span class="va">True</span>) <span class="im">as</span> flow_only_warnings:</span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    warnings.simplefilter(<span class="st">"always"</span>)</span>
@@ -659,7 +660,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <p>The written score’s regions carry the ids you gave and no names; the loader names the <em>Fine</em>, the segno and the coda as the source names them. A destination that goes on at a jump target names that target’s id as its <code>to</code>; a plain repeat and the <em>Da Capo</em> name none and go back to the start of their section, and a bracket the flow simply goes on into states a distance of 0 instead.</p>
 <p>Loading the fragment, the loader also warned that some of its measures do not add up to their bars. The cell above recorded the warning instead of letting it print; its message names each measure and how it does not fit:</p>
-<div id="fd5b5199" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.494439Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.494271Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.497326Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.496706Z&quot;}}" data-execution_count="10">
+<div id="cf0a9bd4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.086721Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.086496Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.090678Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.089559Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(flow_only_warnings[<span class="dv">0</span>].message)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>Floating measures that do not add up to their bars:
@@ -672,7 +673,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="computing-and-checking-the-route" class="level2">
 <h2 class="anchored" data-anchor-id="computing-and-checking-the-route">Computing and checking the route</h2>
 <p><code>get_flow()</code> plays a timeline’s flow control and writes nothing. Its result lists the stretches of the score in the order played and converts positions like a resolved FlowMap; its <code>findings</code> report what looks wrong. Stated in measures, the route of WoO 71 is easy to compare with the score.</p>
-<div id="a7e86700" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.498850Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.498710Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.579613Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.578996Z&quot;}}" data-execution_count="11">
+<div id="91a79dd0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.093459Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.093222Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.264198Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.263131Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> warnings.catch_warnings(record<span class="op">=</span><span class="va">True</span>) <span class="im">as</span> woo71_warnings:</span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    warnings.simplefilter(<span class="st">"always"</span>)</span>
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    score_timeline <span class="op">=</span> score_loader.create_timeline(uid<span class="op">=</span><span class="st">"woo71"</span>)</span>
@@ -697,7 +698,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>The default route visits 505 measures from a 397-measure folded score, in right-open ranges of measure counts, and finds nothing to report. The loader’s one warning, recorded as for the fragment, is about the measures themselves: at three places a measure states an offset, or reaches a length, that does not fit its bar.</p>
-<div id="71189765" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.581031Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.580890Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.583474Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.582851Z&quot;}}" data-execution_count="12">
+<div id="56199143" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.267056Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.266700Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.271065Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.269974Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(woo71_warnings[<span class="dv">0</span>].message)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>Floating measures that do not add up to their bars:
@@ -707,7 +708,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>The short score above is another matter: its second of three brackets has no sign at its end, so its flow stops there and never plays the rest.</p>
-<div id="3d531bed" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.584958Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.584819Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:21.589662Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:21.589236Z&quot;}}" data-execution_count="13">
+<div id="244b9119" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.273764Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.273440Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:45.284432Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:45.283202Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>[finding.message <span class="cf">for</span> finding <span class="kw">in</span> flow_score.get_flow().findings]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="13">
 <pre><code>["The flow ends at the break 'break_33vutn8uttd0e' at 10 quarters: no jump there has a destination that holds.",
@@ -717,8 +718,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="segmenting-the-folded-score" class="level2">
 <h2 class="anchored" data-anchor-id="segmenting-the-folded-score">Segmenting the folded score</h2>
-<p><code>create_flow_maps_from_flow_control()</code> writes the stretches flow control never divides, its atomic sections, as Regions named by letters, and the route as a FlowMap of them. Their starts divide the folded timeline into a <button class="glossary" title="A runtime class parameterized by its segment class, such as SegmentLine[DiscreteGraphicalTimeline], whose contiguous Segments tile its full length. A line is also an instance of that segment class. Any timeline can check this structure with the property is_segment_line and adopt enforcement with as_segment_line(); a line returns to an unenforced timeline with to_timeline(). create_children_from_boundaries() creates boundary-driven tilings. Appending extends an unlocked line, while appending to a locked line raises RuntimeError.">SegmentLine</button> of adjacent, inspectable sections.</p>
-<div id="6f8dce07" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:21.591275Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:21.591115Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.470911Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.470344Z&quot;}}" data-execution_count="14">
+<p><code>create_flow_maps_from_flow_control()</code> writes the stretches flow control never divides, its atomic sections, as Regions named by letters, and the route as a FlowMap of them. Their starts divide the folded timeline into a <button class="glossary" title="">SegmentLine</button> of adjacent, inspectable sections.</p>
+<div id="4b4e36d0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:45.286924Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:45.286684Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:46.751979Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:46.750918Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>computed <span class="op">=</span> score_timeline.create_flow_maps_from_flow_control()</span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>section_starts <span class="op">=</span> [section.start <span class="cf">for</span> section <span class="kw">in</span> computed.sections]</span>
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>boundary_coordinates <span class="op">=</span> [<span class="op">*</span>section_starts, score_timeline.length]</span>
@@ -746,210 +747,127 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="beats-as-a-queryable-grid" class="level2">
 <h2 class="anchored" data-anchor-id="beats-as-a-queryable-grid">Beats as a queryable grid</h2>
-<p>A <button class="glossary" title="An ordered set of BeatGridSegments and the beats they generate on a seconds axis. Each segment states one stretch of a recording — an anchor instant, a tempo, a BeatPolicy, and which beat of a bar the anchor is — and generates beats without end; the grid orders the segments, bounds each by its successor’s start and the last by its extent, and labels the resulting beats with measure and beat numbers. A BeatGrid is not a Timeline and stores nothing per beat.">BeatGrid</button> answers where beats and measures fall in a recording. It is not a timeline: it stores one tempo statement — the anchor instant, the tempo, the meter, and which beat of a bar the anchor is — and generates every beat from it. <code>extent</code> bounds the grid, normally with the length of the audio.</p>
-<div id="fa64a179" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:22.472466Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:22.472329Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.476495Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.475688Z&quot;}}" data-execution_count="15">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> BeatGrid.from_tempo(<span class="dv">120</span>, metro<span class="op">=</span><span class="st">"3/4"</span>, start<span class="op">=</span><span class="dv">0</span>, extent<span class="op">=</span><span class="dv">12</span>)</span>
-<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>grid_overview <span class="op">=</span> {</span>
-<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"the grid"</span>: grid,</span>
-<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"one stated segment"</span>: grid.segments[<span class="dv">0</span>],</span>
-<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"beat length in seconds"</span>: grid.segments[<span class="dv">0</span>].beat_seconds,</span>
-<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"measures generated"</span>: grid.n_measures,</span>
-<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>grid_overview</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="15">
-<pre><code>{'the grid': BeatGrid(1 segment, extent=12, 8 measures),
- 'one stated segment': BeatGridSegment(start=0, end=12, bpm=120, policy=3/4, battito=1),
- 'beat length in seconds': Fraction(1, 2),
- 'measures generated': 8}</code></pre>
+<p>A beat grid answers where beats and measures fall in a recording. It is not a timeline and stores no beat: it is a meter, a start beat and a tempo map, held in the recording timeline’s <strong>metric map</strong>. A meter is a list of layers, bottom-up: a pulse (a note value) counted as the beat, and a measure grouping three of them. A reading places it on the timeline as an oscillator, and a steady tempo map says how fast it runs. <code>MetricMap.from_dict</code> reads the map as a manifest writes it, given the timeline’s unit and number type.</p>
+<div id="8b1be3dd" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:46.755395Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:46.755055Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:46.772709Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:46.771537Z&quot;}}" data-execution_count="15">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>waltz <span class="op">=</span> MetricMap.from_dict(</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>    {</span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>        <span class="st">"id"</span>: <span class="st">"beats"</span>,</span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>        <span class="st">"timeline"</span>: <span class="st">"recording"</span>,</span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">"meters"</span>: {</span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>            <span class="st">"three_four"</span>: {</span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>                <span class="st">"layers"</span>: [</span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>                    {<span class="st">"pulse"</span>: [<span class="dv">1</span>, <span class="dv">4</span>], <span class="st">"role"</span>: <span class="st">"beat"</span>},</span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>                    {<span class="st">"grouping"</span>: <span class="dv">3</span>, <span class="st">"role"</span>: <span class="st">"measure"</span>},</span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a>                ]</span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>            }</span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a>        },</span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>        <span class="st">"readings"</span>: [</span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>            {<span class="st">"id"</span>: <span class="st">"grid"</span>, <span class="st">"oscillators"</span>: [{<span class="st">"id"</span>: <span class="st">"meter"</span>, <span class="st">"meter"</span>: <span class="st">"three_four"</span>}]}</span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>        ],</span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>        <span class="st">"tempo_maps"</span>: [</span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>            {</span>
+<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a>                <span class="st">"id"</span>: <span class="st">"clock"</span>,</span>
+<span id="cb27-19"><a href="#cb27-19" aria-hidden="true" tabindex="-1"></a>                <span class="st">"kind"</span>: <span class="st">"steady"</span>,</span>
+<span id="cb27-20"><a href="#cb27-20" aria-hidden="true" tabindex="-1"></a>                <span class="st">"entries"</span>: [{<span class="st">"at"</span>: <span class="fl">0.0</span>, <span class="st">"bpm"</span>: <span class="dv">120</span>, <span class="st">"per"</span>: [<span class="dv">1</span>, <span class="dv">4</span>]}],</span>
+<span id="cb27-21"><a href="#cb27-21" aria-hidden="true" tabindex="-1"></a>            }</span>
+<span id="cb27-22"><a href="#cb27-22" aria-hidden="true" tabindex="-1"></a>        ],</span>
+<span id="cb27-23"><a href="#cb27-23" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb27-24"><a href="#cb27-24" aria-hidden="true" tabindex="-1"></a>    unit<span class="op">=</span>TimeUnit.seconds,</span>
+<span id="cb27-25"><a href="#cb27-25" aria-hidden="true" tabindex="-1"></a>    number_type<span class="op">=</span>NumberType.<span class="bu">float</span>,</span>
+<span id="cb27-26"><a href="#cb27-26" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb27-27"><a href="#cb27-27" aria-hidden="true" tabindex="-1"></a>grid <span class="op">=</span> waltz.resolve()</span>
+<span id="cb27-28"><a href="#cb27-28" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(grid.plot(Fraction(<span class="dv">3</span>, <span class="dv">2</span>)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>measure  x . . x . .
+   beat  x x x x x x
+  beats |1 2 3|1 2 3
+ weight  2 1 1 2 1 1</code></pre>
 </div>
 </div>
-<p>At 120 BPM a beat lasts half a second, so a 3/4 bar lasts one and a half and twelve seconds hold eight measures. Nothing was stored per beat to say so.</p>
+<p><code>resolve()</code> places the reading and answers the queries on it; <code>plot</code> draws two measures of it as text: the beat and measure layers (<code>x</code> where each ticks), the beat labels with <code>|</code> where a measure starts, and each beat’s metric weight. At 120 BPM a beat lasts half a second, so a 3/4 bar lasts one and a half. Nothing was stored per beat to say so.</p>
 </section>
 <section id="both-directions" class="level2">
 <h2 class="anchored" data-anchor-id="both-directions">Both directions</h2>
-<p><code>seconds_at(measure, beat)</code> turns a label into a <button class="glossary" title="A position on a timeline, expressed as the distance from the origin in the timeline’s measuring unit. Combines a numeric value with a TimeUnit. The unit alone decides the number policy: quarters and beats are exact Fractions, discrete units (ticks, samples, frames, pixels) are locked to int, and the remaining continuous units (seconds, points, centimeters, …) are float. That declared number type is preserved at every boundary — authored, converted, interpolated, queried or retrieved — so a fraction-canonical axis always yields Fractions and a float-canonical axis always yields floats. An explicit number_type= overrides the default, and exact input is never degraded.">Coordinate</button> in seconds; <code>position_at(seconds)</code> turns a position into the beat sounding there.</p>
-<div id="6c4fdd1e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:22.478517Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:22.478354Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.482582Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.481867Z&quot;}}" data-execution_count="16">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>labelled_instant <span class="op">=</span> grid.seconds_at(<span class="dv">3</span>, <span class="dv">2</span>)</span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>sounding_beat <span class="op">=</span> grid.position_at(<span class="fl">6.25</span>)</span>
-<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>direction_report <span class="op">=</span> {</span>
-<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"measure 3, beat 2"</span>: labelled_instant,</span>
-<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"beat sounding at 6.25 seconds"</span>: sounding_beat,</span>
-<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"that beat's own instant"</span>: sounding_beat.instant,</span>
-<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"its measure"</span>: sounding_beat.measure,</span>
-<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>    <span class="st">"it opens a measure"</span>: sounding_beat.is_downbeat,</span>
-<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"quarters in the whole grid"</span>: grid.quarters_between(<span class="dv">0</span>, <span class="dv">12</span>),</span>
-<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a>direction_report</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A beat is named by an <strong>address</strong>: counts on the layers of an oscillator, “measure 3, beat 2”. <code>get_coordinate_for(address)</code> turns an address into a <button class="glossary" title="">Coordinate</button> in seconds; <code>get_address_at(seconds)</code> turns a position into its address.</p>
+<div id="9ae066af" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:46.775627Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:46.775295Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:46.783798Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:46.782729Z&quot;}}" data-execution_count="16">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>direction_report <span class="op">=</span> {</span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"measure 3, beat 2"</span>: grid.get_coordinate_for(</span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>        MetricAddress.of({<span class="st">"measure"</span>: <span class="dv">3</span>, <span class="st">"beat"</span>: <span class="dv">2</span>}, <span class="st">"meter"</span>)</span>
+<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"the beat at 6 seconds"</span>: grid.get_address_at(<span class="fl">6.0</span>).to_dict(),</span>
+<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">"the measure 6.25 seconds lies in"</span>: grid.get_address_at(</span>
+<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>        <span class="fl">6.25</span>, layers<span class="op">=</span>(<span class="st">"measure"</span>,)</span>
+<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>    ).to_dict(),</span>
+<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a>direction_report</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="16">
 <pre><code>{'measure 3, beat 2': Coordinate(3.5, seconds),
- 'beat sounding at 6.25 seconds': GridBeat(seconds=Fraction(6, 1), segment=0, measure=5, segment_measure=5, beat=1),
- "that beat's own instant": Coordinate(6.0, seconds),
- 'its measure': 5,
- 'it opens a measure': True,
- 'quarters in the whole grid': Fraction(24, 1)}</code></pre>
+ 'the beat at 6 seconds': {'meter': {'measure': 5, 'beat': 1}},
+ 'the measure 6.25 seconds lies in': {'meter': {'measure': 5}}}</code></pre>
 </div>
 </div>
-<p><code>position_at</code> names the last beat at or before the position, so a query between two beats answers with the earlier one — 6.25 seconds sounds within the downbeat of measure 5. <code>quarters_between</code> measures notated length rather than clock time.</p>
-<p>A beat carries its position twice, for two jobs. <code>seconds</code> is the exact ratio the grid computed with, which is what the beat’s display leads with; <code>instant</code> is that position as a seconds <button class="glossary" title="A position on a timeline, expressed as the distance from the origin in the timeline’s measuring unit. Combines a numeric value with a TimeUnit. The unit alone decides the number policy: quarters and beats are exact Fractions, discrete units (ticks, samples, frames, pixels) are locked to int, and the remaining continuous units (seconds, points, centimeters, …) are float. That declared number type is preserved at every boundary — authored, converted, interpolated, queried or retrieved — so a fraction-canonical axis always yields Fractions and a float-canonical axis always yields floats. An explicit number_type= overrides the default, and exact input is never degraded.">Coordinate</button> — the same value <code>seconds_at</code> returns for the beat’s own label, so the two directions meet.</p>
+<p>Six seconds is the downbeat of measure 5. 6.25 seconds lies inside that measure but on no beat, so it is asked for its measure alone; asked for a beat too, the query is refused rather than rounded to a neighbour.</p>
 </section>
-<section id="the-beat-table-and-its-exports" class="level2">
-<h2 class="anchored" data-anchor-id="the-beat-table-and-its-exports">The beat table and its exports</h2>
-<p><code>get_beat_table()</code> renders every beat the grid states. It is the only table the grid builds, and the annotation-file exports are renderings of it. Downbeats are the rows whose <code>beat</code> is 1.</p>
-<div id="5dd172c0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:22.484082Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:22.483938Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.493570Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.492509Z&quot;}}" data-execution_count="17">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>beat_table <span class="op">=</span> grid.get_beat_table()</span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>downbeat_rows <span class="op">=</span> beat_table[beat_table[<span class="st">"beat"</span>] <span class="op">==</span> <span class="dv">1</span>]</span>
+<section id="the-grid-and-an-export" class="level2">
+<h2 class="anchored" data-anchor-id="the-grid-and-an-export">The grid and an export</h2>
+<p><code>get_addressed_ticks()</code> renders one layer of the reading in a stretch, each tick with its address: the beat layer is the beat grid, the measure layer its downbeats. An annotation file is that rendering written out.</p>
+<div id="52b27984" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:46.786744Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:46.786391Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:46.806300Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:46.805077Z&quot;}}" data-execution_count="17">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>beat_grid <span class="op">=</span> grid.get_addressed_ticks(<span class="st">"beat"</span>, end<span class="op">=</span><span class="fl">12.0</span>)</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>downbeats <span class="op">=</span> grid.get_addressed_ticks(<span class="st">"measure"</span>, layers<span class="op">=</span>(<span class="st">"measure"</span>,), end<span class="op">=</span><span class="fl">12.0</span>)</span>
 <span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> TemporaryDirectory() <span class="im">as</span> temporary_dir:</span>
 <span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>    export_path <span class="op">=</span> Path(temporary_dir) <span class="op">/</span> <span class="st">"beats.csv"</span></span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>    exported_rows <span class="op">=</span> grid.export_to_csv(</span>
-<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>        export_path,</span>
-<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>        <span class="bu">format</span><span class="op">=</span><span class="st">"sonic_visualiser"</span>,</span>
-<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>    )</span>
-<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>    exported_text <span class="op">=</span> export_path.read_text(encoding<span class="op">=</span><span class="st">"utf-8"</span>)</span>
-<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>    first_export_lines <span class="op">=</span> exported_text.splitlines()[:<span class="dv">4</span>]</span>
-<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>table_report <span class="op">=</span> {</span>
-<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"first beats"</span>: beat_table.head(<span class="dv">4</span>),</span>
-<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">"beats"</span>: <span class="bu">len</span>(beat_table),</span>
-<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>    <span class="st">"downbeats"</span>: <span class="bu">len</span>(downbeat_rows),</span>
-<span id="cb31-15"><a href="#cb31-15" aria-hidden="true" tabindex="-1"></a>    <span class="st">"rows written"</span>: exported_rows,</span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> export_path.<span class="bu">open</span>(<span class="st">"w"</span>, encoding<span class="op">=</span><span class="st">"utf-8"</span>, newline<span class="op">=</span><span class="st">""</span>) <span class="im">as</span> handle:</span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>        writer <span class="op">=</span> csv.writer(handle)</span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>        writer.writerow([<span class="st">"TIME"</span>, <span class="st">"LABEL"</span>])</span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> time, address <span class="kw">in</span> beat_grid:</span>
+<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>            counts <span class="op">=</span> <span class="bu">dict</span>(address.counts)</span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>            writer.writerow([time.value, <span class="ss">f"M</span><span class="sc">{</span>counts[<span class="st">'measure'</span>]<span class="sc">}</span><span class="ss">B</span><span class="sc">{</span>counts[<span class="st">'beat'</span>]<span class="sc">}</span><span class="ss">"</span>])</span>
+<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>    first_export_lines <span class="op">=</span> export_path.read_text(encoding<span class="op">=</span><span class="st">"utf-8"</span>).splitlines()[:<span class="dv">4</span>]</span>
+<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>table_report <span class="op">=</span> {</span>
+<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">"first beats"</span>: [(time.value, address.to_dict()) <span class="cf">for</span> time, address <span class="kw">in</span> beat_grid[:<span class="dv">3</span>]],</span>
+<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>    <span class="st">"beats"</span>: <span class="bu">len</span>(beat_grid),</span>
+<span id="cb31-15"><a href="#cb31-15" aria-hidden="true" tabindex="-1"></a>    <span class="st">"downbeats"</span>: <span class="bu">len</span>(downbeats),</span>
 <span id="cb31-16"><a href="#cb31-16" aria-hidden="true" tabindex="-1"></a>    <span class="st">"first CSV lines"</span>: first_export_lines,</span>
 <span id="cb31-17"><a href="#cb31-17" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb31-18"><a href="#cb31-18" aria-hidden="true" tabindex="-1"></a>table_report</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="17">
-<pre><code>{'first beats':    seconds  segment  segment_seconds  measure  beat
- 0      0.0        0              0.0        1     1
- 1      0.5        0              0.5        1     2
- 2      1.0        0              1.0        1     3
- 3      1.5        0              1.5        2     1,
+<pre><code>{'first beats': [(0.0, {'meter': {'measure': 1, 'beat': 1}}),
+  (0.5, {'meter': {'measure': 1, 'beat': 2}}),
+  (1.0, {'meter': {'measure': 1, 'beat': 3}})],
  'beats': 24,
  'downbeats': 8,
- 'rows written': 24,
  'first CSV lines': ['TIME,LABEL', '0.0,M1B1', '0.5,M1B2', '1.0,M1B3']}</code></pre>
 </div>
 </div>
-<p>The exported first column is measured in seconds, matching the annotation file’s own convention. The temporary export is genuinely written and read back; it leaves no tutorial artefact behind.</p>
+<p>Twelve seconds hold 24 beats and eight measures. The exported first column is measured in seconds, matching the annotation file’s own convention. The temporary export is genuinely written and read back; it leaves no tutorial artefact behind.</p>
 </section>
 <section id="when-the-tempo-changes" class="level2">
 <h2 class="anchored" data-anchor-id="when-the-tempo-changes">When the tempo changes</h2>
-<p>One segment states one tempo. A recording that changes tempo is several <code>BeatGridSegment</code>s in one grid: you state each segment without an end, and the grid orders them and bounds each by the next one’s start. A <code>BeatPolicy</code> says how the lattice beats group into bars.</p>
-<div id="7c49c743" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:22.495447Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:22.495222Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.503386Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.502659Z&quot;}}" data-execution_count="18">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>three_four <span class="op">=</span> BeatPolicy.uniform(Fraction(<span class="dv">1</span>), <span class="dv">3</span>, name<span class="op">=</span><span class="st">"3/4"</span>)</span>
-<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>opening <span class="op">=</span> BeatGridSegment(start<span class="op">=</span><span class="dv">0</span>, bpm<span class="op">=</span><span class="dv">120</span>, policy<span class="op">=</span>three_four, battito<span class="op">=</span><span class="dv">1</span>)</span>
-<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>faster <span class="op">=</span> BeatGridSegment(start<span class="op">=</span><span class="dv">6</span>, bpm<span class="op">=</span><span class="dv">180</span>, policy<span class="op">=</span>three_four, battito<span class="op">=</span><span class="dv">1</span>)</span>
-<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>changing <span class="op">=</span> BeatGrid([opening, faster], extent<span class="op">=</span><span class="dv">12</span>)</span>
-<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>across_the_change <span class="op">=</span> changing.get_beat_table()</span>
-<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>change_report <span class="op">=</span> {</span>
-<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bounded segments"</span>: changing.segments,</span>
-<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>    <span class="st">"measures generated"</span>: changing.n_measures,</span>
-<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"around the change"</span>: across_the_change[</span>
-<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>        (across_the_change[<span class="st">"seconds"</span>] <span class="op">&gt;=</span> <span class="dv">5</span>) <span class="op">&amp;</span> (across_the_change[<span class="st">"seconds"</span>] <span class="op">&lt;=</span> <span class="dv">7</span>)</span>
-<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>    ],</span>
-<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"quarters from 5 to 7 seconds"</span>: changing.quarters_between(<span class="dv">5</span>, <span class="dv">7</span>),</span>
+<p>A recording that changes tempo has a tempo map with several entries, each holding from where it is placed: at a time on the recording, or at an address. Here the waltz runs at 180 BPM from measure 5 on.</p>
+<div id="bcb98d2a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T11:12:46.809332Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T11:12:46.809001Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T11:12:46.822983Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T11:12:46.821908Z&quot;}}" data-execution_count="18">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>written <span class="op">=</span> waltz.to_dict()</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>written[<span class="st">"tempo_maps"</span>][<span class="dv">0</span>][<span class="st">"entries"</span>].append(</span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"at"</span>: {<span class="st">"meter"</span>: {<span class="st">"measure"</span>: <span class="dv">5</span>}}, <span class="st">"bpm"</span>: <span class="dv">180</span>, <span class="st">"per"</span>: [<span class="dv">1</span>, <span class="dv">4</span>]}</span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>changing <span class="op">=</span> MetricMap.from_dict(</span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>    written, unit<span class="op">=</span>TimeUnit.seconds, number_type<span class="op">=</span>NumberType.<span class="bu">float</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>).resolve()</span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>change_report <span class="op">=</span> {</span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>    <span class="ss">f"measure </span><span class="sc">{</span>measure<span class="sc">}</span><span class="ss">"</span>: changing.get_coordinate_for(</span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>        MetricAddress.of({<span class="st">"measure"</span>: measure}, <span class="st">"meter"</span>)</span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> measure <span class="kw">in</span> (<span class="dv">3</span>, <span class="dv">4</span>, <span class="dv">5</span>, <span class="dv">6</span>, <span class="dv">7</span>)</span>
 <span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a>change_report</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="18">
-<pre><code>{'bounded segments': (BeatGridSegment(start=0, end=6, bpm=120, policy=3/4, battito=1),
-  BeatGridSegment(start=6, end=12, bpm=180, policy=3/4, battito=1)),
- 'measures generated': 10,
- 'around the change':      seconds  segment  segment_seconds  measure  beat
- 10  5.000000        0         5.000000        4     2
- 11  5.500000        0         5.500000        4     3
- 12  6.000000        1         0.000000        5     1
- 13  6.333333        1         0.333333        5     2
- 14  6.666667        1         0.666667        5     3
- 15  7.000000        1         1.000000        6     1,
- 'quarters from 5 to 7 seconds': Fraction(5, 1)}</code></pre>
+<pre><code>{'measure 3': Coordinate(3.0, seconds),
+ 'measure 4': Coordinate(4.5, seconds),
+ 'measure 5': Coordinate(6.0, seconds),
+ 'measure 6': Coordinate(7.0, seconds),
+ 'measure 7': Coordinate(8.0, seconds)}</code></pre>
 </div>
 </div>
-<p>The grid gave the first segment the second one’s start as its end. Beats last half a second before six seconds and a third of a second after, so the two seconds around the change hold five quarters — a count no single tempo produces, because <code>quarters_between</code> integrates each segment’s own tempo instead of averaging them.</p>
-</section>
-<section id="two-numberings-of-one-lattice" class="level2">
-<h2 class="anchored" data-anchor-id="two-numberings-of-one-lattice">Two numberings of one lattice</h2>
-<p><code>numbering="set"</code> counts measures across the whole grid; <code>numbering="segment"</code> restarts the count at each segment. They label the same beats, so you can read them side by side.</p>
-<div id="1f2f805e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:22.504899Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:22.504757Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:22.513649Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:22.513037Z&quot;}}" data-execution_count="19">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>per_segment <span class="op">=</span> changing.get_beat_table(numbering<span class="op">=</span><span class="st">"segment"</span>)</span>
-<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a>both_numberings <span class="op">=</span> across_the_change.assign(segment_measure<span class="op">=</span>per_segment[<span class="st">"measure"</span>])</span>
-<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>numbering_report <span class="op">=</span> both_numberings[</span>
-<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>    (both_numberings[<span class="st">"seconds"</span>] <span class="op">&gt;=</span> <span class="dv">5</span>) <span class="op">&amp;</span> (both_numberings[<span class="st">"seconds"</span>] <span class="op">&lt;=</span> <span class="dv">7</span>)</span>
-<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a>]</span>
-<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>numbering_report</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="19">
-<div>
-
-
-<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
-<thead>
-<tr class="header">
-<th data-quarto-table-cell-role="th"></th>
-<th data-quarto-table-cell-role="th">seconds</th>
-<th data-quarto-table-cell-role="th">segment</th>
-<th data-quarto-table-cell-role="th">segment_seconds</th>
-<th data-quarto-table-cell-role="th">measure</th>
-<th data-quarto-table-cell-role="th">beat</th>
-<th data-quarto-table-cell-role="th">segment_measure</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<th data-quarto-table-cell-role="th">10</th>
-<td>5.000000</td>
-<td>0</td>
-<td>5.000000</td>
-<td>4</td>
-<td>2</td>
-<td>4</td>
-</tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">11</th>
-<td>5.500000</td>
-<td>0</td>
-<td>5.500000</td>
-<td>4</td>
-<td>3</td>
-<td>4</td>
-</tr>
-<tr class="odd">
-<th data-quarto-table-cell-role="th">12</th>
-<td>6.000000</td>
-<td>1</td>
-<td>0.000000</td>
-<td>5</td>
-<td>1</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">13</th>
-<td>6.333333</td>
-<td>1</td>
-<td>0.333333</td>
-<td>5</td>
-<td>2</td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<th data-quarto-table-cell-role="th">14</th>
-<td>6.666667</td>
-<td>1</td>
-<td>0.666667</td>
-<td>5</td>
-<td>3</td>
-<td>1</td>
-</tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">15</th>
-<td>7.000000</td>
-<td>1</td>
-<td>1.000000</td>
-<td>6</td>
-<td>1</td>
-<td>2</td>
-</tr>
-</tbody>
-</table>
-
-</div>
-</div>
-</div>
-<p>The faster segment opens measure 5 of the recording and measure 1 of its own count. Use whichever the receiving tool expects: a whole-recording annotation wants the running count, a per-section analysis the restarted one.</p>
+<p>Bars last one and a half seconds up to measure 5 and one second after it: the beats are the same, counted the same; only the clock that places them changed.</p>
 </section>
 <section id="what-you-learned" class="level2">
 <h2 class="anchored" data-anchor-id="what-you-learned">What you learned</h2>
@@ -963,11 +881,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>You can inspect the repeat signs of a score and the flow control a loader writes from them.</li>
 <li>You can compute a score’s route and read what playing it found.</li>
 <li>You can write a score’s atomic sections and create a segment line from them.</li>
-<li>You can build a beat grid from one tempo statement and bound it with an extent.</li>
-<li>You can turn a measure and beat into an instant, and an instant back into a beat.</li>
-<li>You can render every beat as a table and export a real annotation CSV.</li>
-<li>You can combine several tempo segments into one grid that changes tempo.</li>
-<li>You can read a grid’s measures counted across the whole grid or per segment.</li>
+<li>You can state a beat grid as a meter, a reading and a steady tempo map.</li>
+<li>You can turn a measure and beat into an instant, and an instant back into its address.</li>
+<li>You can render the beats and downbeats of a stretch and export a real annotation CSV.</li>
+<li>You can give a grid a tempo change with a second tempo entry.</li>
 </ul>
 </section>
 <section id="next" class="level2">
@@ -979,6 +896,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li><a href="../howto/how01_flow_control.html">Flow control</a></li>
 <li><a href="../howto/how01_beat_grids.html">Beat grids</a></li>
+<li><a href="../howto/how01_metric_maps.html">Meter and hypermeter with metric maps</a></li>
 </ul>
 
 

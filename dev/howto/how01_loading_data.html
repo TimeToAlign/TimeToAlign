@@ -252,6 +252,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -480,7 +486,7 @@ TSV ──────┘</code></pre>
 </section>
 <section id="setup" class="level2">
 <h2 class="anchored" data-anchor-id="setup">Setup</h2>
-<div id="6ed0f937" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:31.510881Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:31.510515Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:37.256931Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:37.255171Z&quot;}}" data-execution_count="1">
+<div id="138f11bf" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:31.541454Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:31.540725Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:33.577216Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:33.576622Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> json</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> os</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> tempfile</span>
@@ -524,7 +530,7 @@ TSV ──────┘</code></pre>
 <li><strong>Access</strong> the store containing EventStores</li>
 </ol>
 <p>Let’s see this in action with three different loaders, all loading the same Chopin piece:</p>
-<div id="0e9752cb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:37.261612Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:37.260890Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.229095Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.227851Z&quot;}}" data-execution_count="2">
+<div id="786245b8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:33.579055Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:33.578709Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.200354Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.199674Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Load from three different sources</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>tsv_loader <span class="op">=</span> Ms3Loader()</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>tsv_loader.load(CHOPIN_TSV)</span>
@@ -548,18 +554,18 @@ TSV ──────┘</code></pre>
 </section>
 <section id="cross-loader-validation" class="level2">
 <h2 class="anchored" data-anchor-id="cross-loader-validation">Cross-Loader Validation</h2>
-<p>One of the key benefits of TimeToAlign! is that different loaders produce comparable output. Let’s verify that all three loaders found the same number of notes:</p>
-<div id="911846a8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.232247Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.231887Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.313485Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.312134Z&quot;}}" data-execution_count="3">
+<p>One of the key benefits of TimeToAlign! is that different loaders produce comparable output. Let’s verify that all three loaders found the same number of notes. A score’s notes are <code>ScoreNote</code> events (a spelled note, written on a staff, in a voice); a note read from a MIDI file is a <code>MidiNote</code> (see the exercise at the end):</p>
+<div id="0ea5ba30" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.202216Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.201866Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.241909Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.241308Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Convert to DataFrames</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>tsv_df <span class="op">=</span> tsv_loader.store.notes.to_dataframe()</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>partitura_df <span class="op">=</span> partitura_loader.store.notes.to_dataframe()</span>
 <span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>music21_df <span class="op">=</span> music21_loader.store.notes.to_dataframe()</span>
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Count only Note events (not rests or other event types)</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Count only the notes of the score (not rests or other event types)</span></span>
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>counts <span class="op">=</span> {</span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="st">"TSV"</span>: <span class="bu">len</span>(tsv_df[tsv_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"Note"</span>]),</span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Partitura"</span>: <span class="bu">len</span>(partitura_df[partitura_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"Note"</span>]),</span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Music21"</span>: <span class="bu">len</span>(music21_df[music21_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"Note"</span>]),</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="st">"TSV"</span>: <span class="bu">len</span>(tsv_df[tsv_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"ScoreNote"</span>]),</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Partitura"</span>: <span class="bu">len</span>(partitura_df[partitura_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"ScoreNote"</span>]),</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"Music21"</span>: <span class="bu">len</span>(music21_df[music21_df[<span class="st">"event_type"</span>] <span class="op">==</span> <span class="st">"ScoreNote"</span>]),</span>
 <span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Validate against gold standard</span></span>
@@ -578,7 +584,7 @@ Name: note_count, dtype: int64</code></pre>
 <h2 class="anchored" data-anchor-id="the-eventstore">The EventStore</h2>
 <p>Each ScoreStore contains <strong>EventStores</strong> - efficient, PyArrow-backed tables that hold musical events.</p>
 <p>Key characteristics: - <strong>High Performance</strong>: Built on Apache Arrow for fast columnar operations - <strong>Type Safety</strong>: Schema metadata preserves units and types - <strong>Pandas Interop</strong>: Easy conversion with <code>.to_dataframe()</code></p>
-<div id="585ce724" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.316976Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.316539Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.324311Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.323029Z&quot;}}" data-execution_count="4">
+<div id="77caaa8a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.243438Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.243286Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.247344Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.246641Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>notes_store <span class="op">=</span> tsv_loader.store.notes</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -590,7 +596,7 @@ Name: note_count, dtype: int64</code></pre>
 <pre><code>{'type': 'NoteEventData', 'n_events': 498, 'storage': 'Table'}</code></pre>
 </div>
 </div>
-<div id="6170b2e5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.327462Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.327044Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.351821Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.349119Z&quot;}}" data-execution_count="5">
+<div id="af6e3847" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.249382Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.249212Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.259398Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.258876Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Examine the schema with metadata</span></span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>schema_info <span class="op">=</span> []</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> field <span class="kw">in</span> notes_store.table.schema:</span>
@@ -690,7 +696,7 @@ Name: note_count, dtype: int64</code></pre>
 <tr class="even">
 <th data-quarto-table-cell-role="th">11</th>
 <td>specific_pitch</td>
-<td>struct&lt;step: string, alter: in</td>
+<td>struct&lt;fifths: int64, octave:</td>
 <td></td>
 </tr>
 <tr class="odd">
@@ -750,7 +756,7 @@ Name: note_count, dtype: int64</code></pre>
 <tr class="even">
 <th data-quarto-table-cell-role="th">21</th>
 <td>locator</td>
-<td>string</td>
+<td>list&lt;item: struct&lt;name: string</td>
 <td></td>
 </tr>
 <tr class="odd">
@@ -791,7 +797,7 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="odd">
 <td><code>event_type</code></td>
-<td>Type of event (Note, Rest, etc.)</td>
+<td>Type of event (ScoreNote, MidiNote, Rest, etc.)</td>
 </tr>
 <tr class="even">
 <td><code>start</code>, <code>end</code>, <code>duration</code></td>
@@ -803,15 +809,15 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <td><code>specific_pitch</code></td>
-<td>Fully spelled pitch (step + alter + octave) — the default pitch field</td>
+<td>Spelled pitch, the default pitch field: <code>fifths</code> (line of fifths, C = 0) and <code>octave</code></td>
 </tr>
 <tr class="odd">
 <td><code>midi</code></td>
-<td>The raw source MIDI pitch as an integer (affords an <code>EnharmonicPitch</code> view on request)</td>
+<td>A score note’s MIDI pitch, under ms3’s column name (a <code>MidiNote</code> table names it <code>midi_pitch</code>)</td>
 </tr>
 </tbody>
 </table>
-<div id="be18d6ed" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.356573Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.356189Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.379665Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.378403Z&quot;}}" data-execution_count="6">
+<div id="ad542f2b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.260969Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.260823Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.270444Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.269825Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Show selected fields for the first few notes</span></span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>display_cols <span class="op">=</span> [</span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"id"</span>,</span>
@@ -847,10 +853,10 @@ Name: note_count, dtype: int64</code></pre>
 <tbody>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">0</th>
-<td>note_1xrq2cbodkimw</td>
+<td>scorenote_1xrq2cbodkimw</td>
 <td>B3</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>0</td>
 <td>1/2</td>
 <td>1</td>
@@ -859,10 +865,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
-<td>note_11dxebzp89ucv</td>
+<td>scorenote_11dxebzp89ucv</td>
 <td>E2</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1/2</td>
 <td>1/4</td>
 <td>2</td>
@@ -871,10 +877,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
-<td>note_3h56gag2zc3yq</td>
+<td>scorenote_3h56gag2zc3yq</td>
 <td>E2</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1/2</td>
 <td>1</td>
 <td>2</td>
@@ -883,10 +889,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">3</th>
-<td>note_1gtgp4t8ngklj</td>
+<td>scorenote_1gtgp4t8ngklj</td>
 <td>G♯3</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1/2</td>
 <td>1/4</td>
 <td>2</td>
@@ -895,10 +901,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">4</th>
-<td>note_01w3iws56n3wf</td>
+<td>scorenote_01w3iws56n3wf</td>
 <td>E4</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1/2</td>
 <td>1/2</td>
 <td>2</td>
@@ -907,10 +913,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">5</th>
-<td>note_2wwjvixr03qoj</td>
+<td>scorenote_2wwjvixr03qoj</td>
 <td>B2</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>3/4</td>
 <td>1/2</td>
 <td>2</td>
@@ -919,10 +925,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">6</th>
-<td>note_3m1melc1fe9w6</td>
+<td>scorenote_3m1melc1fe9w6</td>
 <td>B3</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>3/4</td>
 <td>1/4</td>
 <td>2</td>
@@ -931,10 +937,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">7</th>
-<td>note_3r2d4w5jab2mr</td>
+<td>scorenote_3r2d4w5jab2mr</td>
 <td>G♯3</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1</td>
 <td>1/4</td>
 <td>2</td>
@@ -943,10 +949,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">8</th>
-<td>note_0xkbk70hoza5t</td>
+<td>scorenote_0xkbk70hoza5t</td>
 <td>D♯4</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>1</td>
 <td>1/4</td>
 <td>2</td>
@@ -955,10 +961,10 @@ Name: note_count, dtype: int64</code></pre>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">9</th>
-<td>note_2cv7qtenek73v</td>
+<td>scorenote_2cv7qtenek73v</td>
 <td>B2</td>
 <td>interval</td>
-<td>Note</td>
+<td>ScoreNote</td>
 <td>5/4</td>
 <td>1/4</td>
 <td>2</td>
@@ -974,9 +980,9 @@ Name: note_count, dtype: int64</code></pre>
 </section>
 <section id="pitch-information" class="level2">
 <h2 class="anchored" data-anchor-id="pitch-information">Pitch Information</h2>
-<p>A spelled score faithfully supports a fully specific pitch, so pitch is <strong>represented exactly once</strong>: <code>specific_pitch</code> (step + alter + octave) is the single default pitch field, and it preserves the enharmonic spelling (e.g.&nbsp;G♯ vs A♭) that a bare MIDI pitch cannot.</p>
-<p>The source MIDI pitch survives as a plain <code>midi</code> integer column. It is redundant with the spelling, so it is not stored as a second pitch field; instead the EventStore <em>affords</em> an <code>EnharmonicPitch</code> view over it on request via <code>get_field(EnharmonicPitch)</code> (or the <code>enharmonic_pitch_field</code> accessor). The spelled and enharmonic views diverge exactly where it matters — an accidental-bearing note.</p>
-<div id="6632b21d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.382501Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.382173Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.392430Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.391133Z&quot;}}" data-execution_count="7">
+<p>A spelled score faithfully supports a fully specific pitch, so pitch is <strong>represented exactly once</strong>: <code>specific_pitch</code> is the single default pitch field, and it preserves the enharmonic spelling (e.g.&nbsp;G♯ vs A♭) that a bare MIDI pitch cannot. It stores two integers: <code>fifths</code>, the pitch’s position on the line of fifths (C = 0, G = 1, F = −1, each sharp adding 7 and each flat subtracting 7, so G♯ is 8 and A♭ is −4), and <code>octave</code>. The name, the MIDI pitch and the pitch class are derived from them.</p>
+<p>The source’s MIDI pitch survives as a plain <code>midi</code> integer column. It is redundant with the spelling, so it is not stored as a second pitch field; instead the EventStore <em>affords</em> an <code>EnharmonicPitch</code> view over it on request via <code>get_field(EnharmonicPitch)</code> (or the <code>enharmonic_pitch_field</code> accessor). The spelled and enharmonic views diverge exactly where it matters — an accidental-bearing note.</p>
+<div id="37d57d76" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.271810Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.271660Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.277075Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.276466Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The default pitch field: fully spelled SpecificPitch scalars.</span></span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>specific_pitch <span class="op">=</span> notes_store.specific_pitch_field</span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -986,21 +992,23 @@ Name: note_count, dtype: int64</code></pre>
 <span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Index 3 is an accidental-bearing note, where spelling (SP) and the</span></span>
 <span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a><span class="co"># MIDI pitch (EP) part ways.</span></span>
 <span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>{</span>
-<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"specific_pitch[3] (default)"</span>: <span class="bu">repr</span>(specific_pitch[<span class="dv">3</span>]),</span>
-<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">"enharmonic_pitch[3] (afforded view)"</span>: <span class="bu">repr</span>(enharmonic_pitch[<span class="dv">3</span>]),</span>
-<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"raw midi int[3]"</span>: tsv_df.iloc[<span class="dv">3</span>][<span class="st">"midi"</span>],</span>
-<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"stored specific_pitch[3]"</span>: tsv_df.iloc[<span class="dv">3</span>][<span class="st">"specific_pitch"</span>],</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">"specific_pitch[3] (default)"</span>: <span class="bu">repr</span>(specific_pitch[<span class="dv">3</span>]),</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"enharmonic_pitch[3] (afforded view)"</span>: <span class="bu">repr</span>(enharmonic_pitch[<span class="dv">3</span>]),</span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">"raw midi int[3]"</span>: <span class="bu">int</span>(tsv_df.iloc[<span class="dv">3</span>][<span class="st">"midi"</span>]),</span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="7">
-<pre><code>{'specific_pitch[3] (default)': 'SP(G♯3)',
+<pre><code>{'stored specific_pitch[3]': {'fifths': 8, 'octave': 3},
+ 'specific_pitch[3] (default)': 'SP(G♯3)',
  'enharmonic_pitch[3] (afforded view)': 'EP(G♯/A♭3)',
- 'raw midi int[3]': np.int64(56)}</code></pre>
+ 'raw midi int[3]': 56}</code></pre>
 </div>
 </div>
 </section>
 <section id="duration-analysis" class="level2">
 <h2 class="anchored" data-anchor-id="duration-analysis">Duration Analysis</h2>
 <p>TimeToAlign! stores durations in quarter notes. Let’s analyze the rhythmic content of our piece:</p>
-<div id="73cfffee" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.395459Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.395121Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.410301Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.409005Z&quot;}}" data-execution_count="8">
+<div id="ab3b9c8f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.278704Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.278542Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.295205Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.294607Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Duration distribution</span></span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>tsv_df[<span class="st">"duration"</span>].value_counts().sort_index().to_frame(<span class="st">"count"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="8">
@@ -1045,7 +1053,7 @@ Name: note_count, dtype: int64</code></pre>
 </div>
 </div>
 </div>
-<div id="4bf6f4b7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.412802Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.412560Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.422565Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.420478Z&quot;}}" data-execution_count="9">
+<div id="3b453f9c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.297119Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.296950Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.302291Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.301674Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Summary statistics</span></span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>tsv_df[<span class="st">"duration"</span>].describe()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="9">
@@ -1060,7 +1068,7 @@ Name: duration, dtype: object</code></pre>
 <section id="navigating-by-measure" class="level2">
 <h2 class="anchored" data-anchor-id="navigating-by-measure">Navigating by Measure</h2>
 <p>The <code>mc</code> (measure count) and <code>mn</code> (measure number) fields allow easy navigation through the score. Note that <code>mn</code> is stored as a string (to support labels like “1a”, “1b”), so we convert to int for proper sorting:</p>
-<div id="06a3ddf9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.425216Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.424955Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.438226Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.435780Z&quot;}}" data-execution_count="10">
+<div id="864e3529" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.303694Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.303548Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.309865Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.309232Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Notes per measure, sorted numerically</span></span>
 <span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>notes_per_measure <span class="op">=</span> tsv_df.groupby(<span class="st">"mn"</span>).size()</span>
 <span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -1179,7 +1187,7 @@ Name: duration, dtype: object</code></pre>
 </div>
 </div>
 </div>
-<div id="a295e9cb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.442434Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.442005Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.460477Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.459372Z&quot;}}" data-execution_count="11">
+<div id="3382cad2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.311236Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.311092Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.319586Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.318921Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Get all notes in a specific measure</span></span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>measure_5 <span class="op">=</span> tsv_df[tsv_df[<span class="st">"mn"</span>] <span class="op">==</span> <span class="st">"5"</span>]</span>
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>measure_5[[<span class="st">"name"</span>, <span class="st">"duration"</span>, <span class="st">"voice"</span>, <span class="st">"staff"</span>]]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1383,7 +1391,7 @@ Name: duration, dtype: object</code></pre>
 <section id="comparing-loader-outputs" class="level2">
 <h2 class="anchored" data-anchor-id="comparing-loader-outputs">Comparing Loader Outputs</h2>
 <p>While all loaders produce the same number of notes, there can be subtle differences in how they interpret the score. Let’s compare the first few notes:</p>
-<div id="4cf3fd24" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.464008Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.463658Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.479379Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.478218Z&quot;}}" data-execution_count="12">
+<div id="dc147074" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.321060Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.320914Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.328215Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.327485Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Compare ID schemes across loaders</span></span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>pd.DataFrame(</span>
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    {</span>
@@ -1410,38 +1418,38 @@ Name: duration, dtype: object</code></pre>
 <tbody>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">0</th>
-<td>note_1xrq2cbodkimw</td>
+<td>scorenote_1xrq2cbodkimw</td>
 <td>B3</td>
 <td>n1</td>
-<td>note_1sl8byrkdnvaw</td>
+<td>scorenote_1sl8byrkdnvaw</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
-<td>note_11dxebzp89ucv</td>
+<td>scorenote_11dxebzp89ucv</td>
 <td>E2</td>
 <td>n2</td>
-<td>note_1ao9gsmc6889f</td>
+<td>scorenote_1ao9gsmc6889f</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
-<td>note_3h56gag2zc3yq</td>
+<td>scorenote_3h56gag2zc3yq</td>
 <td>E2</td>
 <td>n3</td>
-<td>note_2h2fgg76qigr8</td>
+<td>scorenote_2h2fgg76qigr8</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">3</th>
-<td>note_1gtgp4t8ngklj</td>
+<td>scorenote_1gtgp4t8ngklj</td>
 <td>G♯3</td>
 <td>n4voice_overlap</td>
-<td>note_3eltua9wrqusl</td>
+<td>scorenote_3eltua9wrqusl</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">4</th>
-<td>note_01w3iws56n3wf</td>
+<td>scorenote_01w3iws56n3wf</td>
 <td>E4</td>
 <td>n4</td>
-<td>note_0k3g1h0pk6bv0</td>
+<td>scorenote_0k3g1h0pk6bv0</td>
 </tr>
 </tbody>
 </table>
@@ -1453,7 +1461,7 @@ Name: duration, dtype: object</code></pre>
 <section id="unit-metadata" class="level2">
 <h2 class="anchored" data-anchor-id="unit-metadata">Unit Metadata</h2>
 <p>TimeToAlign! stores unit information in the PyArrow schema metadata, under a single <code>timetoalign</code> JSON blob per column. Reading it back through the semantic field is the ergonomic route — the field exposes the unit, the declared number type, and the domain as typed attributes:</p>
-<div id="335d3810" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.482626Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.482312Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.491210Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.490069Z&quot;}}" data-execution_count="13">
+<div id="5ac3a96e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.329747Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.329591Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.334187Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.333408Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Read unit and number type back off the semantic fields</span></span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>temporal_cols <span class="op">=</span> [<span class="st">"start"</span>, <span class="st">"end"</span>, <span class="st">"duration"</span>]</span>
 <span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>note_events <span class="op">=</span> tsv_loader.get_events()</span>
@@ -1474,7 +1482,7 @@ Name: duration, dtype: object</code></pre>
 <section id="voice-and-staff-information" class="level2">
 <h2 class="anchored" data-anchor-id="voice-and-staff-information">Voice and Staff Information</h2>
 <p>In scores with multiple staves or multiple voices per staff, notes are distributed accordingly:</p>
-<div id="f072c247" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.493990Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.493660Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.507687Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.506687Z&quot;}}" data-execution_count="14">
+<div id="268d0021" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.335688Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.335542Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.345928Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.345119Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Notes by staff and voice</span></span>
 <span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>tsv_df.groupby([<span class="st">"staff"</span>, <span class="st">"voice"</span>]).size().unstack(fill_value<span class="op">=</span><span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="14">
@@ -1519,7 +1527,7 @@ Name: duration, dtype: object</code></pre>
 <section id="loading-from-an-archive" class="level2">
 <h2 class="anchored" data-anchor-id="loading-from-an-archive">Loading from an Archive</h2>
 <p>Corpora often travel as ZIP archives. Every loader reads a file inside a ZIP archive wherever it reads a path, in <code>load()</code> and <code>from_file()</code> alike, without extracting the archive. Name the file with the standard library’s <code>zipfile.Path</code>: the archive, opened from its path, and the member’s path inside it. Here we pack the two Chopin files into an archive in a temporary folder:</p>
-<div id="6b3b5cff" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.511369Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.511026Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:41.523073Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:41.522080Z&quot;}}" data-execution_count="15">
+<div id="752c3662" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.348107Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.347830Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.356201Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.355535Z&quot;}}" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>ARCHIVE_DIR <span class="op">=</span> Path(tempfile.mkdtemp())</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>ARCHIVE <span class="op">=</span> ARCHIVE_DIR <span class="op">/</span> <span class="st">"chopin.zip"</span></span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> zipfile.ZipFile(ARCHIVE, <span class="st">"w"</span>) <span class="im">as</span> archive:</span>
@@ -1540,7 +1548,7 @@ Name: duration, dtype: object</code></pre>
 </div>
 </div>
 <p><code>Ms3Loader</code> reads the member in place. Partitura needs a file on disk, so <code>PartituraLoader</code> reads a copy of the member; so do the other loaders built on a parser of that kind (music21, Verovio, the match-file reader, Verovio timemaps). Either way, the events equal those loaded from disk above:</p>
-<div id="bd2d2bf3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:41.525655Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:41.525326Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:42.070388Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:42.068942Z&quot;}}" data-execution_count="16">
+<div id="34db6c96" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.357945Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.357784Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.609413Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.608976Z&quot;}}" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>archived_tsv <span class="op">=</span> Ms3Loader.from_file(TSV_MEMBER)</span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>archived_xml <span class="op">=</span> PartituraLoader.from_file(XML_MEMBER)</span>
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -1555,7 +1563,7 @@ Name: duration, dtype: object</code></pre>
 </div>
 </div>
 <p>Each loader records where its sources came from in <code>metadata["sources"]</code>. For a member, <code>path</code> is the archive’s absolute path (shown here by name) and <code>member</code> the member’s path inside it; a filesystem source records its path and no <code>member</code> (— below). Messages and warnings name a member the same way, <code>&lt;archive&gt; member &lt;name&gt;</code>, and <code>loader.sources</code> holds the <code>zipfile.Path</code> itself.</p>
-<div id="0f30f4af" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:42.073701Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:42.073329Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:42.090099Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:42.088745Z&quot;}}" data-execution_count="17">
+<div id="7ffc10a2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.611238Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.611095Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.618096Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.617507Z&quot;}}" data-execution_count="17">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>pd.DataFrame(</span>
 <span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>    {</span>
 <span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>        <span class="st">"Ms3Loader, disk"</span>: source_entry(tsv_loader),</span>
@@ -1610,7 +1618,7 @@ Name: duration, dtype: object</code></pre>
 <li>RDF read from a member (<code>MelodyLoader</code>) resolves relative IRIs against the member’s URI, <code>jar:&lt;archive file URI&gt;!/&lt;member&gt;</code>.</li>
 </ul>
 <p>To hand a member to your own code that needs a file on disk, call <code>materialize</code>. It copies a member once into the cache, in the folder the environment variable <code>TTA_CACHE_DIR</code> names (by default <code>~/.cache/timetoalign</code>), and returns the copy’s path; a later call returns the same copy, and a filesystem path comes back unchanged. The cache is never pruned: delete the folder by hand to reclaim the space.</p>
-<div id="6fc28049" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:42.093084Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:42.092804Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:42.099638Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:42.098726Z&quot;}}" data-execution_count="18">
+<div id="1175bcaa" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.619658Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.619514Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.623404Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.622998Z&quot;}}" data-execution_count="18">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>copy <span class="op">=</span> materialize(XML_MEMBER)</span>
 <span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"copy in the cache"</span>: copy.is_relative_to(ARCHIVE_DIR <span class="op">/</span> <span class="st">"cache"</span>),</span>
@@ -1650,19 +1658,22 @@ Name: duration, dtype: object</code></pre>
 <section id="exercise-load-another-score" class="level2">
 <h2 class="anchored" data-anchor-id="exercise-load-another-score">Exercise: Load Another Score</h2>
 <p><strong>Task:</strong> Load the Beethoven String Quartet from <code>beethoven_op18.mid</code> and analyze its structure.</p>
-<p><strong>Hints:</strong> 1. Use <code>PartituraLoader</code> for MIDI files 2. Check how many parts are in the score 3. Count notes per part</p>
+<p><strong>Hints:</strong> 1. <code>PartituraLoader</code> reads MIDI files too; the file is in the <code>midi</code> test corpus 2. A MIDI file states no spelling, staff or voice, so its notes are <code>MidiNote</code> events: a <code>midi_pitch</code>, and the <code>velocity</code>, <code>channel</code> and <code>track</code> of the file’s messages 3. Count notes per track</p>
 <details>
 <summary>
 Solution
 </summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Load the Beethoven quartet</span></span>
 <span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>loader <span class="op">=</span> PartituraLoader()</span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>loader.load(DATA_DIR <span class="op">/</span> <span class="st">"beethoven_op18.mid"</span>)</span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>loader.load(ensure_data(<span class="st">"midi"</span>) <span class="op">/</span> <span class="st">"score"</span> <span class="op">/</span> <span class="st">"beethoven_op18.mid"</span>)</span>
 <span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>df <span class="op">=</span> loader.store.notes.to_dataframe()</span>
-<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>{<span class="st">"total_notes"</span>: <span class="bu">len</span>(df), <span class="st">"notes_per_part"</span>: df.groupby(<span class="st">"part_id"</span>).size().to_dict()}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>{</span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">"event_types"</span>: df[<span class="st">"event_type"</span>].unique().tolist(),</span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>    <span class="st">"notes_per_track"</span>: df.groupby(<span class="st">"track"</span>).size().to_dict(),</span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
-<div id="80f00b31" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:42.102541Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:42.102297Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:42.106746Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:42.105213Z&quot;}}" data-execution_count="19">
+<div id="ce4995da" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:58:35.625146Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:58:35.624997Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:58:35.627280Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:58:35.626637Z&quot;}}" data-execution_count="19">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Your solution here</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 

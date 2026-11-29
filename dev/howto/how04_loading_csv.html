@@ -252,6 +252,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -487,7 +493,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>This guide walks through the Step-1 resolution chain (every entry ends at a <code>DataField</code>), the <code>CompositeFieldParser</code> mechanism for one-column-to-many-fields, and a worked example in which we build a loader from scratch for the header-less <code>.solo</code> performance-analysis format.</p>
 <section id="setup" class="level2">
 <h2 class="anchored" data-anchor-id="setup">Setup</h2>
-<div id="36765b62" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:48.780626Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:48.780325Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.850414Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.849251Z&quot;}}" data-execution_count="1">
+<div id="8924537a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:03.549041Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:03.548687Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.337837Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.337073Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> __future__ <span class="im">import</span> annotations</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> tempfile</span>
@@ -506,48 +512,49 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    IdField,</span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    IntField,</span>
 <span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    MeasureNumberField,</span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    NumberType,</span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    RedundantNumberField,</span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    StringField,</span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    TimeUnit,</span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.loader.tabular <span class="im">import</span> (</span>
-<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    CompositeFieldParser,</span>
-<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>    CsvLoader,</span>
-<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>    resolve_field_parser,</span>
-<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.testdata <span class="im">import</span> ensure_data</span>
-<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>PERF_PRECISION <span class="op">=</span> ensure_data(<span class="st">"performance_precision"</span>)</span>
-<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>CHOPIN_SOLO <span class="op">=</span> PERF_PRECISION <span class="op">/</span> <span class="st">"Chopin Nocturne Op. 9 No. 2.solo"</span></span>
-<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="co"># A small temp directory whose lifetime spans the whole notebook.  Synthetic</span></span>
-<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="co"># CSV / TSV examples in subsequent cells write through here so the standard</span></span>
-<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="co"># ``Loader.load(path)`` API can pick them up.</span></span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>TMP <span class="op">=</span> Path(tempfile.mkdtemp(prefix<span class="op">=</span><span class="st">"how04_"</span>))</span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    Note,</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    NumberType,</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    RedundantNumberField,</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    StringField,</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    TimeUnit,</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.loader.tabular <span class="im">import</span> (</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>    CompositeFieldParser,</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>    CsvLoader,</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>    resolve_field_parser,</span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.testdata <span class="im">import</span> ensure_data</span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>PERF_PRECISION <span class="op">=</span> ensure_data(<span class="st">"performance_precision"</span>)</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>CHOPIN_SOLO <span class="op">=</span> PERF_PRECISION <span class="op">/</span> <span class="st">"Chopin Nocturne Op. 9 No. 2.solo"</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="co"># A small temp directory whose lifetime spans the whole notebook.  Synthetic</span></span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a><span class="co"># CSV / TSV examples in subsequent cells write through here so the standard</span></span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="co"># ``Loader.load(path)`` API can pick them up.</span></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a>TMP <span class="op">=</span> Path(tempfile.mkdtemp(prefix<span class="op">=</span><span class="st">"how04_"</span>))</span>
 <span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> write_csv(name: <span class="bu">str</span>, body: <span class="bu">bytes</span>) <span class="op">-&gt;</span> Path:</span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Write a synthetic CSV body to ``TMP / name`` and return its path."""</span></span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> TMP <span class="op">/</span> name</span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>    p.write_bytes(body)</span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> p</span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> write_csv(name: <span class="bu">str</span>, body: <span class="bu">bytes</span>) <span class="op">-&gt;</span> Path:</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Write a synthetic CSV body to ``TMP / name`` and return its path."""</span></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>    p <span class="op">=</span> TMP <span class="op">/</span> name</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>    p.write_bytes(body)</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> p</span>
 <span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> head_table(table: pa.Table, n: <span class="bu">int</span> <span class="op">=</span> <span class="dv">5</span>) <span class="op">-&gt;</span> pd.DataFrame:</span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Return the first ``n`` rows of ``table`` as a DataFrame.</span></span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="co">    DataFrames render as proper HTML tables in Jupyter, which is far more</span></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="co">    legible than dumping a column-keyed dict.  The helper sits at the top</span></span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="co">    of the notebook so every preview cell uses the same display path.</span></span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a><span class="co">    """</span></span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> table.<span class="bu">slice</span>(<span class="dv">0</span>, n).to_pandas()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> head_table(table: pa.Table, n: <span class="bu">int</span> <span class="op">=</span> <span class="dv">5</span>) <span class="op">-&gt;</span> pd.DataFrame:</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Return the first ``n`` rows of ``table`` as a DataFrame.</span></span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="co">    DataFrames render as proper HTML tables in Jupyter, which is far more</span></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="co">    legible than dumping a column-keyed dict.  The helper sits at the top</span></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a><span class="co">    of the notebook so every preview cell uses the same display path.</span></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a><span class="co">    """</span></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> table.<span class="bu">slice</span>(<span class="dv">0</span>, n).to_pandas()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="from-columns-to-fields-the-two-step-pipeline" class="level2">
 <h2 class="anchored" data-anchor-id="from-columns-to-fields-the-two-step-pipeline">1. From columns to fields: the two-step pipeline</h2>
 <p>We start with the simplest case — a CSV with a header line and one Python type per column. The keys of <code>column_specs</code> are source-column names; the values are anything that resolves through the <strong>Step-1 resolution chain</strong> (Section 2). Here, a bare <code>int</code> / <code>str</code> is enough for the columns that aren’t already canonical (the loader still resolves <code>start</code> / <code>end</code> from the underlying source on its own):</p>
-<div id="4195c4a4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.853125Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.852552Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.903074Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.901900Z&quot;}}" data-execution_count="2">
+<div id="912966ba" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.341008Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.340566Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.392711Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.391740Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>mini_csv <span class="op">=</span> (</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"id,start,end,pitch,label</span><span class="ch">\n</span><span class="st">"</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e0,0.0,0.5,60,intro</span><span class="ch">\n</span><span class="st">"</span></span>
@@ -599,7 +606,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>60</td>
 <td>intro</td>
-<td>row:0 key:e0</td>
+<td>[{'name': 'row', 'value': '0'}, {'name': 'key'...</td>
 <td>parse_2z3pd68m4zat8</td>
 </tr>
 <tr class="even">
@@ -613,7 +620,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>64</td>
 <td>intro</td>
-<td>row:1 key:e1</td>
+<td>[{'name': 'row', 'value': '1'}, {'name': 'key'...</td>
 <td>parse_2z3pd68m4zat8</td>
 </tr>
 <tr class="odd">
@@ -627,7 +634,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>67</td>
 <td>verse</td>
-<td>row:2 key:e2</td>
+<td>[{'name': 'row', 'value': '2'}, {'name': 'key'...</td>
 <td>parse_2z3pd68m4zat8</td>
 </tr>
 <tr class="even">
@@ -641,7 +648,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>72</td>
 <td>verse</td>
-<td>row:3 key:e3</td>
+<td>[{'name': 'row', 'value': '3'}, {'name': 'key'...</td>
 <td>parse_2z3pd68m4zat8</td>
 </tr>
 </tbody>
@@ -651,7 +658,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>Step 1 has produced one raw field per declared source column. The raw fields are reachable through <code>get_raw()</code>; <code>get_field()</code> is reserved for <strong>semantic</strong> fields with paired-class metadata (we meet that path in Section 4):</p>
-<div id="d2d2cee4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.906193Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.905864Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.911753Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.910731Z&quot;}}" data-execution_count="3">
+<div id="571ac55c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.395227Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.394936Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.400575Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.399545Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"pitch"</span>: events.get_raw(<span class="st">"pitch"</span>),</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"label"</span>: events.get_raw(<span class="st">"label"</span>),</span>
@@ -711,7 +718,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>The next cells run <code>resolve_field_parser</code> directly so the chain stops being abstract — every input ends at a concrete <code>DataField</code> blueprint or a <code>FieldParser</code>:</p>
-<div id="c05d68ba" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.914028Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.913693Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.921299Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.920358Z&quot;}}" data-execution_count="4">
+<div id="066bc7a7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.402913Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.402655Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.409732Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.408701Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Python-type input -&gt; matching raw DataField blueprint.  ``default_name``</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co"># stands in for the dict key that a real ``column_specs`` entry would</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co"># carry; here we just supply a placeholder to satisfy the blueprint's</span></span>
@@ -729,7 +736,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'Fraction': 'RedundantNumberField'}</code></pre>
 </div>
 </div>
-<div id="4dc439f3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.923983Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.923685Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.931478Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.930148Z&quot;}}" data-execution_count="5">
+<div id="c4d1ef21" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.411783Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.411524Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.417847Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.416924Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># pa.DataType input -&gt; matched by-type to the equivalent raw blueprint.</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"pa.int64()"</span>: <span class="bu">type</span>(resolve_field_parser(pa.int64(), default_name<span class="op">=</span><span class="st">"x"</span>)).<span class="va">__name__</span>,</span>
@@ -742,7 +749,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
  'pa.string()': 'StringField'}</code></pre>
 </div>
 </div>
-<div id="5a04ce3d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.933776Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.933421Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.938696Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.937576Z&quot;}}" data-execution_count="6">
+<div id="72b5eb7c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.420349Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.420063Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.424989Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.424195Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="co"># A pre-built blueprint passes through unchanged (identity check).</span></span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>bp <span class="op">=</span> IntField(name<span class="op">=</span><span class="st">"channel"</span>)</span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>resolve_field_parser(bp) <span class="kw">is</span> bp</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -751,7 +758,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>A blueprint is also accepted directly as a <code>column_specs</code> value — the chain sees that the value is already a <code>DataField</code> and returns it as-is. The blueprint’s <code>name=</code> overrides the dict key:</p>
-<div id="9279894c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.941584Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.941240Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:53.980818Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:53.979231Z&quot;}}" data-execution_count="7">
+<div id="fec5f23a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.427301Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.426997Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.463077Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.461935Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>typed_csv <span class="op">=</span> <span class="st">b"id,start,end,x</span><span class="ch">\n</span><span class="st">"</span> <span class="st">b"e0,0.0,0.5,1</span><span class="ch">\n</span><span class="st">"</span> <span class="st">b"e1,0.5,1.0,2</span><span class="ch">\n</span><span class="st">"</span> <span class="st">b"e2,1.0,1.5,3</span><span class="ch">\n</span><span class="st">"</span></span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>typed_path <span class="op">=</span> write_csv(<span class="st">"typed.csv"</span>, typed_csv)</span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -794,7 +801,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>1</td>
-<td>row:0 key:e0</td>
+<td>[{'name': 'row', 'value': '0'}, {'name': 'key'...</td>
 <td>parse_2busoxti4hori</td>
 </tr>
 <tr class="even">
@@ -807,7 +814,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 1.0, 'numerator': 1, 'denominator': 1}</td>
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>2</td>
-<td>row:1 key:e1</td>
+<td>[{'name': 'row', 'value': '1'}, {'name': 'key'...</td>
 <td>parse_2busoxti4hori</td>
 </tr>
 <tr class="odd">
@@ -820,7 +827,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 1.5, 'numerator': 3, 'denominator': 2}</td>
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>3</td>
-<td>row:2 key:e2</td>
+<td>[{'name': 'row', 'value': '2'}, {'name': 'key'...</td>
 <td>parse_2busoxti4hori</td>
 </tr>
 </tbody>
@@ -839,7 +846,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="compositefieldparser-one-column-multiple-fields" class="level2">
 <h2 class="anchored" data-anchor-id="compositefieldparser-one-column-multiple-fields">3. <code>CompositeFieldParser</code>: one column, multiple fields</h2>
 <p>Some source columns pack several values into one string. The classic musicological example is <code>1+3/8</code> — a measure number, a literal <code>+</code>, and a fractional offset inside the measure. <code>CompositeFieldParser</code> is the universal splitter: a separator (or regex pattern) plus a <code>parts</code> declaration that follows the same resolution chain as <code>column_specs</code>:</p>
-<div id="fc4634a6" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:53.983988Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:53.983697Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.031541Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.030319Z&quot;}}" data-execution_count="8">
+<div id="d5907d3a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.465909Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.465576Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.513080Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.512020Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>composite_csv <span class="op">=</span> (</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"id,start,end,position</span><span class="ch">\n</span><span class="st">"</span></span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e0,0.0,0.5,1+0/8</span><span class="ch">\n</span><span class="st">"</span></span>
@@ -900,7 +907,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'measure': 1, 'offset': {'value': 0.0, 'numer...</td>
 <td>1</td>
 <td>{'value': 0.0, 'numerator': 0, 'denominator': 1}</td>
-<td>row:0 key:e0</td>
+<td>[{'name': 'row', 'value': '0'}, {'name': 'key'...</td>
 <td>parse_02wtsaaf81jfb</td>
 </tr>
 <tr class="even">
@@ -915,7 +922,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'measure': 1, 'offset': {'value': 0.375, 'num...</td>
 <td>1</td>
 <td>{'value': 0.375, 'numerator': 3, 'denominator'...</td>
-<td>row:1 key:e1</td>
+<td>[{'name': 'row', 'value': '1'}, {'name': 'key'...</td>
 <td>parse_02wtsaaf81jfb</td>
 </tr>
 <tr class="odd">
@@ -930,7 +937,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'measure': 2, 'offset': {'value': 0.25, 'nume...</td>
 <td>2</td>
 <td>{'value': 0.25, 'numerator': 1, 'denominator': 4}</td>
-<td>row:2 key:e2</td>
+<td>[{'name': 'row', 'value': '2'}, {'name': 'key'...</td>
 <td>parse_02wtsaaf81jfb</td>
 </tr>
 <tr class="even">
@@ -945,7 +952,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'measure': 2, 'offset': {'value': 0.625, 'num...</td>
 <td>2</td>
 <td>{'value': 0.625, 'numerator': 5, 'denominator'...</td>
-<td>row:3 key:e3</td>
+<td>[{'name': 'row', 'value': '3'}, {'name': 'key'...</td>
 <td>parse_02wtsaaf81jfb</td>
 </tr>
 </tbody>
@@ -956,7 +963,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <p>Each entry of <code>parts</code> is resolved through the same chain — so <code>int</code> becomes an <code>IntField</code> blueprint and <code>Fraction</code> becomes a <code>RedundantNumberField</code> blueprint. Composites also nest: a <code>parts</code> entry may itself be a <code>CompositeFieldParser</code>.</p>
 <p><code>RedundantNumberField</code> parses string entries like <code>"3/8"</code> into a Fraction, storing the exact numerator/denominator pair alongside a float mirror; <code>DenominateNumberField</code> does the same and binds the result to a <code>TimeUnit</code>, so the field arrives at the next pipeline stage already carrying time-unit semantics:</p>
-<div id="ae6914b2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.034165Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.033926Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.065537Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.064336Z&quot;}}" data-execution_count="9">
+<div id="115d2935" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.515418Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.515107Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.548512Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.547454Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>denom_csv <span class="op">=</span> <span class="st">b"id,start,end,duration</span><span class="ch">\n</span><span class="st">"</span> <span class="st">b"e0,0.0,0.5,1/2</span><span class="ch">\n</span><span class="st">"</span> <span class="st">b"e1,0.5,0.75,1/4</span><span class="ch">\n</span><span class="st">"</span></span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>denom_path <span class="op">=</span> write_csv(<span class="st">"denom.csv"</span>, denom_csv)</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -999,7 +1006,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.0, 'numerator': 0, 'denominator': 1}</td>
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
-<td>row:0 key:e0</td>
+<td>[{'name': 'row', 'value': '0'}, {'name': 'key'...</td>
 <td>parse_2po54y4n50fba</td>
 </tr>
 <tr class="even">
@@ -1011,7 +1018,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 0.5, 'numerator': 1, 'denominator': 2}</td>
 <td>{'value': 0.75, 'numerator': 3, 'denominator': 4}</td>
 <td>{'value': 0.25, 'numerator': 1, 'denominator': 4}</td>
-<td>row:1 key:e1</td>
+<td>[{'name': 'row', 'value': '1'}, {'name': 'key'...</td>
 <td>parse_2po54y4n50fba</td>
 </tr>
 </tbody>
@@ -1033,7 +1040,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Opaque alphanumeric note identifier (<code>"n1b8xktz"</code>).</li>
 </ol>
 <p>Here is the head of the Chopin specimen:</p>
-<div id="64ea851e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.067805Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.067516Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.074179Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.073183Z&quot;}}" data-execution_count="10">
+<div id="2ff56e32" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.551599Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.551251Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:07.558046Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:07.557127Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>{<span class="st">"first lines"</span>: CHOPIN_SOLO.read_text().splitlines()[:<span class="dv">5</span>]}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="10">
 <pre><code>{'first lines': ['0+11/8\t0/1\t90\t70\t80\tn1b8xktz',
@@ -1049,7 +1056,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>The first column packs measure number + onset together — exactly the case <code>CompositeFieldParser</code> is for.</li>
 </ul>
 <p>The pattern for overriding the dataframe read is to set <code>header_row = -1</code> (the sentinel for “no header”) and override <code>_read_dataframe</code> to call <code>pd.read_csv(..., header=None, names=[...])</code> with positional names matching the <code>column_specs</code> declaration order. Everything else — Step 1 emissions, Step 2 promotions, property columns — works exactly as in the header-based examples above.</p>
-<div id="c23a7b14" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.077804Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.077506Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.482885Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.481541Z&quot;}}" data-execution_count="11">
+<div id="1f52518a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:07.560946Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:07.560624Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.296883Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.290651Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ChopinSoloLoader(CsvLoader):</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Loader for the header-less ``.solo`` performance-analysis format."""</span></span>
 <span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -1059,7 +1066,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Canonical column wiring.  ``mn_onset`` is the fractional onset within</span></span>
 <span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="co"># the measure, produced by Step 1's composite split; measure-number</span></span>
-<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># resolution against a MetricMap is left to downstream consumers.</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># resolution against a MeasureMap is left to downstream consumers.</span></span>
 <span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>    id_column: ClassVar[<span class="bu">str</span> <span class="op">|</span> <span class="va">None</span>] <span class="op">=</span> <span class="va">None</span>  <span class="co"># auto-generated</span></span>
 <span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    name_column: ClassVar[<span class="bu">str</span> <span class="op">|</span> <span class="va">None</span>] <span class="op">=</span> <span class="va">None</span></span>
 <span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    start_column: ClassVar[<span class="bu">str</span>] <span class="op">=</span> <span class="st">"mn_onset"</span></span>
@@ -1160,7 +1167,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 'n1b8xktz'}</td>
 <td>{'rendition': None, 'mc': None, 'mn': '0', 'vo...</td>
 <td>{'value': 1.375, 'numerator': 11, 'denominator...</td>
-<td>row:0</td>
+<td>[{'name': 'row', 'value': '0'}]</td>
 <td>parse_2joamrzu05por</td>
 </tr>
 <tr class="even">
@@ -1179,7 +1186,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 'n1b8xktz'}</td>
 <td>{'rendition': None, 'mc': None, 'mn': '1', 'vo...</td>
 <td>{'value': 0.0, 'numerator': 0, 'denominator': 1}</td>
-<td>row:1</td>
+<td>[{'name': 'row', 'value': '1'}]</td>
 <td>parse_2joamrzu05por</td>
 </tr>
 <tr class="odd">
@@ -1198,7 +1205,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 'nh9xux4'}</td>
 <td>{'rendition': None, 'mc': None, 'mn': '1', 'vo...</td>
 <td>{'value': 0.0, 'numerator': 0, 'denominator': 1}</td>
-<td>row:2</td>
+<td>[{'name': 'row', 'value': '2'}]</td>
 <td>parse_2joamrzu05por</td>
 </tr>
 <tr class="even">
@@ -1217,7 +1224,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 'n4g35y0'}</td>
 <td>{'rendition': None, 'mc': None, 'mn': '1', 'vo...</td>
 <td>{'value': 0.0, 'numerator': 0, 'denominator': 1}</td>
-<td>row:3</td>
+<td>[{'name': 'row', 'value': '3'}]</td>
 <td>parse_2joamrzu05por</td>
 </tr>
 <tr class="odd">
@@ -1236,7 +1243,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>{'value': 'nh9xux4'}</td>
 <td>{'rendition': None, 'mc': None, 'mn': '1', 'vo...</td>
 <td>{'value': 0.125, 'numerator': 1, 'denominator'...</td>
-<td>row:4</td>
+<td>[{'name': 'row', 'value': '4'}]</td>
 <td>parse_2joamrzu05por</td>
 </tr>
 </tbody>
@@ -1246,7 +1253,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>After Step 1, the working table holds typed fields — measure number and fractional offset broken out into the <code>position</code> struct, duration bound to quarters, the three integer columns, and the string ID. Step 2 then promotes the raw <code>pitch</code> int into a semantic <code>EnharmonicPitchField</code> and the raw <code>note_id</code> string into a paired <code>IdField</code>:</p>
-<div id="8af18a30" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.485460Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.485126Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.490508Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.489598Z&quot;}}" data-execution_count="12">
+<div id="ce59732c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.307345Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.305870Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.336437Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.333207Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>events.table.column_names</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="12">
 <pre><code>['id',
@@ -1268,18 +1275,28 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p><code>EnharmonicPitchField</code> is now reachable by type, and indexing it returns <code>EnharmonicPitch</code> scalars. The faithfulness rule applies: the field records the MIDI pitch number that the source data carried, not anything inferred about spelling — both <code>G♯3</code> and <code>A♭3</code> show as MIDI 56 because <code>.solo</code> does not carry an accidental:</p>
-<div id="1a0799e5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.492999Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.492764Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.499841Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.498786Z&quot;}}" data-execution_count="13">
+<div id="89a6ae44" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.344693Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.344137Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.362759Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.351418Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>ep_field <span class="op">=</span> events.get_field(EnharmonicPitch)</span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"first 5"</span>: [ep_field[i] <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>)]}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="13">
 <pre><code>{'first 5': [EP(A♯/B♭4), EP(A♯/B♭4), EP(D♯/E♭2), EP(G5), EP(D♯/E♭2)]}</code></pre>
 </div>
 </div>
-<p><code>IdField</code> holds the original note identifiers. The Chopin specimen re-uses some IDs across event onsets/offsets, which the shallow form preserves verbatim:</p>
-<div id="67be7c43" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.503470Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.503110Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.510954Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.509699Z&quot;}}" data-execution_count="14">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>id_field <span class="op">=</span> events.get_field(Id)</span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"first 5"</span>: [id_field[i] <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>)]}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Because the <code>pitch</code> column is declared as an <code>EnharmonicPitchField</code>, the table also gives <code>Note</code>s, under whatever name the column has: each note reads its pitch from that field. An undeclared <code>pitch</code> column of raw numbers would give none.</p>
+<div id="72e49976" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.366755Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.366281Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.381534Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.380018Z&quot;}}" data-execution_count="14">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>note_field <span class="op">=</span> events.get_field(Note)</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"first 3"</span>: [note_field[i] <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">3</span>)]}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="14">
+<pre><code>{'first 3': [Note(start=11/8 quarters, duration=0 quarters, pitch=EP(A♯/B♭4)),
+  Note(start=0 quarters, duration=1/8 quarters, pitch=EP(A♯/B♭4)),
+  Note(start=0 quarters, duration=1/8 quarters, pitch=EP(D♯/E♭2))]}</code></pre>
+</div>
+</div>
+<p><code>IdField</code> holds the original note identifiers. The Chopin specimen re-uses some IDs across event onsets/offsets, which the shallow form preserves verbatim:</p>
+<div id="6cf9b1f4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.385554Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.384852Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.394350Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.393242Z&quot;}}" data-execution_count="15">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>id_field <span class="op">=</span> events.get_field(Id)</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>{<span class="st">"first 5"</span>: [id_field[i] <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">5</span>)]}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="15">
 <pre><code>{'first 5': [Id('n1b8xktz'),
   Id('n1b8xktz'),
   Id('nh9xux4'),
@@ -1323,23 +1340,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>To exercise this we need a CSV that genuinely carries an unconsumed column. Here <code>page</code> and <code>scribbled_note</code> are present in the source but absent from <code>column_specs</code>, so they default to property columns:</p>
-<div id="00780b1a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.515154Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.514788Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.531868Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.530613Z&quot;}}" data-execution_count="15">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>extras_csv <span class="op">=</span> (</span>
-<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"id,start,end,pitch,label,scribbled_note,page</span><span class="ch">\n</span><span class="st">"</span></span>
-<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e0,0.0,0.5,60,intro,one,1</span><span class="ch">\n</span><span class="st">"</span></span>
-<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e1,0.5,1.0,64,intro,two,1</span><span class="ch">\n</span><span class="st">"</span></span>
-<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e2,1.0,1.5,67,verse,three,2</span><span class="ch">\n</span><span class="st">"</span></span>
-<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>extras_path <span class="op">=</span> write_csv(<span class="st">"extras.csv"</span>, extras_csv)</span>
-<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ExtrasLoader(CsvLoader):</span>
-<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>    column_specs <span class="op">=</span> {<span class="st">"pitch"</span>: <span class="bu">int</span>, <span class="st">"label"</span>: <span class="bu">str</span>}</span>
-<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>ex <span class="op">=</span> ExtrasLoader()</span>
-<span id="cb23-15"><a href="#cb23-15" aria-hidden="true" tabindex="-1"></a>ex.load(extras_path)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="15">
+<div id="4f180922" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.398416Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.397777Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.437762Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.436423Z&quot;}}" data-execution_count="16">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>extras_csv <span class="op">=</span> (</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"id,start,end,pitch,label,scribbled_note,page</span><span class="ch">\n</span><span class="st">"</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e0,0.0,0.5,60,intro,one,1</span><span class="ch">\n</span><span class="st">"</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e1,0.5,1.0,64,intro,two,1</span><span class="ch">\n</span><span class="st">"</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">b"e2,1.0,1.5,67,verse,three,2</span><span class="ch">\n</span><span class="st">"</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>extras_path <span class="op">=</span> write_csv(<span class="st">"extras.csv"</span>, extras_csv)</span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ExtrasLoader(CsvLoader):</span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>    column_specs <span class="op">=</span> {<span class="st">"pitch"</span>: <span class="bu">int</span>, <span class="st">"label"</span>: <span class="bu">str</span>}</span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>ex <span class="op">=</span> ExtrasLoader()</span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>ex.load(extras_path)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="16">
 <h4 class="anchored">ExtrasLoader</h4>
 
 <table class="caption-top table table-sm table-striped small">
@@ -1365,14 +1382,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p><code>properties=True</code> (the default) keeps every unconsumed column; <code>properties=False</code> drops them all. The string shorthand <code>properties="page"</code> and the tuple form <code>properties=("page",)</code> are equivalent — both keep just <code>page</code> as a property and drop <code>scribbled_note</code>:</p>
-<div id="af97ba97" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T12:19:54.534692Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T12:19:54.534442Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T12:19:54.546194Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T12:19:54.544868Z&quot;}}" data-execution_count="16">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>{</span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=True  (default)"</span>: ex.get_events(properties<span class="op">=</span><span class="va">True</span>).table.column_names,</span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=False"</span>: ex.get_events(properties<span class="op">=</span><span class="va">False</span>).table.column_names,</span>
-<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties='page'"</span>: ex.get_events(properties<span class="op">=</span><span class="st">"page"</span>).table.column_names,</span>
-<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=('page',)"</span>: ex.get_events(properties<span class="op">=</span>(<span class="st">"page"</span>,)).table.column_names,</span>
-<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-display" data-execution_count="16">
+<div id="9426e066" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:56:08.443043Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:56:08.442371Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:56:08.646372Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:56:08.643298Z&quot;}}" data-execution_count="17">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>{</span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=True  (default)"</span>: ex.get_events(properties<span class="op">=</span><span class="va">True</span>).table.column_names,</span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=False"</span>: ex.get_events(properties<span class="op">=</span><span class="va">False</span>).table.column_names,</span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties='page'"</span>: ex.get_events(properties<span class="op">=</span><span class="st">"page"</span>).table.column_names,</span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">"properties=('page',)"</span>: ex.get_events(properties<span class="op">=</span>(<span class="st">"page"</span>,)).table.column_names,</span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="17">
 <pre><code>{'properties=True  (default)': ['id',
   'name',
   'temporal_type',

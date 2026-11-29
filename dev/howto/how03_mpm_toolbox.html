@@ -253,6 +253,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -484,7 +490,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ol>
 <section id="setup" class="level2">
 <h2 class="anchored" data-anchor-id="setup">Setup</h2>
-<div id="0781d5c8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:10.106956Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:10.106344Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.549350Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.548613Z&quot;}}" data-execution_count="1">
+<div id="1758dac8" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:22.765764Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:22.765014Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:24.845924Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:24.845292Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> __future__ <span class="im">import</span> annotations</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign.core <span class="im">import</span> TimeUnit</span>
@@ -501,8 +507,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="load-the-project-in-one-call" class="level2">
 <h2 class="anchored" data-anchor-id="load-the-project-in-one-call">1. Load the project in one call</h2>
-<p><button class="glossary" title="">MpmLoader</button> is given the <code>.mpr</code> project file; it resolves the sibling <code>.msm</code> and <code>.mpm</code> by the bare filenames the project names, parses the score, the selected performance’s markup, and the observed alignment, and binds the recording’s audio for its sample rate. <code>from_file()</code> is the one-line form of the standard two-phase loader pattern.</p>
-<div id="07f1058c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.551291Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.550975Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.704824Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.704270Z&quot;}}" data-execution_count="2">
+<p><button class="glossary" title="Loader for an MPM-Toolbox project: a sibling .msm score, .mpm modelled performance, and .mpr project file (carrying an observed audio-to-score alignment) for one work. Uses the standard two-step load() → create_*() pattern. Builds a shared logical “score” group holding the notes in two units — a ticks DiscreteLogicalTimeline (also carrying every MPM markup event: Tempo, Dynamics, Articulation, …) and a quarters ContinuousLogicalTimeline — with a TicksToQuarters map and a modelled quarters→seconds TableMap integrated from the performance’s tempo markup; and a physical “perf” group of observed onsets in seconds and samples. Emits one synchronous cross-group MatchClaim per score note (the MSM xml:id ↔ MPR ref join is a bijection). Reads the modelled performance and the observed alignment; never runs an aligner. Returns an AlignmentBundle via create_bundle().">MpmLoader</button> is given the <code>.mpr</code> project file; it resolves the sibling <code>.msm</code> and <code>.mpm</code> by the bare filenames the project names, parses the score, the selected performance’s markup, and the observed alignment, and binds the recording’s audio for its sample rate. <code>from_file()</code> is the one-line form of the standard two-phase loader pattern.</p>
+<div id="a6645bdf" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:24.847931Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:24.847633Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.015595Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.014873Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>loader <span class="op">=</span> MpmLoader.from_file(MPR)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>loader</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="2">
@@ -539,7 +545,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>The <code>.mpm</code> may hold several <code>&lt;performance&gt;</code> blocks; by default the first is selected. The pulses-per-quarter grid (720) and the chosen performance name are read straight from the files. To select a different performance, pass <code>MpmLoader().load(MPR, performance="...")</code>.</p>
-<div id="048e2ba2" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.706602Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.706463Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.709661Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.709103Z&quot;}}" data-execution_count="3">
+<div id="f0b20554" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.017111Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.016951Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.020178Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.019575Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"pulses per quarter"</span>: loader.ppq,</span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"performance"</span>: loader.performance_name,</span>
@@ -549,7 +555,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p><code>create_bundle()</code> assembles the <button class="glossary" title="A collection of TimelineGroups with inter-group MatchClaim connections; provides coordinate transfer via offset arithmetic, interpolation, and WarpMaps.">AlignmentBundle</button>: five timelines arranged in two groups — a logical group named <code>"score"</code> and a physical group named <code>"perf"</code>, which also holds the spectrogram’s pixel axis. A group’s name is not its ID: the bundle mints the group IDs (<code>group_…</code>), while the timeline IDs carry the roles as prefixes, <code>score:</code> and <code>perf:</code>, before a minted ID seeded from the project’s files (<code>score:clt_…</code>). A regular expression matching whole IDs, such as <code>"score:clt_.*"</code>, therefore finds a timeline by its role and kind. Everything below reads from this single bundle.</p>
-<div id="d5e09c80" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.711188Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.711004Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.727509Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.726866Z&quot;}}" data-execution_count="4">
+<div id="c5191582" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.021673Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.021506Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.036475Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.035702Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>bundle <span class="op">=</span> loader.create_bundle()</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>bundle</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="4">
@@ -579,7 +585,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   MatchClaims: 251</pre>
 </div>
 </div>
-<div id="c070eec5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.729536Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.729357Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.734329Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.733674Z&quot;}}" data-execution_count="5">
+<div id="ef0cb17d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.037978Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.037819Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.041357Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.040801Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"timelines"</span>: bundle.n_timelines,</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"groups"</span>: bundle.n_groups,</span>
@@ -606,7 +612,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>score:dlt_…</code> carries integer <strong>tick</strong> onsets (the <code>pulsesPerQuarter</code> grid the score was notated on).</li>
 <li><code>score:clt_…</code> carries <strong>quarter-note</strong> onsets (an exact rational).</li>
 </ul>
-<div id="3bfe5694" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.735972Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.735825Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.740043Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.739613Z&quot;}}" data-execution_count="6">
+<div id="7a199ceb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.042820Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.042669Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.047273Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.046606Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>score_dlt <span class="op">=</span> bundle.get_timeline(<span class="st">"score:dlt_.*"</span>)</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>score_dlt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="6">
@@ -614,7 +620,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                       0 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,, 46440 ticks</pre>
 </div>
 </div>
-<div id="6de94242" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.741561Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.741430Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.745339Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.744744Z&quot;}}" data-execution_count="7">
+<div id="14dc929c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.048616Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.048467Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.052875Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.052181Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>score_clt <span class="op">=</span> bundle.get_timeline(<span class="st">"score:clt_.*"</span>)</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>score_clt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="7">
@@ -622,10 +628,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                       0 ________________________________ 64.5 quarters</pre>
 </div>
 </div>
-<p>Both hold the same 251 notes. The <code>.msm</code> records each note’s MIDI pitch together with the spelling it was notated with (<code>pitchname</code> / <code>octave</code>); a look at the first few notes of <code>score:clt_…</code> shows what the score carried:</p>
-<div id="48924b02" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.747192Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.746919Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.758764Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.758187Z&quot;}}" data-execution_count="8">
+<p>Both hold the same 251 notes. The <code>.msm</code> records each note’s MIDI pitch (<code>midi_pitch</code>) together with the spelling it was notated with (<code>pitchname</code>, <code>accidentals</code>, <code>octave</code>, kept as the file states them). From the letter and its whole accidentals the loader derives the spelled pitch class, <code>specific_pitch_class</code>, as its position on the line of fifths (C = 0, each flat −7). A look at the first few notes of <code>score:clt_…</code> shows what the score carried:</p>
+<div id="f2c6a0b4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.054309Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.054161Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.066575Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.065935Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>score_clt.get_events().table.<span class="bu">slice</span>(<span class="dv">0</span>, <span class="dv">5</span>).to_pandas()[</span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    [<span class="st">"id"</span>, <span class="st">"pitch"</span>, <span class="st">"pitchname"</span>, <span class="st">"octave"</span>]</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    [<span class="st">"id"</span>, <span class="st">"midi_pitch"</span>, <span class="st">"pitchname"</span>, <span class="st">"accidentals"</span>, <span class="st">"octave"</span>, <span class="st">"specific_pitch_class"</span>]</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="8">
 <div>
@@ -636,46 +642,58 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="header">
 <th data-quarto-table-cell-role="th"></th>
 <th data-quarto-table-cell-role="th">id</th>
-<th data-quarto-table-cell-role="th">pitch</th>
+<th data-quarto-table-cell-role="th">midi_pitch</th>
 <th data-quarto-table-cell-role="th">pitchname</th>
+<th data-quarto-table-cell-role="th">accidentals</th>
 <th data-quarto-table-cell-role="th">octave</th>
+<th data-quarto-table-cell-role="th">specific_pitch_class</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">0</th>
 <td>nbwxzb1</td>
-<td>{'midi_number': 75}</td>
+<td>75</td>
 <td>e</td>
+<td>-1.0</td>
 <td>4</td>
+<td>{'fifths': -3}</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
 <td>n63xubs</td>
-<td>{'midi_number': 82}</td>
+<td>82</td>
 <td>b</td>
+<td>-1.0</td>
 <td>4</td>
+<td>{'fifths': -2}</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
 <td>n1hksdx3</td>
-<td>{'midi_number': 62}</td>
+<td>62</td>
 <td>d</td>
+<td>0.0</td>
 <td>3</td>
+<td>{'fifths': 2}</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">3</th>
 <td>n1vnikpu</td>
-<td>{'midi_number': 65}</td>
+<td>65</td>
 <td>f</td>
+<td>0.0</td>
 <td>3</td>
+<td>{'fifths': -1}</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">4</th>
 <td>n5hfy1h</td>
-<td>{'midi_number': 70}</td>
+<td>70</td>
 <td>b</td>
+<td>-1.0</td>
 <td>3</td>
+<td>{'fifths': -2}</td>
 </tr>
 </tbody>
 </table>
@@ -686,7 +704,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-tick-grid-and-the-quarter-grid-are-one-conversion-apart" class="level3">
 <h3 class="anchored" data-anchor-id="the-tick-grid-and-the-quarter-grid-are-one-conversion-apart">The tick grid and the quarter grid are one conversion apart</h3>
 <p>The two logical timelines are not independent: a <code>TicksToQuarters</code> <button class="glossary" title="">ConversionMap</button> on <code>score:dlt_…</code> carries the tick grid to quarters — 720 ticks to the quarter. A <button class="glossary" title="A cross-section through a timeline or group at a given coordinate, capturing positions in all connected systems plus values converted by all attached C-maps. It stores one Coordinate per timeline ID, so each entry carries its own unit and number type. TimeStamp implements the Stamp interface it shares with MatchStamp: a typed axis, get_coordinate_for() and get_coordinates_for() returning IdCoordinates by default, get_unit() for unit conversion, get_conversion_for() for label and structured map values, present_timelines, and is_interpolated. A bare number is an explicit format=“float”/“int”/“fraction” request; there is no ambient float view. Which children answer follows the containment rule of Child.">TimeStamp</button> on <code>score:dlt_…</code> exposes the conversion at any coordinate, so asking for the quarter reading at a tick is the continuous↔︎discrete link of the logical domain made visible. The reading comes back typed: an <code>IdCoordinate</code> in <code>quarters</code>, still tagged with the tick timeline it converted from, because a unit conversion changes the representation and not which timeline you are standing on. Quarters are exact, so 360 ticks reads as <code>1/2</code> rather than <code>0.5</code>:</p>
-<div id="ced22e0a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.760280Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.760085Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.764784Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.763695Z&quot;}}" data-execution_count="9">
+<div id="dd3580d5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.068325Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.068177Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.072226Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.071662Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"tick 360 -&gt; quarters"</span>: score_dlt.get_timestamp(<span class="dv">360</span>).get_unit(TimeUnit.quarters),</span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"tick 720 -&gt; quarters"</span>: score_dlt.get_timestamp(<span class="dv">720</span>).get_unit(TimeUnit.quarters),</span>
@@ -708,7 +726,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="tempo" class="level3">
 <h3 class="anchored" data-anchor-id="tempo">Tempo</h3>
 <p>Each <code>Tempo</code> event carries a beats-per-minute reading. The MPM value may be an inline number or a <strong>style name</strong> declared in the performance’s style block; either way the loader resolves it to a number, keeping the original token in a <code>*_label</code> column. Here the style name <code>"Meno mosso."</code> resolves to 100 BPM:</p>
-<div id="e96aecca" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.767319Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.767151Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.778863Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.778123Z&quot;}}" data-execution_count="10">
+<div id="aaa2296e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.073699Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.073560Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.085928Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.085221Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>tempo_events <span class="op">=</span> score_dlt.get_events().<span class="bu">filter</span>(event_type<span class="op">=</span><span class="st">"Tempo"</span>).to_dataframe()</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>tempo_table <span class="op">=</span> tempo_events[[<span class="st">"start"</span>, <span class="st">"bpm_label"</span>, <span class="st">"bpm"</span>]].copy()</span>
@@ -782,7 +800,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="dynamics" class="level3">
 <h3 class="anchored" data-anchor-id="dynamics">Dynamics</h3>
 <p><code>Dynamics</code> events resolve the same way: the dynamic mark <code>"p"</code> is a style name that resolves to a MIDI volume of 48, with the mark preserved in <code>volume_label</code>:</p>
-<div id="dada8a04" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.780715Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.780490Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.793878Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.793051Z&quot;}}" data-execution_count="11">
+<div id="507a3593" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.087658Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.087500Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.099900Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.099180Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>dynamics_events <span class="op">=</span> score_dlt.get_events().<span class="bu">filter</span>(event_type<span class="op">=</span><span class="st">"Dynamics"</span>).to_dataframe()</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>dynamics_table <span class="op">=</span> dynamics_events[[<span class="st">"start"</span>, <span class="st">"volume_label"</span>, <span class="st">"volume"</span>]].copy()</span>
@@ -850,7 +868,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="articulation" class="level3">
 <h3 class="anchored" data-anchor-id="articulation">Articulation</h3>
 <p><code>Articulation</code> events name an articulation (<code>staccato</code>, <code>tenuto</code>, …) and, where the performance declares a definition for it, resolve its numeric attributes. A <code>staccato</code> here resolves to an absolute played duration of 160 ms; the <code>noteid</code> it applies to is carried alongside (its leading <code>#</code> stripped):</p>
-<div id="9e141e2f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.795580Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.795378Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.810774Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.809973Z&quot;}}" data-execution_count="12">
+<div id="25c13c6f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.101349Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.101206Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.114272Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.113599Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>articulation_events <span class="op">=</span> (</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    score_dlt.get_events().<span class="bu">filter</span>(event_type<span class="op">=</span><span class="st">"Articulation"</span>).to_dataframe()</span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>)</span>
@@ -923,7 +941,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-modelled-tempo-as-quarters-seconds" class="level2">
 <h2 class="anchored" data-anchor-id="the-modelled-tempo-as-quarters-seconds">4. The modelled tempo, as quarters → seconds</h2>
 <p>The performance’s tempo markup also defines, segment by segment, how fast the score is taken. The loader integrates it into a modelled quarters→seconds <button class="glossary" title="">ConversionMap</button> — a <code>TableMap</code> it exposes directly:</p>
-<div id="1bb0bc41" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.812388Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.812239Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.815950Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.815030Z&quot;}}" data-execution_count="13">
+<div id="11c148b1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.115634Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.115492Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.118706Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.118104Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>tempo_map <span class="op">=</span> loader.tempo_map</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>tempo_map</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="13">
@@ -931,7 +949,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>It is anchored at the score’s start (<code>0</code> quarters → <code>0</code> seconds) and walks forward at each tempo segment’s pace. Converting a couple of quarter positions reads the modelled clock-time at which the score reaches them:</p>
-<div id="dec30e60" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.817930Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.817761Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.821762Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.820907Z&quot;}}" data-execution_count="14">
+<div id="b428f5ba" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.120194Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.120046Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.123828Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.123135Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"quarter 0 -&gt; seconds"</span>: tempo_map(<span class="dv">0</span>),</span>
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"quarter 39.5 -&gt; seconds"</span>: tempo_map(<span class="fl">39.5</span>),</span>
@@ -949,7 +967,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-observed-alignment" class="level2">
 <h2 class="anchored" data-anchor-id="the-observed-alignment">5. The observed alignment</h2>
 <p>The model above is one account of the performance. The <code>.mpr</code> carries another: an <strong>observed</strong> alignment, recording for every score note the moment it was actually played in the recording. The loader places these onsets in the physical <code>"perf"</code> group, in <strong>two units</strong> — <code>perf:cpt_…</code> in seconds and <code>perf:dpt_…</code> in samples, linked (as in any physical timeline) by a <code>SamplesToSeconds</code> <button class="glossary" title="">ConversionMap</button> carrying the recording’s sample rate.</p>
-<div id="8e277254" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.823545Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.823392Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.827849Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.827072Z&quot;}}" data-execution_count="15">
+<div id="74e1c3dd" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.125285Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.125149Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.129400Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.128637Z&quot;}}" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>perf_cpt <span class="op">=</span> bundle.get_timeline(<span class="st">"perf:cpt_.*"</span>)</span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>perf_cpt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="15">
@@ -957,8 +975,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                       0 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 75.4 seconds</pre>
 </div>
 </div>
-<p>The score group and the performance group are tied together by cross-group <button class="glossary" title="">MatchClaim</button>s — one per score note. The <code>.mpr</code> alignment is a perfect bijection (every score note has exactly one observed onset and vice versa), so every claim is <strong>synchronous</strong>: there are no <button class="glossary" title="">NOMATCH</button> gaps.</p>
-<div id="6712a512" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.829516Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.829359Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.882827Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.882166Z&quot;}}" data-execution_count="16">
+<p>The score group and the performance group are tied together by cross-group <button class="glossary" title="">MatchClaim</button>s — one per score note. The <code>.mpr</code> alignment is a perfect bijection (every score note has exactly one observed onset and vice versa), so every claim is <strong>synchronous</strong>: there are no <button class="glossary" title="A sentinel value in a MatchClaim explicitly encoding the absence of a corresponding event on the other timeline. The MatchClaim records both timeline IDs and names the event of the timeline that has it, but has no AlignmentAnchors; is_synchronous is always False. Written NOMATCH_SENTINEL in the event ID column of the MatchClaim table; in code, the constant NOMATCH, which create_match_claims() takes as the side without an event.">NOMATCH</button> gaps.</p>
+<div id="22cd3232" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.130871Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.130731Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.149165Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.148609Z&quot;}}" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>claims <span class="op">=</span> bundle.get_match_claims()</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -971,7 +989,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>A single claim relates a score quarter to an observed performed second. This one anchors the note at score quarter 0.5 to the moment it was played, 0.8 seconds into the recording:</p>
-<div id="039986e1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.884428Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.884272Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:12.888163Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:12.887607Z&quot;}}" data-execution_count="17">
+<div id="f1c0f2d1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.150615Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.150468Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.154182Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.153628Z&quot;}}" data-execution_count="17">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>quarter_half_claims <span class="op">=</span> [</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>    c</span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> c <span class="kw">in</span> claims</span>
@@ -1014,7 +1032,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="one-score-position-read-across-the-domains" class="level3">
 <h3 class="anchored" data-anchor-id="one-score-position-read-across-the-domains">One score position, read across the domains</h3>
 <p>Because the performance is anchored back to the score, a single score coordinate resolves across the whole bundle. <code>get_matchstamp_at</code> takes a coordinate on <code>score:clt_…</code> (quarters) and returns the corresponding coordinate on every connected timeline — here score quarter 2.0 mapped to the second at which it was observed:</p>
-<div id="fa6104da" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:12.889531Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:12.889400Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:13.031917Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:13.030927Z&quot;}}" data-execution_count="18">
+<div id="6949a7a9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.155766Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.155605Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.265808Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.265182Z&quot;}}" data-execution_count="18">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>stamp <span class="op">=</span> bundle.get_matchstamp_at(<span class="fl">2.0</span>, score_clt.<span class="bu">id</span>)</span>
 <span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>stamp</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="18">
@@ -1058,15 +1076,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div style="margin-top: 4px; color: #666; font-size: 0.85em;">Try: <code>stamp.get_coordinate_for(&lt;tl_id&gt;)</code>, <code>stamp.get_coordinates_for(&lt;tl_ids&gt;)</code>, <code>stamp.get_unit(&lt;unit&gt;)</code>, <code>stamp.get_conversion_for(&lt;key&gt;)</code></div></div>
 </div>
 </div>
-<p>Read across that <button class="glossary" title="">MatchStamp</button>: the same notated quarter resolves to a logical position (2.0 quarters) and an observed physical position (≈ 2.18 seconds), one query crossing from the score domain to the performance domain with no aligner ever run.</p>
+<p>Read across that <button class="glossary" title="The union of TimeStamps from groups synchronously connected by a MatchGraph. Contains one coordinate per participating timeline. C-map conversion values are opt-in here: every matchstamp getter defaults to conversion_maps=False, unlike the TimeStamp getters, where conversions are shown by default — across a large bundle they would bury the alignment answer. MatchStamp implements the shared Stamp interface: get_coordinate_for(timeline_id) returns an IdCoordinate by default and a plain number under format=“float”/“int”/“fraction”, get_unit() converts through a C-map, get_conversion_for() reads label and structured map values, present_timelines lists available timelines, and is_interpolated identifies interpolation fallback. within= on a MatchStamp getter (and on MatchStamp.filter_by_timelines()) always keeps the queried timeline and selects among the others; on get_matchstamp_table() and a group’s get_timestamp_table() it selects the table’s columns; the MatchClaims the stamp is read from are chosen by the belief filter (believer=, beliefs=), and a stamp counts apart the timeline pairs a MatchClaim’s anchor links and those an inferred edge links (n_stated_pairs, n_inferred_pairs).">MatchStamp</button>: the same notated quarter resolves to a logical position (2.0 quarters) and an observed physical position (≈ 2.18 seconds), one query crossing from the score domain to the performance domain with no aligner ever run.</p>
 <hr>
 </section>
 </section>
 <section id="the-spectrogram-a-graphical-axis" class="level2">
 <h2 class="anchored" data-anchor-id="the-spectrogram-a-graphical-axis">6. The spectrogram, a graphical axis</h2>
-<p>The project also ships a rendered <strong>spectrogram</strong> of the recording — a <code>.png</code> whose horizontal axis is time. The loader reads that axis as a third performance-group <button class="glossary" title="">Timeline</button>, <code>perf:dgt_…</code>, measured in <strong>pixels</strong> (frame columns): one position per column of the image. This is the graphical domain — the same work, now reached visually.</p>
+<p>The project also ships a rendered <strong>spectrogram</strong> of the recording — a <code>.png</code> whose horizontal axis is time. The loader reads that axis as a third performance-group <button class="glossary" title="A positive coordinate axis defined by an origin and a measuring unit; continuous (real) or discrete (integer). Accommodates events and potentially Child timelines.">Timeline</button>, <code>perf:dgt_…</code>, measured in <strong>pixels</strong> (frame columns): one position per column of the image. This is the graphical domain — the same work, now reached visually.</p>
 <p>Unlike the other timelines, this one carries <strong>no</strong> <button class="glossary" title="">Event</button>s. A spectrogram column is not a note; it is a tick mark on a picture’s time axis. The timeline’s job is to <em>be</em> that axis — its length is the image’s width in frame columns:</p>
-<div id="f7bfccc0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:13.033684Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:13.033526Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:13.037623Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:13.037053Z&quot;}}" data-execution_count="19">
+<div id="24d01a49" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.267573Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.267363Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.272123Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.271501Z&quot;}}" data-execution_count="19">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>perf_dgt <span class="op">=</span> bundle.get_timeline(<span class="st">"perf:dgt_.*"</span>)</span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>perf_dgt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="19">
@@ -1074,7 +1092,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
                       0 ∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶∶ 26469 pixels</pre>
 </div>
 </div>
-<div id="bcbc3d6e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:13.039068Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:13.038929Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:13.042176Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:13.041648Z&quot;}}" data-execution_count="20">
+<div id="1f629d31" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.273777Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.273548Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.278208Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.277555Z&quot;}}" data-execution_count="20">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"unit"</span>: perf_dgt.unit.name,</span>
 <span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"length (frame columns)"</span>: perf_dgt.length.value,</span>
@@ -1087,7 +1105,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>A pixel column is only meaningful once tied to clock time. Each column advances the recording by a fixed hop of audio samples, so <code>perf:dgt_…</code> carries a px→seconds <button class="glossary" title="">ConversionMap</button> — a <code>ScalarMap</code> whose scalar is <code>hopSize / sample_rate</code>. Pulling it off the timeline and reading a couple of columns places the picture on the same seconds clock as the performance:</p>
-<div id="8f61a78e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:37:13.043671Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:37:13.043538Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:37:13.047571Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:37:13.046864Z&quot;}}" data-execution_count="21">
+<div id="5f394ccf" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T14:59:25.279873Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T14:59:25.279723Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T14:59:25.284547Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T14:59:25.283911Z&quot;}}" data-execution_count="21">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>px_to_seconds <span class="op">=</span> perf_dgt.get_conversion_map(TimeUnit.seconds)</span>
 <span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>last_column <span class="op">=</span> perf_dgt.length.value</span>

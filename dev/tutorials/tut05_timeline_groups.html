@@ -336,12 +336,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1>Timeline Groups</h1>
 <section id="what-you-will-build" class="level2">
 <h2 class="anchored" data-anchor-id="what-you-will-build">What you will build</h2>
-<p>You will put a Rachmaninoff score and performance into one <button class="glossary" title="An array of member timelines that share the same graphical start and end: every member’s 0 coincides with every other member’s 0, and every member’s length with every other member’s length. Placing timelines in a group asserts commensurability regardless of their units. A position in between converts linearly and exactly (p on member A is p · len_B / len_A on member B) and is written in the target member’s number type. When only part of a timeline takes part, the member is a child of that timeline at its exact offset; a member is never placed partially. No member is an ancestor or a descendant of another member of the same group, since a child sits at its offset inside its parent. A group answers with the same TimeStamp class as a Timeline; to_dict() and from_dict() write and read it with every timeline it needs.">TimelineGroup</button>, keeping the events loaded from both MIDI files as <button class="glossary" title="Anything associated with a timeline via Instants. An InstantEvent has zero duration; a TimeIntervalEvent has duration defined by start and end coordinates.">Event</button>s on two <button class="glossary" title="">Timeline</button>s. Every member of a group shares one start and one end: score tick 0 is performance tick 0, and the score’s end is the performance’s end. For a score position between them, you will ask the group for the corresponding performance <button class="glossary" title="">Coordinate</button> and see that the answer was interpolated.</p>
+<p>You will put a Rachmaninoff score and performance into one <button class="glossary" title="">TimelineGroup</button>, keeping the events loaded from both MIDI files as <button class="glossary" title="Anything associated with a timeline via Instants. An InstantEvent has zero duration; a TimeIntervalEvent has duration defined by start and end coordinates.">Event</button>s on two <button class="glossary" title="A positive coordinate axis defined by an origin and a measuring unit; continuous (real) or discrete (integer). Accommodates events and potentially Child timelines.">Timeline</button>s. Every member of a group shares one start and one end: score tick 0 is performance tick 0, and the score’s end is the performance’s end. For a score position between them, you will ask the group for the corresponding performance <button class="glossary" title="A position on a timeline, expressed as the distance from the origin in the timeline’s measuring unit. Combines a numeric value with a TimeUnit. The unit alone decides the number policy: quarters and beats are exact Fractions, discrete units (ticks, samples, frames, pixels) are locked to int, and the remaining continuous units (seconds, points, centimeters, …) are float. That declared number type is preserved at every boundary — authored, converted, interpolated, queried or retrieved — so a fraction-canonical axis always yields Fractions and a float-canonical axis always yields floats. An explicit number_type= overrides the default, and exact input is never degraded.">Coordinate</button> and see that the answer was interpolated.</p>
 </section>
 <section id="before-you-start" class="level2">
 <h2 class="anchored" data-anchor-id="before-you-start">Before you start</h2>
 <p>Complete <a href="../tutorials/tut04_loading_data.html">Loading Real Data</a>.</p>
-<div id="ba67c21b" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:00.319413Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:00.319240Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.198156Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.197402Z&quot;}}" data-execution_count="1">
+<div id="94afdc76" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:09.070134Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:09.069693Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.264843Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.263777Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fractions <span class="im">import</span> Fraction</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> timetoalign <span class="im">import</span> (</span>
@@ -364,7 +364,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-problem-groups-solve" class="level2">
 <h2 class="anchored" data-anchor-id="the-problem-groups-solve">The problem groups solve</h2>
 <p>Load the two files with the methods introduced in the previous tutorial. Each loader creates a complete timeline. Its <button class="glossary" title="">Length</button> is available through <code>length</code>, without inspecting loader metadata or MIDI-specific settings.</p>
-<div id="2829a7c5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.200240Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.199949Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.262667Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.262027Z&quot;}}" data-execution_count="2">
+<div id="260f385a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.268315Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.267654Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.403338Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.402070Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>score_loader <span class="op">=</span> ScoreMidiLoader.from_file(score_path)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>performance_loader <span class="op">=</span> PerformanceMidiLoader.from_file(performance_path)</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -378,7 +378,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>source_facts</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="2">
-<pre><code>{'score extent': Coordinate(12473, ticks),
+<pre><code>{'score extent': Coordinate(12482, ticks),
  'score events': 111,
  'performance extent': Coordinate(11537, ticks),
  'performance events': 111}</code></pre>
@@ -388,8 +388,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="building-a-group" class="level2">
 <h2 class="anchored" data-anchor-id="building-a-group">Building a group</h2>
-<p>Create an empty group, then add the two loaded timelines. Membership declares their <button class="glossary" title="">Commensurability</button>: by definition, every member’s 0 coincides with every other member’s 0 and every member’s length with every other member’s length, so the group relates any position on one member to a position on the other.</p>
-<div id="5cea5c15" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.264158Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.264015Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.268512Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.267786Z&quot;}}" data-execution_count="3">
+<p>Create an empty group, then add the two loaded timelines. Membership declares their <button class="glossary" title="Two timelines are commensurable if connected by a chain of C-maps, membership in the same TimelineGroup, or cross-group MatchClaims, enabling coordinate translation between them.">Commensurability</button>: by definition, every member’s 0 coincides with every other member’s 0 and every member’s length with every other member’s length, so the group relates any position on one member to a position on the other.</p>
+<div id="61feacd6" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.405911Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.405673Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.412331Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.411440Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>group <span class="op">=</span> TimelineGroup(<span class="bu">id</span><span class="op">=</span><span class="st">"rachmaninoff-score-performance"</span>)</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>group.add_timeline(score)</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>group.add_timeline(performance)</span>
@@ -417,7 +417,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="between-the-start-and-the-end" class="level2">
 <h2 class="anchored" data-anchor-id="between-the-start-and-the-end">Between the start and the end</h2>
 <p>A position between the shared start and end converts linearly: position <code>p</code> on one member is <code>p · len_B / len_A</code> on the other, computed exactly and then written the way the target member writes numbers. <code>get_coordinate_at</code> applies it: name the source axis by wrapping the value in an <code>IdCoordinate</code>, and name the axis you want the answer on with <code>timeline_id</code>. This linear interpolation is the second of three coordinate-transfer mechanisms in the series, after the exact parent/child offsets introduced in <a href="../tutorials/tut02_nesting_and_timestamps.html">Nesting and Timestamps</a>.</p>
-<div id="cffb3e6f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.269973Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.269807Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.274755Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.274023Z&quot;}}" data-execution_count="4">
+<div id="1a754a3c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.415532Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.415299Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.424691Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.423422Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> group_facts[<span class="st">"are_commensurable"</span>]</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> score.n_events <span class="op">==</span> source_facts[<span class="st">"score events"</span>]</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -434,18 +434,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>map_example</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="4">
-<pre><code>{'score length': Coordinate(12473, ticks),
+<pre><code>{'score length': Coordinate(12482, ticks),
  'performance length': Coordinate(11537, ticks),
  'score coordinate': Coordinate(6000, ticks),
- 'performance coordinate': IdCoordinate(5550, ticks, 'rachmaninoff-performance')}</code></pre>
+ 'performance coordinate': IdCoordinate(5546, ticks, 'rachmaninoff-performance')}</code></pre>
 </div>
 </div>
 <p>The answer comes back as an <code>IdCoordinate</code>, not a bare number, so the target unit, the integer required by the <button class="glossary" title="A timeline is discrete when coordinates exist only at discrete points (e.g., pixels, samples, ticks). Contrast with Continuous timelines where coordinates can take any real value (e.g., seconds, quarters).">Discrete</button> performance timeline, and the timeline the value belongs to all remain visible. The ratio of the two lengths is the whole relation: one constant ratio cannot represent rubato, fermatas, or other local timing differences.</p>
 </section>
 <section id="transferring-one-coordinate" class="level2">
 <h2 class="anchored" data-anchor-id="transferring-one-coordinate">Transferring one coordinate</h2>
-<p><code>get_timestamp_at</code> returns a <button class="glossary" title="">TimeStamp</button> across the group. Its coordinate accessors expose the queried position and the corresponding position on the other member.</p>
-<div id="7b6dbd29" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.276369Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.276226Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.280523Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.279703Z&quot;}}" data-execution_count="5">
+<p><code>get_timestamp_at</code> returns a <button class="glossary" title="A cross-section through a timeline or group at a given coordinate, capturing positions in all connected systems plus values converted by all attached C-maps. It stores one Coordinate per timeline ID, so each entry carries its own unit and number type. TimeStamp implements the Stamp interface it shares with MatchStamp: a typed axis, get_coordinate_for() and get_coordinates_for() returning IdCoordinates by default, get_unit() for unit conversion, get_conversion_for() for label and structured map values, present_timelines, and is_interpolated. A bare number is an explicit format=“float”/“int”/“fraction” request; there is no ambient float view. Which children answer follows the containment rule of Child.">TimeStamp</button> across the group. Its coordinate accessors expose the queried position and the corresponding position on the other member.</p>
+<div id="381eb3dc" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.427676Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.427421Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.434261Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.432978Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>shared_stamp <span class="op">=</span> group.get_timestamp_at(score_position, score.<span class="bu">id</span>)</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>stamp_view <span class="op">=</span> {</span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"score coordinate"</span>: shared_stamp.get_coordinate(score.<span class="bu">id</span>),</span>
@@ -456,7 +456,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>stamp_view</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="5">
 <pre><code>{'score coordinate': IdCoordinate(6000, ticks, 'rachmaninoff-score'),
- 'performance coordinate': IdCoordinate(5550, ticks, 'rachmaninoff-performance'),
+ 'performance coordinate': IdCoordinate(5546, ticks, 'rachmaninoff-performance'),
  'is_interpolated': True}</code></pre>
 </div>
 </div>
@@ -466,7 +466,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="transferring-several-coordinates">Transferring several coordinates</h2>
 <p>Retrieval follows one grid, and a batch is where you can see the whole of it. The suffix names what you are asking with: <code>_at</code> takes a position, <code>_for</code> takes a key such as an event ID. The plural of the noun takes many of them. The bare name — <code>get_timestamp(...)</code> — is a convenience dispatcher that picks the precise method from what you hand it, and the table is that same query asked for in tabular form.</p>
 <p>So <code>get_timestamps_at</code> is simply the plural of <code>get_timestamp_at</code>: the same transfer, many positions. Use integer tick positions because ticks are a discrete unit.</p>
-<div id="f56ed02f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.281978Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.281796Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.286153Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.285559Z&quot;}}" data-execution_count="6">
+<div id="443c4f0d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.437474Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.437119Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.446742Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.445578Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>batch_positions <span class="op">=</span> [</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    Coordinate(<span class="dv">0</span>, TimeUnit.ticks),</span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    Coordinate(<span class="dv">4000</span>, TimeUnit.ticks),</span>
@@ -478,13 +478,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>)</span>
 <span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>batch_stamps</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="6">
-<pre><code>[TimeStamp(axis=0 ticks @rachmaninoff-score, source='rachmaninoff-score'),
- TimeStamp(axis=4000 ticks @rachmaninoff-score, source='rachmaninoff-score' (interpolated)),
- TimeStamp(axis=8000 ticks @rachmaninoff-score, source='rachmaninoff-score' (interpolated))]</code></pre>
+<pre><code>[TimeStamp(axis=0 ticks @rachmaninoff-score, source='rachmaninoff-score', rachmaninoff-score:quarters=Fraction(0, 1), rachmaninoff-score:seconds=0.0, rachmaninoff-performance:quarters=Fraction(0, 1), rachmaninoff-performance:seconds=0.0),
+ TimeStamp(axis=4000 ticks @rachmaninoff-score, source='rachmaninoff-score', rachmaninoff-score:quarters=Fraction(25, 3), rachmaninoff-score:seconds=3.84615, rachmaninoff-performance:quarters=Fraction(3697, 480), rachmaninoff-performance:seconds=3.8510416666666667 (interpolated)),
+ TimeStamp(axis=8000 ticks @rachmaninoff-score, source='rachmaninoff-score', rachmaninoff-score:quarters=Fraction(50, 3), rachmaninoff-score:seconds=7.6923, rachmaninoff-performance:quarters=Fraction(3697, 240), rachmaninoff-performance:seconds=7.702083333333333 (interpolated))]</code></pre>
 </div>
 </div>
 <p>You get one <code>TimeStamp</code> per requested position, in the order you asked for them. A plural getter always returns a list of stamps and never collapses them into a table — tabulating is a separate question, asked of <code>get_timestamp_table</code> with the same arguments.</p>
-<div id="201d556a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.287635Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.287493Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.296670Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.296048Z&quot;}}" data-execution_count="7">
+<div id="5bcefab1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.449226Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.448993Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.471739Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.470506Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>batch_frame <span class="op">=</span> group.get_timestamp_table(</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>    batch_positions,</span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    score.<span class="bu">id</span>,</span>
@@ -501,6 +501,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th"></th>
 <th data-quarto-table-cell-role="th">rachmaninoff-score (ticks)</th>
 <th data-quarto-table-cell-role="th">rachmaninoff-performance (ticks)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-score:ticks_to_quarters (quarters)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-score:ticks_to_seconds (seconds)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-performance:ticks_to_quarters (quarters)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-performance:ticks_to_seconds (seconds)</th>
 </tr>
 </thead>
 <tbody>
@@ -508,16 +512,28 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th">0</th>
 <td>0</td>
 <td>0</td>
+<td>0</td>
+<td>0.00000</td>
+<td>0</td>
+<td>0.000000</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
 <td>4000</td>
-<td>3700</td>
+<td>3697</td>
+<td>4691249611844267/562949953421312</td>
+<td>3.84615</td>
+<td>8671774907494127/1125899906842624</td>
+<td>3.851042</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
 <td>8000</td>
-<td>7400</td>
+<td>7394</td>
+<td>4691249611844267/281474976710656</td>
+<td>7.69230</td>
+<td>8671774907494127/562949953421312</td>
+<td>7.702083</td>
 </tr>
 </tbody>
 </table>
@@ -525,12 +541,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<p>Each input score tick now appears beside its mapped performance tick. Every column names the member it belongs to, and every cell holds one value in that member’s declared number type — integers here, because both axes are ticks. The default <code>format="table"</code> answers the same query as a PyArrow table whose cells are coordinate structs instead.</p>
+<p>Each input score tick now appears beside its mapped performance tick. The columns after them are each member’s C-Maps: a MIDI file states its tick resolution and tempo, so both loaders attach a quarters and a seconds reading, and a timestamp table shows C-Maps by default. Every column names the member or C-Map it belongs to, and every cell holds one value in its declared number type — integers in the tick columns, because both axes are ticks. The default <code>format="table"</code> answers the same query as a PyArrow table whose cells are coordinate structs instead.</p>
 </section>
 <section id="the-shared-start" class="level2">
 <h2 class="anchored" data-anchor-id="the-shared-start">The shared start</h2>
 <p>At the shared start, every member stands at 0. A stamp asked for there is not interpolated: the start and the end are the two positions the group stores.</p>
-<div id="dc947590" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.298179Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.298028Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.302183Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.301392Z&quot;}}" data-execution_count="8">
+<div id="6a35bde7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.474615Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.474382Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.480159Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.479272Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>start_stamp <span class="op">=</span> group.get_timestamp_at(Coordinate(<span class="dv">0</span>, TimeUnit.ticks), score.<span class="bu">id</span>)</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>start_view <span class="op">=</span> {</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    score.<span class="bu">id</span>: start_stamp.get_coordinate(score.<span class="bu">id</span>),</span>
@@ -549,7 +565,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-whole-table" class="level2">
 <h2 class="anchored" data-anchor-id="the-whole-table">The whole table</h2>
 <p>Asked without a position, <code>get_timestamp_table</code> materializes the stored rows at once: the shared start and the shared end, each member at 0 and at its own length.</p>
-<div id="86143912" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.303659Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.303521Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.310147Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.309521Z&quot;}}" data-execution_count="9">
+<div id="42990a35" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.482366Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.482136Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.498857Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.497935Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> start_view[<span class="st">"is_interpolated"</span>] <span class="kw">is</span> <span class="va">False</span></span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> <span class="bu">len</span>(batch_frame) <span class="op">==</span> <span class="dv">3</span></span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>group_frame <span class="op">=</span> group.get_timestamp_table(<span class="bu">format</span><span class="op">=</span><span class="st">"dataframe"</span>, units<span class="op">=</span><span class="va">True</span>)</span>
@@ -564,6 +580,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th"></th>
 <th data-quarto-table-cell-role="th">rachmaninoff-score (ticks)</th>
 <th data-quarto-table-cell-role="th">rachmaninoff-performance (ticks)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-score:ticks_to_quarters (quarters)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-score:ticks_to_seconds (seconds)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-performance:ticks_to_quarters (quarters)</th>
+<th data-quarto-table-cell-role="th">rachmaninoff-performance:ticks_to_seconds (seconds)</th>
 </tr>
 </thead>
 <tbody>
@@ -571,11 +591,19 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <th data-quarto-table-cell-role="th">0</th>
 <td>0</td>
 <td>0</td>
+<td>0</td>
+<td>0.000000</td>
+<td>0</td>
+<td>0.000000</td>
 </tr>
 <tr class="even">
 <th data-quarto-table-cell-role="th">1</th>
-<td>12473</td>
+<td>12482</td>
 <td>11537</td>
+<td>7319522206880017/281474976710656</td>
+<td>12.001911</td>
+<td>6765368346480913/281474976710656</td>
+<td>12.017708</td>
 </tr>
 </tbody>
 </table>
@@ -588,7 +616,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="the-represented-range" class="level2">
 <h2 class="anchored" data-anchor-id="the-represented-range">The represented range</h2>
 <p><code>get_interval_for</code> reports a member’s range in the group. Every member spans the whole group, so the range is the member’s own axis from 0 to its length.</p>
-<div id="5a1a87d6" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.311437Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.311301Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.315039Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.314374Z&quot;}}" data-execution_count="10">
+<div id="7dc18993" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.501593Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.501295Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.506572Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.505600Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>score_range <span class="op">=</span> group.get_interval_for(score.<span class="bu">id</span>)</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>range_view <span class="op">=</span> {</span>
 <span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"reported range"</span>: score_range,</span>
@@ -597,17 +625,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>range_view</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="10">
-<pre><code>{'reported range': Interval(start=Coordinate(0, ticks), end=Coordinate(12473, ticks)),
- 'range duration': Duration(12473, ticks),
- 'timeline extent': Coordinate(12473, ticks)}</code></pre>
+<pre><code>{'reported range': Interval(start=Coordinate(0, ticks), end=Coordinate(12482, ticks)),
+ 'range duration': Duration(12482, ticks),
+ 'timeline extent': Coordinate(12482, ticks)}</code></pre>
 </div>
 </div>
-<p>The range runs from zero to the endpoint carried by the score’s unit-bearing <code>length</code>. <code>get_interval_for</code> returns one <button class="glossary" title="">Interval</button> rather than a pair of numbers, so both endpoints keep the tick unit and the integer representation a <button class="glossary" title="A timeline is discrete when coordinates exist only at discrete points (e.g., pixels, samples, ticks). Contrast with Continuous timelines where coordinates can take any real value (e.g., seconds, quarters).">Discrete</button> axis requires, and the span’s own <code>duration</code> is available without subtracting anything by hand. Asking for a member the group does not hold raises <code>KeyError</code>; absence is reported, never returned as an empty value.</p>
+<p>The range runs from zero to the endpoint carried by the score’s unit-bearing <code>length</code>. <code>get_interval_for</code> returns one <button class="glossary" title="A frozen scalar pairing two plain Coordinates as a half-open span [start, end): the start is inclusive, the end exclusive. Both endpoints must share one TimeUnit and one number type, which makes the interval’s own unit and number_type unambiguous; its duration is exactly end - start, returned as a Duration. Reversed intervals raise; zero-length ones are valid. It renders through the same formatter the scalars use, so str(Interval(Coordinate(Fraction(1, 2), quarters), Coordinate(Fraction(3, 2), quarters))) is “[1/2, 3/2) quarters”. Interval is the scalar leaf of interval retrieval: TimeIntervalStamp.get_interval() and TimelineGroup.get_interval_for() both return one.">Interval</button> rather than a pair of numbers, so both endpoints keep the tick unit and the integer representation a <button class="glossary" title="A timeline is discrete when coordinates exist only at discrete points (e.g., pixels, samples, ticks). Contrast with Continuous timelines where coordinates can take any real value (e.g., seconds, quarters).">Discrete</button> axis requires, and the span’s own <code>duration</code> is available without subtracting anything by hand. Asking for a member the group does not hold raises <code>KeyError</code>; absence is reported, never returned as an empty value.</p>
 </section>
 <section id="partial-alignment" class="level2">
 <h2 class="anchored" data-anchor-id="partial-alignment">Partial alignment</h2>
 <p>A member always spans the whole group, so when a recording covers only part of a score, the part is what joins the group: a child of the score, which carries the part’s exact offset. In this small, deliberately constructed example, a 40-second recording covers only score quarters 8 through 16.</p>
-<div id="94488c71" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.316490Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.316351Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.322622Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.321996Z&quot;}}" data-execution_count="11">
+<div id="8ed9ff38" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.509009Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.508759Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.532413Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.531280Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>partial_score <span class="op">=</span> ContinuousLogicalTimeline.from_events(</span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    [{<span class="st">"id"</span>: <span class="st">"score-end"</span>, <span class="st">"event_type"</span>: <span class="st">"Boundary"</span>, <span class="st">"instant"</span>: Fraction(<span class="dv">16</span>)}],</span>
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    uid<span class="op">=</span><span class="st">"sixteen-quarter-score"</span>,</span>
@@ -628,7 +656,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <p>The group holds the second half and the recording; the score itself is no member. A score position reaches the recording in two steps, each a mechanism you already know: the exact offset carries it onto the child, and the group carries the child’s position onto the recording.</p>
-<div id="8cca5437" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-10-12T22:54:02.324028Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-10-12T22:54:02.323893Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-10-12T22:54:02.329195Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-10-12T22:54:02.328731Z&quot;}}" data-execution_count="12">
+<div id="c5522b06" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:12.535211Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:12.534897Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:12.543973Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:12.542870Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>second_half_boundary <span class="op">=</span> Coordinate(Fraction(<span class="dv">8</span>), TimeUnit.quarters)</span>
 <span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>between_pairs <span class="op">=</span> Coordinate(Fraction(<span class="dv">25</span>, <span class="dv">2</span>), TimeUnit.quarters)</span>
 <span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a></span>

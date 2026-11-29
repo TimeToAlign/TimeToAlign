@@ -252,6 +252,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../howto/how01_metric_maps.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">How to Describe Meter and Hypermeter with Metric Maps</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../howto/how01_beat_grids.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">How to Build Beat Grids</span></a>
   </div>
@@ -462,7 +468,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="how-to-do-coordinate-math" class="level1">
 <h1>How to Do Coordinate Math</h1>
 <p>Domains, TimeUnits, NumberTypes, and type-safe Coordinate arithmetic.</p>
-<div id="69c7d8ad" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:31.661280Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:31.660619Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.386365Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.385759Z&quot;}}" data-execution_count="1">
+<div id="5f07158c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:17.266041Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:17.265732Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.378562Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.377366Z&quot;}}" data-execution_count="1">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> fractions <span class="im">import</span> Fraction</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
@@ -497,13 +503,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
-<div id="1355e1f0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.388818Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.388602Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.393563Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.392884Z&quot;}}" data-execution_count="2">
+<div id="ef0eebed" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.381097Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.380794Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.390687Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.389485Z&quot;}}" data-execution_count="2">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">list</span>(Domain)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="2">
 <pre><code>["logical", "physical", "graphical"]</code></pre>
 </div>
 </div>
-<div id="ff4da562" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.394950Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.394812Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.398323Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.397591Z&quot;}}" data-execution_count="3">
+<div id="42b6755f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.393639Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.393256Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.400412Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.399332Z&quot;}}" data-execution_count="3">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>Domain.physical <span class="op">==</span> Domain.ph <span class="op">==</span> Domain(<span class="st">"physical"</span>) <span class="op">==</span> Domain(<span class="st">"ph"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-display" data-execution_count="3">
 <pre><code>True</code></pre>
@@ -512,7 +518,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="timeunits" class="level2">
 <h2 class="anchored" data-anchor-id="timeunits">TimeUnits</h2>
-<div id="cf9ff429" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.399992Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.399850Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.424603Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.423900Z&quot;}}" data-execution_count="4">
+<div id="1e889c7c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.403951Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.403556Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.431794Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.430475Z&quot;}}" data-execution_count="4">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>unit_data <span class="op">=</span> [</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"unit"</span>: u.name, <span class="st">"domain"</span>: u.domain.name, <span class="st">"discrete"</span>: u.is_discrete}</span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> u <span class="kw">in</span> TimeUnit</span>
@@ -533,49 +539,49 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </thead>
 <tbody>
 <tr class="odd">
-<th data-quarto-table-cell-role="th">12</th>
+<th data-quarto-table-cell-role="th">13</th>
 <td>centimeters</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="even">
-<th data-quarto-table-cell-role="th">16</th>
+<th data-quarto-table-cell-role="th">17</th>
 <td>css_pixels</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="odd">
-<th data-quarto-table-cell-role="th">14</th>
+<th data-quarto-table-cell-role="th">15</th>
 <td>inches</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="even">
-<th data-quarto-table-cell-role="th">11</th>
+<th data-quarto-table-cell-role="th">12</th>
 <td>meters</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="odd">
-<th data-quarto-table-cell-role="th">13</th>
+<th data-quarto-table-cell-role="th">14</th>
 <td>millimeters</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="even">
-<th data-quarto-table-cell-role="th">15</th>
+<th data-quarto-table-cell-role="th">16</th>
 <td>points</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="odd">
-<th data-quarto-table-cell-role="th">17</th>
+<th data-quarto-table-cell-role="th">18</th>
 <td>user_units</td>
 <td>graphical</td>
 <td>False</td>
 </tr>
 <tr class="even">
-<th data-quarto-table-cell-role="th">10</th>
+<th data-quarto-table-cell-role="th">11</th>
 <td>pixels</td>
 <td>graphical</td>
 <td>True</td>
@@ -593,49 +599,55 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>False</td>
 </tr>
 <tr class="odd">
+<th data-quarto-table-cell-role="th">5</th>
+<td>ordinals</td>
+<td>logical</td>
+<td>False</td>
+</tr>
+<tr class="even">
 <th data-quarto-table-cell-role="th">3</th>
 <td>quarters</td>
 <td>logical</td>
 <td>False</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <th data-quarto-table-cell-role="th">2</th>
 <td>whole_notes</td>
 <td>logical</td>
 <td>False</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <th data-quarto-table-cell-role="th">4</th>
 <td>ticks</td>
 <td>logical</td>
 <td>True</td>
 </tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">5</th>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">6</th>
 <td>milliseconds</td>
+<td>physical</td>
+<td>False</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">8</th>
+<td>minutes</td>
 <td>physical</td>
 <td>False</td>
 </tr>
 <tr class="odd">
 <th data-quarto-table-cell-role="th">7</th>
-<td>minutes</td>
-<td>physical</td>
-<td>False</td>
-</tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">6</th>
 <td>seconds</td>
 <td>physical</td>
 <td>False</td>
 </tr>
-<tr class="odd">
-<th data-quarto-table-cell-role="th">9</th>
+<tr class="even">
+<th data-quarto-table-cell-role="th">10</th>
 <td>frames</td>
 <td>physical</td>
 <td>True</td>
 </tr>
-<tr class="even">
-<th data-quarto-table-cell-role="th">8</th>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">9</th>
 <td>samples</td>
 <td>physical</td>
 <td>True</td>
@@ -646,7 +658,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<div id="8240f08c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.426118Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.425966Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.430990Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.430264Z&quot;}}" data-execution_count="5">
+<div id="64ea12aa" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.435172Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.434565Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.445398Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.444081Z&quot;}}" data-execution_count="5">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Convenient aliases</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>aliases <span class="op">=</span> {</span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"TimeUnit.s"</span>: TimeUnit.seconds,</span>
@@ -698,7 +710,7 @@ Name: resolves_to, dtype: str</code></pre>
 </tr>
 </tbody>
 </table>
-<div id="7e1087bb" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.432558Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.432415Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.436073Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.435459Z&quot;}}" data-execution_count="6">
+<div id="b97f4a4a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.448350Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.448061Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.455430Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.454271Z&quot;}}" data-execution_count="6">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"from int"</span>: NumberType.from_number(<span class="dv">42</span>),</span>
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"from float"</span>: NumberType.from_number(<span class="fl">3.14</span>),</span>
@@ -712,7 +724,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 <section id="why-fractions-matter" class="level3">
 <h3 class="anchored" data-anchor-id="why-fractions-matter">Why Fractions Matter</h3>
-<div id="f4e0b380" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.437555Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.437410Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.441222Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.440756Z&quot;}}" data-execution_count="7">
+<div id="f447b43f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.458275Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.457990Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.465629Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.464388Z&quot;}}" data-execution_count="7">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>float_sum <span class="op">=</span> <span class="bu">sum</span>(<span class="fl">0.1</span> <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">10</span>))</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>fraction_sum <span class="op">=</span> <span class="bu">sum</span>(Fraction(<span class="dv">1</span>, <span class="dv">10</span>) <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">10</span>))</span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -734,7 +746,7 @@ Name: resolves_to, dtype: str</code></pre>
 <section id="coordinates" class="level2">
 <h2 class="anchored" data-anchor-id="coordinates">Coordinates</h2>
 <p>Immutable, hashable, type-safe value+unit pairs.</p>
-<div id="529b740d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.442818Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.442667Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.446337Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.445746Z&quot;}}" data-execution_count="8">
+<div id="f1280f9a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.468389Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.468060Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.476067Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.474877Z&quot;}}" data-execution_count="8">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>c1 <span class="op">=</span> Coordinate(<span class="dv">120</span>, TimeUnit.ticks)</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>c2 <span class="op">=</span> Coordinate(<span class="fl">1.5</span>, TimeUnit.seconds)</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>c3 <span class="op">=</span> Coordinate(Fraction(<span class="dv">3</span>, <span class="dv">4</span>), TimeUnit.quarters)</span>
@@ -746,7 +758,7 @@ Name: resolves_to, dtype: str</code></pre>
  Coordinate(Fraction(3, 4), quarters))</code></pre>
 </div>
 </div>
-<div id="18b08c80" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.447863Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.447722Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.451046Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.450483Z&quot;}}" data-execution_count="9">
+<div id="214553d0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.478763Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.478469Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.484972Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.483811Z&quot;}}" data-execution_count="9">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"value"</span>: c3.value,</span>
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"unit"</span>: c3.unit,</span>
@@ -764,7 +776,7 @@ Name: resolves_to, dtype: str</code></pre>
 <h3 class="anchored" data-anchor-id="arithmetic">Arithmetic</h3>
 <p>Coordinates are <em>positions</em>, so the arithmetic is deliberately strict. The guiding distinction is between a position (a <code>Coordinate</code>) and a span between two positions (a <code>Duration</code>). The rules below fall straight out of that distinction.</p>
 <p><strong>Comparisons.</strong> Coordinates of the same unit compare as you would expect.</p>
-<div id="699e6385" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.452423Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.452291Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.456262Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.455630Z&quot;}}" data-execution_count="10">
+<div id="7a23aa46" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.488986Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.488675Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.496128Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.494594Z&quot;}}" data-execution_count="10">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>x <span class="op">=</span> Coordinate(<span class="dv">10</span>, TimeUnit.seconds)</span>
 <span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>y <span class="op">=</span> Coordinate(<span class="dv">5</span>, TimeUnit.seconds)</span>
 <span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -774,7 +786,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Subtracting two Coordinates gives a <code>Duration</code>.</strong> The span between two positions is a duration, not another position. Reverse the operands and the duration is signed — <code>is_negative</code> / <code>is_positive</code> make the direction queryable.</p>
-<div id="4e4599c7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.457593Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.457456Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.461108Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.460606Z&quot;}}" data-execution_count="11">
+<div id="a2c3e0a4" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.499073Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.498708Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.506952Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.505634Z&quot;}}" data-execution_count="11">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>forwards <span class="op">=</span> x <span class="op">-</span> y  <span class="co"># 10s - 5s</span></span>
 <span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>backwards <span class="op">=</span> y <span class="op">-</span> x  <span class="co"># 5s - 10s</span></span>
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -794,7 +806,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>A Coordinate plus or minus a Duration is a Coordinate</strong> — shifting a position by a span lands on another position. Shifting by a bare number works the same way.</p>
-<div id="2852f950" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.462435Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.462302Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.465525Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.465013Z&quot;}}" data-execution_count="12">
+<div id="1c36436c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.510527Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.510158Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.517203Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.516020Z&quot;}}" data-execution_count="12">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"x - (x - y)"</span>: x <span class="op">-</span> forwards,  <span class="co"># Coordinate - Duration -&gt; Coordinate</span></span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"x + 2"</span>: x <span class="op">+</span> <span class="dv">2</span>,  <span class="co"># Coordinate + number -&gt; Coordinate</span></span>
@@ -807,7 +819,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Adding two Coordinates is forbidden.</strong> The sum of two positions is meaningless; subtract them instead to obtain the span between them.</p>
-<div id="c8cc0077" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.466955Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.466820Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.469379Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.468836Z&quot;}}" data-execution_count="13">
+<div id="47941773" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.520263Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.519808Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.525767Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.524515Z&quot;}}" data-execution_count="13">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>    x <span class="op">+</span> y  <span class="co"># two positions cannot be added</span></span>
 <span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="cf">except</span> <span class="pp">TypeError</span> <span class="im">as</span> e:</span>
@@ -817,7 +829,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>A Duration on the left of <code>+ Coordinate</code> is forbidden too</strong> — write <code>coord + dur</code>, not <code>dur + coord</code>.</p>
-<div id="4ab6bd9d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.471016Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.470807Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.473738Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.473111Z&quot;}}" data-execution_count="14">
+<div id="4d9c17dc" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.528562Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.528196Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.533580Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.532383Z&quot;}}" data-execution_count="14">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>    forwards <span class="op">+</span> x  <span class="co"># Duration + Coordinate</span></span>
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="cf">except</span> <span class="pp">TypeError</span> <span class="im">as</span> e:</span>
@@ -827,7 +839,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Multiplying two TimeScalars is forbidden.</strong> Scaling a position by a number is fine; multiplying two positions (or two spans) is not.</p>
-<div id="7b984e94" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.475324Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.475146Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.477917Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.477266Z&quot;}}" data-execution_count="15">
+<div id="8d3a8a2f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.536653Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.536283Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.541487Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.540399Z&quot;}}" data-execution_count="15">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
 <span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>    x <span class="op">*</span> y  <span class="co"># Coordinate * Coordinate</span></span>
 <span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="cf">except</span> <span class="pp">TypeError</span> <span class="im">as</span> e:</span>
@@ -837,7 +849,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Scaling by a number preserves the type.</strong> A scaled Coordinate is a Coordinate; a scaled Duration is a Duration.</p>
-<div id="ec77d920" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.479420Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.479282Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.482632Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.482157Z&quot;}}" data-execution_count="16">
+<div id="3bff3f1e" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.544235Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.543860Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.551577Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.550286Z&quot;}}" data-execution_count="16">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>{</span>
 <span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">"x * 2"</span>: x <span class="op">*</span> <span class="dv">2</span>,</span>
 <span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"x / 2"</span>: x <span class="op">/</span> <span class="dv">2</span>,</span>
@@ -852,7 +864,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Different units cannot be combined.</strong> This is a separate rule from the two-Coordinates ban above: even subtraction — which <em>is</em> allowed between two Coordinates — refuses operands whose units disagree.</p>
-<div id="ddcf5f16" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.484224Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.484079Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.486837Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.486197Z&quot;}}" data-execution_count="17">
+<div id="caf9a381" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.554713Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.554390Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.559732Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.558594Z&quot;}}" data-execution_count="17">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
 <span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>    Coordinate(<span class="dv">1</span>, TimeUnit.ticks) <span class="op">-</span> Coordinate(<span class="dv">1</span>, TimeUnit.seconds)</span>
 <span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="cf">except</span> <span class="pp">TypeError</span> <span class="im">as</span> e:</span>
@@ -862,7 +874,7 @@ Name: resolves_to, dtype: str</code></pre>
 </div>
 </div>
 <p><strong>Id-bearing coordinates preserve their timeline.</strong> Subtracting two <code>IdCoordinate</code>s on the <em>same</em> timeline yields an <code>IdDuration</code> that keeps the <code>timeline_id</code>. Mixing two different timelines raises.</p>
-<div id="d6c77bc1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.488965Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.488778Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.492727Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.492161Z&quot;}}" data-execution_count="18">
+<div id="374dd5a9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.562486Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.562196Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.568507Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.567502Z&quot;}}" data-execution_count="18">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>p <span class="op">=</span> IdCoordinate(<span class="dv">10</span>, TimeUnit.quarters, timeline_id<span class="op">=</span><span class="st">"score"</span>)</span>
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>q <span class="op">=</span> IdCoordinate(<span class="dv">4</span>, TimeUnit.quarters, timeline_id<span class="op">=</span><span class="st">"score"</span>)</span>
 <span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>span <span class="op">=</span> p <span class="op">-</span> q</span>
@@ -882,7 +894,7 @@ Name: resolves_to, dtype: str</code></pre>
 <section id="type-conversions" class="level3">
 <h3 class="anchored" data-anchor-id="type-conversions">Type Conversions</h3>
 <p><code>to_int()</code> takes a rounding mode, and <code>"round"</code> is the default — a bare call rounds to nearest, it does not truncate. Name the mode explicitly whenever the direction matters.</p>
-<div id="44b6eb56" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.494222Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.494071Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.497813Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.497407Z&quot;}}" data-execution_count="19">
+<div id="f4807c4c" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.571671Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.571377Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.579989Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.578864Z&quot;}}" data-execution_count="19">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>c <span class="op">=</span> Coordinate(Fraction(<span class="dv">7</span>, <span class="dv">4</span>), TimeUnit.quarters)</span>
 <span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>{</span>
@@ -906,7 +918,7 @@ Name: resolves_to, dtype: str</code></pre>
  'to_fraction()': Fraction(7, 4)}</code></pre>
 </div>
 </div>
-<div id="d2bd6ea1" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-28T03:35:32.499257Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-28T03:35:32.499128Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-28T03:35:32.502417Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-28T03:35:32.501900Z&quot;}}" data-execution_count="20">
+<div id="3a49feb3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-11-29T15:55:18.582764Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-11-29T15:55:18.582475Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-11-29T15:55:18.589234Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-11-29T15:55:18.588182Z&quot;}}" data-execution_count="20">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>original <span class="op">=</span> Coordinate(<span class="dv">100</span>, TimeUnit.ticks)</span>
 <span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>{</span>

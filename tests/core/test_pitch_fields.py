@@ -58,8 +58,7 @@ def _specific() -> SpecificPitchField:
     return _column(
         SpecificPitchField,
         {
-            "step": ["B", "", "F", "C"],
-            "alter": [-1, 0, 2, 0],
+            "fifths": [-2, 0, 13, 0],
             "octave": [3, 0, 4, -1],
         },
         [True, False, True, True],
@@ -95,16 +94,19 @@ class TestSpecificPitchField:
             (
                 SpecificPitchClass,
                 [
-                    {"step": "B", "alter": -1},
+                    {"fifths": -2},
                     None,
-                    {"step": "F", "alter": 2},
-                    {"step": "C", "alter": 0},
+                    {"fifths": 13},
+                    {"fifths": 0},
                 ],
             ),
         ],
     )
     def test_convert_to(self, target: type, expected: list[Any]) -> None:
         assert _specific().convert_to(target).to_pyarrow().to_pylist() == expected
+
+    def test_octave(self) -> None:
+        assert _specific().octave.to_pylist() == [3, None, 4, -1]
 
     def test_a_slice_starting_on_the_null_row(self) -> None:
         column = _specific().to_pyarrow()[1:]
@@ -120,7 +122,7 @@ class TestSpecificPitchClassField:
     def _field() -> SpecificPitchClassField:
         return _column(
             SpecificPitchClassField,
-            {"step": ["B", "", "F"], "alter": [-1, 0, 2]},
+            {"fifths": [-2, 0, 13]},
             [True, False, True],
         )
 
@@ -202,19 +204,19 @@ def test_the_scalars_agree_with_the_fields() -> None:
     field = _specific()
 
     assert [field[i] for i in range(4)] == [
-        SpecificPitch(step="B", alter=-1, octave=3),
+        SpecificPitch(fifths=-2, octave=3),
         None,
-        SpecificPitch(step="F", alter=2, octave=4),
-        SpecificPitch(step="C", alter=0, octave=-1),
+        SpecificPitch(fifths=13, octave=4),
+        SpecificPitch(fifths=0, octave=-1),
     ]
     assert [p.fifths for p in (field[0], field[2], field[3])] == [-2, 13, 0]
     assert [p.midi_number for p in (field[0], field[2], field[3])] == [58, 67, 0]
 
 
 _SPELLED = [
-    {"step": "B", "alter": -1, "octave": 3},
+    {"fifths": -2, "octave": 3},
     None,
-    {"step": "F", "alter": 2, "octave": 4},
+    {"fifths": 13, "octave": 4},
 ]
 _MIDI = [{"midi_number": 58}, None, {"midi_number": 67}]
 _PITCH_CLASSES = [{"pitch_class": 10}, None, {"pitch_class": 7}]
@@ -231,7 +233,7 @@ _PITCH_CLASSES = [{"pitch_class": 10}, None, {"pitch_class": 7}]
         ),
         (
             SpecificPitchClassField,
-            [{"step": "B", "alter": -1}, None, {"step": "F", "alter": 2}],
+            [{"fifths": -2}, None, {"fifths": 13}],
             EnharmonicPitchClass,
             _PITCH_CLASSES,
         ),
@@ -242,7 +244,7 @@ _PITCH_CLASSES = [{"pitch_class": 10}, None, {"pitch_class": 7}]
             SpecificPitchField,
             _SPELLED,
             SpecificPitchClass,
-            [{"step": "B", "alter": -1}, None, {"step": "F", "alter": 2}],
+            [{"fifths": -2}, None, {"fifths": 13}],
         ),
         (SpecificPitchField, _SPELLED, MidiPitch, _MIDI),
     ],

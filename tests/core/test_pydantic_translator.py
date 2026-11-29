@@ -51,42 +51,36 @@ class TestCoordinateSchema:
 
 
 class TestSpecificPitchSchema:
-    """pa.Schema derivation for SpecificPitch (test plan §3, §4, §6)."""
+    """pa.Schema derivation for SpecificPitch (test plan §3, §4)."""
 
-    def test_four_field_minimal_shape(self) -> None:
-        """§3: derived struct is {step, alter, octave, cents}."""
+    def test_two_field_minimal_shape(self) -> None:
+        """§3: derived struct is {fifths, octave}, both int64."""
         derived = derive_arrow_struct(SpecificPitch)
-        assert derived.num_fields == 4
-        names = {derived.field(i).name for i in range(derived.num_fields)}
-        assert names == {"step", "alter", "octave", "cents"}
+        assert derived == pa.struct(
+            [pa.field("fifths", pa.int64()), pa.field("octave", pa.int64())]
+        )
 
-    def test_step_is_plain_string_not_dictionary(self) -> None:
-        """§6: Literal[str, ...] -> pa.string(), NOT pa.dictionary."""
-        derived = derive_arrow_struct(SpecificPitch)
-        step_type = derived.field("step").type
-        assert step_type == pa.string()
-        assert not pa.types.is_dictionary(step_type)
-
-    def test_alter_is_int64(self) -> None:
-        derived = derive_arrow_struct(SpecificPitch)
-        assert derived.field("alter").type == pa.int64()
-
-    def test_octave_is_int64(self) -> None:
-        derived = derive_arrow_struct(SpecificPitch)
-        assert derived.field("octave").type == pa.int64()
-
-    def test_cents_is_nullable_float64(self) -> None:
-        derived = derive_arrow_struct(SpecificPitch)
-        assert derived.field("cents").type == pa.float64()
-        assert derived.field("cents").nullable is True
-
-    def test_fifths_computed_field_excluded(self) -> None:
-        """§4: @computed_field properties are NOT in the derived struct."""
+    def test_derived_properties_excluded(self) -> None:
+        """§4: properties derived from the members are NOT in the struct."""
         derived = derive_arrow_struct(SpecificPitch)
         names = [derived.field(i).name for i in range(derived.num_fields)]
-        assert "fifths" not in names
         assert "midi_number" not in names
         assert "pitch_class" not in names
+
+    def test_computed_field_excluded(self) -> None:
+        """§4: a ``@computed_field`` property is NOT in the derived struct."""
+
+        class Doubled(BaseModel):
+            value: int
+
+            @computed_field  # type: ignore[prop-decorator]
+            @property
+            def doubled(self) -> int:
+                return 2 * self.value
+
+        assert derive_arrow_struct(Doubled) == pa.struct(
+            [pa.field("value", pa.int64())]
+        )
 
 
 class TestTranslatorCaching:

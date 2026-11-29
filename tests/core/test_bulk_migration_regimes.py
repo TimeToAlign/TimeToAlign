@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pyarrow as pa
 import pytest
 
 from timetoalign.core.enums import TimeUnit
@@ -131,28 +132,26 @@ class TestSpecificPitchClassRegimes:
     def test_bulk(self) -> None:
         arr = build_struct_array(
             SpecificPitchClass,
-            [SpecificPitchClass("C", 1), SpecificPitchClass("E", -1)],
+            [SpecificPitchClass(7), SpecificPitchClass(-3)],
         )
-        assert arr.field("step").to_pylist() == ["C", "E"]
-        assert arr.field("alter").to_pylist() == [1, -1]
+        assert arr.type == pa.struct([pa.field("fifths", pa.int64())])
+        assert arr.field("fifths").to_pylist() == [7, -3]
 
     def test_model_construct(self) -> None:
-        # regime: internal round-trip — bypasses step normalisation
-        p = SpecificPitchClass.model_construct(step="F", alter=2)
-        assert p.step == "F"
-        assert p.alter == 2
+        # regime: internal round-trip — bypasses validation
+        p = SpecificPitchClass.model_construct(fifths=13)
+        assert p.fifths == 13
 
     def test_model_validate(self) -> None:
         # regime: trust boundary
-        p = SpecificPitchClass.model_validate({"step": "G", "alter": -1})
-        assert p.step == "G"
-        assert p.alter == -1
+        p = SpecificPitchClass.model_validate({"fifths": -6})
+        assert (p.fifths, p.get()) == (-6, "G♭")
 
-    def test_model_validate_rejects_bad_step(self) -> None:
+    def test_model_validate_rejects_a_spelling_by_letter(self) -> None:
         from pydantic import ValidationError
 
         with pytest.raises(ValidationError):
-            SpecificPitchClass.model_validate({"step": "Z", "alter": 0})
+            SpecificPitchClass.model_validate({"step": "G", "alter": -1})
 
 
 class TestMidiPitchRegimes:
@@ -392,7 +391,7 @@ class TestNoteRegimes:
     def test_construction_with_pitch(self) -> None:
         c = Coordinate(0.0, TimeUnit.quarters)
         d = Duration(0.5, TimeUnit.quarters)
-        n = Note(start=c, duration=d, pitch=SpecificPitch(step="C", octave=4))
+        n = Note(start=c, duration=d, pitch=SpecificPitch(fifths=0, octave=4))
         assert n.is_rest is False
         assert n.pitch is not None
         assert n.pitch.midi_number == 60
@@ -419,7 +418,7 @@ class TestNoteRegimes:
     def test_accepts_both_pitch_types(self) -> None:
         c = Coordinate(0.0, TimeUnit.quarters)
         n1 = Note(start=c, pitch=EnharmonicPitch(60))
-        n2 = Note(start=c, pitch=SpecificPitch(step="C", octave=4))
+        n2 = Note(start=c, pitch=SpecificPitch(fifths=0, octave=4))
         assert n1.pitch is not None
         assert n2.pitch is not None
         assert n1.pitch.midi_number == n2.pitch.midi_number == 60

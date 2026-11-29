@@ -446,7 +446,7 @@ exactly (scalar `Fraction(1, 960)`), so 480 ticks, one quarter of
 file's first snote states `onset_in_beats` `-0.5000`, so with the offset
 `1/2` the earliest score start is exactly `0`, whether or not the ShiftMap
 is attached. `test_mixins.py` reads a `SpecificPitchField` back as the
-`SpecificPitch` its input row states, `cents` included.
+`SpecificPitch` its input row states (`{fifths, octave}`).
 
 The graphical loaders read their values off the SUPRA files. ATON: the
 analysis states `MUSICAL_HOLES` 30092 and `FIRST_HOLE` 15343px, and its
@@ -1158,7 +1158,10 @@ expression, so the IEEE-754 double matches exactly). Its source
 coordinate is ``360 / 720 == 0.5`` quarters.
 
 **Note pitch spot-check:** Beethoven ``nbwxzb1`` → pitch ``75``,
-pitchname ``"e"``, accidentals ``-1``, octave ``4``, date ``360`` ticks.
+pitchname ``"e"``, accidentals ``-1``, octave ``4``, date ``360`` ticks;
+its spelled pitch class ``specific_pitch_class`` is ``{fifths: -3}`` (E
+4, one flat −7: E♭), the struct ``struct<fifths: int64>`` read back as
+``SpecificPitchClass(fifths=-3)``, and the row holds no ``specific_pitch``.
 
 **Style-resolution spot-checks:** Beethoven Dynamics ``volume="p"`` →
 ``48.0``, Tempo ``bpm="Meno mosso."`` → ``100.0``, Articulation
@@ -1208,9 +1211,9 @@ The tests assert, on a plain `EventData.from_dicts` and on a
   "EnharmonicPitchField"` (so the affordance round-trips without relying
   on shape discovery);
 - the sub-field order is the paired class's canonical order even when the
-  carried dict keys were in another order (`{"alter": -1, "step": "E"}` →
-  stored `struct<step, alter>`), because `pa.array` infers struct fields
-  alphabetically and the loader reorders to canonical;
+  carried dict keys were in another order (`{"octave": 4, "fifths": -3}` →
+  stored `struct<fifths, octave>`, a `SpecificPitchField` reading E♭4),
+  because the loader reorders a carried struct to canonical;
 - `events.get_field(EnharmonicPitch)[i]` reconstructs the exact scalar.
 
 A heterogeneous sequence of `add_events` calls (a `Note` batch carrying
@@ -1251,6 +1254,7 @@ be promoted (such as a non-numeric string column) remains a ``TypeError``.
 | Producer | `get_pitch_field()` type | Also afforded on request | NOT afforded |
 |----------|--------------------------|--------------------------|--------------|
 | `NoteEventData` (ms3 / music21 / partitura) | `SpecificPitchField` | `EnharmonicPitch` and `MidiPitch` from raw `midi` | a *default* `EnharmonicPitch` struct (represent-once) |
+| `MidiNoteEventData` (a MIDI file through partitura / music21) | `EnharmonicPitchField` | `MidiPitch` from raw `midi_pitch` | `SpecificPitch` (the reader's estimate) |
 | `MidiEventData` / `ScoreMidiEventData` | `EnharmonicPitchField` | `MidiPitch` display view; `EnharmonicPitchClass` | `SpecificPitch` (inference) |
 | Parangonada score / perf timelines | `EnharmonicPitchField` | `MidiPitch` | `SpecificPitch` |
 | `PerformancePrecisionLoader` score timeline | `EnharmonicPitchField` | `MidiPitch` | `SpecificPitch` |
@@ -1272,8 +1276,9 @@ first-note MIDI number 59 for both views.
 **On-request EP from a SP field (both routes).** On `NoteEventData`:
 
 - *conversion route* — `sp_field.convert_to(MidiPitch)[i].midi_number`
-  equals the note's MIDI number computed from `(octave+1)*12 + step_semi
-  + alter` (the scalar's own `midi_number`); `SpecificPitch.to` does not
+  equals the note's MIDI number computed from `(octave+1)*12` plus the
+  semitones of the letter of `fifths` and its accidentals (the scalar's own
+  `midi_number`); `SpecificPitch.to` does not
   support `EnharmonicPitch` directly, so the test uses the `MidiPitch`
   thin alias as the documented path;
 - *raw-column route* — `get_field(EnharmonicPitch)[i].midi_number` equals

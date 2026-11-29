@@ -14,6 +14,9 @@ from timetoalign.core.ids import IdMinter
 from timetoalign.loader.score.stores.base import ScoreEventData
 from timetoalign.storage.schema import make_rational_field
 
+#: The column of a note's deviation from equal temperament, in cents.
+CENTS = "cents"
+
 
 class NoteEventData(ScoreEventData):
     """EventData for note, rest, and chord events.
@@ -26,7 +29,7 @@ class NoteEventData(ScoreEventData):
 
     Pitch is **represented exactly once**.  A spelled score source
     faithfully supports :class:`~timetoalign.core.events.SpecificPitch`
-    (step + alter + octave), so ``specific_pitch`` is the **sole default
+    (line-of-fifths position + octave), so ``specific_pitch`` is the **sole default
     semantic pitch field** and :meth:`get_pitch_field` returns it.  The
     source MIDI pitch is kept only as the **non-default raw ``midi``
     int** column — redundant data the spelling already determines — which
@@ -37,10 +40,12 @@ class NoteEventData(ScoreEventData):
     the raw number agrees with the value derived from ``specific_pitch``).
 
     Pitch / pitch-adjacent fields:
-    - specific_pitch: {step, alter, octave, cents} (SpecificPitchField, default)
+    - specific_pitch: {fifths, octave} (SpecificPitchField, default)
     - midi: source MIDI pitch (raw int64; affords EnharmonicPitch on request)
     - tpc: Tonal Pitch Class (fifths)
     - octave: Octave number
+    - cents: the deviation from equal temperament in cents (float64), a
+      column only where a note of the source states one
     """
 
     _extra_fields: ClassVar[list[pa.Field]] = [
@@ -92,6 +97,27 @@ class NoteEventData(ScoreEventData):
         "timesig",
         "instant",
     )
+
+    @classmethod
+    def _rows_table(
+        cls,
+        rows: Any,
+        unit: TimeUnit,
+        number_type: NumberType,
+        *,
+        interval_policy: IntervalPolicy = IntervalPolicy.warn,
+    ) -> pa.Table:
+        """The rows' table, with a ``cents`` column where a row states one."""
+        table = super()._rows_table(
+            rows, unit, number_type, interval_policy=interval_policy
+        )
+        cents = [row.get(CENTS) for row in rows] if rows else []
+        if any(value is not None for value in cents):
+            table = table.append_column(
+                pa.field(CENTS, pa.float64(), nullable=True),
+                pa.array(cents, type=pa.float64()),
+            )
+        return table
 
     def __init__(
         self,
@@ -197,3 +223,38 @@ class NoteEventData(ScoreEventData):
         )
         store._has_rests = has_rests
         return store
+
+
+class MidiNoteEventData(NoteEventData):
+    """EventData for the notes of a MIDI file read as a score.
+
+    A MIDI file states each note by its MIDI pitch, with a velocity, on a
+    channel, in a track; it spells no note and writes none on a staff or in
+    a voice.  The spelling, staff and voice a score reader gives such a note
+    are the reader's estimate, so this table holds none of them: its notes
+    are :class:`~timetoalign.core.events.MidiNote` s.
+
+    Fields beyond the base schema:
+    - mc/mn, mc_onset/mn_onset: the measure context, as in NoteEventData
+    - midi_pitch: the MIDI pitch (raw int64; affords EnharmonicPitch)
+    - velocity, channel, track: as the reader gives them, else null
+    - part_id: the reader's part
+    """
+
+    _extra_fields: ClassVar[list[pa.Field]] = [
+        pa.field("mc", pa.int64(), nullable=True, metadata={"number_type": "int64"}),
+        pa.field("mn", pa.string(), nullable=True),
+        make_rational_field("mc_onset", nullable=True),
+        make_rational_field("mn_onset", nullable=True),
+        pa.field(
+            "midi_pitch", pa.int64(), nullable=True, metadata={"number_type": "int64"}
+        ),
+        pa.field("velocity", pa.int64(), nullable=True),
+        pa.field("channel", pa.int64(), nullable=True),
+        pa.field("track", pa.int64(), nullable=True),
+        pa.field("part_id", pa.string(), nullable=True),
+    ]
+
+    _afforded_fields: dict[str, type[SemanticField[Any]]] = {
+        "midi_pitch": EnharmonicPitchField,
+    }

@@ -46,15 +46,14 @@ class TestMetadataBlobForModel:
         decoded = json.loads(blob.decode("utf-8"))
         assert decoded["title"] == "SpecificPitch"
         assert decoded["type"] == "object"
-        assert decoded["required"] == ["step", "octave"]
-        # The four declared fields appear under "properties".
-        assert set(decoded["properties"]) == {"step", "alter", "octave", "cents"}
+        assert decoded["required"] == ["fifths", "octave"]
+        # The two declared fields appear under "properties".
+        assert set(decoded["properties"]) == {"fifths", "octave"}
 
-    def test_step_property_is_enum_of_seven_letters(self) -> None:
+    def test_fifths_property_is_an_integer(self) -> None:
         blob = metadata_blob_for_model(SpecificPitch)
         decoded = json.loads(blob.decode("utf-8"))
-        step = decoded["properties"]["step"]
-        assert step["enum"] == ["C", "D", "E", "F", "G", "A", "B"]
+        assert decoded["properties"]["fifths"]["type"] == "integer"
 
     def test_blob_cached_object_identity(self) -> None:
         """§2: repeated calls return the same bytes object (lru_cache)."""

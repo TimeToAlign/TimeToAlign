@@ -34,9 +34,9 @@ class TestBuildStructArraySpecificPitch:
         valid input.
         """
         scalars = [
-            SpecificPitch(step="C", alter=0, octave=4),
-            SpecificPitch(step="G", alter=1, octave=3, cents=5.0),
-            SpecificPitch(step="B", alter=-1, octave=5),
+            SpecificPitch(fifths=0, octave=4),
+            SpecificPitch(fifths=8, octave=3),
+            SpecificPitch(fifths=-2, octave=5),
         ]
         struct = derive_arrow_struct(SpecificPitch)
         store_builder_arr = build_struct_array(SpecificPitch, scalars)
@@ -55,22 +55,21 @@ class TestBuildStructArraySpecificPitch:
     def test_handles_none_entries(self) -> None:
         """§2: a None entry produces a null struct row."""
         scalars: list[SpecificPitch | None] = [
-            SpecificPitch(step="C", alter=0, octave=4),
+            SpecificPitch(fifths=0, octave=4),
             None,
-            SpecificPitch(step="D", alter=0, octave=4),
+            SpecificPitch(fifths=2, octave=4),
         ]
         arr = build_struct_array(SpecificPitch, scalars)
         assert len(arr) == 3
         assert arr.is_valid().to_pylist() == [True, False, True]
         assert arr[1].as_py() is None
 
-    def test_computed_fields_omitted(self) -> None:
-        """§3: result has no 'fifths' field (it's a computed_field)."""
-        scalars = [SpecificPitch(step="C", alter=0, octave=4)]
+    def test_derived_properties_omitted(self) -> None:
+        """§3: the result holds the stored members only, no derived property."""
+        scalars = [SpecificPitch(fifths=0, octave=4)]
         arr = build_struct_array(SpecificPitch, scalars)
-        field_names = {arr.type.field(i).name for i in range(arr.type.num_fields)}
-        assert "fifths" not in field_names
-        assert "midi_number" not in field_names
+        field_names = [arr.type.field(i).name for i in range(arr.type.num_fields)]
+        assert field_names == ["fifths", "octave"]
 
     def test_rejects_wrong_type(self) -> None:
         """Type mismatch raises TypeError (catches misuse early)."""
@@ -135,7 +134,7 @@ class TestColumnBuilderWork:
     def test_column_builder_never_dumps_a_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        scalars = [SpecificPitch(step="C", alter=0, octave=4) for _ in range(10_000)]
+        scalars = [SpecificPitch(fifths=0, octave=4) for _ in range(10_000)]
         struct = derive_arrow_struct(SpecificPitch)
         row_wise = pa.array([sp.model_dump() for sp in scalars], type=struct)
 

@@ -99,19 +99,18 @@ class TestKeystoneStructPreservation:
         assert _field_type_meta(data.table, "pitch") == "EnharmonicPitchField"
 
     def test_carried_struct_keys_reordered_to_canonical(self) -> None:
-        # pa.array infers struct fields alphabetically ({alter, step}); the
-        # loader must reorder to the paired class's canonical {step, alter}.
+        # The keys of a dict arrive in any order ({octave, fifths}); the
+        # loader must reorder them to the paired class's canonical
+        # {fifths, octave}.
         data = EventData.from_dicts(
-            [{"event_type": "Note", "start": 0.0, "spc": {"alter": -1, "step": "E"}}],
+            [{"event_type": "Note", "start": 0.0, "sp": {"octave": 4, "fifths": -3}}],
             TimeUnit.seconds,
         )
-        assert data.schema.field("spc").type == pa.struct(
-            [pa.field("step", pa.string()), pa.field("alter", pa.int64())]
+        assert data.schema.field("sp").type == pa.struct(
+            [pa.field("fifths", pa.int64()), pa.field("octave", pa.int64())]
         )
-        assert _field_type_meta(data.table, "spc") == "SpecificPitchClassField"
-        assert data.get_field(SpecificPitchClass)[0] == SpecificPitchClass(
-            step="E", alter=-1
-        )
+        assert _field_type_meta(data.table, "sp") == "SpecificPitchField"
+        assert data.get_field(SpecificPitch)[0] == SpecificPitch(fifths=-3, octave=4)
 
     def test_struct_column_round_trips_to_scalar(self) -> None:
         data = EventData.from_dicts(
@@ -381,14 +380,14 @@ def _note_events() -> NoteEventData:
             "event_type": "Note",
             "quarterbeats": 0,
             "duration_qb": 1,
-            "specific_pitch": {"step": "C", "alter": 0, "octave": 4, "cents": 0.0},
+            "specific_pitch": {"fifths": 0, "octave": 4},
             "midi": 60,
         },
         {
             "event_type": "Note",
             "quarterbeats": 1,
             "duration_qb": 1,
-            "specific_pitch": {"step": "F", "alter": 1, "octave": 4, "cents": 0.0},
+            "specific_pitch": {"fifths": 6, "octave": 4},
             "midi": 66,
         },
         {
@@ -411,8 +410,8 @@ class TestScoreRepresentOnce:
         events = _note_events()
         field = events.get_pitch_field()
         assert isinstance(field, SpecificPitchField)
-        assert field[0] == SpecificPitch(step="C", alter=0, octave=4, cents=0.0)
-        assert field[1] == SpecificPitch(step="F", alter=1, octave=4, cents=0.0)
+        assert field[0] == SpecificPitch(fifths=0, octave=4)
+        assert field[1] == SpecificPitch(fifths=6, octave=4)
 
     def test_no_midi_pitch_struct_column(self) -> None:
         # Represent-once: the redundant default EnharmonicPitch struct is gone.
@@ -466,7 +465,7 @@ class TestScoreRepresentOnce:
     def test_scalar_to_does_not_support_ep_directly(self) -> None:
         # Documented: SpecificPitch.to(EnharmonicPitch) is unsupported; the
         # MidiPitch thin alias is the path.  (Guards the README claim.)
-        sp = SpecificPitch(step="C", alter=0, octave=4)
+        sp = SpecificPitch(fifths=0, octave=4)
         with pytest.raises(TypeError):
             sp.to(EnharmonicPitch)
         assert sp.to(MidiPitch) == MidiPitch(midi_number=60)
@@ -489,7 +488,7 @@ class TestMsmShapedAffordsEpAndSpc:
                     "event_type": "Note",
                     "start": 0,
                     "pitch": {"midi_number": 75},
-                    "specific_pitch_class": {"step": "E", "alter": -1},
+                    "specific_pitch_class": {"fifths": -3},
                     "pitchname": "e",
                     "accidentals": -1,
                     "octave": 4,
@@ -507,7 +506,7 @@ class TestMsmShapedAffordsEpAndSpc:
         events = self._msm_events()
         spc = events.get_field(SpecificPitchClass)
         assert isinstance(spc, SpecificPitchClassField)
-        assert spc[0] == SpecificPitchClass(step="E", alter=-1)
+        assert spc[0] == SpecificPitchClass(fifths=-3)
 
     def test_specific_pitch_never_built(self) -> None:
         events = self._msm_events()

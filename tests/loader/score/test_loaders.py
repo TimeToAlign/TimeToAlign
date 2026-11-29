@@ -304,7 +304,7 @@ class TestMs3Loader:
         """Pitch is represented once: specific_pitch default + raw midi int.
 
         A spelled score faithfully supports SpecificPitch, so
-        ``specific_pitch`` ({step, alter, octave, cents}) is the sole
+        ``specific_pitch`` ({fifths, octave}) is the sole
         default semantic pitch field.  The source MIDI number survives
         only as a non-default raw ``midi`` int column, which affords an
         EnharmonicPitch view on request.  No ``midi_pitch`` struct exists.
@@ -322,7 +322,7 @@ class TestMs3Loader:
         # SpecificPitch is the default semantic pitch field.
         sp = first.get("specific_pitch")
         assert sp is not None
-        assert sp.get("step") == "B"  # B3
+        assert sp == {"fifths": 5, "octave": 3}  # B3
 
         # The source MIDI number is a raw int column.
         assert first.get("midi") == 59  # B3

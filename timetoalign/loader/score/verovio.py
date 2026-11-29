@@ -17,6 +17,7 @@ import verovio
 
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.enums import ExtrapolationPolicy, FlowManifestation
+from timetoalign.core.events import spelled_pitch, spelled_pitch_name
 from timetoalign.core.ids import CMAP_PREFIX
 from timetoalign.core.time import build_number_struct_array, rational_to_struct
 from timetoalign.loader._sources import (
@@ -62,10 +63,9 @@ _TIMEMAP_OPTIONS = {"includeMeasures": True, "includeRests": True}
 # loader asks for all.
 _MDIV_OPTIONS = ("mdivAll", "mdivXPathQuery")
 
-_STEP_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-_BASE_FIFTHS = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
+_LETTER_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # MEI ``data.ACCIDENTAL.WRITTEN`` / ``.GESTURAL`` values in whole semitones.
-_ACCID_ALTER = {
+_ACCIDENTALS = {
     "n": 0,
     "s": 1,
     "f": -1,
@@ -120,12 +120,6 @@ def _qfrac(entry: dict[str, Any]) -> Fraction:
     """Return the exact quarter-note position of a timemap entry."""
     numerator, denominator = entry["qfrac"]
     return Fraction(numerator, denominator)
-
-
-def _pitch_label(step: str, alter: int, octave: int) -> str:
-    """Spell a pitch with the canonical ``♯``/``♭`` characters."""
-    accidental = "♯" * alter if alter > 0 else "♭" * -alter
-    return f"{step}{accidental}{octave}"
 
 
 @dataclass
@@ -1667,22 +1661,19 @@ def _timed_row(
         "tie": None,
     }
     if timed.kind == "note":
-        step = (timed.pname or "").upper()
-        if step not in _STEP_SEMITONES or timed.oct is None:
+        letter = (timed.pname or "").upper()
+        if letter not in _LETTER_SEMITONES or timed.oct is None:
             raise ValueError(f"Note {notated_id!r} states no pitch name and octave")
         octave = int(timed.oct)
         midi = int(toolkit.getMIDIValuesForElement(xml_id)["pitch"])
-        alter = _alter(timed, step, octave, midi)
+        spelled = spelled_pitch(
+            letter, _accidentals(timed, letter, octave, midi), octave
+        )
         row.update(
-            name=_pitch_label(step, alter, octave),
-            specific_pitch={
-                "step": step,
-                "alter": alter,
-                "octave": octave,
-                "cents": 0.0,
-            },
+            name=spelled_pitch_name(spelled["fifths"], octave),
+            specific_pitch=spelled,
             midi=midi,
-            tpc=_BASE_FIFTHS[step] + 7 * alter,
+            tpc=spelled["fifths"],
             octave=octave,
             grace=timed.grace,
             tie=timed.tie or tie_marks.get(notated_id),
@@ -1690,7 +1681,7 @@ def _timed_row(
     return row
 
 
-def _alter(timed: _Timed, step: str, octave: int, midi: int) -> int:
+def _accidentals(timed: _Timed, letter: str, octave: int, midi: int) -> int:
     """Return a note's alteration in semitones.
 
     The gestural accidental wins over the written one. A note stating
@@ -1699,15 +1690,15 @@ def _alter(timed: _Timed, step: str, octave: int, midi: int) -> int:
     """
     accid = timed.accid_ges or timed.accid
     if accid is not None:
-        if accid not in _ACCID_ALTER:
+        if accid not in _ACCIDENTALS:
             raise ValueError(f"Note {timed.xml_id!r}: unsupported accidental {accid!r}")
-        return _ACCID_ALTER[accid]
-    alter = midi - 12 * (octave + 1) - _STEP_SEMITONES[step]
-    if not -2 <= alter <= 2:
+        return _ACCIDENTALS[accid]
+    signs = midi - 12 * (octave + 1) - _LETTER_SEMITONES[letter]
+    if not -2 <= signs <= 2:
         raise ValueError(
-            f"Note {timed.xml_id!r}: MIDI pitch {midi} is no alteration of {step}{octave}"
+            f"Note {timed.xml_id!r}: MIDI pitch {midi} is no alteration of {letter}{octave}"
         )
-    return alter
+    return signs
 
 
 def _tempo_rows(

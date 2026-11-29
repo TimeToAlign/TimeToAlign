@@ -15,6 +15,7 @@ with suppressed_backend_warnings():
     import partitura.score as pts
 
 from timetoalign.core import NumberType, TimeUnit
+from timetoalign.core.events import spelled_pitch, spelled_pitch_name
 from timetoalign.loader._sources import Source, on_disk, source_record
 from timetoalign.loader.base import LOCATOR, locate
 
@@ -25,12 +26,9 @@ from .stores import (
     AnnotationEventData,
     ControlEventData,
     MeasureData,
+    MidiNoteEventData,
     NoteEventData,
 )
-
-# Constant pitch maps (moved out of per-note loop)
-_GPC_MAP = {"C": 0, "D": 1, "E": 2, "F": 3, "G": 4, "A": 5, "B": 6}
-_BASE_FIFTHS = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
 
 # The formats whose files state note IDs (MusicXML's ``id``, MEI's
 # ``xml:id``, a match file's score-note IDs). Partitura numbers the notes of
@@ -85,7 +83,13 @@ class PartituraLoader(ScoreLoader):
 
     A note is a ``ScoreNote``, a rest a ``Rest``. The notes of a MIDI file
     (``.mid``, ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI
-    pitches, and the spelling Partitura gives them is its own estimate.
+    pitches, and the spelling, staff and voice Partitura gives them are its own estimate, so
+    their table (``MidiNoteEventData``) holds the MIDI pitch (``midi_pitch``) and none of
+    those; Partitura's score reading keeps no velocity, channel or track, so those are null.
+    A score's note stores its spelling as ``specific_pitch`` ``{fifths, octave}``.
+
+    Known issue: Partitura reads a fractional MusicXML ``<alter>`` (a quarter-tone) as no
+    alteration, so a note it reads states no deviation in ``cents``.
 
     A note keeps the ID its file states (MusicXML ``id``, MEI ``xml:id``, a
     match file's score-note ID); a note without one, and every note of a
@@ -638,67 +642,61 @@ class PartituraLoader(ScoreLoader):
                 else:
                     mc_onset = Fraction(0)
 
-                # Pitch
+                # Pitch: a MIDI file's note states its MIDI pitch alone
+                # (Partitura's spelling, staff and voice are its estimate);
+                # a score's note its letter, alteration and octave.
+                is_midi_note = note_type == ScoreEventType.MIDI_NOTE and not is_rest
                 midi = None
                 specific_pitch = None
-                octave = None
-                tpc = None
-
-                _sp_label = ""
                 if not isinstance(obj, pts.Rest) and hasattr(obj, "midi_pitch"):
                     midi = int(obj.midi_pitch)
-
-                    if hasattr(obj, "step"):
-                        step = obj.step
-                        alter = int(getattr(obj, "alter", 0) or 0)
-                        octave = int(getattr(obj, "octave", 4) or 4)
-
-                        acc_str = ""
-                        if alter > 0:
-                            acc_str = "\u266f" * alter
-                        elif alter < 0:
-                            acc_str = "\u266d" * abs(alter)
-
-                        tpc = _BASE_FIFTHS.get(step, 0) + (7 * alter)
-
-                        specific_pitch = {
-                            "step": step,
-                            "alter": alter,
-                            "octave": octave,
-                            "cents": 0.0,
-                        }
-                        _sp_label = f"{step}{acc_str}{octave}"
-
-                # Compute name from specific pitch if available
-                note_name = ""
-                if _sp_label:
-                    note_name = _sp_label
-                elif midi is not None:
-                    note_name = f"MIDI {midi}"
+                    if not is_midi_note and getattr(obj, "step", None) is not None:
+                        specific_pitch = spelled_pitch(
+                            obj.step, int(obj.alter or 0), int(obj.octave)
+                        )
 
                 stated = getattr(obj, "id", None) if stated_ids else None
+                common = {
+                    LOCATOR: locate(*places[id(obj)], key=stated),
+                    # Minted by NoteEventData.from_dicts when None.
+                    "id": stated,
+                    "temporal_type": "interval" if dur_qb > 0 else "instant",
+                    "event_type": ScoreEventType.REST if is_rest else note_type,
+                    "quarterbeats": _coordinate_struct(qb_start),
+                    "duration_qb": _coordinate_struct(dur_qb),
+                    "mc": mc,
+                    "mn": mn,
+                    "mc_onset": _coordinate_struct(mc_onset),
+                    "mn_onset": None,
+                    "part_id": part_id,
+                }
+                if is_midi_note:
+                    # Partitura's score reading keeps no velocity, channel
+                    # or track.
+                    note_rows.append({**common, "name": None, "midi_pitch": midi})
+                    continue
                 note_rows.append(
                     {
-                        LOCATOR: locate(*places[id(obj)], key=stated),
-                        # Minted by NoteEventData.from_dicts when None.
-                        "id": stated,
-                        "name": note_name,
-                        "temporal_type": "interval" if dur_qb > 0 else "instant",
-                        "event_type": ScoreEventType.REST if is_rest else note_type,
-                        "quarterbeats": _coordinate_struct(qb_start),
-                        "duration_qb": _coordinate_struct(dur_qb),
-                        "mc": mc,
-                        "mn": mn,
-                        "mc_onset": _coordinate_struct(mc_onset),
-                        "mn_onset": None,
+                        **common,
+                        "name": (
+                            spelled_pitch_name(
+                                specific_pitch["fifths"], specific_pitch["octave"]
+                            )
+                            if specific_pitch is not None
+                            else None
+                        ),
                         "timesig": None,
                         "duration": None,
                         "nominal_duration": None,
                         "scalar": None,
                         "specific_pitch": specific_pitch,
                         "midi": midi,
-                        "tpc": tpc,
-                        "octave": octave,
+                        "tpc": (
+                            None if specific_pitch is None else specific_pitch["fifths"]
+                        ),
+                        "octave": (
+                            None if specific_pitch is None else specific_pitch["octave"]
+                        ),
                         "tied": None,
                         "gracenote": (
                             "grace" if isinstance(obj, pts.GraceNote) else None
@@ -706,7 +704,6 @@ class PartituraLoader(ScoreLoader):
                         "chord_id": None,
                         "voice": getattr(obj, "voice", None),
                         "staff": getattr(obj, "staff", None),
-                        "part_id": part_id,
                     }
                 )
 
@@ -770,8 +767,14 @@ class PartituraLoader(ScoreLoader):
         for rows in (note_rows, measure_rows, control_rows, annotation_rows):
             self._stamp_rows(rows, source, [row[LOCATOR] for row in rows])
 
-        # Build data
-        notes_data = NoteEventData.from_dicts(
+        # Build data: a MIDI file's notes are MidiNotes, without spelling,
+        # staff or voice.
+        notes_class = (
+            MidiNoteEventData
+            if note_type == ScoreEventType.MIDI_NOTE
+            else NoteEventData
+        )
+        notes_data = notes_class.from_dicts(
             note_rows,
             unit=TimeUnit.quarters,
             number_type=NumberType.fraction,

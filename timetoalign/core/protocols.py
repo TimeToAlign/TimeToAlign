@@ -21,9 +21,9 @@ Hierarchy Overview::
     │           └── RomanNumeralHarmonyLike
     │               └── DcmlHarmonyLike
     └── GenericPitchLike                  Pitch class only
-        ├── SpecificPitchClassLike         + spelling (step, alter, fifths)
+        ├── SpecificPitchClassLike         + spelling (fifths)
         └── EnharmonicPitchLike           + octave (midi_number) [EP]
-            └── SpecificPitchLike         + spelling (step, alter, fifths, cents) [SP]
+            └── SpecificPitchLike         + spelling (fifths) [SP]
 
 The ``TwelveTETPitchMixin`` is a concrete mixin (not a Protocol) that adds
 12-TET pitch methods (``pitch_class``, ``to()``, ``get()``) to scalar classes.
@@ -219,22 +219,14 @@ class GenericPitchLike(SemanticTypeLike, Protocol):
 class SpecificPitchClassLike(GenericPitchLike, Protocol):
     """Pitch class with spelling (e.g., C\u266f vs D\u266d).
 
-    Adds enharmonic identity to the generic pitch class.
+    Adds enharmonic identity to the generic pitch class: the position on
+    the line of fifths (C = 0, G = 1, F = -1), from which the letter and
+    its accidentals follow.
     """
 
     @property
-    def step(self) -> str:
-        """Generic pitch class as letter (``"C"``, ``"D"``, etc.)."""
-        ...
-
-    @property
-    def alter(self) -> int:
-        """Accidental in semitones (-1=flat, 0=natural, +1=sharp)."""
-        ...
-
-    @property
     def fifths(self) -> int:
-        """Position on the line of fifths."""
+        """Position on the line of fifths, C = 0."""
         ...
 
 
@@ -267,27 +259,13 @@ class SpecificPitchLike(EnharmonicPitchLike, Protocol):
     spelling.
 
     The ``SpecificPitch`` scalar (alias ``SpecificPitch``) satisfies
-    this protocol.
+    this protocol: a position on the line of fifths and the octave of the
+    written note.
     """
 
     @property
-    def step(self) -> str:
-        """Generic pitch class as letter."""
-        ...
-
-    @property
-    def alter(self) -> int:
-        """Accidental in semitones."""
-        ...
-
-    @property
     def fifths(self) -> int:
-        """Position on the line of fifths."""
-        ...
-
-    @property
-    def cents(self) -> float:
-        """Cents value."""
+        """Position on the line of fifths, C = 0."""
         ...
 
 

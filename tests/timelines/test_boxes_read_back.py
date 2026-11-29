@@ -417,11 +417,13 @@ REGER_MEI = (
 MEI = "{http://www.music-encoding.org/ns/mei}"
 #: An MEI accidental as the alteration it writes.
 ALTER = {"f": -1, "s": 1, "n": 0, "ff": -2, "ss": 2}
+#: Each letter's position on the line of fifths (C 0); a sharp adds 7.
+FIFTHS = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
 
 
 def _tsv_score_notes() -> list[ScoreNote]:
-    """The notes of the ms3 TSV, built from its own columns (``cents`` 0, as
-    the score's pitch column writes an equal-tempered spelled pitch)."""
+    """The notes of the ms3 TSV, built from its own columns (no ``cents``: the
+    score's pitch column writes an equal-tempered spelled pitch)."""
     with CHOPIN_NOTES.open(newline="", encoding="utf-8") as file:
         rows = list(csv.DictReader(file, delimiter="\t"))
     notes = []
@@ -437,10 +439,9 @@ def _tsv_score_notes() -> list[ScoreNote]:
                 end=Coordinate(start + duration, "quarters") if span else None,
                 duration=Duration(duration, "quarters") if span else None,
                 pitch=SpecificPitch(
-                    step=row["name"][0],
-                    alter=accidentals.count("#") - accidentals.count("b"),
+                    fifths=FIFTHS[row["name"][0]]
+                    + 7 * (accidentals.count("#") - accidentals.count("b")),
                     octave=int(row["octave"]),
-                    cents=0.0,
                 ),
                 voice=int(row["voice"]),
                 staff=int(row["staff"]),
@@ -449,17 +450,16 @@ def _tsv_score_notes() -> list[ScoreNote]:
     return notes
 
 
-def _mei_pitches() -> Counter[tuple[str, int, int, int, int]]:
-    """Each note of the MEI file: step, alter, octave, staff, layer."""
-    found: Counter[tuple[str, int, int, int, int]] = Counter()
+def _mei_pitches() -> Counter[tuple[int, int, int, int]]:
+    """Each note of the MEI file: line-of-fifths position, octave, staff, layer."""
+    found: Counter[tuple[int, int, int, int]] = Counter()
     for staff in ET.parse(REGER_MEI).getroot().iter(f"{MEI}staff"):
         for layer in staff.iter(f"{MEI}layer"):
             for note in layer.iter(f"{MEI}note"):
                 accid = note.get("accid", note.get("accid.ges"))
                 found[
                     (
-                        note.get("pname").upper(),
-                        ALTER.get(accid, 0),
+                        FIFTHS[note.get("pname").upper()] + 7 * ALTER.get(accid, 0),
                         int(note.get("oct")),
                         int(staff.get("n")),
                         int(layer.get("n")),
@@ -484,7 +484,7 @@ class TestScoresReadBack:
         assert all(note.pitch is not None for note in read)
         assert {type(note.start.value) for note in read} == {Fraction}
         assert (read[0].pitch, read[0].start.value, read[0].staff, read[0].voice) == (
-            SpecificPitch(step="B", alter=0, octave=3, cents=0.0),
+            SpecificPitch(fifths=5, octave=3),
             0,
             1,
             1,
@@ -505,8 +505,7 @@ class TestScoresReadBack:
         assert (
             Counter(
                 (
-                    note.pitch.step,
-                    note.pitch.alter,
+                    note.pitch.fifths,
                     note.pitch.octave,
                     note.staff,
                     note.voice,
@@ -522,7 +521,7 @@ class TestScoresReadBack:
             start=Coordinate(Fraction(0), "quarters"),
             end=Coordinate(Fraction(1, 4), "quarters"),
             duration=Duration(Fraction(1, 4), "quarters"),
-            pitch=SpecificPitch(step="E", alter=-1, octave=5, cents=0.0),
+            pitch=SpecificPitch(fifths=-3, octave=5),
             voice=1,
             staff=1,
         )
@@ -530,7 +529,7 @@ class TestScoresReadBack:
             start=Coordinate(Fraction(0), "quarters"),
             end=Coordinate(Fraction(3, 4), "quarters"),
             duration=Duration(Fraction(3, 4), "quarters"),
-            pitch=SpecificPitch(step="A", alter=-1, octave=4, cents=0.0),
+            pitch=SpecificPitch(fifths=-4, octave=4),
             voice=2,
             staff=1,
         )

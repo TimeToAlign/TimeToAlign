@@ -219,10 +219,10 @@ def test_an_empty_octave_states_no_specific_pitch(tmp_path):
     assert table.column("octave").to_pylist() == [4, 4, 4, 4, None]
     assert table.column("midi").to_pylist() == [62, 64, 65, 65, 60]
     assert table.column("specific_pitch").to_pylist() == [
-        {"step": "D", "alter": 0, "octave": 4, "cents": 0.0},
-        {"step": "E", "alter": 0, "octave": 4, "cents": 0.0},
-        {"step": "F", "alter": 0, "octave": 4, "cents": 0.0},
-        {"step": "F", "alter": 0, "octave": 4, "cents": 0.0},
+        {"fifths": 2, "octave": 4},
+        {"fifths": 4, "octave": 4},
+        {"fifths": -1, "octave": 4},
+        {"fifths": -1, "octave": 4},
         None,
     ]
 

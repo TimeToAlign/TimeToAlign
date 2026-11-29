@@ -3666,21 +3666,22 @@ from the sources, never from the loader's output, and compared whole
   498 rows). Each TSV row read with `csv`: `start` the `quarterbeats`
   fraction, `duration` the `duration` fraction (whole notes) times 4, `end`
   their sum, all `Fraction` on `quarters` (the four grace notes, duration
-  0, rows 158, 170, 492, 493, are instants: no end, no duration); the
-  pitch `cents` 0.0, as the score's pitch column writes it; the pitch
-  `SpecificPitch(step, alter, octave)` from `name` (letter, then `#` +1 and
-  `b` -1 each) and `octave`; `staff`, `voice` the columns. `Ms3Loader`'s
+  0, rows 158, 170, 492, 493, are instants: no end, no duration); no
+  `cents`, as the score's pitch column writes an equal-tempered pitch; the
+  pitch `SpecificPitch(fifths, octave)` from `name` (the letter's position
+  on the line of fifths, F −1, C 0 … B 5, then `#` +7 and `b` −7 each) and
+  `octave`; `staff`, `voice` the columns. `Ms3Loader`'s
   timeline, `get_events(event_type="Note").get_field(ScoreNote)`: the 498
   notes in that order, none a rest; `get_field(Note)` the same notes as
   plain `Note`s. First note: B3 at 0, duration 1/2, staff 1, voice 1.
 - *MEI through Verovio, Reger Op. 13 No. 4* (`mpm_toolbox`, 106 `<note>`s,
-  25 of them tied, no grace note). From the XML: per note `(step, alter,
-  octave, staff, layer)`, `step` the upper-cased `pname`, `alter` from
-  `accid` or else `accid.ges` (`f` -1, `s` +1, `n` 0, absent 0), `octave`
-  `oct`, `staff` and `layer` the `n` of the enclosing `<staff>` and
-  `<layer>`. The read back field (`get_field(ScoreNote)` on the timeline's
+  25 of them tied, no grace note). From the XML: per note `(fifths,
+  octave, staff, layer)`, `fifths` the upper-cased `pname`'s position on
+  the line of fifths plus 7 times the alteration from `accid` or else
+  `accid.ges` (`f` -1, `s` +1, `n` 0, absent 0), `octave` `oct`, `staff`
+  and `layer` the `n` of the enclosing `<staff>` and `<layer>`. The read back field (`get_field(ScoreNote)` on the timeline's
   events) holds 106 notes and one null row (the tempo indication), its
-  `(step, alter, octave, staff, voice)` multiset that of the XML, every
+  `(fifths, octave, staff, voice)` multiset that of the XML, every
   position a `Fraction` on `quarters`; the first two notes as their `dur`
   states them: `n1` E♭5 at 0 lasting 1/4 (a sixteenth), `n4` A♭4 at 0
   lasting 3/4 (a dotted eighth), on staff 1, voices 1 and 2.

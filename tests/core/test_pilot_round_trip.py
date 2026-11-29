@@ -40,9 +40,9 @@ class TestSpecificPitchRoundTrip:
     def test_full_round_trip_via_column_builder(self, tmp_path: Path) -> None:
         """§1: write column-builder array, read back, model_construct each row."""
         originals = [
-            SpecificPitch(step="C", alter=0, octave=4),
-            SpecificPitch(step="G", alter=1, octave=3, cents=5.0),
-            SpecificPitch(step="B", alter=-1, octave=5),
+            SpecificPitch(fifths=0, octave=4),
+            SpecificPitch(fifths=8, octave=3),
+            SpecificPitch(fifths=-2, octave=5),
         ]
         struct = derive_arrow_struct(SpecificPitch)
         # regime: bulk construction (column-builder)
@@ -67,7 +67,7 @@ class TestSpecificPitchRoundTrip:
 
     def test_metadata_blob_survives_round_trip(self, tmp_path: Path) -> None:
         """§3: b"timetoalign" payload bytes are preserved through Parquet."""
-        scalars = [SpecificPitch(step="C", alter=0, octave=4)]
+        scalars = [SpecificPitch(fifths=0, octave=4)]
         struct = derive_arrow_struct(SpecificPitch)
         arr = build_struct_array(SpecificPitch, scalars)
         meta = parquet_metadata_for_model(SpecificPitch)
@@ -127,37 +127,31 @@ class TestValidationRegimes:
 
     def test_model_construct_and_validate_parity_on_valid_input(self) -> None:
         """§4: for valid input, model_construct and model_validate match."""
-        valid = {"step": "C", "alter": 0, "octave": 4, "cents": None}
+        valid = {"fifths": 0, "octave": 4}
         sp_v = SpecificPitch.model_validate(valid)
         sp_c = SpecificPitch.model_construct(**valid)
         assert sp_v == sp_c
 
-    def test_model_validate_rejects_invalid_step(self) -> None:
-        """§5a: model_validate raises on bad Literal value."""
+    def test_model_validate_rejects_invalid_fifths(self) -> None:
+        """§5a: model_validate raises on a position that is no integer."""
         with pytest.raises(ValidationError):
-            SpecificPitch.model_validate({"step": "X", "alter": 0, "octave": 4})
+            SpecificPitch.model_validate({"fifths": 1.5, "octave": 4})
 
     def test_model_construct_accepts_invalid_silently(self) -> None:
         """§5b: model_construct bypasses validators (the round-trip regime)."""
         # ``model_construct`` does NOT call validators; this is the
         # internal-round-trip contract (pa.Schema is the trusted artifact).
-        sp = SpecificPitch.model_construct(step="X", alter=0, octave=4, cents=None)
-        assert sp.step == "X"
+        sp = SpecificPitch.model_construct(fifths=1.5, octave=4)
+        assert sp.fifths == 1.5
 
     def test_from_row_trust_boundary_rejects_invalid(self) -> None:
         """§6: from_row uses validators -> trust-boundary rejection.
 
-        The canonical row shape is ``{step, alter, octave, cents}``;
-        invalid ``step`` triggers the Literal validator.
+        The canonical row shape is ``{fifths, octave}``; a position that is
+        no integer triggers the int validator.
         """
-        bad_row = {
-            "step": "X",  # invalid step
-            "alter": 0,
-            "octave": 4,
-            "cents": 0.0,
-        }
         with pytest.raises(ValidationError):
-            SpecificPitch.from_row(bad_row)
+            SpecificPitch.from_row({"fifths": 1.5, "octave": 4})
 
 
 class TestCoordinateValidationRegimes:

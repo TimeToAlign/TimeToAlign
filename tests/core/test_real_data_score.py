@@ -5,7 +5,7 @@ musical corpora rather than synthetic test data.
 
 Schema invariants pinned here (represent pitch exactly once):
 * A spelled score faithfully supports ``SpecificPitch``, so
-  ``specific_pitch`` ({step, alter, octave, cents}) is the sole default
+  ``specific_pitch`` ({fifths, octave}) is the sole default
   semantic pitch field on ``NoteEventData``.
 * The source MIDI number is kept only as a non-default raw ``midi``
   int64 column, which affords an ``EnharmonicPitch`` view on request

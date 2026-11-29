@@ -768,12 +768,8 @@ class TestStaffAndPitch:
     def test_spelling(self, events: dict[str, dict], mei: dict[str, Path]) -> None:
         flat = events["c1b"]
         assert flat["name"] == "A♭3"
-        assert flat["specific_pitch"] == {
-            "step": "A",
-            "alter": -1,
-            "octave": 3,
-            "cents": 0.0,
-        }
+        assert flat["specific_pitch"] == {"fifths": -4, "octave": 3}
+        assert "cents" not in flat
         assert flat["midi"] == 56
         sharp = events[_generated_id(events, mei)]
         assert (sharp["name"], sharp["midi"]) == ("F♯3", 54)
@@ -782,8 +778,13 @@ class TestStaffAndPitch:
         notes = [row for row in events.values() if row["event_type"] == "ScoreNote"]
         for row in notes:
             pitch = row["specific_pitch"]
-            spelled = 12 * (pitch["octave"] + 1) + _STEP_SEMITONES[pitch["step"]]
-            assert spelled + pitch["alter"] == row["midi"], row["id"]
+            # The letter of a line-of-fifths position and its accidentals.
+            letter, signs = (
+                "FCGDAEB"[(pitch["fifths"] + 1) % 7],
+                (pitch["fifths"] + 1) // 7,
+            )
+            spelled = 12 * (pitch["octave"] + 1) + _STEP_SEMITONES[letter]
+            assert spelled + signs == row["midi"], row["id"]
         assert set("".join(row["name"] for row in notes)) <= set("ABCDEFG0123456789♯♭")
 
 

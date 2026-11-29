@@ -36,6 +36,7 @@ from timetoalign.core.events import (
     SpecificPitchClass,
     SpecificPitchClassField,
     SpecificPitchField,
+    spelled_pitch,
 )
 from timetoalign.core.fields import build_struct_array
 
@@ -83,30 +84,29 @@ def _ep_sample() -> list[EnharmonicPitch | None]:
 
 
 def _sp_sample() -> list[SpecificPitch | None]:
-    """SP sample covering all step letters, alter -2..+2, octaves 0..7."""
+    """SP sample covering all letters, double flat to double sharp, octaves 0..7."""
     scalars: list[SpecificPitch | None] = []
-    steps = ("C", "D", "E", "F", "G", "A", "B")
-    alters = (-2, -1, 0, 1, 2)
+    letters = ("C", "D", "E", "F", "G", "A", "B")
+    accidentals = (-2, -1, 0, 1, 2)
     octaves = list(range(8))
     for i in range(100):
-        step = steps[i % 7]
-        alter = alters[i % 5]
-        octave = octaves[i % 8]
-        scalars.append(SpecificPitch(step=step, alter=alter, octave=octave))
+        spelled = spelled_pitch(letters[i % 7], accidentals[i % 5], octaves[i % 8])
+        scalars.append(SpecificPitch(**spelled))
     scalars.extend([None] * 10)
     # Boundaries
-    scalars.append(SpecificPitch(step="C", alter=0, octave=0))
-    scalars.append(SpecificPitch(step="B", alter=2, octave=8))
-    scalars.append(SpecificPitch(step="C", alter=-2, octave=-1))
+    scalars.append(SpecificPitch(fifths=0, octave=0))
+    scalars.append(SpecificPitch(fifths=19, octave=8))
+    scalars.append(SpecificPitch(fifths=-14, octave=-1))
     return scalars
 
 
 def _spc_sample() -> list[SpecificPitchClass | None]:
     scalars: list[SpecificPitchClass | None] = []
-    steps = ("C", "D", "E", "F", "G", "A", "B")
-    alters = (-2, -1, 0, 1, 2)
+    letters = ("C", "D", "E", "F", "G", "A", "B")
+    accidentals = (-2, -1, 0, 1, 2)
     for i in range(100):
-        scalars.append(SpecificPitchClass(step=steps[i % 7], alter=alters[i % 5]))
+        spelled = spelled_pitch(letters[i % 7], accidentals[i % 5])
+        scalars.append(SpecificPitchClass(**spelled))
     scalars.extend([None] * 10)
     return scalars
 

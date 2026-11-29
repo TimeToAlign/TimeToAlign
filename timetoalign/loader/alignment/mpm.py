@@ -89,7 +89,7 @@ from typing_extensions import Self
 
 from timetoalign.alignment.claims import MatchClaim
 from timetoalign.core import Provenance, TimeUnit
-from timetoalign.core.events import MidiNote
+from timetoalign.core.events import MidiNote, spelled_pitch
 from timetoalign.core.ids import CLAIM_PREFIX, CMAP_PREFIX
 from timetoalign.display.html import code
 from timetoalign.loader._ids import give_event_ids
@@ -413,8 +413,9 @@ class MpmLoader(AlignmentLoader):
           (most-expressive faithful type for a number-only pitch);
         * ``pitchname`` + ``accidentals`` → ``specific_pitch_class`` as a
           :class:`~timetoalign.core.events.SpecificPitchClass` struct
-          (``{step, alter}``): an **additional** afforded field, the
-          spelling without the unreliable octave.
+          (``{fifths}``, the position on the line of fifths): an
+          **additional** afforded field, the spelling without the
+          unreliable octave.
 
         The verbatim ``pitchname`` / ``accidentals`` / ``octave`` are
         carried as non-default raw columns alongside.
@@ -443,13 +444,12 @@ class MpmLoader(AlignmentLoader):
             "octave": note["octave"],
         }
         # Additional afforded field: SpecificPitchClass from the faithful
-        # spelling pieces (step + alter), where a pitchname is present.
+        # spelling pieces (letter + accidentals), where a pitchname is present.
         pitchname = note.get("pitchname")
         if pitchname:
-            row["specific_pitch_class"] = {
-                "step": str(pitchname).upper(),
-                "alter": int(note["accidentals"]),
-            }
+            row["specific_pitch_class"] = spelled_pitch(
+                str(pitchname), int(note["accidentals"])
+            )
         if extra:
             row.update(extra)
         return row

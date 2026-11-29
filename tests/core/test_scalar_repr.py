@@ -46,11 +46,11 @@ class TestPitchScalarRepr:
             (EnharmonicPitchClass(1), "EPC(C♯/D♭)", "C♯/D♭"),
             (GenericPitchClass(0), "GPC(C)", "C"),
             (GenericPitch(0, 4), "GP(C4)", "C4"),
-            (SpecificPitchClass(step="C", alter=1), "SPC(C♯)", "C♯"),
+            (SpecificPitchClass(fifths=7), "SPC(C♯)", "C♯"),
             (EnharmonicPitch(56), "EP(G♯/A♭3)", "G♯/A♭3"),
             (EnharmonicPitch(60), "EP(C4)", "C4"),
             (MidiPitch(60), "MP(60)", "60"),
-            (SpecificPitch(step="C", alter=1, octave=4), "SP(C♯4)", "C♯4"),
+            (SpecificPitch(fifths=7, octave=4), "SP(C♯4)", "C♯4"),
         ],
     )
     def test_repr_and_str(self, scalar, expected_repr, expected_str):

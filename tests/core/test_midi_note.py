@@ -29,7 +29,7 @@ from timetoalign.core.protocols import MidiNoteLike, NoteLike, ScoreNoteLike
 from timetoalign.storage.events import EventData
 from timetoalign.storage.mixins import _get_field_class_for_scalar, _get_field_type_map
 
-NOTE_MEMBERS = ["start", "end", "duration", "pitch", "velocity", "instrument"]
+NOTE_MEMBERS = ["start", "end", "duration", "pitch", "cents", "velocity", "instrument"]
 
 
 def _midi_note() -> MidiNote:

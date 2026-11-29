@@ -220,14 +220,26 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   MusicXML through Partitura and through Music21 each give `{"ScoreNote": 498}` (none of the three
   writes a rest row here). `AudiverisLoader` on the Sérénade op. 29 book
   (`ensure_data("audiveris")`) gives `{"ScoreNote": 1193}`. A MIDI file the test writes (one
-  track, C4, E4, G4, a quarter each, saved as `triad.midi`) gives `{"MidiNote": 3}` through both
-  `PartituraLoader` and `Music21Loader`, the MIDI pitches 60, 64, 67 in order; and
+  track, C♯4, E4, G4, a quarter each, velocity 70, on channel 2, saved as `triad.midi`) gives
+  `{"MidiNote": 3}` through both `PartituraLoader` and `Music21Loader`, the MIDI pitches 61, 64,
+  67 in order; and
   `beethoven_op18.mid` (`ensure_data("midi")`, slow) gives `{"MidiNote": 4186}` through
   `PartituraLoader`. Music21 is not run on that file: its MIDI reader gives positions as doubles
   whose exact ratios do not fit the fraction struct, so the load is refused before any note is
   typed. `VerovioLoader`'s tally stands in
   `test_verovio_loader.py`: the Eroica variation's events are exactly `{"ScoreNote": 297, "Rest":
   36, "tempo indication": 2}`.
+- **A MIDI file's notes hold no spelling, staff or voice.** The same `triad.midi` through `PartituraLoader` and `Music21Loader` gives a
+  `MidiNoteEventData` whose columns are exactly the base columns, `mc`, `mn`, `mc_onset`,
+  `mn_onset`, `midi_pitch`, `velocity`, `channel`, `track`, `part_id` and the two registry
+  columns: no `specific_pitch`, `tpc`, `octave`, `staff`, `voice` or `name` other than null,
+  though both readers spell C♯4 and give each note a voice. `midi_pitch` is `[61, 64, 67]`;
+  `velocity` is `[70, 70, 70]` through music21 (it reads the note-on velocity) and
+  `[None, None, None]` through Partitura (its score reading keeps none); `channel` and `track`
+  are null through both (neither reader gives them per note). `get_field(MidiNote)` reads each
+  row as a `MidiNote` whose pitch is `EnharmonicPitch(61)` … and `get_field(SpecificPitch)`
+  raises `KeyError`. Written with `ScoreStore.to_parquet` and read back with `from_parquet`
+  (`tmp_path`), the notes are again a `MidiNoteEventData` with the same columns and rows.
 - **`Note` still reaches them through the hierarchy.** `filter(event_type="Note")` on each store
   keeps exactly the rows counted under `ScoreNote` (or `MidiNote`), and no `Rest`, so code that
   asks for notes in general is not broken by the concrete types.
@@ -303,6 +315,19 @@ concrete type, since a table compared by its column has no hierarchy.
   rows keep null ends and durations.
 - MS3 exposes spelled pitch once through `specific_pitch`, retains raw MIDI 59 for the first B3,
   and affords the same number through `EnharmonicPitch`.
+- **The first notes' stored spelling** (`TestFirstSpelledPitches`): the first four rows of
+  Chopin Op. 10 No. 3 are, as `(name, specific_pitch)`, through ms3 `B3 {5, 3}`, `E2 {4, 2}`,
+  `E2 {4, 2}`, `G♯3 {8, 3}`, and through Partitura and Music21 (the MusicXML, in their reading
+  order) `B3 {5, 3}`, `E4 {4, 4}`, `G♯3 {8, 3}`, `E2 {4, 2}`; each table's `tpc` equals its
+  `fifths` and `octave` its octave, the struct type is exactly `struct<fifths: int64, octave:
+  int64>`, and no table has a `cents` column (the sources state no deviation).
+- **Cents where a source states them** (`TestCents`): a MusicXML written to `tmp_path` with an E4
+  altered by `-0.5` and an F♯4 (`<alter>1</alter>`). Through Music21 the notes are
+  `{fifths: 4, octave: 4}` with `cents` `-50.0` and `{fifths: 6, octave: 4}` with `cents` null:
+  a quarter-tone is a deviation of the spelled pitch, never a fractional accidental, and a
+  `ScoreNote` read back keeps `cents == -50.0`. **Known issue (Partitura):** Partitura reads the
+  fractional `<alter>` as no alteration, so the same file gives E4 `{4, 4}` and no `cents`
+  column; the loader states what Partitura gives.
 - Partitura extracts 22 Chopin measures and loads the Beethoven MIDI regression as 4,186 notes.
 - MS3, Partitura, and Music21 populate `mc_onset`.
 - Chopin's raw Partitura onset is exactly `-0.5` quarter beats and its normalization offset is
@@ -1002,9 +1027,11 @@ A `<tempo xml:id="tempo1" tstamp="1">Andante très expressif</tempo>` sits in m1
   9, where the timemap ends it.
 - **Staff and pitch.** The chord notes have staff 2 (the chord's `@staff`), voice 1 (the
   `<layer>` number, stored once, in `voice`) and `chord_id` `c1`; `r1` has staff 1, voice 1; no
-  other event has a `chord_id`. `c1b` is `A♭3`, specific pitch `(A, -1, 3)`, MIDI pitch 56; the generated note is
-  `F♯3`, MIDI pitch 54. For every note the MIDI pitch Verovio reports equals
-  `12 × (octave + 1) + step + alter` of the stored spelling (two independent readings agree).
+  other event has a `chord_id`. `c1b` is `A♭3`, specific pitch `{fifths: -4, octave: 3}` and no
+  `cents` column, MIDI pitch 56; the generated note is `F♯3`, MIDI pitch 54. For every note the
+  MIDI pitch Verovio reports equals `12 × (octave + 1)` plus the semitones of the letter of the
+  stored `fifths` (`"FCGDAEB"[(fifths + 1) mod 7]`) and its accidentals (`(fifths + 1) div 7`):
+  two independent readings agree.
 - **Physical timeline.** `create_physical_timeline()` is a `ContinuousPhysicalTimeline`
   `rendered:cpt_…` in seconds, number type `Fraction`, length 9/2, `meta["provenance"] ==
   "verovio_rendered"`, no child. Every event lies at half its quarter

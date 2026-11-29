@@ -144,7 +144,7 @@ class TestEnharmonicPitchField:
 
 
 # ---------------------------------------------------------------------------
-# SpecificPitchField — canonical {step, alter, octave, cents} struct
+# SpecificPitchField — canonical {fifths, octave} struct
 # ---------------------------------------------------------------------------
 
 
@@ -152,17 +152,15 @@ class TestSpecificPitchField:
     def test_pa_schema_shape(self) -> None:
         schema = SpecificPitchField.pa_schema
         names = [schema.field(i).name for i in range(schema.num_fields)]
-        assert names == ["step", "alter", "octave", "cents"]
-        assert schema.field("step").type == pa.string()
-        assert schema.field("alter").type == pa.int64()
+        assert names == ["fifths", "octave"]
+        assert schema.field("fifths").type == pa.int64()
         assert schema.field("octave").type == pa.int64()
-        assert schema.field("cents").type == pa.float64()
 
     def test_from_field_and_getitem(self) -> None:
         arr = pa.array(
             [
-                {"step": "C", "alter": 1, "octave": 4, "cents": 0.0},
-                {"step": "G", "alter": 0, "octave": 3, "cents": 0.0},
+                {"fifths": 7, "octave": 4},
+                {"fifths": 1, "octave": 3},
                 None,
             ],
             type=SpecificPitchField.pa_schema,
@@ -171,10 +169,10 @@ class TestSpecificPitchField:
         sf = SpecificPitchField.from_field((arr, pa_field))
         s0 = sf[0]
         assert s0 is not None
-        assert s0.step == "C" and s0.alter == 1 and s0.octave == 4
+        assert (s0.fifths, s0.octave, s0.get()) == (7, 4, "C♯4")
         s1 = sf[1]
         assert s1 is not None
-        assert s1.step == "G" and s1.alter == 0 and s1.octave == 3
+        assert (s1.fifths, s1.octave, s1.get()) == (1, 3, "G3")
         assert sf[2] is None
 
     def test_matches_pa_field_rejects_enharmonic(self) -> None:

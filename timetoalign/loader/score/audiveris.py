@@ -70,7 +70,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pyarrow as pa
 
 from timetoalign.core import BoundingBox, NumberType, TimeUnit
-from timetoalign.core.events import BoundingBoxField, SpecificPitch
+from timetoalign.core.events import BoundingBoxField, SpecificPitch, spelled_pitch
 from timetoalign.core.time import build_number_struct_array
 from timetoalign.loader._sources import Source, describe_source, source_record
 from timetoalign.loader.base import LOCATOR, PARSE_ID, locate
@@ -287,8 +287,8 @@ class _Speller:
         if start is not None and start.id in self._places:
             return self.alteration(start, fifths)
         if fifths is not None:
-            natural = SpecificPitch(step=_STEPS[step % 7], octave=step // 7)
-            return _key_alteration(natural.fifths, fifths)
+            natural = spelled_pitch(_STEPS[step % 7], 0)
+            return _key_alteration(natural["fifths"], fifths)
         return 0
 
     def _accidental(self, head: OmrHead) -> int:
@@ -301,14 +301,11 @@ class _Speller:
         return _ACCIDENTALS[head.accidental]
 
     def spell(self, head: OmrHead) -> SpecificPitch:
-        """The head's pitch, spelled (no deviation from equal temperament)."""
+        """The head's pitch, spelled."""
         step = self.step(head)
         fifths = self._fifths(head, self.place(head))
         return SpecificPitch(
-            step=_STEPS[step % 7],
-            alter=self.alteration(head, fifths),
-            octave=step // 7,
-            cents=0.0,
+            **spelled_pitch(_STEPS[step % 7], self.alteration(head, fifths), step // 7)
         )
 
 
@@ -697,10 +694,8 @@ class AudiverisLoader(ScoreLoader):
                             "event_type": ScoreEventType.NOTE,
                             "onset": offset * 4,
                             "specific_pitch": {
-                                "step": pitch.step,
-                                "alter": pitch.alter,
+                                "fifths": pitch.fifths,
                                 "octave": pitch.octave,
-                                "cents": pitch.cents,
                             },
                             "midi": pitch.midi_number,
                             "tpc": pitch.fifths,

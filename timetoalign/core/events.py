@@ -52,7 +52,6 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
-    computed_field,
     field_validator,
     model_validator,
 )
@@ -149,13 +148,6 @@ def _require_rows(field: SemanticField[Any]) -> None:
         )
 
 
-def _step_lookup(steps: pa.Array[Any], table: dict[str, int]) -> pa.Array[Any]:
-    """Vectorized ``step name -> table[step]`` (int64); a null step stays null."""
-    names = pa.array(list(table), type=pa.string())
-    values = pa.array(list(table.values()), type=pa.int64())
-    return pc.take(values, pc.index_in(steps, value_set=names))
-
-
 def _struct_like(
     field: SemanticField[Any],
     arrays: list[pa.Array[Any]],
@@ -173,19 +165,17 @@ def _struct_like(
 # 1. PITCH — scalars and paired Fields
 # ═══════════════════════════════════════════════════════════════════════════
 
-# Step-name to semitone offset from C (C=0, D=2, E=4, F=5, G=7, A=9, B=11)
-_STEP_TO_SEMITONE: dict[str, int] = {
-    "C": 0,
-    "D": 2,
-    "E": 4,
-    "F": 5,
-    "G": 7,
-    "A": 9,
-    "B": 11,
+# A spelled pitch is stored on the line of fifths (C = 0, G = 1, F = -1), the
+# letter and its accidentals derived: the seven letters in fifths order from F.
+_LETTERS_BY_FIFTHS = "FCGDAEB"
+
+# Each letter's position on the line of fifths, unaltered.
+_LETTER_FIFTHS: dict[str, int] = {
+    letter: index - 1 for index, letter in enumerate(_LETTERS_BY_FIFTHS)
 }
 
-# Pitch-class to step name (for reverse mapping — natural notes only)
-_PC_TO_STEP: dict[int, str] = {v: k for k, v in _STEP_TO_SEMITONE.items()}
+# Each letter's semitones above C, in fifths order from F (F 5, C 0, … B 11).
+_LETTER_SEMITONES_BY_FIFTHS: tuple[int, ...] = (5, 0, 7, 2, 9, 4, 11)
 
 # All 12 chromatic pitch class labels (for EPC display)
 _PC_TO_LABEL: tuple[str, ...] = (
@@ -203,66 +193,137 @@ _PC_TO_LABEL: tuple[str, ...] = (
     "B",
 )
 
-# Step-name to diatonic index (C=0, D=1, E=2, F=3, G=4, A=5, B=6)
-_STEP_TO_GPC: dict[str, int] = {
-    "C": 0,
-    "D": 1,
-    "E": 2,
-    "F": 3,
-    "G": 4,
-    "A": 5,
-    "B": 6,
-}
-
-# Base fifths for each step (unaltered)
-_BASE_FIFTHS: dict[str, int] = {
-    "F": -1,
-    "C": 0,
-    "G": 1,
-    "D": 2,
-    "A": 3,
-    "E": 4,
-    "B": 5,
-}
-
 # Regex for parsing pitch labels like "C#4", "Bb3", "D♯5", "F♭-1"
 _PITCH_LABEL_RE = re.compile(
-    r"^([A-Ga-g])"  # step letter
+    r"^([A-Ga-g])"  # letter
     r"([#♯]*|[b♭]*)"  # accidentals
     r"(-?\d+)?$"  # optional octave
 )
 
-_SPECIFIC_PITCH_STEPS = ("C", "D", "E", "F", "G", "A", "B")
-_StepLiteral = Literal["C", "D", "E", "F", "G", "A", "B"]
+
+def spelled_pitch(
+    letter: str, accidentals: int, octave: int | None = None
+) -> dict[str, int]:
+    """Return the stored form of a pitch a source spells by letter and accidentals.
+
+    The one conversion from a source's spelling (a MusicXML ``<step>`` and
+    ``<alter>``, an MEI ``@pname`` and ``@accid``, a name such as ``"C♯4"``)
+    to the stored spelled pitch: its position on the line of fifths, C = 0,
+    G = 1, F = -1 (D 2, B♭ -2, F♯ 6, C♯ 7), and the scientific-pitch octave of
+    the written note (middle C is C4; B♯3 lies in octave 3, C♭5 in octave 5).
+
+    Args:
+        letter: The note's letter, ``"A"`` to ``"G"`` (either case).
+        accidentals: The number of sharps (positive) or flats (negative).
+        octave: The written note's octave, ``None`` for a pitch class.
+
+    Returns:
+        ``{"fifths": ..., "octave": ...}``, or ``{"fifths": ...}`` without an
+        octave: the members of :class:`SpecificPitch` and
+        :class:`SpecificPitchClass`.
+
+    Raises:
+        ValueError: If *letter* is no letter of a pitch name.
+        TypeError: If *accidentals* or *octave* is no integer.
+
+    Examples:
+        >>> spelled_pitch("C", 1, 4)
+        {'fifths': 7, 'octave': 4}
+        >>> spelled_pitch("b", -1)
+        {'fifths': -2}
+    """
+    position = _LETTER_FIFTHS.get(letter.upper())
+    if position is None:
+        raise ValueError(f"No pitch letter: {letter!r}. Letters: A to G.")
+    for name, number in (("accidentals", accidentals), ("octave", octave)):
+        # A bool is an int to Python, never a count; a float never one.
+        if number is not None and type(number) is not int:
+            raise TypeError(f"{name} must be an integer, got {number!r}")
+    fifths = position + 7 * int(accidentals)
+    if octave is None:
+        return {"fifths": fifths}
+    return {"fifths": fifths, "octave": int(octave)}
 
 
-def _is_step(value: str) -> TypeGuard[_StepLiteral]:
-    """Whether *value* is one of the seven step letters, in upper case."""
-    return value in _SPECIFIC_PITCH_STEPS
+def spelled_pitch_name(fifths: int, octave: int | None = None) -> str:
+    """Return the name of a spelled pitch, such as ``"C♯4"`` or ``"B♭♭"``.
+
+    The letter of the line-of-fifths position *fifths*, one ``♯`` for each
+    seven fifths above it or one ``♭`` for each seven below, then *octave*.
+
+    Args:
+        fifths: The position on the line of fifths, C = 0.
+        octave: The written note's octave, ``None`` for a pitch class.
+
+    Examples:
+        >>> spelled_pitch_name(12, 3), spelled_pitch_name(-7, 5)
+        ('B♯3', 'C♭5')
+    """
+    shifted = fifths + 1
+    letter = _LETTERS_BY_FIFTHS[shifted % 7]
+    signs = shifted // 7
+    accidental = "♯" * signs if signs > 0 else "♭" * -signs
+    return f"{letter}{accidental}{'' if octave is None else octave}"
 
 
-def _step_alter_to_fifths(step: str, alter: int) -> int:
-    """Compute line-of-fifths position from step and alter."""
-    return _BASE_FIFTHS.get(step, 0) + (7 * alter)
+def _semitones_of_spelling(fifths: int) -> int:
+    """The semitones of *fifths*' letter above C plus its accidentals (C♭ -1, B♯ 12)."""
+    shifted = fifths + 1
+    return _LETTER_SEMITONES_BY_FIFTHS[shifted % 7] + shifted // 7
 
 
-def _parse_pitch_label(label: str) -> tuple[_StepLiteral, int, int | None]:
-    """Parse a pitch label string into (step, alter, octave_or_None)."""
+def _parse_pitch_label(label: str) -> dict[str, int]:
+    """Parse a pitch name (``"C#4"``, ``"B♭"``) into its :func:`spelled_pitch` form."""
     m = _PITCH_LABEL_RE.match(label.strip())
-    if m is None or not _is_step(step := m.group(1).upper()):
+    if m is None:
         raise ValueError(f"Cannot parse pitch label: {label!r}")
-    acc_str = m.group(2)
-    octave_str = m.group(3)
+    signs = m.group(2)
+    accidentals = len(signs) if signs[:1] in ("#", "♯") else -len(signs)
+    octave = m.group(3)
+    return spelled_pitch(
+        m.group(1), accidentals, None if octave is None else int(octave)
+    )
 
-    if not acc_str:
-        alter = 0
-    elif acc_str[0] in ("#", "♯"):
-        alter = len(acc_str)
-    else:
-        alter = -len(acc_str)
 
-    octave = int(octave_str) if octave_str is not None else None
-    return step, alter, octave
+def _letter_positions(fifths: pa.Array[Any]) -> tuple[pa.Array[Any], pa.Array[Any]]:
+    """Vectorized: each position's letter (index into ``"FCGDAEB"``) and its signs.
+
+    The signs count sharps (positive) or flats (negative); a null stays null.
+    """
+    shifted = pc.add(fifths.cast(pa.int64()), 1)
+    letter = _pc_mod(shifted, 7)
+    # ``shifted - letter`` is a multiple of 7, so the division is exact.
+    return letter, pc.divide(pc.subtract(shifted, letter), 7)
+
+
+def _spelled_names(
+    fifths: pa.Array[Any], octave: pa.Array[Any] | None
+) -> pa.Array[Any]:
+    """Vectorized :func:`spelled_pitch_name`; a null position gives a null name."""
+    letter, signs = _letter_positions(fifths)
+    letters = pc.take(pa.array(list(_LETTERS_BY_FIFTHS), type=pa.string()), letter)
+    names = _joined_strings(letters, _accidental_signs(signs), "")
+    if octave is None:
+        return names
+    return _joined_strings(names, octave.cast(pa.string()), "")
+
+
+def _accidental_signs(signs: pa.Array[Any]) -> pa.Array[Any]:
+    """Vectorized: ``"♯"`` per sharp or ``"♭"`` per flat of each count, null kept.
+
+    Each distinct count is spelled once and looked up by its place among them.
+    """
+    counts: list[int] = [n for n in pc.unique(signs).to_pylist() if n is not None]
+    spelled = ["♯" * n if n > 0 else "♭" * -n for n in counts]
+    places = pc.index_in(signs, value_set=pa.array(counts, type=pa.int64()))
+    return pc.take(pa.array(spelled, type=pa.string()), places)
+
+
+def _spelled_semitones(fifths: pa.Array[Any]) -> pa.Array[Any]:
+    """Vectorized :func:`_semitones_of_spelling`."""
+    letter, signs = _letter_positions(fifths)
+    semitones = pc.take(pa.array(_LETTER_SEMITONES_BY_FIFTHS, type=pa.int64()), letter)
+    return pc.add(semitones, signs)
 
 
 def canonical_pitch_name(name: object) -> str:
@@ -272,7 +333,7 @@ def canonical_pitch_name(name: object) -> str:
     the spelling :meth:`SpecificPitch.get` writes. The name is read as
     :meth:`SpecificPitch.from_string` reads it: whitespace around it is
     ignored and the rest must be one pitch name as a whole. Only the signs
-    after the step letter change: the step, the octave and the surrounding
+    after the letter change: the letter, the octave and the surrounding
     whitespace stay as written (``"C-1"`` is C in octave -1 and stays,
     ``" Bb3"`` becomes ``" B♭3"``), and a string that is no pitch name
     (``""``, ``"rest"``, ``"G3, Bb4"``) is returned unchanged.
@@ -294,11 +355,11 @@ def canonical_pitch_name(name: object) -> str:
     match = _PITCH_LABEL_RE.fullmatch(core)
     if match is None or not match.group(2):
         return name
-    step, signs, octave = match.groups()
+    letter, signs, octave = match.groups()
     sign = "♯" if signs[0] in ("#", "♯") else "♭"
     start, end = len(name) - len(name.lstrip()), len(name.rstrip())
     leading, trailing = name[:start], name[end:]
-    return f"{leading}{step}{sign * len(signs)}{octave or ''}{trailing}"
+    return f"{leading}{letter}{sign * len(signs)}{octave or ''}{trailing}"
 
 
 def _respelled_cell(value: Any, sep: str | None) -> Any:
@@ -2086,61 +2147,36 @@ class GenericPitchField(SemanticField[GenericPitch]):
 
 
 class SpecificPitchClass(TwelveTETPitchMixin, BaseModel):
-    """Pitch class with spelling.
+    """Spelled pitch class: a position on the line of fifths.
 
-    Pydantic v2 ``BaseModel``, frozen.  Storage struct (derived):
-    ``{step: string, alter: int64}``.  ``fifths`` and ``pitch_class`` are
-    derived (not stored).
+    Pydantic v2 ``BaseModel``, frozen.  Storage struct: ``{fifths: int64}``,
+    C = 0, G = 1, F = -1 (B♭ -2, F♯ 6, C♯ 7, D♭ -5).  The name and the
+    chromatic ``pitch_class`` are derived from it (C♯ and D♭ are 7 and -5,
+    both pitch class 1).  :func:`spelled_pitch` converts a letter and its
+    accidentals; :meth:`from_string` a name.
     """
 
     model_config = ConfigDict(frozen=True)
 
     _REPR_ABBR: ClassVar[str] = "SPC"
 
-    step: _StepLiteral
-    alter: int = 0
+    fifths: int
 
-    def __init__(
-        self,
-        step: str | None = None,
-        alter: int | None = None,
-        /,
-        **data: Any,
-    ) -> None:
-        positional = {
-            k: v for k, v in (("step", step), ("alter", alter)) if v is not None
-        }
-        if positional and any(k in data for k in positional):
-            raise TypeError(
-                "SpecificPitchClass received conflicting positional and "
-                "keyword arguments"
-            )
-        data = {**positional, **data}
+    def __init__(self, fifths: int | None = None, /, **data: Any) -> None:
+        if fifths is not None:
+            if "fifths" in data:
+                raise TypeError(
+                    "SpecificPitchClass received conflicting positional and "
+                    "keyword arguments"
+                )
+            data = {"fifths": fifths, **data}
         super().__init__(**data)
-
-    @field_validator("step", mode="before")
-    @classmethod
-    def _normalise_step(cls, v: object) -> str:
-        if not isinstance(v, str):
-            raise TypeError(f"step must be a string, got {type(v).__name__}")
-        upper = v.upper()
-        if upper not in _SPECIFIC_PITCH_STEPS:
-            raise ValueError(f"step must be one of {_SPECIFIC_PITCH_STEPS}, got {v!r}")
-        return upper
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    @data_shaped
-    def fifths(self) -> int:
-        """Position on the line of fifths (derived from step + alter)."""
-        return _step_alter_to_fifths(self.step, self.alter)
 
     @property
     @data_shaped
     def pitch_class(self) -> int:  # type: ignore[override]
         """The chromatic pitch class, 0 to 11 (C♯ and D♭ are both 1)."""
-        base = _STEP_TO_SEMITONE.get(self.step, 0)
-        return (base + self.alter) % 12
+        return 7 * self.fifths % 12
 
     @property
     def semantic_type(self) -> str:
@@ -2186,107 +2222,77 @@ class SpecificPitchClass(TwelveTETPitchMixin, BaseModel):
     def get(self, *, format: str | None = None) -> str:
         """Return the spelling, such as ``"C♯"`` or ``"B♭♭"``.
 
-        The letter is followed by one ♯ per chromatic raise or one ♭ per
-        chromatic lowering.
+        The letter is followed by one ♯ for each seven fifths above it on the
+        line of fifths, or one ♭ for each seven below (:func:`spelled_pitch_name`).
 
         Args:
             format: Unused.
         """
-        alter_str = ""
-        if self.alter > 0:
-            alter_str = "♯" * self.alter
-        elif self.alter < 0:
-            alter_str = "♭" * abs(self.alter)
-        return f"{self.step}{alter_str}"
+        return spelled_pitch_name(self.fifths)
 
     def to_dict(self) -> dict[str, object]:
-        """Return the stored fields with the derived ``pitch_class``, ``fifths``
-        and ``label`` (the :meth:`get` string).
+        """Return the stored ``fifths`` with the derived ``pitch_class`` and
+        ``label`` (the :meth:`get` string).
         """
         return {
-            "step": self.step,
-            "alter": self.alter,
-            "pitch_class": self.pitch_class,
             "fifths": self.fifths,
+            "pitch_class": self.pitch_class,
             "label": self.get(),
         }
 
     @classmethod
     def from_string(cls, value: str) -> SpecificPitchClass:
-        """Construct a spelled pitch class from its written string.
+        """Construct a spelled pitch class from its written name.
 
         Args:
-            value: Pitch-class string such as ``"C♯"`` or ``"D♭"``.
+            value: Pitch-class name such as ``"C♯"``, ``"Db"`` or ``"B♭♭"``; an
+                octave, if written, is ignored.
 
         Returns:
             The parsed specific pitch class.
         """
-        step, alter, _ = _parse_pitch_label(value)
-        return cls(step=step, alter=alter)
+        return cls(fifths=_parse_pitch_label(value)["fifths"])
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> SpecificPitchClass | None:
         """Read a spelled pitch class from a storage row.
 
-        The row spells the pitch class by letter and accidental count;
-        :attr:`fifths` gives its position on the line of fifths.
-
         Args:
-            row: The row, with the letter under ``step`` (or ``gpc_str``) and
-                the accidental count under ``alter`` (or ``acc``); a missing or
-                null count reads as 0.
+            row: The row, with the line-of-fifths position under ``fifths``.
 
         Returns:
-            The pitch class, or ``None`` when the row holds no letter.
+            The pitch class, or ``None`` when the row holds no position.
         """
-        step = row.get("step") or row.get("gpc_str")
-        if step is None:
+        fifths = row.get("fifths")
+        if fifths is None:
             return None
-        alter = row.get("alter")
-        if alter is None:
-            alter = row.get("acc", 0)
-        return cls(
-            step=str(step),
-            alter=int(alter or 0),
-        )
+        return cls.model_validate({"fifths": fifths})
 
 
 class SpecificPitchClassField(SemanticField[SpecificPitchClass]):
-    """Columnar wrapper for ``SpecificPitchClass`` (paired Field)."""
+    """Columnar wrapper for ``SpecificPitchClass`` (paired Field).
 
-    def _step_array(self) -> pa.Array[Any]:
-        return _member(self, "step")
+    Pa schema: ``{fifths: int64}``.
+    """
 
-    def _alter_array(self) -> pa.Array[Any]:
-        return _member(self, "alter")
-
-    def _step_to_semitone(self) -> pa.Array[Any]:
-        """Vectorized ``step`` → semitone offset from C (int64), null on a null row."""
-        return _step_lookup(self._step_array(), _STEP_TO_SEMITONE)
-
-    def _step_to_base_fifths(self) -> pa.Array[Any]:
-        """Vectorized ``step`` → line-of-fifths position of the natural (int64)."""
-        return _step_lookup(self._step_array(), _BASE_FIFTHS)
+    def _fifths_array(self) -> pa.Array[Any]:
+        return _member(self, "fifths")
 
     def _pitch_classes(self) -> pa.Array[Any]:
-        """Vectorized ``(step_semi + alter) mod 12``."""
-        semi = self._step_to_semitone()
-        alter = self._alter_array().cast(pa.int64())
-        return _pc_mod(pc.add(semi, alter), 12)
+        """Vectorized ``7 * fifths mod 12``."""
+        return _pc_mod(pc.multiply(self._fifths_array().cast(pa.int64()), 7), 12)
 
     @property
     def pitch_class(self) -> pa.Array[Any]:
-        """Vectorized ``(step_semi + alter) mod 12``."""
+        """Vectorized chromatic pitch class, ``7 * fifths mod 12``."""
         _require_rows(self)
         return self._pitch_classes()
 
     @property
     def fifths(self) -> pa.Array[Any]:
-        """Vectorized line-of-fifths position (``base_fifths + 7*alter``)."""
+        """The stored line-of-fifths positions (C = 0), null on a null row."""
         _require_rows(self)
-        base = self._step_to_base_fifths()
-        alter = self._alter_array().cast(pa.int64())
-        return pc.add(base, pc.multiply(alter, 7))
+        return self._fifths_array()
 
     def convert_to(self, target_scalar_cls: type) -> SemanticField[Any]:
         """Vectorized mirror of ``SpecificPitchClass.to(target_scalar_cls)``.
@@ -2314,27 +2320,8 @@ class SpecificPitchClassField(SemanticField[SpecificPitchClass]):
         return self.convert_to(target_scalar_cls)
 
     def get(self, *, format: str | None = None) -> pa.Array[Any]:
-        """Vectorized step + accidental concatenation.
-
-        Implementation note: per-element accidental construction via
-        ``pc.compute`` (no scalar materialisation loop) using
-        ``pc.if_else`` over the small fixed alter range observed in
-        musical practice (``-2..+2``).
-        """
-        step = self._step_array()
-        alter = self._alter_array().cast(pa.int64())
-        # Build accidental string per row: positive → "♯" * alter; negative
-        # → "♭" * |alter|; zero → "".  Bounded alter range allows a
-        # case-by-case if_else chain.
-        out = pa.array([""] * len(step), type=pa.string())
-        for n in (-2, -1, 1, 2):
-            if n > 0:
-                marker = "♯" * n
-            else:
-                marker = "♭" * abs(n)
-            mask = _compared("equal", alter, pa.scalar(n))
-            out = pc.if_else(mask, pa.scalar(marker, type=pa.string()), out)
-        return pc.binary_join_element_wise(step, out, "")
+        """Vectorized spelling names (:func:`spelled_pitch_name`), null on a null row."""
+        return _spelled_names(self._fifths_array(), None)
 
 
 # ---------------------------------------------------------------------------
@@ -2685,52 +2672,36 @@ class MidiPitchField(SemanticField[MidiPitch]):
 
 
 class SpecificPitch(TwelveTETPitchMixin, BaseModel):
-    """Specific pitch scalar with full enharmonic identity.
+    """Spelled pitch: a position on the line of fifths and an octave.
 
-    Storage struct (derived): ``{step: string, alter: int64, octave: int64,
-    cents: float64?}``.  ``fifths``, ``midi_number``, ``pitch_class`` are
-    derived (not stored).
+    Pydantic v2 ``BaseModel``, frozen.  Storage struct: ``{fifths: int64,
+    octave: int64}``; ``fifths`` is the position on the line of fifths, C = 0,
+    G = 1, F = -1 (D 2, B♭ -2, F♯ 6, C♯ 7), and ``octave`` the scientific-pitch
+    octave of the written note (middle C is C4; B♯3 lies in octave 3, C♭5 in
+    octave 5).  The name, ``midi_number`` and ``pitch_class`` are derived.
+    :func:`spelled_pitch` converts a letter, its accidentals and an octave;
+    :meth:`from_string` a name.  A deviation from equal temperament is not a
+    member of the pitch: it is a note's ``cents``.
     """
 
     model_config = ConfigDict(frozen=True)
 
     _REPR_ABBR: ClassVar[str] = "SP"
 
-    step: _StepLiteral
-    alter: int = 0
+    fifths: int
     octave: int
-    cents: float | None = None
-
-    @field_validator("step", mode="before")
-    @classmethod
-    def _normalise_step(cls, v: object) -> str:
-        if not isinstance(v, str):
-            raise TypeError(f"step must be a string, got {type(v).__name__}")
-        upper = v.upper()
-        if upper not in _SPECIFIC_PITCH_STEPS:
-            raise ValueError(f"step must be one of {_SPECIFIC_PITCH_STEPS}, got {v!r}")
-        return upper
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    @data_shaped
-    def fifths(self) -> int:
-        """Position on the line of fifths: C is 0, G 1, F -1, C♯ 7."""
-        return _step_alter_to_fifths(self.step, self.alter)
 
     @property
     @data_shaped
     def midi_number(self) -> int:
-        """The MIDI pitch (C4 is 60); the ``cents`` deviation is not included."""
-        base = _STEP_TO_SEMITONE.get(self.step, 0)
-        return (self.octave + 1) * 12 + base + self.alter
+        """The MIDI pitch (C4 is 60, B♯3 60, C♭5 71)."""
+        return (self.octave + 1) * 12 + _semitones_of_spelling(self.fifths)
 
     @property
     @data_shaped
     def pitch_class(self) -> int:  # type: ignore[override]
         """The chromatic pitch class, 0 to 11 (C♯ and D♭ are both 1)."""
-        base = _STEP_TO_SEMITONE.get(self.step, 0)
-        return (base + self.alter) % 12
+        return 7 * self.fifths % 12
 
     @property
     def semantic_type(self) -> str:
@@ -2752,8 +2723,7 @@ class SpecificPitch(TwelveTETPitchMixin, BaseModel):
 
         Reachable are ``SpecificPitch`` itself, :class:`MidiPitch`,
         :class:`SpecificPitchClass` (drops the octave) and
-        :class:`EnharmonicPitchClass` (drops octave and spelling).  Every
-        conversion to another type drops the ``cents`` deviation.
+        :class:`EnharmonicPitchClass` (drops octave and spelling).
 
         Args:
             target_type: The pitch type to convert to.
@@ -2772,32 +2742,28 @@ class SpecificPitch(TwelveTETPitchMixin, BaseModel):
         if target_type is EnharmonicPitchClass:
             return EnharmonicPitchClass(pitch_class=self.pitch_class)
         if target_type is SpecificPitchClass:
-            return SpecificPitchClass(step=self.step, alter=self.alter)
+            return SpecificPitchClass(fifths=self.fifths)
         raise TypeError(f"Cannot convert SpecificPitch to {target_type.__name__}")
 
     @data_shaped
     def get(self, *, format: str | None = None) -> str:
         """Return the spelling and octave, such as ``"C♯4"``, or the MIDI pitch.
 
-        The ``cents`` deviation is not shown.
-
         Args:
             format: ``"midi"`` for the MIDI pitch as a string, anything else for
-                the spelling.
+                the spelling (:func:`spelled_pitch_name`).
         """
         if format == "midi":
             return str(self.midi_number)
-        alter_str = ""
-        if self.alter > 0:
-            alter_str = "♯" * self.alter
-        elif self.alter < 0:
-            alter_str = "♭" * abs(self.alter)
-        return f"{self.step}{alter_str}{self.octave}"
+        return spelled_pitch_name(self.fifths, self.octave)
 
     def to_dict(self) -> dict[str, object]:
-        """Return the declared and computed fields plus the derived labels."""
+        """Return the stored ``fifths`` and ``octave`` with the derived
+        ``midi_number``, ``pitch_class`` and ``label`` (the :meth:`get` string).
+        """
         return {
-            **self.model_dump(),
+            "fifths": self.fifths,
+            "octave": self.octave,
             "midi_number": self.midi_number,
             "pitch_class": self.pitch_class,
             "label": self.get(),
@@ -2805,105 +2771,90 @@ class SpecificPitch(TwelveTETPitchMixin, BaseModel):
 
     @classmethod
     def from_string(cls, value: str) -> SpecificPitch:
-        """Construct a spelled pitch from its written string.
+        """Construct a spelled pitch from its written name.
 
         Args:
-            value: Pitch string including its octave, such as ``"C♯4"``.
+            value: Pitch name including its octave, such as ``"C♯4"``,
+                ``"Bb3"`` or ``"C-1"``.
 
         Returns:
             The parsed specific pitch.
 
         Raises:
-            ValueError: If the pitch string has no octave.
+            ValueError: If the name is no pitch name or has no octave.
         """
-        step, alter, octave = _parse_pitch_label(value)
-        if octave is None:
+        spelled = _parse_pitch_label(value)
+        if "octave" not in spelled:
             raise ValueError(
                 f"Octave required for SpecificPitch, got {value!r}. "
                 f"Use SpecificPitchClass.from_string() for octave-free pitches."
             )
-        return cls(step=step, alter=alter, octave=octave)
+        return cls(**spelled)
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "SpecificPitch | None":
         """Read a spelled pitch from a storage row.
 
-        The row spells the pitch by letter, accidental count and octave, under
-        ``step``, ``alter``, ``octave`` and an optional ``cents``; :attr:`fifths`
-        gives its position on the line of fifths.
+        Args:
+            row: The row, with the line-of-fifths position under ``fifths`` and
+                the octave under ``octave``.
 
         Returns:
-            The pitch, or ``None`` when the row has no ``step`` or it is null.
+            The pitch, or ``None`` when the row holds no position or no octave.
         """
-        if "step" in row and row.get("step") is not None:
-            cents_raw = row.get("cents")
-            cents = float(cents_raw) if cents_raw is not None else None
-            return cls.model_validate(
-                {
-                    "step": str(row["step"]),
-                    "alter": int(row.get("alter", 0) or 0),
-                    "octave": int(row["octave"]),
-                    "cents": cents,
-                }
-            )
-        return None
+        fifths, octave = row.get("fifths"), row.get("octave")
+        if fifths is None or octave is None:
+            return None
+        return cls.model_validate({"fifths": fifths, "octave": octave})
 
 
 class SpecificPitchField(SemanticField[SpecificPitch]):
     """Columnar wrapper for ``SpecificPitch`` (paired Field).
 
-    Pa schema: ``{step: string, alter: int64, octave: int64, cents: float64}``.
+    Pa schema: ``{fifths: int64, octave: int64}``.
     """
 
-    def _step_array(self) -> pa.Array[Any]:
-        return _member(self, "step")
-
-    def _alter_array(self) -> pa.Array[Any]:
-        return _member(self, "alter")
+    def _fifths_array(self) -> pa.Array[Any]:
+        return _member(self, "fifths")
 
     def _octave_array(self) -> pa.Array[Any]:
         return _member(self, "octave")
 
-    def _step_to_semitone(self) -> pa.Array[Any]:
-        """Vectorized ``step`` → semitone offset from C (int64), null on a null row."""
-        return _step_lookup(self._step_array(), _STEP_TO_SEMITONE)
-
-    def _step_to_base_fifths(self) -> pa.Array[Any]:
-        """Vectorized ``step`` → line-of-fifths position of the natural (int64)."""
-        return _step_lookup(self._step_array(), _BASE_FIFTHS)
-
     def _pitch_classes(self) -> pa.Array[Any]:
-        """Vectorized ``(step_semi + alter) mod 12``."""
-        semi = self._step_to_semitone()
-        alter = self._alter_array().cast(pa.int64())
-        return _pc_mod(pc.add(semi, alter), 12)
+        """Vectorized ``7 * fifths mod 12``."""
+        return _pc_mod(pc.multiply(self._fifths_array().cast(pa.int64()), 7), 12)
 
     def _midi_numbers(self) -> pa.Array[Any]:
-        """Vectorized ``(octave + 1) * 12 + step_semi + alter``."""
-        semi = self._step_to_semitone()
-        alter = self._alter_array().cast(pa.int64())
+        """Vectorized ``(octave + 1) * 12`` plus the spelling's semitones above C."""
         octave = self._octave_array().cast(pa.int64())
-        return pc.add(pc.add(pc.multiply(pc.add(octave, 1), 12), semi), alter)
+        return pc.add(
+            pc.multiply(pc.add(octave, 1), 12),
+            _spelled_semitones(self._fifths_array()),
+        )
 
     @property
     def pitch_class(self) -> pa.Array[Any]:
-        """Vectorized ``(step_semi + alter) mod 12``."""
+        """Vectorized chromatic pitch class, ``7 * fifths mod 12``."""
         _require_rows(self)
         return self._pitch_classes()
 
     @property
     def midi_number(self) -> pa.Array[Any]:
-        """Vectorized ``(octave + 1) * 12 + step_semi + alter``."""
+        """Vectorized MIDI pitch, ``(octave + 1) * 12`` plus the spelling's semitones."""
         _require_rows(self)
         return self._midi_numbers()
 
     @property
     def fifths(self) -> pa.Array[Any]:
-        """Vectorized line-of-fifths position (``base_fifths + 7*alter``)."""
+        """The stored line-of-fifths positions (C = 0), null on a null row."""
         _require_rows(self)
-        base = self._step_to_base_fifths()
-        alter = self._alter_array().cast(pa.int64())
-        return pc.add(base, pc.multiply(alter, 7))
+        return self._fifths_array()
+
+    @property
+    def octave(self) -> pa.Array[Any]:
+        """The stored octaves of the written notes, null on a null row."""
+        _require_rows(self)
+        return self._octave_array()
 
     def convert_to(self, target_scalar_cls: type) -> SemanticField[Any]:
         """Vectorized mirror of ``SpecificPitch.to(target_scalar_cls)``.
@@ -2935,15 +2886,10 @@ class SpecificPitchField(SemanticField[SpecificPitch]):
             pa_field = pa.field("pitch_class", new_struct.type)
             return EnharmonicPitchClassField.from_field((new_struct, pa_field))
         if target_scalar_cls is SpecificPitchClass:
-            step = self._step_array()
-            alter = self._alter_array().cast(pa.int64())
             new_struct = _struct_like(
                 self,
-                [step, alter],
-                [
-                    pa.field("step", pa.string(), nullable=True),
-                    pa.field("alter", pa.int64(), nullable=True),
-                ],
+                [self._fifths_array().cast(pa.int64())],
+                [pa.field("fifths", pa.int64(), nullable=True)],
             )
             pa_field = pa.field("spc", new_struct.type)
             return SpecificPitchClassField.from_field((new_struct, pa_field))
@@ -2956,23 +2902,10 @@ class SpecificPitchField(SemanticField[SpecificPitch]):
         return self.convert_to(target_scalar_cls)
 
     def get(self, *, format: str | None = None) -> pa.Array[Any]:
-        """Vectorized ``step + accidental + octave`` string concatenation."""
+        """Vectorized names with octave (:func:`spelled_pitch_name`), or MIDI pitches."""
         if format == "midi":
             return self._midi_numbers().cast(pa.string())
-        step = self._step_array()
-        alter = self._alter_array().cast(pa.int64())
-        octave_str = self._octave_array().cast(pa.string())
-        out = pa.array([""] * len(step), type=pa.string())
-        for n in (-2, -1, 1, 2):
-            if n > 0:
-                marker = "♯" * n
-            else:
-                marker = "♭" * abs(n)
-            mask = _compared("equal", alter, pa.scalar(n))
-            out = pc.if_else(mask, pa.scalar(marker, type=pa.string()), out)
-        return pc.binary_join_element_wise(
-            pc.binary_join_element_wise(step, out, ""), octave_str, ""
-        )
+        return _spelled_names(self._fifths_array(), self._octave_array())
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3637,6 +3570,9 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     end: Coordinate | None = None
     duration: Duration | None = None
     pitch: EnharmonicPitch | SpecificPitch | None = None
+    #: The deviation of the sounding pitch from the equal-tempered pitch, in
+    #: cents, where the source states one (a quarter-tone flat is -50.0).
+    cents: float | None = None
     velocity: int | None = None
     instrument: str | None = None
 
@@ -3673,7 +3609,8 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
         """Return a JSON-safe dictionary.
 
         Pitch is intentionally absent — it is stored in a separate field
-        on ``NoteEventData`` (columnar separation).
+        on ``NoteEventData`` (columnar separation).  ``cents`` is present
+        only where the note states a deviation.
         """
         from .retrieval import coordinate_to_dict
 
@@ -3686,6 +3623,8 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
         d["duration"] = (
             coordinate_to_dict(self.duration) if self.duration is not None else None
         )
+        if self.cents is not None:
+            d["cents"] = self.cents
         return d
 
     @classmethod
@@ -3755,6 +3694,7 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
             "end": end,
             "duration": duration,
             "pitch": cls._pitch_from_row(row),
+            "cents": row.get("cents"),
             "velocity": row.get("velocity"),
             "instrument": row.get("instrument"),
         }
@@ -3782,12 +3722,15 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     def _midi_pitch_from_row(row: dict[str, Any]) -> EnharmonicPitch | None:
         """Return the MIDI pitch *row* carries, ``None`` where it carries none.
 
-        Either the non-default raw ``midi`` int of a spelled NoteEventData,
-        or a ``pitch`` value that arrives as an ``EnharmonicPitch``
+        The raw ``midi_pitch`` int of a MIDI file read as a score, the
+        non-default raw ``midi`` int of a spelled NoteEventData, or a
+        ``pitch`` value that arrives as an ``EnharmonicPitch``
         ``{midi_number}`` struct dict (or a plain int) from a number-only
         timeline.
         """
-        midi_raw = row.get("midi")
+        midi_raw = row.get("midi_pitch")
+        if midi_raw is None:
+            midi_raw = row.get("midi")
         pitch_raw = row.get("pitch")
         if isinstance(midi_raw, (int, float)):
             return EnharmonicPitch(midi_number=int(midi_raw))

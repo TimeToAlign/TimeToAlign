@@ -124,7 +124,7 @@ def _make_table_with_pitches_and_coordinates() -> pa.Table:
     dur_arr = _make_coord_field([2.5])
     ep_arr = pa.array([{"midi_number": 60}], type=EnharmonicPitchField.pa_schema)
     sp_arr = pa.array(
-        [{"step": "C", "alter": 0, "octave": 4, "cents": None}],
+        [{"fifths": 0, "octave": 4}],
         type=SpecificPitchField.pa_schema,
     )
 
@@ -462,17 +462,12 @@ class TestGetFieldBlueprintDispatch:
 
     def test_blueprint_dict_source_field_not_implemented(self) -> None:
         host = _MixinHost(_make_table_with_pitches_and_coordinates())
-        # SpecificPitchField's pa_schema is {step, alter, octave, cents?};
-        # a dict-spec blueprint MUST validate against that shape, then the
-        # mixin's resolver explicitly rejects dict specs until the multi-
-        # column path is connected.
+        # SpecificPitchField's pa_schema is {fifths, octave}; a dict-spec
+        # blueprint MUST validate against that shape, then the mixin's
+        # resolver explicitly rejects dict specs until the multi-column path
+        # is connected.
         blueprint = SpecificPitchField(
-            source_fields={
-                "step": "specific_pitch",
-                "alter": "specific_pitch",
-                "octave": "specific_pitch",
-                "cents": "specific_pitch",
-            }
+            source_fields={"fifths": "specific_pitch", "octave": "specific_pitch"}
         )
         assert blueprint.is_blueprint
         with pytest.raises(NotImplementedError):

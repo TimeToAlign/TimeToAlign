@@ -10,14 +10,17 @@ from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import pyarrow.parquet as pq
+
 from timetoalign.core.ids import CMAP_PREFIX, IdMinter
 from timetoalign.core.time import number_from_json, number_to_json
 from timetoalign.loader.base import read_parses, write_events
 from timetoalign.loader.score.stores.annotations import AnnotationEventData
 from timetoalign.loader.score.stores.controls import ControlEventData
 from timetoalign.loader.score.stores.measures import MeasureData
-from timetoalign.loader.score.stores.notes import NoteEventData
+from timetoalign.loader.score.stores.notes import MidiNoteEventData, NoteEventData
 from timetoalign.storage.events import EventData
+from timetoalign.storage.schema import parse_table_metadata
 from timetoalign.storage.store import EventStore
 
 if TYPE_CHECKING:
@@ -40,6 +43,15 @@ def _read_facet(path: Path, klass: type[_FacetT]) -> _FacetT:
     if path.exists():
         return read_parses(klass.from_parquet(path))
     return klass.empty()
+
+
+def _notes_class(path: Path) -> type[NoteEventData]:
+    """The class of the notes at *path*: a MIDI file's notes are MidiNoteEventData."""
+    if path.exists():
+        written_by = parse_table_metadata(pq.read_schema(path)).get("loader_class")
+        if written_by == MidiNoteEventData.__name__:
+            return MidiNoteEventData
+    return NoteEventData
 
 
 @dataclass
@@ -102,10 +114,18 @@ class ScoreStore(EventStore):
     def extend(self, other: ScoreStore) -> None:
         """Extend this store with another store's data.
 
+        An empty notes table takes the other's as it is, so a MIDI file's
+        notes keep their own table (:class:`MidiNoteEventData`, no spelling,
+        staff or voice).
+
         Args:
             other: The ScoreStore to add.
         """
-        self.notes = self.notes.concat(other.notes)
+        self.notes = (
+            other.notes
+            if self.notes.table.num_rows == 0
+            else self.notes.concat(other.notes)
+        )
         self.measures = self.measures.concat(other.measures)
         self.controls = self.controls.concat(other.controls)
         self.annotations = self.annotations.concat(other.annotations)
@@ -175,7 +195,8 @@ class ScoreStore(EventStore):
                 f"Expected a directory for ScoreStore deserialization: {directory}"
             )
 
-        notes = _read_facet(directory / "notes.parquet", NoteEventData)
+        notes_path = directory / "notes.parquet"
+        notes = _read_facet(notes_path, _notes_class(notes_path))
         measures = _read_facet(directory / "measures.parquet", MeasureData)
         controls = _read_facet(directory / "controls.parquet", ControlEventData)
         annotations = _read_facet(

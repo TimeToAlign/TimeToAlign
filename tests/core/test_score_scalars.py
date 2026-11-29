@@ -21,6 +21,9 @@ from timetoalign.core.events import (
     ScoreNoteField,
     SpecificPitch,
     SpecificPitchClass,
+    SpecificPitchClassField,
+    SpecificPitchField,
+    spelled_pitch,
 )
 from timetoalign.core.fields import build_struct_array, join_one_or_several
 from timetoalign.core.protocols import (
@@ -111,37 +114,34 @@ class TestSpecificPitch:
     """Tests for SpecificPitch scalar construction and protocol conformance."""
 
     def test_construction_basic(self) -> None:
-        """Construct SpecificPitch for C4 (fifths auto-derived).
-
-        ``cents`` defaults to ``None`` (the field is
-        ``float | None = None``) instead of ``0.0``.  The pa.Schema
-        treats ``cents`` as a nullable float64 column.
-        """
-        p = SpecificPitch(step="C", alter=0, octave=4)
-        assert p.step == "C"
-        assert p.alter == 0
-        assert p.octave == 4
-        assert p.fifths == 0  # auto-derived: C=0
-        assert p.cents is None  # canonical default for the SpecificPitch schema
+        """C4 is stored as its position on the line of fifths and its octave."""
+        p = SpecificPitch(fifths=0, octave=4)
+        assert (p.fifths, p.octave, p.get()) == (0, 4, "C4")
 
     def test_construction_gsharp(self) -> None:
-        """Construct SpecificPitch for G#3 (fifths auto-derived)."""
-        p = SpecificPitch(step="G", alter=1, octave=3)
-        assert p.step == "G"
-        assert p.alter == 1
-        assert p.octave == 3
-        assert p.fifths == 8  # auto-derived: G=1 + 7*1=8
+        """G♯3 is seven fifths above G."""
+        p = SpecificPitch(fifths=8, octave=3)
+        assert (p.fifths, p.octave, p.get()) == (8, 3, "G♯3")
+
+    def test_stored_members(self) -> None:
+        """The pitch holds its position and octave, the class its position, nothing else."""
+        assert list(SpecificPitch.model_fields) == ["fifths", "octave"]
+        assert list(SpecificPitchClass.model_fields) == ["fifths"]
+        assert SpecificPitchField.pa_schema == pa.struct(
+            [pa.field("fifths", pa.int64()), pa.field("octave", pa.int64())]
+        )
+        assert SpecificPitchClassField.pa_schema == pa.struct(
+            [pa.field("fifths", pa.int64())]
+        )
 
     def test_generic_pitch_like_conformance(self) -> None:
         """SpecificPitch satisfies the root pitch protocol."""
-        p = SpecificPitch(step="C", alter=0, octave=4)
+        p = SpecificPitch(fifths=0, octave=4)
         assert isinstance(p, GenericPitchLike)
 
     def test_from_string(self) -> None:
         """Construct a spelled pitch from its string representation."""
-        assert SpecificPitch.from_string("C♯4") == SpecificPitch(
-            step="C", alter=1, octave=4
-        )
+        assert SpecificPitch.from_string("C♯4") == SpecificPitch(fifths=7, octave=4)
 
     def test_pitch_from_label_is_removed(self) -> None:
         """Pitch construction exposes no harmony-label constructor."""
@@ -149,9 +149,7 @@ class TestSpecificPitch:
 
     def test_pitch_class_from_string(self) -> None:
         """Construct a spelled pitch class from its string representation."""
-        assert SpecificPitchClass.from_string("D♭") == SpecificPitchClass(
-            step="D", alter=-1
-        )
+        assert SpecificPitchClass.from_string("D♭") == SpecificPitchClass(fifths=-5)
 
     def test_pitch_class_from_label_is_removed(self) -> None:
         """Pitch-class construction exposes no harmony-label constructor."""
@@ -159,32 +157,32 @@ class TestSpecificPitch:
 
     def test_midi_number_computation_c4(self) -> None:
         """SpecificPitch for C4 computes midi_number == 60."""
-        p = SpecificPitch(step="C", alter=0, octave=4)
+        p = SpecificPitch(fifths=0, octave=4)
         assert p.midi_number == 60
 
     def test_midi_number_computation_b3(self) -> None:
         """SpecificPitch for B3 computes midi_number == 59."""
-        p = SpecificPitch(step="B", alter=0, octave=3)
+        p = SpecificPitch(fifths=5, octave=3)
         assert p.midi_number == 59
 
     def test_midi_number_computation_gsharp3(self) -> None:
         """SpecificPitch for G#3 computes midi_number == 56."""
-        p = SpecificPitch(step="G", alter=1, octave=3)
+        p = SpecificPitch(fifths=8, octave=3)
         assert p.midi_number == 56
 
     def test_pitch_class_computation_c(self) -> None:
         """SpecificPitch for C4 has pitch_class == 0."""
-        p = SpecificPitch(step="C", alter=0, octave=4)
+        p = SpecificPitch(fifths=0, octave=4)
         assert p.pitch_class == 0
 
     def test_pitch_class_computation_b(self) -> None:
         """SpecificPitch for B3 has pitch_class == 11."""
-        p = SpecificPitch(step="B", alter=0, octave=3)
+        p = SpecificPitch(fifths=5, octave=3)
         assert p.pitch_class == 11
 
     def test_semantic_type(self) -> None:
         """SpecificPitch.semantic_type == 'SpecificPitch'."""
-        p = SpecificPitch(step="C", alter=0, octave=4)
+        p = SpecificPitch(fifths=0, octave=4)
         assert p.semantic_type == "SpecificPitch"
 
     def test_frozen_immutable(self) -> None:
@@ -194,12 +192,128 @@ class TestSpecificPitch:
         frozen instance raises ``ValidationError`` (not the dataclass
         ``AttributeError``).
         """
-        p = SpecificPitch(step="C", alter=0, octave=4)
+        p = SpecificPitch(fifths=0, octave=4)
         with pytest.raises(ValidationError) as exc_info:
-            p.step = "D"  # type: ignore[misc]
+            p.fifths = 2  # type: ignore[misc]
         assert "frozen" in str(exc_info.value).lower() or isinstance(
             exc_info.value, AttributeError
         )
+
+
+# ---------------------------------------------------------------------------
+# The spelled-pitch codec (README "A spelled pitch is a position on the line
+# of fifths")
+# ---------------------------------------------------------------------------
+
+_BASES = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
+_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_SIGNS = {-2: "♭♭", -1: "♭", 0: "", 1: "♯", 2: "♯♯"}
+
+
+class TestSpelledPitchCodec:
+    @pytest.mark.parametrize("letter", list(_BASES))
+    @pytest.mark.parametrize("accidentals", [-2, -1, 0, 1, 2])
+    def test_every_letter_from_double_flat_to_double_sharp(
+        self, letter: str, accidentals: int
+    ) -> None:
+        fifths = _BASES[letter] + 7 * accidentals
+        assert spelled_pitch(letter, accidentals, 4) == {"fifths": fifths, "octave": 4}
+        assert spelled_pitch(letter.lower(), accidentals, 4) == {
+            "fifths": fifths,
+            "octave": 4,
+        }
+        assert spelled_pitch(letter, accidentals) == {"fifths": fifths}
+        pitch = SpecificPitch(**spelled_pitch(letter, accidentals, 4))
+        assert pitch.midi_number == 60 + _SEMITONES[letter] + accidentals
+        assert pitch.get() == f"{letter}{_SIGNS[accidentals]}4"
+        assert SpecificPitchClass(**spelled_pitch(letter, accidentals)).get() == (
+            f"{letter}{_SIGNS[accidentals]}"
+        )
+
+    @pytest.mark.parametrize(
+        ("spelling", "stored", "midi"),
+        [
+            (("B", -2, 2), {"fifths": -9, "octave": 2}, 45),
+            (("F", 2, 4), {"fifths": 13, "octave": 4}, 67),
+            (("C", 0, -1), {"fifths": 0, "octave": -1}, 0),
+            (("B", 1, 3), {"fifths": 12, "octave": 3}, 60),
+            (("C", -1, 5), {"fifths": -7, "octave": 5}, 71),
+        ],
+    )
+    def test_spot_values(
+        self, spelling: tuple[str, int, int], stored: dict[str, int], midi: int
+    ) -> None:
+        assert spelled_pitch(*spelling) == stored
+        assert SpecificPitch(**stored).midi_number == midi
+
+    def test_the_octave_is_the_written_letters(self) -> None:
+        b_sharp, c_flat = SpecificPitch.from_string("B#3"), SpecificPitch.from_string(
+            "Cb5"
+        )
+        assert (b_sharp.fifths, b_sharp.octave, b_sharp.get()) == (12, 3, "B♯3")
+        assert (c_flat.fifths, c_flat.octave, c_flat.get()) == (-7, 5, "C♭5")
+        c4 = SpecificPitch.from_string("C4")
+        assert (b_sharp.midi_number, b_sharp.pitch_class) == (60, 0)
+        assert (c4.midi_number, c4.pitch_class) == (60, 0)
+        assert b_sharp != c4
+
+    def test_refusals(self) -> None:
+        with pytest.raises(ValueError) as caught:
+            spelled_pitch("H", 0)
+        assert str(caught.value) == "No pitch letter: 'H'. Letters: A to G."
+        with pytest.raises(TypeError):
+            spelled_pitch("C", 0.5)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            spelled_pitch("C", True)
+
+    @pytest.mark.parametrize(
+        ("name", "fifths", "octave", "midi", "pitch_class"),
+        [
+            ("C♯4", 7, 4, 61, 1),
+            ("B♭3", -2, 3, 58, 10),
+            ("B♯3", 12, 3, 60, 0),
+            ("C♭5", -7, 5, 71, 11),
+            ("F♯♯4", 13, 4, 67, 7),
+            ("B♭♭2", -9, 2, 45, 9),
+            ("C-1", 0, -1, 0, 0),
+        ],
+    )
+    def test_round_trip(
+        self, name: str, fifths: int, octave: int, midi: int, pitch_class: int
+    ) -> None:
+        pitch = SpecificPitch.from_string(name)
+        array = build_struct_array(SpecificPitch, [pitch])
+        assert array.to_pylist() == [{"fifths": fifths, "octave": octave}]
+        field = SpecificPitchField.from_field((array, pa.field("p", array.type)))
+        assert field[0] == pitch
+        assert field.get().to_pylist() == [name]
+        assert pitch.get() == name
+        assert pitch.to_dict() == {
+            "fifths": fifths,
+            "octave": octave,
+            "midi_number": midi,
+            "pitch_class": pitch_class,
+            "label": name,
+        }
+        assert SpecificPitchClass(fifths=fifths).to_dict() == {
+            "fifths": fifths,
+            "pitch_class": pitch_class,
+            "label": name.rstrip("-0123456789"),
+        }
+
+    def test_cents_belong_to_the_note(self) -> None:
+        assert "cents" in Note.model_fields
+        assert Note.model_fields["cents"].default is None
+        assert "cents" not in SpecificPitch.model_fields
+        start = Coordinate(Fraction(0), TimeUnit.quarters)
+        note = ScoreNote(
+            start=start, pitch=SpecificPitch(fifths=4, octave=4), cents=-50.0
+        )
+        row = {**note.to_dict(), "specific_pitch": {"fifths": 4, "octave": 4}}
+        assert row["cents"] == -50.0
+        back = ScoreNote.from_row(row, unit="quarters", number_type="fraction")
+        assert back == note
+        assert "cents" not in ScoreNote(start=start).to_dict()
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +445,7 @@ class TestNote:
 # ScoreNote
 # ---------------------------------------------------------------------------
 
-NOTE_MEMBERS = ["start", "end", "duration", "pitch", "velocity", "instrument"]
+NOTE_MEMBERS = ["start", "end", "duration", "pitch", "cents", "velocity", "instrument"]
 
 
 def _score_note() -> ScoreNote:
@@ -367,6 +481,7 @@ class TestNoteHoldsNoStaffOrVoice:
             "start",
             "end",
             "duration",
+            "cents",
             "velocity",
             "instrument",
         ]

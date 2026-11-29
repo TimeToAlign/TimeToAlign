@@ -44,6 +44,7 @@ from lxml import etree
 
 from tests.loader.minting import shape, shapes
 from timetoalign.core import Domain, TimeUnit
+from timetoalign.core.events import SpecificPitchClass
 from timetoalign.loader._xml import XML_ID
 from timetoalign.loader.alignment import MpmLoader
 from timetoalign.maps.linear import ScalarMap
@@ -297,6 +298,11 @@ def test_beethoven_note_pitch_spot_check() -> None:
     assert note["accidentals"] == -1
     assert note["octave"] == 4
     assert note["start"]["value"] == 360.0
+    assert note["specific_pitch_class"] == {"fifths": -3}
+    assert "specific_pitch" not in note
+    spc = dlt.events.get_field(SpecificPitchClass)
+    ids = dlt.events.column_values("id")
+    assert spc[ids.index("nbwxzb1")] == SpecificPitchClass(fifths=-3)
 
 
 # endregion

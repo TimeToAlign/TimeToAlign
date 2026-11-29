@@ -233,13 +233,9 @@ class TestGenericPitchSchema:
 
 
 class TestSpecificPitchClassSchema:
-    def test_minimal_two_field(self) -> None:
+    def test_one_field(self) -> None:
         derived = derive_arrow_struct(SpecificPitchClass)
-        names = {derived.field(i).name for i in range(derived.num_fields)}
-        assert names == {"step", "alter"}
-        assert derived.field("step").type == pa.string()
-        assert derived.field("alter").type == pa.int64()
-        assert "fifths" not in names  # computed field
+        assert derived == pa.struct([pa.field("fifths", pa.int64())])
 
 
 class TestEnharmonicPitchSchema:

@@ -1677,6 +1677,60 @@ the same with `'V+M6'` and form `'+M'`, compared as whole strings.
 
 ---
 
+### `test_score_scalars.py` - A spelled pitch is a position on the line of fifths
+
+**Claim:** a spelled pitch is stored as `{fifths, octave}` and nothing else:
+`fifths` the position on the line of fifths with C = 0 (G 1, F −1, D 2,
+B♭ −2, F♯ 6, C♯ 7), `octave` the scientific-pitch octave of the written note
+(middle C is C4; B♯3 lies in octave 3, C♭5 in octave 5). A spelled pitch
+class is `{fifths}`. One function, `spelled_pitch(letter, accidentals,
+octave=None)`, converts a source's letter-and-accidental spelling into that
+form; every name, MIDI pitch and pitch class is derived from it. What would
+prove it wrong: a letter's position off by one place, an accidental not worth
+exactly seven fifths, the octave of B♯ or C♭ taken from the sounding pitch
+instead of the written letter, a name or MIDI pitch disagreeing with the
+stored members, or a letter/accidental member (`step`, `alter`) or a `cents`
+member surviving in the struct, `to_dict` or the JSON schema.
+
+**The codec over every spelling from 𝄫 to 𝄪** (`TestSpelledPitchCodec`): for
+each of the seven letters and each accidental count −2…2 (35 spellings), in
+octave 4, `spelled_pitch(letter, n, 4)` equals `{"fifths": base + 7·n,
+"octave": 4}` with the bases F −1, C 0, G 1, D 2, A 3, E 4, B 5 written out
+in the test as literals, and the MIDI pitch of the resulting `SpecificPitch`
+equals `60 + semitone(letter) + n` (C 0, D 2, E 4, F 5, G 7, A 9, B 11);
+`spelled_pitch(letter, n)` equals `{"fifths": base + 7·n}`. The lower-case
+letter gives the same. Spot values written out in full: B♭♭2 is `{-9, 2}`,
+MIDI 45; F♯♯4 `{13, 4}`, MIDI 67; C-1 `{0, -1}`, MIDI 0.
+
+**Octave boundaries.** B♯3 is `{fifths: 12, octave: 3}`, MIDI 60 (middle C's
+key, written in octave 3); C♭5 is `{fifths: -7, octave: 5}`, MIDI 71; their
+names are `"B♯3"` and `"C♭5"`, and `from_string("B#3")`, `from_string("Cb5")`
+give the same pitches. B♯3 and C4 share MIDI pitch 60 and pitch class 0 and
+are not equal.
+
+**Refusals.** `spelled_pitch("H", 0)` raises `ValueError` (message compared
+whole: `No pitch letter: 'H'. Letters: A to G.`); `spelled_pitch("C", 0.5)`
+and `spelled_pitch("C", True)` raise `TypeError`: an alteration that is no
+whole number of semitones is a deviation in cents, never a fractional
+accidental (see below), and a boolean is no count.
+
+**Round trip.** For C♯4, B♭3, B♯3, C♭5, F♯♯4, B♭♭2, C-1:
+`SpecificPitch.from_string(name)` → `build_struct_array` → `SpecificPitchField`
+→ `field[i]` gives the same pitch; `field.get()` gives back the name (`♯`/`♭`
+spelling) and `SpecificPitch.get()` the same; `to_dict()` is exactly
+`{"fifths", "octave", "midi_number", "pitch_class", "label"}` with the values
+of the table above (a pitch class `{"fifths", "pitch_class", "label"}`).
+`SpecificPitch.model_fields` is exactly `fifths, octave`;
+`SpecificPitchClass.model_fields` exactly `fifths`; the struct schemas are
+`struct<fifths: int64, octave: int64>` and `struct<fifths: int64>`.
+
+**Cents belong to the note.** `Note.model_fields` holds `cents` (a nullable
+float, `None` by default), `SpecificPitch` none; a `ScoreNote` with
+`cents=-50.0` keeps it through `to_dict` → `from_row`, and `to_dict` of a
+note without one has no `cents` key.
+
+---
+
 ### `test_score_scalars.py` - `ScoreNote`: a note of a score
 
 **Purpose:** a staff and a voice are what a score writes a note on and in; a
@@ -1685,11 +1739,11 @@ performance has neither. `Note` therefore holds only what every note has, and
 `ScoreNoteField(NoteField)`. What proves the split:
 
 - **Note holds no staff and no voice.** `Note.model_fields` lists exactly
-  `start, end, duration, pitch, velocity, instrument`; `Note(staff=1)` and
+  `start, end, duration, pitch, cents, velocity, instrument`; `Note(staff=1)` and
   `Note(voice=1)` are refused by pydantic with one `extra_forbidden` error at
   the given key (the error type and location asserted, not a message
   fragment), so a staff given to a plain note is never dropped silently.
-  `NoteField.pa_schema` names exactly `start, end, duration, velocity,
+  `NoteField.pa_schema` names exactly `start, end, duration, cents, velocity,
   instrument` (pitch is stored once, outside the struct), and `NoteLike`
   declares neither member.
 - **ScoreNote is a Note with both.** `issubclass(ScoreNote, Note)`;
@@ -1990,20 +2044,20 @@ The proof is a table of cases, each with one exact expected string:
 | `Bb3` | `B♭3` | an ASCII flat |
 | `F#4` | `F♯4` | an ASCII sharp |
 | `F##4` | `F♯♯4` | a double sharp is two signs, as `SpecificPitch.get` writes it |
-| `Bbb2` | `B♭♭2` | a double flat, the step `B` kept apart from the signs |
+| `Bbb2` | `B♭♭2` | a double flat, the letter `B` kept apart from the signs |
 | `F#♯4` | `F♯♯4` | mixed spellings of one sign |
 | `C#` | `C♯` | no octave |
 | `C-1` | `C-1` | a negative octave is no flat |
 | `Cb-1` | `C♭-1` | a flat before a negative octave |
-| `eb5` | `e♭5` | the step is kept as written |
-| `bb3` | `b♭3` | a step written `b` stays a step |
+| `eb5` | `e♭5` | the letter is kept as written |
+| `bb3` | `b♭3` | a letter written `b` stays a letter |
 | `E♭5`, `C4` | unchanged | already canonical, no accidental |
 | `""`, `rest` | unchanged | no pitch name |
 | `Bb3\n`, ` Bb3`, `Bb3 ` | `B♭3\n`, ` B♭3`, `B♭3 ` | whitespace around a name is read past and kept |
 | `G3, Bb4` | unchanged | two names are no pitch name |
 
 A reading that counted `-` as a flat fails on `C-1`, one that respelled every `b` of the string
-fails on `bb3`, and one that rewrote the step fails on `eb5`. The whitespace rows hold the
+fails on `bb3`, and one that rewrote the letter fails on `eb5`. The whitespace rows hold the
 function to the reading of `SpecificPitch.from_string`, which strips the name and then matches
 it whole: a match anchored by `$` alone reads `Bb3\n` and drops its newline, one without the
 strip leaves ` Bb3` unrespelled although the parser reads it as B♭3, and one that matched a
@@ -2570,7 +2624,7 @@ into a `fraction` target, and a `float` target still holds an infinity.
 
 **Validity Rationale:**
 
-Scalar/Field parity is structurally enforced for data-shaped methods: every scalar method tagged `@data_shaped` MUST have a vectorized mirror on the paired `SemanticField` subclass. These tests are the runtime guarantee that the mirror produces semantically identical output to the per-row scalar path. Samples include nulls and boundary values (e.g. MIDI 0/1/127, step C/B with alter ±2, octave -1 and 8) to confirm that null propagation and edge cases are handled identically on both paths.
+Scalar/Field parity is structurally enforced for data-shaped methods: every scalar method tagged `@data_shaped` MUST have a vectorized mirror on the paired `SemanticField` subclass. These tests are the runtime guarantee that the mirror produces semantically identical output to the per-row scalar path. Samples include nulls and boundary values (e.g. MIDI 0/1/127, letters C to B from double flat to double sharp, octave -1 and 8) to confirm that null propagation and edge cases are handled identically on both paths.
 
 The sliced-field tests confirm the corpus-scale slicing constraint: SemanticField operations MUST work efficiently on zero-copy `pa.Array` slices, never round-tripping through Python loops over materialised scalars.
 
@@ -2609,18 +2663,19 @@ value everywhere else.
 **Why the parity samples above did not see it:** a struct column built from
 scalars (`build_struct_array`) writes null children under a null row, so
 reading the children directly happens to give null. A loader's column does
-not: Arrow lets a null row's children hold anything, and the ms3 notes
-loader writes `""` for the step and `0` for alter and octave there. Read
-child by child, such a row answered `fifths` 0 (C), `midi_number` 12 (C0),
-`get()` `"0"`, and `convert_to` turned it into a valid struct.
+not: Arrow lets a null row's children hold anything, and a loader writes `0`
+there. Read child by child, such a row answered `fifths` 0 (C),
+`midi_number` 12 (C0), `get()` `"C0"`, and `convert_to` turned it into a
+valid struct.
 
 **Fixture:** each column is built with `pa.StructArray.from_arrays(...,
-mask=...)`, its null row holding exactly those placeholders (`""`, `0`;
-`0` for a MIDI pitch, a pitch class and a generic step), so the placeholder
-is a real pitch (C, MIDI 0) and a wrong answer is a plausible number, never
-an error. The spelled rows cover a flat, a double sharp and a negative
-octave; expected values from the line of fifths (C = 0, step F −1 … B 5,
-sharp +7, flat −7) and MIDI `(octave + 1)·12 + semitone + alter`:
+mask=...)`, its null row holding exactly those placeholders (`0` for the
+position on the line of fifths and the octave, a MIDI pitch, a pitch class
+and a generic step), so the placeholder is a real pitch (C0, MIDI 0) and a
+wrong answer is a plausible number, never an error. The spelled rows cover a
+flat, a double sharp and a negative octave, stored as their positions on the
+line of fifths (C = 0, letter F −1 … B 5, sharp +7, flat −7); expected MIDI
+`(octave + 1)·12 + semitone of the letter + accidentals`:
 
 | Pitch | fifths | pitch class | MIDI |
 |---|---|---|---|
@@ -2628,6 +2683,7 @@ sharp +7, flat −7) and MIDI `(octave + 1)·12 + semitone + alter`:
 | F♯♯4 | −1 + 14 = 13 | 7 | 60 + 5 + 2 = 67 |
 | C-1 | 0 | 0 | 0 |
 
+`octave` of the `SpecificPitchField` is `[3, None, 4, -1]`.
 `SpecificPitchClassField` (B♭, null, F♯♯), `EnharmonicPitchField` and
 `MidiPitchField` (MIDI 58, null, 67: pitch class 10, 7; octave 3, 4),
 `EnharmonicPitchClassField` (10, null), `GenericPitchField` (step 6 octave
@@ -2664,10 +2720,10 @@ column, `cls(source_fields=...)`, or a schema-only field,
 `cls.from_field(pa_field)`) has none of the columns it computes from its
 rows: `SpecificPitchClassField.pitch_class`, `.fifths`;
 `EnharmonicPitchField.pitch_class`, `.octave`; `MidiPitchField.pitch_class`,
-`.octave`; `SpecificPitchField.pitch_class`, `.midi_number`, `.fifths`. Each
-raises `AttributeError`, so `hasattr` answers `False`, and every runtime
-protocol check of such a field answers, the same under every hash seed. A
-field with rows keeps all nine.
+`.octave`; `SpecificPitchField.pitch_class`, `.midi_number`, `.fifths`,
+`.octave`. Each raises `AttributeError`, so `hasattr` answers `False`, and
+every runtime protocol check of such a field answers, the same under every
+hash seed. A field with rows keeps all ten.
 
 **Why it matters:** the storage layer scans every registered field with
 `isinstance(field, <runtime protocol>)`, and Python checks a protocol's
@@ -2721,11 +2777,11 @@ Pitch scalars — `repr()` then `str()`:
 | `EnharmonicPitchClass` | `(1)` | `EPC(C♯/D♭)` | `C♯/D♭` |
 | `GenericPitchClass` | `(0)` | `GPC(C)` | `C` |
 | `GenericPitch` | `(0, 4)` | `GP(C4)` | `C4` |
-| `SpecificPitchClass` | `(step="C", alter=1)` | `SPC(C♯)` | `C♯` |
+| `SpecificPitchClass` | `(fifths=7)` | `SPC(C♯)` | `C♯` |
 | `EnharmonicPitch` | `(56)` (black) | `EP(G♯/A♭3)` | `G♯/A♭3` |
 | `EnharmonicPitch` | `(60)` (white) | `EP(C4)` | `C4` |
 | `MidiPitch` | `(60)` | `MP(60)` | `60` |
-| `SpecificPitch` | `(step="C", alter=1, octave=4)` | `SP(C♯4)` | `C♯4` |
+| `SpecificPitch` | `(fifths=7, octave=4)` | `SP(C♯4)` | `C♯4` |
 
 Note: `EnharmonicPitchClass` is the only pitch scalar whose `get()` returns
 the bare pitch-class integer (untouched — its Field-vectorized mirror depends

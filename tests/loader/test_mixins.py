@@ -51,7 +51,7 @@ def _make_specific_pitch_table() -> pa.Table:
     """Build a table with a specific_pitch column (SpecificPitchField metadata)."""
     schema = SpecificPitchField.pa_schema
     arr = pa.array(
-        [{"step": "C", "alter": 0, "octave": 4, "cents": 0.0}],
+        [{"fifths": 0, "octave": 4}],
         type=schema,
     )
     col_field = _inject_metadata(
@@ -69,9 +69,7 @@ def _make_both_pitch_table() -> pa.Table:
     )
 
     sp_schema = SpecificPitchField.pa_schema
-    specific_arr = pa.array(
-        [{"step": "C", "alter": 0, "octave": 4, "cents": 0.0}], type=sp_schema
-    )
+    specific_arr = pa.array([{"fifths": 0, "octave": 4}], type=sp_schema)
     specific_field = _inject_metadata(
         pa.field("specific_pitch", sp_schema), "SpecificPitchField"
     )
@@ -320,18 +318,13 @@ class TestEventDataComposition:
                     "event_type": "Note",
                     "start": 0.0,
                     "duration": 1.0,
-                    "specific_pitch": {
-                        "step": "C",
-                        "alter": 0,
-                        "octave": 4,
-                        "cents": 0.0,
-                    },
+                    "specific_pitch": {"fifths": 0, "octave": 4},
                 }
             ],
         )
         spf = store.specific_pitch_field
         assert isinstance(spf, SpecificPitchField)
-        assert spf[0] == SpecificPitch(step="C", alter=0, octave=4, cents=0.0)
+        assert spf[0] == SpecificPitch(fifths=0, octave=4)
 
     def test_plain_event_data_has_field_access(self) -> None:
         from timetoalign.storage.events import EventData

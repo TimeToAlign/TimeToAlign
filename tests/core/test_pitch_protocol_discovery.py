@@ -72,7 +72,7 @@ def test_coordinate_is_not_pitch_like(protocol: type) -> None:
 
 def test_pitch_specificity_ladder() -> None:
     """Spelled and enharmonic pitches retain their protocol relationships."""
-    specific = SpecificPitch(step="C", alter=1, octave=4)
+    specific = SpecificPitch(fifths=7, octave=4)
     enharmonic = EnharmonicPitch(midi_number=61)
 
     assert isinstance(specific, SpecificPitchLike)
@@ -96,14 +96,14 @@ _COLUMNS: dict[type[SemanticField[Any]], tuple[str, ...]] = {
     SpecificPitchClassField: ("pitch_class", "fifths"),
     EnharmonicPitchField: ("pitch_class", "octave"),
     MidiPitchField: ("pitch_class", "octave"),
-    SpecificPitchField: ("pitch_class", "midi_number", "fifths"),
+    SpecificPitchField: ("pitch_class", "midi_number", "fifths", "octave"),
 }
 
 _ONE_ROW: dict[type[SemanticField[Any]], dict[str, Any]] = {
-    SpecificPitchClassField: {"step": "B", "alter": -1},
+    SpecificPitchClassField: {"fifths": -2},
     EnharmonicPitchField: {"midi_number": 58},
     MidiPitchField: {"midi_number": 58},
-    SpecificPitchField: {"step": "B", "alter": -1, "octave": 3, "cents": 0.0},
+    SpecificPitchField: {"fifths": -2, "octave": 3},
 }
 
 

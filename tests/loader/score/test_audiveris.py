@@ -225,12 +225,8 @@ class TestSpecimenNotes:
             3,
             4,
         )
-        assert a4["specific_pitch"] == {
-            "step": "A",
-            "alter": 0,
-            "octave": 4,
-            "cents": 0.0,
-        }
+        assert a4["specific_pitch"] == {"fifths": 3, "octave": 4}
+        assert "cents" not in a4
         assert (a4["sheet"], a4["system"], a4["staff"], a4["voice"]) == (3, 1, 1, 1)
         assert (a4["chord_id"], a4["part_id"], a4["shape"], a4["grade"]) == (
             "6938",

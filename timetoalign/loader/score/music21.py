@@ -11,6 +11,7 @@ import music21 as m21
 from music21.meter.base import TimeSignature
 
 from timetoalign.core import NumberType, TimeUnit
+from timetoalign.core.events import spelled_pitch, spelled_pitch_name
 from timetoalign.core.time import (
     rational_to_struct,
 )
@@ -30,6 +31,7 @@ from .stores import (
     AnnotationEventData,
     ControlEventData,
     MeasureData,
+    MidiNoteEventData,
     NoteEventData,
 )
 
@@ -54,7 +56,11 @@ class Music21Loader(ScoreLoader):
 
     A note is a ``ScoreNote``. The notes of a MIDI file (``.mid``,
     ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI pitches, and
-    the spelling music21 gives them is its own estimate.
+    the spelling, staff and voice music21 gives them are its own estimate, so their table
+    (``MidiNoteEventData``) holds the MIDI pitch (``midi_pitch``) and the velocity music21
+    reads, and none of those. A score's note stores its spelling as ``specific_pitch``
+    ``{fifths, octave}``, and a microtone or a fractional alteration the source states as the
+    note's ``cents`` (a quarter-tone flat is ``-50.0``).
 
     All TTA timelines start at coordinate 0.  When music21 reports negative
     quarter-beat offsets (anacrusis notes preceding the first full measure),
@@ -408,8 +414,14 @@ class Music21Loader(ScoreLoader):
         for rows in (note_rows, measure_rows, control_rows, annotation_rows):
             self._stamp_rows(rows, source, [row[LOCATOR] for row in rows])
 
-        # Build data
-        notes_data = NoteEventData.from_dicts(
+        # Build data: a MIDI file's notes are MidiNotes, without spelling,
+        # staff or voice.
+        notes_class = (
+            MidiNoteEventData
+            if note_type == ScoreEventType.MIDI_NOTE
+            else NoteEventData
+        )
+        notes_data = notes_class.from_dicts(
             note_rows,
             unit=TimeUnit.quarters,
             number_type=NumberType.fraction,
@@ -478,47 +490,54 @@ class Music21Loader(ScoreLoader):
         *,
         note_type: str,
     ) -> dict[str, Any]:
-        """Create note row dict, typed *note_type* unless *is_rest*."""
+        """Create note row dict, typed *note_type* unless *is_rest*.
+
+        A ``MidiNote`` (a note of a MIDI file) holds its MIDI pitch and the
+        velocity music21 reads, never music21's spelling, staff or voice
+        (its estimate). A ``ScoreNote`` holds the spelling as the source
+        states it: the letter, its whole accidentals and the octave (a
+        written note states one; without it, no specific pitch), and a
+        ``cents`` deviation where the source states a microtone or a
+        fractional alteration (a quarter-tone flat is -50.0).
+        """
+        if note_type == ScoreEventType.MIDI_NOTE and not is_rest:
+            velocity = obj.volume.velocity if hasattr(obj, "volume") else None
+            return {
+                "name": None,
+                "temporal_type": "interval" if dur_qb > 0 else "instant",
+                "event_type": note_type,
+                "quarterbeats": rational_to_struct(qb),
+                "duration_qb": rational_to_struct(dur_qb),
+                "mc": mc,
+                "mn": mn,
+                "mc_onset": rational_to_struct(mc_onset),
+                "mn_onset": None,
+                "midi_pitch": int(obj.pitch.midi),
+                "velocity": None if velocity is None else int(velocity),
+                "channel": None,
+                "track": None,
+                "part_id": part_id,
+            }
         midi = None
         specific_pitch = None
-        octave = None
-        tpc = None
-
-        _sp_label = ""
+        cents = None
         if not is_rest and hasattr(obj, "pitch"):
-            midi = int(obj.pitch.midi)
-
-            step = obj.pitch.step
-            alter = int(obj.pitch.alter or 0)
-            octave = obj.pitch.octave or 4
-
-            acc_str = ""
-            if alter > 0:
-                acc_str = "♯" * alter
-            elif alter < 0:
-                acc_str = "♭" * abs(alter)
-
-            base_fifths = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
-            tpc = base_fifths.get(step, 0) + (7 * alter)
-
-            specific_pitch = {
-                "step": step,
-                "alter": alter,
-                "octave": octave,
-                "cents": 0.0,
-            }
-            _sp_label = f"{step}{acc_str}{octave}"
-
-        # Compute name from specific pitch if available
-        note_name = ""
-        if _sp_label:
-            note_name = _sp_label
-        elif midi is not None:
-            note_name = f"MIDI {midi}"
+            pitch = obj.pitch
+            midi = int(pitch.midi)
+            alteration = pitch.accidental.alter if pitch.accidental is not None else 0
+            signs = int(alteration)
+            deviation = (alteration - signs) * 100 + pitch.microtone.cents
+            cents = float(deviation) if deviation else None
+            if pitch.octave is not None:
+                specific_pitch = spelled_pitch(pitch.step, signs, pitch.octave)
 
         return {
             # ID auto-generated from event_type (the note type or Rest)
-            "name": note_name,
+            "name": (
+                spelled_pitch_name(specific_pitch["fifths"], specific_pitch["octave"])
+                if specific_pitch is not None
+                else None
+            ),
             "temporal_type": "interval" if dur_qb > 0 else "instant",
             "event_type": ScoreEventType.REST if is_rest else note_type,
             "quarterbeats": rational_to_struct(qb),
@@ -532,9 +551,10 @@ class Music21Loader(ScoreLoader):
             "nominal_duration": None,
             "scalar": None,
             "specific_pitch": specific_pitch,
+            "cents": cents,
             "midi": midi,
-            "tpc": tpc,
-            "octave": octave,
+            "tpc": None if specific_pitch is None else specific_pitch["fifths"],
+            "octave": None if specific_pitch is None else specific_pitch["octave"],
             "tied": None,
             "gracenote": None,
             "chord_id": chord_id,

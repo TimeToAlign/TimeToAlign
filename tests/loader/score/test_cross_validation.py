@@ -38,12 +38,19 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from timetoalign.core.events import EnharmonicPitch, MidiPitch
+from timetoalign.core.events import (
+    EnharmonicPitch,
+    MidiNote,
+    MidiPitch,
+    ScoreNote,
+    SpecificPitch,
+)
 from timetoalign.loader.score.events import ScoreEventType
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.score.music21 import Music21Loader
 from timetoalign.loader.score.partitura import PartituraLoader
 from timetoalign.loader.score.store import ScoreStore
+from timetoalign.loader.score.stores import MidiNoteEventData
 from timetoalign.testdata import ensure_data
 
 from .conftest import SCORE_DIR
@@ -225,6 +232,22 @@ class TestPitchNameParity:
         assert ms3 - verovio == {(42, "F♯2")}
 
 
+def _triad(folder: Path) -> Path:
+    """A one-track MIDI file: C♯4, E4, G4, a quarter each, velocity 70, channel 2."""
+    mido = pytest.importorskip("mido")
+    track = mido.MidiTrack()
+    for pitch in (61, 64, 67):
+        track.append(
+            mido.Message("note_on", note=pitch, velocity=70, channel=2, time=0)
+        )
+        track.append(
+            mido.Message("note_off", note=pitch, velocity=0, channel=2, time=480)
+        )
+    source = folder / "triad.midi"
+    mido.MidiFile(ticks_per_beat=480, tracks=[track]).save(source)
+    return source
+
+
 def _types(store: ScoreStore) -> Counter:
     """The tally of the event types of *store*'s notes."""
     return Counter(store.notes.table.column("event_type").to_pylist())
@@ -277,17 +300,62 @@ class TestNoteTypes:
 
     @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
     def test_a_midi_file_states_midi_notes(self, loader_class, tmp_path):
-        mido = pytest.importorskip("mido")
-        track = mido.MidiTrack()
-        for pitch in (60, 64, 67):
-            track.append(mido.Message("note_on", note=pitch, velocity=64, time=0))
-            track.append(mido.Message("note_off", note=pitch, velocity=0, time=480))
-        source = tmp_path / "triad.midi"
-        mido.MidiFile(ticks_per_beat=480, tracks=[track]).save(source)
-        store = loader_class().load(source).store
+        store = loader_class().load(_triad(tmp_path)).store
         assert _types(store) == {"MidiNote": 3}
         assert _kept_as_notes(store) == {"MidiNote": 3}
-        assert store.notes.table.column("midi").to_pylist() == [60, 64, 67]
+        assert store.notes.table.column("midi_pitch").to_pylist() == [61, 64, 67]
+
+    @pytest.mark.parametrize(
+        ("loader_class", "velocities"),
+        [(PartituraLoader, [None, None, None]), (Music21Loader, [70, 70, 70])],
+    )
+    def test_a_midi_file_states_no_spelling_staff_or_voice(
+        self, loader_class, velocities, tmp_path
+    ):
+        store = loader_class().load(_triad(tmp_path)).store
+        notes = store.notes
+        assert type(notes) is MidiNoteEventData
+        assert notes.table.column_names == [
+            "id",
+            "name",
+            "temporal_type",
+            "event_type",
+            "start",
+            "end",
+            "duration",
+            "mc",
+            "mn",
+            "mc_onset",
+            "mn_onset",
+            "midi_pitch",
+            "velocity",
+            "channel",
+            "track",
+            "part_id",
+            "locator",
+            "parse_id",
+        ]
+        table = notes.table
+        assert table.column("name").to_pylist() == [None, None, None]
+        assert table.column("midi_pitch").to_pylist() == [61, 64, 67]
+        assert table.column("velocity").to_pylist() == velocities
+        assert table.column("channel").to_pylist() == [None, None, None]
+        assert table.column("track").to_pylist() == [None, None, None]
+        read = list(notes.get_field(MidiNote))
+        assert [type(note) for note in read] == [MidiNote] * 3
+        assert [note.pitch for note in read] == [
+            EnharmonicPitch(midi_number=61),
+            EnharmonicPitch(midi_number=64),
+            EnharmonicPitch(midi_number=67),
+        ]
+        assert [note.velocity for note in read] == velocities
+        with pytest.raises(KeyError):
+            notes.get_field(SpecificPitch)
+        store.to_parquet(tmp_path / "store")
+        back = ScoreStore.from_parquet(tmp_path / "store").notes
+        assert type(back) is MidiNoteEventData
+        assert back.table.column_names == table.column_names
+        assert back.table.to_pylist() == table.to_pylist()
 
     @pytest.mark.slow
     def test_a_midi_score_states_midi_notes(self):
@@ -345,3 +413,97 @@ class TestMeasureOnsets:
         )
         assert events.schema.field("mn_onset").metadata == declared.metadata
         assert events.column("mn_onset").null_count == n_events
+
+
+class TestFirstSpelledPitches:
+    """The first notes' stored spelling (README "The first notes' stored spelling")."""
+
+    @pytest.mark.parametrize(
+        ("loader_class", "source", "expected"),
+        [
+            (
+                Ms3Loader,
+                CHOPIN_TSV,
+                [("B3", 5, 3), ("E2", 4, 2), ("E2", 4, 2), ("G♯3", 8, 3)],
+            ),
+            (
+                PartituraLoader,
+                CHOPIN_XML,
+                [("B3", 5, 3), ("E4", 4, 4), ("G♯3", 8, 3), ("E2", 4, 2)],
+            ),
+            (
+                Music21Loader,
+                CHOPIN_XML,
+                [("B3", 5, 3), ("E4", 4, 4), ("G♯3", 8, 3), ("E2", 4, 2)],
+            ),
+        ],
+    )
+    def test_first_four(self, loader_class, source, expected):
+        table = loader_class().load(source).store.notes.table
+        assert table.schema.field("specific_pitch").type == pa.struct(
+            [pa.field("fifths", pa.int64()), pa.field("octave", pa.int64())]
+        )
+        assert "cents" not in table.column_names
+        rows = table.select(["name", "specific_pitch", "tpc", "octave"]).slice(0, 4)
+        assert [
+            (
+                row["name"],
+                row["specific_pitch"]["fifths"],
+                row["specific_pitch"]["octave"],
+            )
+            for row in rows.to_pylist()
+        ] == expected
+        assert [(row["tpc"], row["octave"]) for row in rows.to_pylist()] == [
+            (fifths, octave) for _, fifths, octave in expected
+        ]
+
+
+_QUARTER_TONE = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><alter>-0.5</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+
+
+class TestCents:
+    """A deviation in cents where a source states one (README "Cents where a source states them")."""
+
+    @pytest.fixture
+    def source(self, tmp_path: Path) -> Path:
+        path = tmp_path / "quarter_tone.musicxml"
+        path.write_text(_QUARTER_TONE, encoding="utf-8")
+        return path
+
+    def test_music21_states_the_quarter_tone(self, source: Path) -> None:
+        notes = Music21Loader().load(source).store.notes
+        table = notes.table
+        assert table.column("specific_pitch").to_pylist() == [
+            {"fifths": 4, "octave": 4},
+            {"fifths": 6, "octave": 4},
+        ]
+        assert table.schema.field("cents").type == pa.float64()
+        assert table.column("cents").to_pylist() == [-50.0, None]
+        read = list(notes.get_field(ScoreNote))
+        assert [(note.pitch, note.cents) for note in read] == [
+            (SpecificPitch(fifths=4, octave=4), -50.0),
+            (SpecificPitch(fifths=6, octave=4), None),
+        ]
+
+    def test_partitura_reads_no_fractional_alteration(self, source: Path) -> None:
+        """Known issue: Partitura reads ``<alter>-0.5</alter>`` as no alteration."""
+        table = PartituraLoader().load(source).store.notes.table
+        assert table.column("specific_pitch").to_pylist() == [
+            {"fifths": 4, "octave": 4},
+            {"fifths": 6, "octave": 4},
+        ]
+        assert "cents" not in table.column_names

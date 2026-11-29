@@ -760,16 +760,12 @@ def _non_event_rows_of(
 ) -> pa.Table:
     """The non-event rows of a manifest written (in the file form) at
     *location*, of its MatchClaims and of its parses (their IDs and
-    their table's URL), in the Registry's columns, sorted by ``location``,
-    then ``id``."""
+    their table's URL), in the Registry's columns, in that order."""
     parts = [non_event_rows_of(timetoshare.with_bare_ids(manifest), location)]
     for given, kind in ((claims, "MatchClaim"), (parses, "Parse")):
         if given is not None:
             parts.append(table_non_event_rows(given[0], kind, given[1]))
-    joined = pa.concat_tables(parts).sort_by(
-        [("location", "ascending"), ("id", "ascending")]
-    )
-    return non_event_table(joined)
+    return non_event_table(pa.concat_tables(parts))
 
 
 def _kept_parses(
@@ -903,7 +899,7 @@ def _write_tables(
                 resources.append(pending.pop(r.type))
         return resources + list(pending.values())
 
-    files: list[tuple[Path, pa.Table, tuple[str, ...]]] = []
+    files: list[tuple[Path, pa.Table]] = []
     if with_events:
         urls = {kind: quote(pre_parsed_file_name(kind)) for kind in tables.contents}
         rows = tables.located(urls)
@@ -925,19 +921,17 @@ def _write_tables(
         registry = pa.concat_tables([non_events, rows]).replace_schema_metadata(
             {TYPE_METADATA_KEY: "Registry"}
         )
-        files.append((resource_path(directory, planned["Registry"].url), registry, ()))
+        files.append((resource_path(directory, planned["Registry"].url), registry))
         if len(parse_ids):
             target = resource_path(directory, parse_url)
-            files.append(
-                (target, _kept_parses(tables, target, directory, published), ())
-            )
+            files.append((target, _kept_parses(tables, target, directory, published)))
         for kind, content in tables.contents.items():
-            files.append((resource_path(directory, urls[kind]), content, ()))
+            files.append((resource_path(directory, urls[kind]), content))
     stale = (
         _stale_pre_parsed(
             resource_path(directory, planned["Registry"].url),
             directory,
-            {target for target, _, _ in files},
+            {target for target, _ in files},
         )
         if with_events
         else []
@@ -948,12 +942,12 @@ def _write_tables(
             undo.keep(target)
             target.unlink()
         hidden: list[tuple[Path, Path]] = []
-        for target, table, sorted_by in files:
+        for target, table in files:
             undo.folder(target.parent)
             veiled = target.with_name(f".{target.name}")
             undo.keep(veiled)
             undo.keep(target)
-            _write_package_file(table, veiled, sorted_by)
+            _write_package_file(table, veiled)
             hidden.append((veiled, target))
         if "MatchClaim" in planned:
             claim_path = resource_path(directory, planned["MatchClaim"].url)

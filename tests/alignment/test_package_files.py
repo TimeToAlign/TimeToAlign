@@ -729,7 +729,7 @@ class TestTablesBesideAManifest:
             schema=pre_parsed_schema("Beat"),
         )
 
-        _write_package_file(table, tmp_path / "beats.parquet", ())
+        _write_package_file(table, tmp_path / "beats.parquet")
 
         metadata = pq.ParquetFile(tmp_path / "beats.parquet").metadata
         assert [
@@ -741,7 +741,7 @@ class TestTablesBesideAManifest:
         table = pre_parsed_schema("Beat").empty_table().replace_schema_metadata(None)
 
         with pytest.raises(ValueError) as refused:
-            _write_package_file(table, tmp_path / "beats.parquet", ())
+            _write_package_file(table, tmp_path / "beats.parquet")
 
         assert str(refused.value) == (
             "A package table names its type in its metadata ('timetoshare:type')."

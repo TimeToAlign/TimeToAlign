@@ -741,7 +741,7 @@ class TestTinyLimit:
                 if folder == "registry":
                     write_registry(rows.slice(0, 1), one)
                 else:
-                    _write_package_file(rows.slice(0, 1), one, ())
+                    _write_package_file(rows.slice(0, 1), one)
                 assert part.stat().st_size <= limit.max_bytes + one.stat().st_size
                 one.unlink()
         assert package_problems(path) == []

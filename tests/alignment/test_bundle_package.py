@@ -467,20 +467,22 @@ class TestWriting:
             for parse_id in rows
             for event_id, timeline_id, axis, start, duration in rows[parse_id]
         ]
-        claim_ids = sorted(claim.id for claim in bundle.get_match_claims())
+        claim_ids = [claim.id for claim in bundle.get_match_claims()]
         resource_ids = sorted(resource.id for resource in bundle.resources)
+        # Never sorted: the manifest's elements as the manifest lists them,
+        # then the MatchClaims and the parses in their tables' order.
         assert [
             (row["id"], row["kind"], row["location"])
             for row in registry.to_pylist()
             if row["start"] is None
         ] == [
-            *((key, "MatchClaim", "match_claims.parquet") for key in claim_ids),
             ("audio", "Timeline", "package.yaml"),
-            ("package", "Manifest", "package.yaml"),
-            ("part", "Timeline", "package.yaml"),
             ("pcm", "Timeline", "package.yaml"),
-            *((key, "Resource", "package.yaml") for key in resource_ids),
             ("score", "Timeline", "package.yaml"),
+            ("part", "Timeline", "package.yaml"),
+            *((key, "Resource", "package.yaml") for key in resource_ids),
+            ("package", "Manifest", "package.yaml"),
+            *((key, "MatchClaim", "match_claims.parquet") for key in claim_ids),
             *((key, "Parse", "parses.parquet") for key in sorted(rows)),
         ]
         assert all(

@@ -2316,11 +2316,11 @@ the time of the run, compared with the parse the bundle holds.
   holds no name column, nor a `vanished_in`), and its `projection_of`, in the
   registry's order: `onset_a` and `P3` null (positions standing for no
   event), `P4` `part`/`p1`, `P1` `score`/`n1`, `P2` `score`/`n2`. Its
-  non-event rows are, by location and
-  ID, the five MatchClaims at `match_claims.parquet`, the manifest's
-  elements at `package.yaml` (`audio`, `package` the manifest, `part`,
-  `pcm`, the two resources, `score`) and the two parses at
-  `parses.parquet`, each without position and `projection_of`. `parses.parquet`
+  non-event rows are, never sorted, the manifest's elements at
+  `package.yaml` as the manifest lists them (`audio`, `pcm`, `score`,
+  `part`, the two resources, `package` the manifest), then the five
+  MatchClaims at `match_claims.parquet` and the two parses at
+  `parses.parquet` in their tables' order, each without position and `projection_of`. `parses.parquet`
   holds the two parses the
   families hold, equal to `bundle.registry.parses` row for row
   (`Parse.from_row`). The registry passes TimeToShare's check

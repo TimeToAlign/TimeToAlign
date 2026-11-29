@@ -1380,15 +1380,12 @@ def non_event_table(rows: pa.Table) -> pa.Table:
     )
 
 
-def _write_package_file(
-    table: pa.Table, path: str | PathLike[str], sorted_by: Sequence[str]
-) -> Path:
+def _write_package_file(table: pa.Table, path: str | PathLike[str]) -> Path:
     """Write a package table to its Parquet file, replacing it whole.
 
     Row groups of at most 65,536 rows, statistics of every column, the page
-    index, zstd, *sorted_by* declared as the sorting columns; the file's
-    metadata holds the table's, which names its type, and the format
-    version. A write that fails leaves the file as it was and no temporary
+    index, zstd; the file's metadata holds the table's, which names its
+    type, and the format version. A write that fails leaves the file as it was and no temporary
     file.
 
     Raises:
@@ -1412,9 +1409,6 @@ def _write_package_file(
             compression="zstd",
             write_statistics=True,
             write_page_index=True,
-            sorting_columns=pq.SortingColumn.from_ordering(
-                table.schema, [(name, "ascending") for name in sorted_by]
-            ),
         )
         os.replace(temporary, target)
     finally:

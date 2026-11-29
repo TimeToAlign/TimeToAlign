@@ -32,7 +32,7 @@ from timetoshare.tables import (
     registry_problems,
 )
 
-from tests.alignment.helpers import assert_same_package, rows_by_id
+from tests.alignment.helpers import assert_same_package, rows_by_id, with_node_column
 from tests.helpers import refusal
 from timetoalign.alignment import (
     AlignmentBundle,
@@ -425,7 +425,9 @@ class TestWriting:
         path = bundle.to_file(tmp_path / "package.yaml")
         # The Projection each claim's side B names: n1's span, n2's and onset_a's
         # positions on pcm, p1's on audio.
-        spans, n2, onset, p1 = (c.event_b_id for c in bundle.get_match_claims()[:4])
+        spans, n2, onset, p1 = (
+            c.nodes[1].event_id for c in bundle.get_match_claims()[:4]
+        )
         on_audio, on_pcm = (Parse.of_tool(scope=root).id for root in ("audio", "pcm"))
 
         assert sorted(p.name for p in tmp_path.iterdir()) == FILES
@@ -500,11 +502,11 @@ class TestWriting:
         claims = pq.read_table(tmp_path / "match_claims.parquet")
         check_match_claims(claims, manifest)
         assert len({spans, n2, onset, p1, "onset_a"}) == 5
-        assert claims.select(["id", "event_a_id", "event_b_id"]).to_pylist()[3] == {
-            "id": bundle.get_match_claims()[3].id,
-            "event_a_id": "p1",
-            "event_b_id": p1,
-        }
+        row = claims.select(["id", "nodes"]).to_pylist()[3]
+        assert (row["id"], [node["event_id"] for node in row["nodes"]]) == (
+            bundle.get_match_claims()[3].id,
+            ["p1", p1],
+        )
 
         ids = [resource.id for resource in bundle.resources]
         assert all(_is_minted_resource_id(resource_id) for resource_id in ids)
@@ -927,7 +929,7 @@ class TestWriting:
         _, projected = bundle.create_match_claims(
             [("n1", "score", "o1", "audio"), pair]
         )
-        projection_id = projected.event_a_id
+        projection_id = projected.nodes[0].event_id
         bundle.to_file(tmp_path / "package.yaml")
         first = _bytes(tmp_path)
 
@@ -937,11 +939,11 @@ class TestWriting:
                 number["denominator"] *= 2
 
         claims = pq.read_table(tmp_path / "match_claims.parquet")
-        index = claims.schema.get_field_index("start_anchor")
+        index = claims.schema.get_field_index("nodes")
         anchors = claims.column(index).to_pylist()
-        for anchor in anchors:
-            doubled(anchor["coordinate_a"])
-        assert [a["coordinate_a"] for a in anchors] == [
+        for nodes in anchors:
+            doubled(nodes[0]["start"])
+        assert [nodes[0]["start"] for nodes in anchors] == [
             {
                 "numerator": n,
                 "denominator": 4,
@@ -1010,7 +1012,7 @@ class TestWriting:
         bundle = _bundle()
         bundle.to_file(tmp_path / "package.yaml")
         # Claim 1 names P1 on pcm; claim 2 P2 on pcm too, claim 4 P4 on audio.
-        sides = [c.event_b_id for c in bundle.get_match_claims()]
+        sides = [c.nodes[1].event_id for c in bundle.get_match_claims()]
         registry = tmp_path / "registry.parquet"
         ids = [
             sides[0] if value == sides[claim] else value
@@ -1197,7 +1199,7 @@ def _derived(bundle: AlignmentBundle, case: dict[str, Any]) -> tuple[str, str, i
     )
     stated: dict[tuple[tuple[str, Any], ...], set[str]] = {}
     for claim in graph.synchronous_claims:
-        for anchor in claim.anchors:
+        for anchor in claim.anchors():
             pair = tuple(
                 sorted(
                     [
@@ -1260,7 +1262,7 @@ class TestTimeToShareFixturePackage:
         fixture = pq.read_table(_TABLES / "registry.parquet")
         known = bundle._known_timelines()
 
-        assert len(bundle.match_claim_table) == 18
+        assert len(bundle.match_claim_table) == 20
         assert {tid: known[tid].n_events for tid in sorted(known)} == {
             "clt_1": 0,
             "clt_2": 1,
@@ -1300,18 +1302,18 @@ class TestTimeToShareFixturePackage:
         (claim,) = [
             claim
             for claim in bundle.get_match_claims()
-            if "inserted_1" in (claim.event_a_id, claim.event_b_id)
+            if "inserted_1" in (node.event_id for node in claim.nodes)
         ]
         assert (
             claim.id,
             claim.claim_type.name,
-            claim.timeline_a_id,
-            claim.event_a_id,
-            claim.timeline_b_id,
-            claim.event_b_id,
+            claim.nodes[0].timeline_id,
+            claim.nodes[0].event_id,
+            claim.nodes[1].timeline_id,
+            claim.nodes[1].event_id,
             claim.is_synchronous,
-            claim.anchors,
-            claim.chunk_sides,
+            claim.anchors(),
+            claim.chunk_nodes,
         ) == (
             "claim_18",
             "nomatch",
@@ -2000,7 +2002,7 @@ class TestEventTablesBesideOtherEvents:
         (claim,) = bundle.create_match_claims(
             [({"start": 0, "end": 4}, "score", "o1", "pcm")]
         )
-        projection_id = claim.event_a_id
+        projection_id = claim.nodes[0].event_id
 
         read = _written_twice(bundle, tmp_path, "two.yaml")
 
@@ -2031,7 +2033,12 @@ class TestEventTablesBesideOtherEvents:
             (projection_id, Fraction(0), Fraction(4), reference)
         ]
         assert [
-            (held.id, held.event_a_id, held.timeline_a_id, held.event_b_id)
+            (
+                held.id,
+                held.nodes[0].event_id,
+                held.nodes[0].timeline_id,
+                held.nodes[1].event_id,
+            )
             for held in read.get_match_claims()
         ] == [(claim.id, projection_id, "score", "o1")]
 
@@ -2179,7 +2186,7 @@ class TestEventsAnUpdateRemoved:
             bundle.to_file(after / "b.tts.yaml")
         assert str(refused.value) == (
             f"the bundle names events an update removed: MatchClaim '{claim.id}' "
-            f"(event_b_id): no event with id '{by_pitch[67]}' on timeline "
+            f"(nodes[1].event_id): no event with id '{by_pitch[67]}' on timeline "
             f"'{performance.id}' or its children; Projection '{projection}' "
             f"(projection_of): no event with id '{by_pitch[72]}' on timeline "
             f"'{performance.id}' or its children; nothing is written"
@@ -2223,7 +2230,7 @@ class TestEventsAnUpdateRemoved:
             package.write_bundle(bundle, "bach.tts.yaml")
         assert str(refused.value) == (
             "the bundle names events an update removed: MatchClaim 'claim_1' "
-            "(event_b_id): no event with id 'projection_1' on timeline 'dpt_1' or "
+            "(nodes[1].event_id): no event with id 'projection_1' on timeline 'dpt_1' or "
             "its children; nothing is written"
         )
         assert _files(copy) == before
@@ -2231,7 +2238,9 @@ class TestEventsAnUpdateRemoved:
     def test_an_event_never_held_is_written(self, tmp_path: Path) -> None:
         bundle = AlignmentBundle.from_file(_TABLES / "tables.tts.yaml")
         assert bundle._known_timelines()["clt_1"].n_events == 0
-        assert "note_1" in {claim.event_a_id for claim in bundle.get_match_claims()}
+        assert "note_1" in {
+            claim.nodes[0].event_id for claim in bundle.get_match_claims()
+        }
         assert bundle.registry.removed().num_rows == 0
         bundle.to_file(tmp_path / "tables.tts.yaml")
         assert (tmp_path / "registry.parquet").is_file()
@@ -2517,10 +2526,10 @@ class TestFolderResources:
         shutil.copytree(_SHARED, package)
         claims = pq.read_table(package / "tables" / "MatchClaim" / "part_a.parquet")
         row = claims.filter(pc.equal(claims.column("id"), "claim_5"))
-        for name, value in (("id", "claim_10"), ("timeline_b_id", "clt_2")):
-            row = row.set_column(
-                row.schema.get_field_index(name), name, pa.array([value])
-            )
+        row = row.set_column(
+            row.schema.get_field_index("id"), "id", pa.array(["claim_10"])
+        )
+        row = with_node_column(row, 1, "timeline_id", ["clt_2"])
         pq.write_table(row, package / "tables" / "MatchClaim" / "part_c.parquet")
 
         for manifest, outside, held in (

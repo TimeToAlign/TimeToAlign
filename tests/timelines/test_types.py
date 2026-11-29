@@ -1064,9 +1064,9 @@ class TestTimestampTableEdgeCases:
         assert list(df.columns) == ["clt_empty (quarters)"]
 
     def test_structured_conversion_map_is_not_a_column(self):
-        """A map answering {"mc": ..., "beat": ...} has no column type."""
-        from timetoalign.maps import LinearMap
-        from timetoalign.maps.meter import MetricalPositionMap, MetricMap
+        """A map answering {"number": ..., "beat": ...} has no column type."""
+        from timetoalign.maps import LinearMap, MeasureBeatMap
+        from timetoalign.timelines import MeasureMap
 
         grid = ContinuousLogicalTimeline(length=Fraction(120), uid="clt_metrical")
         grid.add_conversion_map(
@@ -1079,8 +1079,10 @@ class TestTimestampTableEdgeCases:
             )
         )
         grid.add_conversion_map(
-            MetricalPositionMap(
-                MetricMap.from_uniform(n_measures=30, quarters_per_measure=Fraction(4)),
+            MeasureBeatMap(
+                MeasureMap.from_rows(
+                    [{"count": 1, "time_signature": "4/4"}, {"count": 30}]
+                ),
                 uid="grid_metrical_map",
             )
         )
@@ -1088,7 +1090,7 @@ class TestTimestampTableEdgeCases:
         names = grid.get_timestamp_table().column_names
 
         # The numeric seconds conversion becomes a column; neither typed beat
-        # addresses nor the structured MetricalPositionMap do.
+        # addresses nor the structured MeasureBeatMap do.
         assert "quarters_to_seconds" in names
         assert not any(name.endswith("_metrical_map") for name in names)
 

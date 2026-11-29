@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from fractions import Fraction
-
 import numpy as np
 import pytest
 
 from timetoalign.core import Coordinate, TimeUnit
+from timetoalign.maps import MeasureNumberMap
 from timetoalign.maps.linear import LinearMap, ScalarMap
-from timetoalign.maps.meter import MetricMap
 from timetoalign.maps.table import TableMap
-from timetoalign.timelines import ContinuousLogicalTimeline, Timeline, TimelineGroup
+from timetoalign.timelines import (
+    ContinuousLogicalTimeline,
+    MeasureMap,
+    Timeline,
+    TimelineGroup,
+)
 
 
 class TestMapIntegration:
@@ -163,12 +166,15 @@ class TestTableMapHonesty:
         assert ts.get_unit(TimeUnit.seconds, format="float") == 20.0
 
 
-class TestTimelineSerializationWithMeterMap:
-    """A MetricMap attached to a Timeline round-trips through to_dict/from_dict."""
+class TestTimelineSerializationWithMeasureNumbers:
+    """A measure-number view on a Timeline round-trips through to_dict/from_dict."""
 
-    def test_round_trip_with_metric_map(self):
+    def test_round_trip_with_measure_numbers(self):
         tl = Timeline(length=20, unit=TimeUnit.quarters, uid="tl1")
-        meter = MetricMap.from_uniform(4, Fraction(4, 1), uid="meter1")
+        bars = MeasureMap.from_rows(
+            [{"count": 1, "time_signature": "4/4"}, {"count": 4}]
+        )
+        meter = MeasureNumberMap(bars, uid="meter1")
         tl.add_conversion_map(meter)
 
         data = tl.to_dict()

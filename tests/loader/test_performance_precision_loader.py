@@ -9,7 +9,8 @@ recordings.
 It verifies:
 
 - the composed ``SoloLoader`` (2494 events),
-- the ``MetricMap`` built from the timemap (38 measures, length 212.5),
+- the ``MeasureMap`` built from the timemap (38 measures, length 212.5),
+  and the ``MeasureBeatMap`` over it on the score timeline,
 - the measure+offset → absolute-quarter resolver (validated anchors),
 - the score timeline (2494 notes, quarters, pickup note at 0),
 - per-performer MatchClaim counts (559 note = 480 sync + 79 NOMATCH;
@@ -41,8 +42,9 @@ from timetoalign.core import CHUNK, NOMATCH, Coordinate, Provenance, TimeUnit
 from timetoalign.core.time import struct_to_rational
 from timetoalign.loader.alignment import PerformancePrecisionLoader
 from timetoalign.loader.tabular.solo import SoloLoader
-from timetoalign.maps.meter import MetricalPositionMap, MetricMap
+from timetoalign.maps import MeasureBeatMap
 from timetoalign.testdata import ensure_data
+from timetoalign.timelines import MeasureMap
 
 SPECIMEN_DIR = ensure_data("performance_precision")
 SOLO_PATH = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.solo"
@@ -80,23 +82,25 @@ def test_composed_solo_loader_event_count() -> None:
 # endregion
 
 
-# region MetricMap
+# region Measure map
 
 
-def test_metric_map(loader: PerformancePrecisionLoader) -> None:
-    mm = loader.metric_map
-    assert isinstance(mm, MetricMap)
-    assert mm.n_measures == 38
-    assert mm.total_length == Fraction(425, 2)
-    assert mm._starts_frac[0] == Fraction(0)
-    assert mm._starts_frac[1] == Fraction(1, 2)
-    assert mm._mns[0] == "1"
-    assert mm._mns[-1] == "38"
-    assert list(mm._mcs) == list(range(1, 39))
+def test_measure_map(loader: PerformancePrecisionLoader) -> None:
+    mm = loader.measure_map
+    assert isinstance(mm, MeasureMap)
+    assert len(mm) == 38
+    assert mm.total_actual_length == Fraction(425, 2)
+    assert mm[0].qstamp == Fraction(0)
+    assert mm[1].qstamp == Fraction(1, 2)
+    assert mm[0].name == "1"
+    assert mm[-1].name == "38"
+    assert [measure.count for measure in mm] == list(range(1, 39))
 
 
-def test_metrical_position_map_exposed(loader: PerformancePrecisionLoader) -> None:
-    assert isinstance(loader.metrical_position_map, MetricalPositionMap)
+def test_the_score_reads_the_measure_map(loader: PerformancePrecisionLoader) -> None:
+    (beats,) = loader.create_timeline("score")._conversion_maps.values()
+    assert isinstance(beats, MeasureBeatMap)
+    assert beats.measure_map is loader.measure_map
 
 
 # endregion
@@ -122,7 +126,7 @@ def test_resolver_anchors(
     """Validated measure+offset → absolute-quarter anchors."""
     timemap = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.json"
     first_meter = loader._first_meter_quarters(timemap)
-    starts, m0 = loader._build_measure_lookup(loader.metric_map, first_meter)
+    starts, m0 = loader._build_measure_lookup(loader.measure_map, first_meter)
 
     measure_str, offset_str = label.split("+")
     numerator, denominator = offset_str.split("/")
@@ -135,7 +139,7 @@ def test_anacrusis_virtual_downbeat(loader: PerformancePrecisionLoader) -> None:
     """LABEL measure 0's virtual downbeat sits at -5.5 quarters."""
     timemap = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.json"
     first_meter = loader._first_meter_quarters(timemap)
-    _starts, m0 = loader._build_measure_lookup(loader.metric_map, first_meter)
+    _starts, m0 = loader._build_measure_lookup(loader.measure_map, first_meter)
     assert m0 == Fraction(-11, 2)
 
 

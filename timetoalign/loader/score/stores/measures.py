@@ -13,7 +13,7 @@ to support:
    - mc_offset, volta, repeats, breaks, next (flow control)
 
 The unified schema allows cross-validation between loaders and enables
-derivation of flow-aware maps (MetricMap, MeasureNumberMap, etc.).
+derivation of flow-aware maps (MeasureNumberMap, MeasureBeatMap, etc.).
 
 Key concepts (from MeasureMap paper):
 - **MC (Measure Count)**: Monotonically increasing integer (1-indexed), unique

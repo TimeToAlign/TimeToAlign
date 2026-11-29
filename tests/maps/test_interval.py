@@ -14,7 +14,7 @@ from timetoalign.maps.interval import (
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
 )
-from timetoalign.maps.meter import MetricMap
+from timetoalign.maps.measures import MeasureRecordMap
 from timetoalign.timelines import MeasureMap
 
 
@@ -265,37 +265,38 @@ class TestQuartersToMeasureNumber:
         assert m(2) == "19b"
         assert m(4) == "20"
 
-    def test_from_metric_map(self):
-        """Create from MetricMap."""
-        meter = MetricMap.from_uniform(
-            n_measures=4,
-            quarters_per_measure=Fraction(4, 1),
-            start_mc=1,
-            start_mn="1",
+
+class TestMeasureLabels:
+    """The labels of a measure map, read at a position through its record view."""
+
+    def test_labels_of_a_measure_map(self):
+        """Four 4/4 bars: the measure holding a position names it."""
+        bars = MeasureMap.from_rows(
+            [{"count": 1, "time_signature": "4/4"}, {"count": 4}]
         )
 
-        m = QuartersToMeasureNumber.from_metric_map(meter)
+        m = MeasureRecordMap(bars)
 
-        assert m(0) == "1"
-        assert m(4) == "2"
-        assert m(8) == "3"
-        assert m(12) == "4"
+        assert m(0).name == "1"
+        assert m(4).name == "2"
+        assert m(8).name == "3"
+        assert m(12).name == "4"
 
-    def test_from_metric_map_anacrusis(self):
-        """Create from MetricMap with anacrusis."""
-        meter = MetricMap.from_uniform(
-            n_measures=4,
-            quarters_per_measure=Fraction(4, 1),
-            anacrusis_quarters=Fraction(1, 1),
-            start_mc=1,
-            start_mn="0",
+    def test_labels_of_a_measure_map_with_anacrusis(self):
+        """A one-quarter pickup named "0", then bars of four quarters."""
+        bars = MeasureMap.from_rows(
+            [
+                {"count": 1, "number": 0, "time_signature": "4/4", "actual_length": 1},
+                {"count": 2, "number": 1},
+                {"count": 4},
+            ]
         )
 
-        m = QuartersToMeasureNumber.from_metric_map(meter)
+        m = MeasureRecordMap(bars)
 
-        assert m(0) == "0"
-        assert m(1) == "1"
-        assert m(5) == "2"
+        assert m(0).name == "0"
+        assert m(1).name == "1"
+        assert m(5).name == "2"
 
 
 class TestQuartersToFloatingMeasures:

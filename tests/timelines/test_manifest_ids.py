@@ -31,9 +31,9 @@ from timetoalign.maps import (
     IntervalToConstantMap,
     LinearMap,
     MeasureRecordMap,
-    MetricMap,
     PiecewiseMap,
     QuartersToFloatingMeasures,
+    QuartersToMeasureNumber,
     ScalarMap,
     ShiftMap,
     TableMap,
@@ -272,7 +272,9 @@ class TestNothingMintedWhileWriting:
         assert root.to_dict() == root.to_dict()
 
     def test_a_measure_view_names_the_measure_map_it_holds(self) -> None:
-        meter = MetricMap.from_uniform(4, 4, seed=7)
+        meter = QuartersToMeasureNumber(
+            boundaries=[0, 4, 8, 12], mns=["1", "2", "3", "4"], seed=7
+        )
         timeline = ContinuousLogicalTimeline(length=16, uid="score")
         timeline.add_conversion_map(meter)
         first = bare(timeline.to_dict())

@@ -849,14 +849,12 @@ class TestMapCallsWriteTheirTargetAxis:
 
     def test_ordinal_maps_keep_their_own_whole_numbers(self) -> None:
         """A measure count and a bucket index are not axis positions."""
-        from timetoalign.maps.meter import MetricMap
+        from timetoalign.maps.measures import MeasureNumberMap
         from timetoalign.maps.periodic import FloorMap
+        from timetoalign.timelines import MeasureMap
 
-        meter = MetricMap.from_uniform(
-            n_measures=4,
-            quarters_per_measure=Fraction(4, 1),
-            start_mc=1,
-            start_mn="1",
+        meter = MeasureNumberMap(
+            MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}, {"count": 4}])
         )
         floors = FloorMap(4.0, base=1, target_unit=TimeUnit.number)
 

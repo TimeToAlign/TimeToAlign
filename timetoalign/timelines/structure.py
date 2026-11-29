@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from math import gcd, isfinite, lcm
 from numbers import Rational, Real
+from os import PathLike
+from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, NamedTuple, TypeVar
 
@@ -244,6 +246,68 @@ class MeasureMap(_OpenObject):
                 }
             )
         return cls.from_expanded_rows(expanded)
+
+    @classmethod
+    def from_verovio_timemap(
+        cls,
+        path: str | PathLike[str],
+        *,
+        id: str | None = None,  # noqa: A002 - the manifest's key
+        name: str | None = None,
+        seed: int | None = None,
+    ) -> MeasureMap:
+        """Build the measures of a Verovio timemap JSON file.
+
+        A Verovio timemap is a JSON list of entries, each carrying a
+        ``qstamp`` (absolute position in quarter notes). An entry that
+        begins a measure also carries ``measureOn`` (the bar's xml:id) and
+        a ``meterSig`` of the form ``"<measure number> <signature>"``
+        (``"1 12/8"``). Each such entry gives one measure, in file order:
+        its ``qstamp`` the entry's, its ``number`` the integer of the
+        first token and its ``name`` that token verbatim, its
+        ``actual_length`` the distance to the next measure's ``qstamp``,
+        the last measure's to the ``qstamp`` of the final entry. A
+        ``qstamp`` is read from its decimal text, so ``0.5`` is exactly
+        ``1/2``. The measures state no time signature.
+
+        Args:
+            path: The timemap JSON file.
+            id: The map's id, as the constructor takes it.
+            name: The map's display name, as the constructor takes it.
+            seed: The seed of the minter of the id when *id* is None.
+
+        Returns:
+            The measure map of the timemap's measures.
+
+        Raises:
+            ValueError: If the timemap holds no ``measureOn`` entry.
+        """
+        timemap = json.loads(Path(path).read_text(encoding="utf-8"))
+        starts: list[Fraction] = []
+        labels: list[str] = []
+        for entry in timemap:
+            if "measureOn" in entry:
+                starts.append(Fraction(str(entry["qstamp"])))
+                labels.append(str(entry["meterSig"]).split()[0])
+        if not starts:
+            raise ValueError(
+                "Verovio timemap contains no measure boundaries (no "
+                "'measureOn' entries)."
+            )
+        ends = [*starts[1:], Fraction(str(timemap[-1]["qstamp"]))]
+        rows = [
+            {
+                "count": count,
+                "qstamp": number_to_json(start),
+                "number": int(label),
+                "name": label,
+                "actual_length": number_to_json(end - start),
+            }
+            for count, (start, end, label) in enumerate(
+                zip(starts, ends, labels), start=1
+            )
+        ]
+        return cls.from_rows(rows, id=id, name=name, seed=seed)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MeasureMap:

@@ -67,7 +67,6 @@ from timetoalign.maps.interval import (
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
 )
-from timetoalign.maps.meter import BeatInMeasureMap, MetricalPositionMap, MetricMap
 from timetoalign.timelines import (
     ContinuousLogicalTimeline,
     MeasureMap,
@@ -165,10 +164,6 @@ def _structured_timeline() -> Timeline:
     return timeline
 
 
-def _meter_map() -> MetricMap:
-    return MetricMap.from_uniform(4, Fraction(4, 1))
-
-
 def _bars() -> MeasureMap:
     """Two 4/4 bars, the measure map the views read."""
     return MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}, {"count": 2}])
@@ -185,7 +180,6 @@ def _read(data: dict[str, Any]) -> ConversionMap[Any]:
 
 def _conversion_maps() -> list[ConversionMap[Any]]:
     """One live instance of every ConversionMap class with a manifest form."""
-    meter = _meter_map()
     return [
         LinearMap(scalar=Fraction(1, 3), offset=Fraction(5, 3)),
         ScalarMap(scalar=Fraction(2, 3)),
@@ -199,9 +193,6 @@ def _conversion_maps() -> list[ConversionMap[Any]]:
         QuartersToFloatingMeasures(
             x_values=[Fraction(0), Fraction(4)], y_values=[1.0, 2.0]
         ),
-        meter,
-        BeatInMeasureMap(meter),
-        MetricalPositionMap(meter),
         ChainMap([ScalarMap(scalar=2.0), ShiftMap(offset=1.0)]),
         PiecewiseMap(
             breaks=[Fraction(0), Fraction(1, 2), Fraction(1)],

@@ -47,7 +47,6 @@ from .measures import (
     MeasureNumberMap,
     MeasureRecordMap,
 )
-from .meter import BeatInMeasureMap, MetricalPositionMap, MetricMap
 from .periodic import FloorMap, RotationMap
 from .table import TableMap
 
@@ -82,10 +81,6 @@ __all__ = [
     "MeasureNumberMap",
     "FloatingMeasureMap",
     "MeasureBeatMap",
-    # Meter maps
-    "MetricMap",
-    "BeatInMeasureMap",
-    "MetricalPositionMap",
     # Convenience classes
     "TicksToQuarters",
     "QuartersToTicks",

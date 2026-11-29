@@ -398,7 +398,7 @@ event per line) produced by a performance-analysis tool.  Six columns:
    coordinate.  Measures are second-order time units; the loader
    currently routes `start_column = "mn_onset"` and consumers must
    reconcile measure-number into flat-quarter coordinates against a
-   `MetricMap` separately.
+   `MeasureMap` separately.
 
 ### Composite-part naming convention
 

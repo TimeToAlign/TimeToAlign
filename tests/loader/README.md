@@ -344,7 +344,7 @@ is `float`, so an explicit choice is stated as given.
 | `test_error_handling.py` | Faulty-input behaviour across loaders |
 | `test_interval_policy.py` | Half-open interval semantics on event ingestion, per `IntervalPolicy`, on the row path (`_normalize_intervals_row`, `from_dicts`) and the column path (`_normalize_intervals_vectorized`, `from_arrays`), which select the same rows to complete. Both take the table's number type and complete in it: on a fraction axis the duration recomputed under `warn` from `start = 1/3`, `end = 3` (or `end = 3.0`) is exactly `8/3`; on a float axis the result is the float operation. All values are asserted with exact `==` (zero tolerance). The arithmetic itself is pinned in `tests/storage/README.md` (Interval completion). |
 | `test_matchfile_loader.py` | `MatchfileLoader` parity against gold standard, including quarters-to-seconds claim units while preserving all match values and counts; `id_pattern` includes both matching and no-match filters |
-| `test_performance_precision_loader.py` | `PerformancePrecisionLoader` against the CAAMP Chopin Nocturne specimen — composes `SoloLoader` for the `.solo` score (2494 notes), builds the score timeline by resolving every `"<measure>+<offset>"` label to absolute quarters via the `MetricMap`, and emits one physical timeline + three granularities of `MatchClaim` per performer. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
+| `test_performance_precision_loader.py` | `PerformancePrecisionLoader` against the CAAMP Chopin Nocturne specimen — composes `SoloLoader` for the `.solo` score (2494 notes), builds the score timeline by resolving every `"<measure>+<offset>"` label to absolute quarters via the `MeasureMap` built from the Verovio timemap, and emits one physical timeline + three granularities of `MatchClaim` per performer. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
 | `test_parangonada_loader.py` | `ParangonadaLoader` against the parangonada CSV export of the `Beethoven_Eroica_op35-cpjku` dataset (5 performers). Builds one shared multimodal `AlignmentBundle` (1 score group + 5 performer groups) from `part.csv` / `ppart.csv` / `align.csv`, plus measured `Beat` / `Dynamics` feature events (`.beats` / `.dyn`) on each performance's seconds timeline. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
 | `test_listen_here_loader.py` | `ListenHereLoader` against an inline synthetic Listen Here! alignment JSON (built in `tmp_path`). Parses many recordings of one work warped onto a shared equidistant reference grid into one audio-to-audio `AlignmentBundle`: one seconds timeline per recording (float, without events or C-Map, each its own group) and complete-topology pairwise synchronous claims, CHUNK on both sides, held columnar in a `MatchClaimField`. Tests assert that both sides of every bulk-produced anchor materialise as the file's seconds, exactly, and that `id_pattern` returns an exact empty list for a no-match pattern. Zero-tolerance counts (see "Validation logic" below). |
 | `test_parsing.py` | Format-agnostic parsing helpers |
@@ -492,14 +492,23 @@ quarter-note position:
 abs_quarters(M, offset_wn) = measure_start_q[M] + offset_wn * 4
 ```
 
-``measure_start_q[M]`` is taken from the ``MetricMap`` built from the
-Verovio timemap for LABEL measure ``M >= 1``.  LABEL measure ``0`` is the
+``measure_start_q[M]`` is the ``qstamp`` of the ``MeasureMap`` built from
+the Verovio timemap for LABEL measure ``M >= 1``.  LABEL measure ``0`` is the
 anacrusis, whose offsets are measured from a *virtual full-bar downbeat*
 preceding the first sounding note: ``measure_start_q[0] = starts[1] −
 first_meter_quarters``, where ``first_meter_quarters`` is the nominal
 length of the first bar (``12/8`` → ``6`` quarters) read from the
 timemap's first ``meterSig``.  On this specimen ``measure_start_q[0] ==
 Fraction(-11, 2)`` (−5.5).
+
+**The measure structure.** The loader's ``measure_map`` is the
+``MeasureMap`` of the timemap: 38 measures spanning ``Fraction(425, 2)``
+quarters, qstamps ``0`` and ``1/2`` first, names ``"1"`` … ``"38"`` and
+counts 1 … 38 (the values ``tests/timelines/README.md`` pins for
+``MeasureMap.from_verovio_timemap``). The score timeline carries one
+conversion map, a ``MeasureBeatMap`` over that very object (identity, not
+an equal copy), so the measure and beat a position lies at are read from the
+measures the labels were resolved against.
 
 **Validated resolver anchors** (exact ``Fraction``):
 
@@ -608,7 +617,7 @@ note="performance_precision <granularity>")` with granularity `note`,
 
 The 6 of 1247 note onsets that do not resolve exactly are inherent tuplet
 rounding in the ``.solo``'s quantised representation; the
-``.solo``/``MetricMap`` arithmetic is the faithful score representation
+``.solo``/``MeasureMap`` arithmetic is the faithful score representation
 and the tests assert exact values only on the validated anchors above.
 
 ## `ParangonadaLoader` validation logic

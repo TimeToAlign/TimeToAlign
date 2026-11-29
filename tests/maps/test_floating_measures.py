@@ -389,15 +389,17 @@ def _repeat_played_out(
     *,
     upbeat_actual: Fraction = Fraction(1, 2),
     upbeat_offset: Fraction | None = None,
+    upbeat_number: int | None = 0,
     voltas: tuple[int | None, int | None] = (None, None),
 ) -> MeasureMap:
     """K. 280/iii read unfolded: a repeat closing on a short bar, then its upbeat.
 
     3/8 throughout (``nominal_length`` 3/2): the opening upbeat ``u1``
     (number 0, 1/2, no offset), full bars ``m1``-``m76``, ``m77`` sounding 1
-    of 3/2 (under ``voltas[0]``), the repeated upbeat ``u2`` (number 0,
-    sounding *upbeat_actual*, stating *upbeat_offset* or no offset, under
-    ``voltas[1]``), then full bars ``r1`` and ``r2`` numbered 1 and 2.
+    of 3/2 (under ``voltas[0]``), the repeated upbeat ``u2`` (numbered
+    *upbeat_number*, sounding *upbeat_actual*, stating *upbeat_offset* or no
+    offset, under ``voltas[1]``), then full bars ``r1`` and ``r2`` numbered
+    1 and 2.
     """
 
     def bar(
@@ -413,11 +415,11 @@ def _repeat_played_out(
         )
 
     upbeat = (
-        bar("u2", 0, upbeat_actual, volta=voltas[1])
+        bar("u2", upbeat_number, upbeat_actual, volta=voltas[1])
         if upbeat_offset is None
         else MeasureConstituent(
             id="u2",
-            number=0,
+            number=upbeat_number,
             time_signature="3/8",
             nominal_length=Fraction(3, 2),
             actual_length=upbeat_actual,
@@ -646,6 +648,40 @@ class TestAnacrusisConvention:
         assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
         assert [cmap(q) for q in (0, 2, 4)] == [1.0, 1.5, 2.0]
         assert cmap.doubts == ()
+
+    @pytest.mark.parametrize(
+        "numbers", [(None, None), (0, 1)], ids=["unnumbered", "numbered-0-1"]
+    )
+    def test_a_first_bar_completed_by_a_record_stating_no_offset_is_thetic(
+        self, numbers: tuple[int | None, int | None]
+    ) -> None:
+        """A quarter, then 3 quarters completing the bar: one bar, no anacrusis."""
+        measure_map = MeasureMap(
+            [
+                Measure(
+                    id=name,
+                    number=number,
+                    time_signature="4/4",
+                    nominal_length=Fraction(4),
+                    actual_length=actual,
+                )
+                for name, number, actual in (
+                    ("1", numbers[0], Fraction(1)),
+                    ("2", numbers[1], Fraction(3)),
+                    ("3", 2, Fraction(4)),
+                )
+            ]
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert [measure_map.stated_offset(name) for name in ("1", "2")] == [None, None]
+        assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
+        assert [cmap(q) for q in (0, 1, 4, 8)] == [1.0, 1.25, 2.0, 3.0]
+        assert cmap.doubts == ()
+        assert measure_map.with_anacrusis_offsets() is measure_map
 
     def test_with_anacrusis_offsets_states_the_inferred_offset(self) -> None:
         measure_map = _opening({"number": 0, "actual_length": 1})
@@ -1102,10 +1138,13 @@ class TestRefusals:
             ):
                 QuartersToFloatingMeasures.from_measure_map(measure_map)
 
-    def test_records_without_numbers_never_join(self) -> None:
+    def test_records_without_numbers_that_fill_no_bar_never_join(self) -> None:
+        """No numbers, b sounding 1 quarter: 1/2 + 1 fills no bar, no join."""
         with pytest.raises(ValueError, match="do not increase"):
             QuartersToFloatingMeasures.from_measure_map(
-                _two_records_at_one_downbeat(None, None, leading_bar=True)
+                _two_records_at_one_downbeat(
+                    None, None, second_actual=Fraction(1), leading_bar=True
+                )
             )
 
     def test_one_number_under_two_voltas_raises(self) -> None:
@@ -1159,6 +1198,24 @@ class TestSplitBarNumberedAsTwo:
             warnings.simplefilter("error")
             cmap = QuartersToFloatingMeasures.from_measure_map(
                 _two_records_at_one_downbeat(5, 6)
+            )
+
+        assert cmap.x_values.tolist() == [0.0, 2.0]
+        assert [cmap(0), cmap(1), cmap(2)] == [1.0, 1.5, 2.0]
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [(None, None), (5, None), (None, 6)],
+        ids=["none-none", "5-none", "none-6"],
+    )
+    def test_records_completing_one_bar_join_whatever_their_numbers(
+        self, first: int | None, second: int | None
+    ) -> None:
+        """b at offset 1/2 sounding 3/2 completes a's 2/4 bar, numbers or none."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(
+                _two_records_at_one_downbeat(first, second)
             )
 
         assert cmap.x_values.tolist() == [0.0, 2.0]
@@ -1229,13 +1286,21 @@ class TestABarCompletedByARecordStatingNoOffset:
     )
 
     @pytest.mark.parametrize(
-        "upbeat_offset", [None, Fraction(1)], ids=["no-offset", "stated-offset"]
+        ("upbeat_offset", "upbeat_number"),
+        [(None, 0), (Fraction(1), 0), (None, None)],
+        ids=["no-offset", "stated-offset", "no-number"],
     )
     def test_the_repeated_upbeat_closes_the_short_bar(
-        self, upbeat_offset: Fraction | None
+        self, upbeat_offset: Fraction | None, upbeat_number: int | None
     ) -> None:
-        """m77 (1 of 3/2) and u2 (1/2): one bar, knot 229/2, u2 at 77.666."""
-        measure_map = _repeat_played_out(upbeat_offset=upbeat_offset)
+        """m77 (1 of 3/2) and u2 (1/2): one bar, knot 229/2, u2 at 77.666.
+
+        Without a number (K. 280's second-half upbeat ``X1``), u2 joins all
+        the same: it completes the bar.
+        """
+        measure_map = _repeat_played_out(
+            upbeat_offset=upbeat_offset, upbeat_number=upbeat_number
+        )
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")

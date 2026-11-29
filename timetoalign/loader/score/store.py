@@ -365,12 +365,12 @@ class ScoreStore(EventStore):
         :meth:`QuartersToFloatingMeasures.from_measure_map
         <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`):
         the records of a split bar join into one floating measure, whether
-        they carry one number or the second, numbered apart, completes the
-        bar the first leaves incomplete, at the offset where the first ends
-        or stating none. Only measures that cannot be
-        joined and share a nominal downbeat leave the ``"measures"`` entry
-        absent; no approximate lattice is built in its place, since an fm
-        reading those measures do not support is worse than no fm reading.
+        they carry one number or the second, whatever its number, completes
+        the bar the first leaves incomplete, at the offset where the first
+        ends or stating none. Only measures that cannot be joined and share
+        a nominal downbeat leave the ``"measures"`` entry absent; no
+        approximate lattice is built in its place, since an fm reading those
+        measures do not support is worse than no fm reading.
         The absence is announced in a ``UserWarning`` naming the score's
         source and the refusal. Measures that do not add up to their bars
         (an offset mismatch, a doubtful split, an overlength or a short bar)

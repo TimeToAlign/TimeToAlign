@@ -733,4 +733,59 @@ def test_a_split_first_bar_is_no_pickup() -> None:
     assert check.is_consistent is True
 
 
+@pytest.mark.parametrize(
+    "numbers", [(None, None), (0, 1)], ids=["unnumbered", "numbered-0-1"]
+)
+def test_a_first_bar_completed_by_a_record_stating_no_offset_is_no_pickup(
+    numbers: tuple[int | None, int | None],
+) -> None:
+    """A quarter and 3 quarters, no offset stated: one bar, whatever the numbers."""
+    first, second = numbers
+    measure_map = MeasureMap(
+        [
+            IrregularMeasure(
+                id="1",
+                count=1,
+                number=first,
+                time_signature="4/4",
+                nominal_length=Fraction(4),
+                actual_length=Fraction(1),
+            ),
+            IrregularMeasure(
+                id="2",
+                count=2,
+                number=second,
+                time_signature="4/4",
+                nominal_length=Fraction(4),
+                actual_length=Fraction(3),
+            ),
+            RegularMeasure(
+                id="3",
+                count=3,
+                number=2,
+                time_signature="4/4",
+                nominal_length=Fraction(4),
+                actual_length=Fraction(4),
+            ),
+        ]
+    )
+    assert [measure_map.stated_offset(name) for name in ("1", "2")] == [None, None]
+
+    metric_map, meter, downbeat, floating = _default_reading(measure_map)
+    check = compare_with_measure_map(metric_map, measure_map)
+
+    assert meter == "four_four"
+    assert (downbeat, floating) == (_q(0), 1.0)
+    oscillator = check.oscillators[0]
+    assert _pairs(check.matches) == [
+        (3, 2, {oscillator: {"measure": 2}}, _q(4), _q(4), _d(4), _d(4)),
+    ]
+    assert check.differences == ()
+    assert _unchecked(check.not_checked) == [
+        (1, "irregular_length"),
+        (2, "irregular_length"),
+    ]
+    assert check.is_consistent is True
+
+
 # endregion

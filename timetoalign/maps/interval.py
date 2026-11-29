@@ -569,16 +569,6 @@ def _run_end(run: Sequence[Measure]) -> Fraction:
     )
 
 
-def _numbered_apart(record: Measure, following: Measure) -> bool:
-    """Whether two records carry different numbers and no different volta brackets."""
-    return (
-        record.number is not None
-        and following.number is not None
-        and record.number != following.number
-        and not _different_voltas(record, following)
-    )
-
-
 def _makes_up(record: Measure, nominal: Fraction, end: Fraction) -> bool:
     """Whether *record*, of nominal length *nominal*, makes up its bar from *end* on."""
     return (
@@ -611,17 +601,18 @@ def _completes(
 def _fills_split_bar(
     measure_map: MeasureMap, run: Sequence[Measure], record: Measure
 ) -> bool:
-    """Whether *record*, numbered apart, completes the bar *run* leaves incomplete.
+    """Whether *record* completes the bar *run* leaves incomplete.
 
-    *record* follows the run's last record, both carry a number (different
-    ones), and the two state no different volta brackets; the run ends short
-    of its last record's nominal length, and *record* completes that bar
-    from where the run ends (:func:`_completes`). A bar split in two whose
-    parts were numbered as two measures.
+    *record* follows the run's last record, and the two state no different
+    volta brackets; the run ends short of its last record's nominal length,
+    and *record* completes that bar from where the run ends
+    (:func:`_completes`), whatever its number, none included. A bar split
+    in records numbered apart, or the closing part of a bar numbered on its
+    own or not numbered.
     """
     last = run[-1]
     nominal = last.nominal_length
-    if nominal is None or not _numbered_apart(last, record):
+    if nominal is None or _different_voltas(last, record):
         return False
     end = _run_end(run)
     return end < nominal and _completes(measure_map, record, nominal, end)
@@ -740,18 +731,18 @@ def _lattice_doubts(
       mismatches only: its records say two different things about where
       it ends, so neither the overlength nor the short kind applies;
     * **doubtful split**: a run that ends short of its bar, followed by a
-      record numbered apart with the same nominal length whose actual length
-      would complete the bar exactly, but whose stated offset is not where
-      the run ends (so it did not join); both runs are reported only under
-      this kind;
+      record under no different volta bracket, with the same nominal
+      length, whose actual length would complete the bar exactly, but
+      whose stated offset is not where the run ends (so it did not join);
+      both runs are reported only under this kind;
     * **overlength**: a run that reaches past its bar;
     * **short**: a run that ends short of its bar, is neither the first run
       (an anacrusis) nor the last, and is not completed by every record its
       last record leads to (its ``next``, by default the following record):
-      a successor completes it as a record numbered apart completes the
-      bar it joins (:func:`_completes`), as the second part of a split bar
-      does when the first part ends a first ending. A bar that ends a
-      repeat leads both back and on, and each pass must add up.
+      a successor completes it as a record completes the bar it joins
+      (:func:`_completes`), as the second part of a split bar does when
+      the first part ends a first ending. A bar that ends a repeat leads
+      both back and on, and each pass must add up.
     """
     records = [record for run in compounds for record in run]
     by_id = {record.id: record for record in records}
@@ -771,7 +762,7 @@ def _lattice_doubts(
             record = compounds[index + 1][0]
             if (
                 end < nominal
-                and _numbered_apart(last, record)
+                and not _different_voltas(last, record)
                 and _makes_up(record, nominal, end)
                 and _offset(record) != end
             ):
@@ -945,8 +936,8 @@ class QuartersToFloatingMeasures(TableMap):
           ``next``, nor the nominal length, nor the offset is consulted, so
           the records of a bar split at a repeat sign or across a metre
           change read as the one bar they are notated as; or
-        * both carry a number, though different ones, and it completes the
-          bar the compound leaves incomplete: the compound's first offset
+        * it completes the bar the compound leaves incomplete, whatever its
+          number, none included: the compound's first offset
           plus its actual lengths (where it ends) lies below the last
           record's nominal length, and the record has that nominal length,
           its actual length makes up the rest of the bar exactly, and its
@@ -955,30 +946,33 @@ class QuartersToFloatingMeasures(TableMap):
           <timetoalign.timelines.structure.MeasureMap.stated_offset>`
           answers ``None``).  This is a split bar whose parts were
           numbered as two measures, or the closing part of a bar numbered
-          on its own, as the repeated upbeat that completes the short bar
-          closing a repeat when the repeat is played out: a record stating
-          no offset is then read as the bar's closing part, at the offset
-          where the compound ends, and the measure map is not changed.
+          on its own or not numbered, as the repeated upbeat that completes
+          the short bar closing a repeat when the repeat is played out: a
+          record stating no offset is then read as the bar's closing part,
+          at the offset where the compound ends, and the measure map is not
+          changed.  Bars completing each other weigh more than measure
+          numbers.
 
-        A record without a number joins nothing, and the endings under
-        different volta brackets count through as separate floating
-        measures.  A record on its own is a compound of one.
+        A record without a number joins only a bar it completes, and the
+        endings under different volta brackets count through as separate
+        floating measures.  A record on its own is a compound of one.
 
         Building the lattice emits one ``UserWarning`` per measure map
         listing, by measure ID and number, the places where the measures do
         not add up to their bars: an *offset mismatch* (a record inside a
         compound states an offset other than where the records before it
         end; such a compound is reported for that alone); a *doubtful
-        split* (two incomplete records numbered apart, of one nominal
-        length, that would complete one bar exactly, but the second states
-        an offset other than where the first ends, so they stay apart); an
-        *overlength* compound, which reaches past the nominal length of its
-        last record; and a *short* compound, which ends inside that bar, is
-        neither the first nor the last, and is not completed, as a record
-        numbered apart completes the bar it joins, by every record it leads
-        to (``next``, by default the following record), as the second part
-        of a split bar completes a first ending that jumps back to it.  A bar that ends a repeat leads
-        both back and on, so each pass must add up.  The warning is
+        split* (two incomplete records under no different volta brackets,
+        of one nominal length, that would complete one bar exactly, but the
+        second states an offset other than where the first ends, so they
+        stay apart); an *overlength* compound, which reaches past the
+        nominal length of its last record; and a *short* compound, which
+        ends inside that bar, is neither the first nor the last, and is not
+        completed, as a record completes the bar it joins, by every record
+        it leads to (``next``, by default the following record), as the
+        second part of a split bar completes a first ending that jumps back
+        to it.  A bar that ends a repeat leads both back and on, so each
+        pass must add up.  The warning is
         attributed to the first caller outside the package.  A measure map
         without a lattice raises instead, and its error lists the same
         places, preceded by an inferred anacrusis offset where there is one.
@@ -1052,8 +1046,8 @@ class QuartersToFloatingMeasures(TableMap):
 
         A record joins the compound before it when the two do not state
         different ``volta`` brackets and it either carries the same non-null
-        ``number`` as the compound's last record or completes, numbered
-        apart, the bar the compound leaves incomplete (see
+        ``number`` as the compound's last record or completes the bar the
+        compound leaves incomplete, whatever its number (see
         :meth:`from_measure_map`). A record joined by completing the bar
         without stating an offset is a copy at the offset where the compound
         ends, so that whatever reads it reads it there; the measure map

@@ -406,7 +406,15 @@ by the code under test. The cases:
    numbered 2 (starts 0, 2, 4; end 8) is no pickup: the plain `four_four`,
    measure 1 at 0 where floating measures read 1.0, the two records not
    checked (`irregular_length`, `split_measure`), and the bar numbered 2
-   matching the reading's measure 2 at 4 quarters, 4 long; consistent. A
+   matching the reading's measure 2 at 4 quarters, 4 long; consistent;
+   (e) a first bar split into a quarter and 3 quarters, neither stating an
+   offset, numbered none and none or 0 and 1, then a bar numbered 2
+   (starts 0, 1, 4; end 8): the 3 quarters complete the bar the quarter
+   leaves incomplete, so floating measures join the two whatever their
+   numbers and the opening is no pickup: the plain `four_four`, measure 1
+   at 0 where floating measures read 1.0, the two records not checked
+   (`irregular_length` both), and the bar numbered 2 matching the
+   reading's measure 2 at 4 quarters, 4 long; consistent. A
    pickup read from the length alone, as the reading and the check did
    before, would enter (c) and (d) on beat 4 and beat 3: their first
    downbeat would fall at 1 and 2 quarters, where floating measures read

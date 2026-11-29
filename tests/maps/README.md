@@ -750,7 +750,7 @@ records. A record B joins the compound whose last record is A when A and B
 do not both state a `volta` with different passes, and **either**
 
 1. **by number**: A and B carry the same `number`, and it is not null; or
-2. **by fit**: A and B both carry a number, different ones, and B
+2. **by fit**: whatever the two numbers (different ones, or none), B
    completes the bar the compound leaves incomplete: `end` lies below A's
    `nominal_length`, B has that nominal length, `end` plus B's
    `actual_length` equals the nominal length exactly, and B's
@@ -761,7 +761,8 @@ The join by number reads nothing else: not A's `next`, not the two nominal
 lengths, not B's `offset_within_measure`. Adjacent records with one number
 are one notated bar by the numbering convention, whatever metre each part
 is written in and wherever the first part jumps to. The join by fit is the
-case where there is no doubt that two numbers name one bar: a source that
+case where there is no doubt that two records make one bar, whatever their
+numbers say: a source that
 numbers its records by count (`mn` = `mc`) splits a bar at a repeat sign
 into a first part ending the repeat and a second part, a pickup, that
 states exactly the offset where the first part ends and fills exactly the
@@ -770,16 +771,19 @@ part when it completes the bar: bars completing each other weigh more than
 measure numbers. The case is a repeat played out: K. 280/iii read unfolded
 closes its repeat on bar 77, 2 of 3 eighths, and goes on with the repeated
 upbeat numbered 0, one eighth, stating no offset (a MusicXML upbeat states
-none), then bar 1; 77 and the upbeat are one 3/8 bar. The measure map is
+none), then bar 1; 77 and the upbeat are one 3/8 bar. Its second half's
+upbeat, repeated after bar 77 and again after bar 190, carries no number at
+all (Verovio labels it `X1`), and joins the bar it completes all the same.
+The measure map is
 not changed (`stated_offset` still answers `None`); wherever the lattice
 reads the joined record's offset afterwards (its knots, its doubts) it
 reads `end`, never 0, and so does the default metric reading. A stated
 offset is read as stated: a split that fails only a stated offset, 0
 included, is warned about, not joined (below). Every other fact is needed.
 
-Why the conditions are needed, by the case each keeps apart: records
-without a number say nothing about bars, so they join nothing; across
-voltas, the endings carry one number by convention (`15a` and `15b`), yet
+Why the conditions are needed, by the case each keeps apart: a record
+without a number says nothing about bars by its number, so it joins only by
+fit; across voltas, the endings carry one number by convention (`15a` and `15b`), yet
 they are two bars, so the endings under different volta brackets count
 through as separate floating measures. A record stating no volta joins a
 record under a bracket: the rest of a second ending, written in a record of
@@ -823,6 +827,7 @@ builds (`TestStatedOffsets` in `tests/timelines/test_structure.py`). The cases (
 | the same, stating offset 0 | `IrregularMeasure`, `stated_offset` 0 | 0, 1, 5, 9 | 1.0 at 0, 2.0 at 1, 3.0 at 5 |
 | a bar of 4 at 0, then one at 4 (thetic) | `RegularMeasure` | 0, 4, 8 | 1.0 at 0, 2.0 at 4 |
 | a bar split into 2 + 2 (both number 1, the second at offset 2), then a bar | `IrregularMeasure`, `stated_offset` `None` | 0, 4, 8 | 1.0 at 0, 1.5 at 2, 2.0 at 4 |
+| 1 quarter, then 3 quarters, neither stating an offset, then a bar numbered 2; the two numbered (none, none) or (0, 1) | `IrregularMeasure`, `stated_offset` `None` | 0, 4, 8 | 1.0 at 0, 1.25 at 1, 2.0 at 4, 3.0 at 8 |
 
 An upbeat without an offset is the ordinary case, not a fault, so building the
 lattice warns about none of these maps (`warnings.simplefilter("error")`
@@ -832,7 +837,12 @@ for nothing else in the table, exactly one line,
 `anacrusis without offset: measure '1' (number 0) lasts 1 quarter of a bar of 4
 and states no offset, so floating measures read it at offset 3 in measure 0
 (MeasureMap.with_anacrusis_offsets() states it)` (`number 1` for the second);
-the stated offsets, the thetic opening and the split bar list no doubt.
+the stated offsets, the thetic opening and the split bars list no doubt. The
+last row is a first bar split into records that join by fit: the 3 quarters
+complete the bar the quarter leaves incomplete (`1 + 3 = 4`, no offset
+stated), whatever their numbers, so the first compound holds two records and
+is no anacrusis; read as an upbeat of its own, the quarter would read 0.75 at
+0 and the 3 quarters would be a second floating measure at 1.
 Reading the short opening without offset as a floating measure of its own, a
 quarter long, would put 1 at 2.0 and every later bar one higher; reading the
 stated 0 by the convention would replace what the source states with an
@@ -860,8 +870,8 @@ first and a second ending the same fm, collapsing their music onto one point.
 
 **The refusal that remains.** Knots must increase. After joining, two knots can
 still coincide or go backwards only where records that cannot join share a
-nominal downbeat: records of different numbers that do not complete one bar
-by fit, records without a number, or the endings under different voltas;
+nominal downbeat: records not of one number that do not complete one bar
+by fit, or the endings under different voltas;
 such a measure map has no lattice and the map raises, naming the two
 floating measures. No approximate lattice is built in its place.
 
@@ -892,12 +902,12 @@ listed only by `doubts`:
   lengths into an overlength or a short line would report a number the
   source does not state.
 - **doubtful split** — a compound that ends short of its bar (`end` below
-  A's nominal length), followed by a record B numbered apart (both
-  numbers non-null, no different voltas) with the same nominal length
-  whose `actual_length` completes the bar exactly from `end`, but which
-  states an offset other than `end` (`0` included; a record stating none
-  joins). They do not join: the numbers say two bars and the stated offset
-  does not say otherwise. Both compounds of the pair are reported only under this kind,
+  A's nominal length), followed by a record B under no different volta
+  bracket, not joined by number, with the same nominal length whose
+  `actual_length` completes the bar exactly from `end`, but which states an
+  offset other than `end` (`0` included; a record stating none joins).
+  They do not join: the stated offset says that B does not continue the
+  bar where the compound ends. Both compounds of the pair are reported only under this kind,
   so the second is never also reported as overlength.
 - **overlength** — a compound whose `end` exceeds its nominal length. It is
   kept as joined.
@@ -1040,6 +1050,9 @@ numbered `5` and `6`, `b` a 2/4 bar at offset `1/2`: `a` ends `0 + 1/2 =
 1/2` into its bar of `2`; `b` has the nominal length `2`, its offset is
 `1/2`, and `1/2 + 3/2 = 2`. They join by fit: knots `0 → 1` and `2 → 2`,
 `fm(0) = 1.0`, `fm(1) = 1.5`, `fm(2) = 2.0`, and no warning.
+The same `a` and `b` complete one bar whatever their numbers: without
+numbers, or with only one of them (`5` and none, none and `6`), the same
+knots and readings, `fm(0) = 1.0`, `fm(1) = 1.5`, `fm(2) = 2.0`, no warning.
 
 *A repeat played out: a short bar and the repeated upbeat* — a K. 280/iii
 shape in 3/8 (`nominal_length 3/2`), every record without a volta: `u1`
@@ -1054,7 +1067,8 @@ is ordinal 78. Readings: `fm(113) = 76.0`, `fm(229/2) = 77.0`, `fm(231/2)
 = 77 + 1/(3/2) = 77.666`, `fm(116) = 78.0`. The joined `u2` reads offset
 `1` in the compound, `stated_offset("u2")` stays `None`, and the doubts are
 the anacrusis line for `u1` alone: no warning. With `u2` stating the offset
-`1`, the same compound and readings (the join as before). Kept apart:
+`1`, the same compound and readings (the join as before); with `u2` carrying
+no number (K. 280's `X1`), the same again. Kept apart:
 
 - `u2` sounding `1/4` (no offset): `1 + 1/4` does not complete the bar.
   Knots `229/2 → 77`, `231/2 → 78`, `463/4 → 79` (`r1`), so `fm(115) =
@@ -1074,7 +1088,8 @@ an anacrusis by the convention above, at its own downbeat `-3/2`), `a` and
   knots coincide, the map raises. Its message names the knots, `'a' and 'b'
   have nominal downbeats 2 and 2`, and lists `a` as short (it ends `1/2`
   into its bar and `b` does not complete it);
-- both without a number: they never join, the map raises;
+- both without a number, `b` sounding `1`: `1/2 + 1 = 3/2` does not
+  complete the bar, so no fit; the knots coincide, the map raises;
 - numbered `5` and `5`, `a` under volta 1 and `b` under volta 2: the voltas
   differ, the map raises.
 

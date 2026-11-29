@@ -294,8 +294,18 @@ slow:        measure  . x . . x . .
 
   The weights are equal; the readings differ only in which layer is
   counted as beat. A position query gives one beat per measure in the fast
-  reading and three in the slow one; the address `{measure: 1, beat: 1}`
-  names the same instant in both.
+  reading and three in the slow one (the beat ticks from `{measure: n}` to
+  `{measure: n + 1}`, for the first measures); the address
+  `{measure: 1, beat: 1}` names the same instant in both, the start of the
+  score's measure 1 (half a quarter from the start).
+
+  No loader reads RomanText, so the test writes both readings by hand on the
+  score's timeline (quarters, exact), as one map with the two meters, and
+  compares the written form with the map's dictionary form. The fast one
+  equals the default reading generated from the score's measures (meter
+  layers and `start_beat`); each reading is compared with the score's
+  MeasureMap, which reports no difference, its first pair the pickup
+  (measure 0, half a quarter long).
 - **The slow start beat is the file's**: `m0 b3` is the integer label 3,
   `start_beat: 3`. The fast start beat comes from the score's pickup under
   the fast meter, not from the label `b1.67`: decimal RomanText beats are
@@ -336,7 +346,9 @@ later one is placed by an address on the oscillator before it.
   the address of a pulse tick (eighth) of the first oscillator, at the exact
   position `measure start + offset`; the rows of mm. 0–31 are **all** the
   pulse ticks there, in order (373 ticks, one row each). The same holds for
-  the seven performers' files, whose labels are identical.
+  the seven performers' files (Ashkenazy, Barenboim, Freire, Horowitz,
+  Pollini, Rachmaninoff, Rubinstein: every `Chopin_*_beats.csv` of the
+  corpus), each read on its own; their labels are identical.
 - **Every bar row is a downbeat**: the 32 rows `1+0/1` … `32+0/1` of each bar
   file are the measure ticks of mm. 1–32.
 - **A stretch without beats.** No beat row lies in mm. 33–37, where the
@@ -370,12 +382,19 @@ readings:
 - **The measure layers are identical**: in both readings the first downbeat
   lies one eighth after the start and every measure is 3/2 long, so both
   agree with the MeasureMap in count and length over the checked measures
-  (`mc` 1–7 and 10–17; see below).
+  (`mc` 1–7 and 10–17; see below). The stored reading written here equals
+  the default reading generated from the measures table (meter layers and
+  `start_beat`), and the score file states the pair on every staff: one
+  `TimeSig` each, `sigN` 6, `sigD` 4, `textN` 3, `textD` 2.
 - **The beat layers differ**: inside a bar the stored reading has beats at
   0 and 3/4, the printed one at 0, 1/2 and 1 (whole notes from the
   downbeat).
 - **Both meters at once.** One reading holding both oscillators, overlapping
-  over the whole piece, has at the quarter ticks of every checked bar the weights
+  over the whole piece (the second
+  `{meter: {use: three_two, start_beat: [15, 4]}, from: {A: {measure: 0}}}`:
+  it begins where the first does, measure 0 being the pickup), has at the
+  quarter ticks of every checked bar (the measures 1 and up that the
+  comparison matches) the weights
   `4 1 2 2 2 1`: the measure ticks once for both, the dotted halves and the
   halves each add one, the quarter pulse one. These are the weights of a
   bar whose dotted-quarter and quarter layers are stacked through a
@@ -411,7 +430,14 @@ succession, each with the layers its signature gives:
   signatures holds, from m. 16, a 6/8 and a 3/4 oscillator overlapping.
   Both bars are 3/4 of a whole note long, so the measure ticks once; at the
   eighth ticks of each of mm. 16–18 the weights are `4 1 2 2 2 1` (measure,
-  dotted quarters of 6/8, quarters of 3/4, the eighth pulse).
+  dotted quarters of 6/8, quarters of 3/4, the eighth pulse). The reading
+  varies the default one and adds the 3/4 oscillator over the stretch of the
+  printed pair, `{meter: three_four, from: {S: {measure: 1}}, until: {S:
+  {measure: 6}}}`, `S` the 6/8 oscillator of m. 16, which itself ends at its
+  measure 6, m. 21 (2/4). The 3/4 measures begin at the score's downbeats of
+  mm. 16–18. The pair is the file's: on both staves of the score the
+  `TimeSig` of `mc` 16 and of `mc` 98, and no other, states `sigN` 6,
+  `sigD` 8 with the text `6  3` over `8  4`.
 
 ## Not checked
 

@@ -136,6 +136,12 @@ def _every_kind(provenance: list[Provenance | None]) -> list[MatchClaim]:
 
 NONE5: list[Provenance | None] = [None] * 5
 
+
+def _event_ids(claim: MatchClaim) -> tuple[str, ...]:
+    """The event (or sentinel) each node of *claim* names, in node order."""
+    return tuple(node.event_id for node in claim.nodes)
+
+
 # endregion
 
 
@@ -154,11 +160,8 @@ class TestFromColumns:
 
     def test_pa_schema_is_derived(self) -> None:
         assert MatchClaimField.pa_schema == derive_arrow_struct(MatchClaim)
-        coordinate_type = (
-            MatchClaimField.pa_schema.field("start_anchor")
-            .type.field("coordinate_a")
-            .type
-        )
+        node_type = MatchClaimField.pa_schema.field("nodes").type.value_type
+        coordinate_type = node_type.field("start").type
         assert coordinate_type == pa.struct(
             [
                 pa.field("value", pa.float64()),
@@ -169,11 +172,15 @@ class TestFromColumns:
             ]
         )
         assert coordinate_type == COORDINATE_CELL_TYPE
-        # An anchor is its two coordinates: its timelines are its row's.
-        assert MatchClaimField.pa_schema.field("start_anchor").type == pa.struct(
+        # A node names its timeline and its event; its coordinates are cells.
+        assert node_type == pa.struct(
             [
-                pa.field("coordinate_a", COORDINATE_CELL_TYPE),
-                pa.field("coordinate_b", COORDINATE_CELL_TYPE),
+                pa.field("timeline_id", pa.string()),
+                pa.field("event_id", pa.string()),
+                pa.field("event_name", pa.string()),
+                pa.field("start", COORDINATE_CELL_TYPE),
+                pa.field("end", COORDINATE_CELL_TYPE),
+                pa.field("parse_id", pa.string()),
             ]
         )
 
@@ -184,27 +191,20 @@ class TestFromColumns:
             (f.name, f.type) for f in derived
         ]
         assert table.column_names == [
-            "timeline_a_id",
-            "timeline_b_id",
-            "start_anchor",
-            "end_anchor",
-            "is_synchronous",
-            "provenance",
-            "certainty",
-            "event_a_id",
-            "event_a_name",
-            "event_b_id",
-            "event_b_name",
             "id",
+            "is_synchronous",
+            "nodes",
+            "certainty",
+            "provenance",
         ]
 
     def test_float_cells_carry_their_exact_ratio(
         self, gold_field: MatchClaimField
     ) -> None:
-        anchors = gold_field.table.column("start_anchor").to_pylist()
+        nodes = gold_field.table.column("nodes").to_pylist()
         assert [
             (cell["value"], cell["numerator"], cell["denominator"], cell["number_type"])
-            for cell in (anchor["coordinate_b"] for anchor in anchors)
+            for cell in (row[1]["start"] for row in nodes)
         ] == [(10.0, 10, 1, "float"), (20.0, 20, 1, "float"), (21.0, 21, 1, "float")]
         tenth = MatchClaimField.from_columns(
             timeline_a_ids=["A"],
@@ -215,12 +215,12 @@ class TestFromColumns:
             coordinate_b=[0.1],
             timelines=GOLD_AXES,
         )
-        cell = tenth.table.column("start_anchor").to_pylist()[0]["coordinate_b"]
+        cell = tenth.table.column("nodes").to_pylist()[0][1]["start"]
         assert (cell["numerator"], cell["denominator"]) == (
             3602879701896397,
             36028797018963968,
         )
-        assert tenth[0].start_anchor.coordinate_b == Coordinate(0.1, TimeUnit.seconds)
+        assert tenth[0].nodes[1].start == Coordinate(0.1, TimeUnit.seconds)
 
     def test_timeline_ids(self, gold_field: MatchClaimField) -> None:
         assert gold_field.timeline_ids == {"A", "B", "C"}
@@ -238,20 +238,18 @@ class TestFromColumns:
             coordinate_b=pa.array([10.0, 11.0], type=pa.float64()),
             timelines=GOLD_AXES,
         )
-        assert [claim.event_b_id for claim in field] == ["b", "c"]
-        assert field[1].start_anchor.coordinate_a == Coordinate(1.0, TimeUnit.seconds)
+        assert [claim.nodes[1].event_id for claim in field] == ["b", "c"]
+        assert field[1].nodes[0].start == Coordinate(1.0, TimeUnit.seconds)
 
     def test_from_columns_writes_each_row_on_its_axis(
         self, gold_field: MatchClaimField
     ) -> None:
         first, _, last = gold_field.to_claims()
-        assert first.start_anchor.coordinate_a == Coordinate(
-            Fraction(0, 1), TimeUnit.quarters
-        )
-        assert first.start_anchor.coordinate_a.number_type is NumberType.fraction
-        assert last.start_anchor.coordinate_a == Coordinate(1.0, TimeUnit.seconds)
-        assert type(last.start_anchor.coordinate_a.value) is float
-        assert [(c.event_a_id, c.event_b_id) for c in (first, last)] == [
+        assert first.nodes[0].start == Coordinate(Fraction(0, 1), TimeUnit.quarters)
+        assert first.nodes[0].start.number_type is NumberType.fraction
+        assert last.nodes[0].start == Coordinate(1.0, TimeUnit.seconds)
+        assert type(last.nodes[0].start.value) is float
+        assert [_event_ids(c) for c in (first, last)] == [
             ("a0", "b0"),
             ("b1", "c1"),
         ]
@@ -278,7 +276,7 @@ class TestFromColumns:
         assert interval.get_interval_for("audio").end == Coordinate(
             0.75, TimeUnit.seconds
         )
-        assert instant.end_anchor is None
+        assert [node.end for node in instant.nodes] == [None, None]
         assert [interval.certainty, instant.certainty] == [0.25, 0.25]
 
     def test_from_columns_refusals(self) -> None:
@@ -296,9 +294,9 @@ class TestFromColumns:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "Row 1 names nothing on side b: a side of a MatchClaim names an "
+                "Row 1 names nothing on node 1: a node of a MatchClaim names an "
                 "event, or CHUNK_SENTINEL for a position on a timeline holding no "
-                "event for it."
+                "event for it, or NOMATCH_SENTINEL."
             ),
         ):
             MatchClaimField.from_columns(
@@ -349,10 +347,10 @@ class TestGetItem:
     def test_getitem_first_row(self, gold_field: MatchClaimField) -> None:
         claim = gold_field[0]
         assert isinstance(claim, MatchClaim)
-        assert (claim.timeline_a_id, claim.timeline_b_id) == ("A", "B")
+        assert claim.timelines == ("A", "B")
         assert (claim.is_synchronous, claim.is_interval) == (True, False)
-        assert claim.start_anchor.coordinate_b == Coordinate(10.0, TimeUnit.seconds)
-        assert (claim.event_a_id, claim.event_b_id) == ("a0", "b0")
+        assert claim.nodes[1].start == Coordinate(10.0, TimeUnit.seconds)
+        assert _event_ids(claim) == ("a0", "b0")
         assert claim.provenance is SHARED
 
     def test_getitem_injects_provenance(self, gold_field: MatchClaimField) -> None:
@@ -364,8 +362,8 @@ class TestGetItem:
 
     def test_getitem_negative_index(self, gold_field: MatchClaimField) -> None:
         last = gold_field[-1]
-        assert (last.timeline_a_id, last.timeline_b_id) == ("B", "C")
-        assert last.start_anchor.coordinate_b == Coordinate(21.0, TimeUnit.seconds)
+        assert last.timelines == ("B", "C")
+        assert last.nodes[1].start == Coordinate(21.0, TimeUnit.seconds)
 
     def test_getitem_out_of_range(self, gold_field: MatchClaimField) -> None:
         with pytest.raises(IndexError):
@@ -376,12 +374,8 @@ class TestGetItem:
     def test_iter_and_to_claims(self, gold_field: MatchClaimField) -> None:
         claims = list(gold_field)
         assert claims == gold_field.to_claims()
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in claims] == [
-            ("A", "B"),
-            ("A", "C"),
-            ("B", "C"),
-        ]
-        assert all(c.end_anchor is None for c in claims)
+        assert [c.timelines for c in claims] == [("A", "B"), ("A", "C"), ("B", "C")]
+        assert not any(c.is_interval for c in claims)
 
     def test_from_row_leaves_its_row_as_given(
         self, gold_field: MatchClaimField
@@ -393,13 +387,16 @@ class TestGetItem:
 
 
 def _axes(claims: list[MatchClaim]) -> list[list[tuple[type, TimeUnit]]]:
-    """Each claim's anchor coordinates as (Python type of the value, unit)."""
+    """Each claim's node coordinates as (Python type of the value, unit).
+
+    Per node its start, then its end; a node without one contributes nothing.
+    """
     return [
         [
             (type(coordinate.value), coordinate.unit)
-            for anchor in (claim.start_anchor, claim.end_anchor)
-            if anchor is not None
-            for coordinate in anchor.coordinates
+            for node in claim.nodes
+            for coordinate in (node.start, node.end)
+            if coordinate is not None
         ]
         for claim in claims
     ]
@@ -438,23 +435,21 @@ class TestToClaimsAsRowByRow:
         assert [c.id for c in claims] == [c.id for c in rows]
         assert _axes(claims) == _axes(by_row) == _axes(rows)
         assert [c.provenance for c in claims] == [c.provenance for c in rows]
-        assert [c.end_anchor is None for c in claims] == [
-            c.end_anchor is None for c in rows
-        ]
+        assert [c.is_interval for c in claims] == [c.is_interval for c in rows]
 
     def test_the_number_types_read(self) -> None:
         claims = MatchClaimField.from_claims(_every_kind(_OWN)).to_claims()
         assert _axes(claims) == [
             [
                 (Fraction, TimeUnit.quarters),
-                (float, TimeUnit.seconds),
                 (Fraction, TimeUnit.quarters),
+                (float, TimeUnit.seconds),
                 (float, TimeUnit.seconds),
             ],
             [(int, TimeUnit.ticks), (int, TimeUnit.samples)],
             [(float, TimeUnit.quarters), (float, TimeUnit.seconds)],
             [],
-            [],
+            [(Fraction, TimeUnit.quarters), (float, TimeUnit.seconds)],
         ]
         assert [c.provenance for c in claims] == _OWN
 
@@ -470,7 +465,7 @@ class TestFilters:
 
     def test_connecting(self, gold_field: MatchClaimField) -> None:
         connected = gold_field.connecting("C")
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in connected] == [
+        assert [c.timelines for c in connected] == [
             ("A", "C"),
             ("B", "C"),
         ]
@@ -479,7 +474,7 @@ class TestFilters:
 
     def test_filter_timeline_ids(self, gold_field: MatchClaimField) -> None:
         filtered = gold_field.filter(timeline_ids={"A"})
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in filtered] == [
+        assert [c.timelines for c in filtered] == [
             ("A", "B"),
             ("A", "C"),
         ]
@@ -497,9 +492,9 @@ class TestFilters:
 
     def test_filter_combines_with_and(self, gold_field: MatchClaimField) -> None:
         both = gold_field.filter(timeline_id="A", timeline_ids={"B"})
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in both] == [("A", "B")]
+        assert [c.timelines for c in both] == [("A", "B")]
         both = gold_field.filter(timeline_id="A", between=("A", "C"))
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in both] == [("A", "C")]
+        assert [c.timelines for c in both] == [("A", "C")]
 
     def test_filter_id_pattern(self, gold_field: MatchClaimField) -> None:
         assert len(gold_field.filter(id_pattern=r"^A$")) == 2
@@ -512,11 +507,11 @@ class TestFilters:
         assert len(forward) == 1
         assert forward.table.equals(gold_field.filter(between=("B", "A")).table)
 
-    def test_filter_within_requires_both_sides(
+    def test_filter_within_requires_every_node(
         self, gold_field: MatchClaimField
     ) -> None:
         filtered = gold_field.filter(within={"A", "B"})
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in filtered] == [("A", "B")]
+        assert [c.timelines for c in filtered] == [("A", "B")]
 
     def test_filter_mutually_exclusive_raises(
         self, gold_field: MatchClaimField
@@ -528,16 +523,16 @@ class TestFilters:
 class TestAt:
     """Exact-coordinate row selection."""
 
-    def test_at_matches_a_side(self, gold_field: MatchClaimField) -> None:
+    def test_at_matches_a_first_node(self, gold_field: MatchClaimField) -> None:
         selected = gold_field.at("A", 0)
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in selected] == [
+        assert [c.timelines for c in selected] == [
             ("A", "B"),
             ("A", "C"),
         ]
 
-    def test_at_matches_b_side(self, gold_field: MatchClaimField) -> None:
+    def test_at_matches_a_second_node(self, gold_field: MatchClaimField) -> None:
         selected = gold_field.at("C", 20.0)
-        assert [(c.timeline_a_id, c.timeline_b_id) for c in selected] == [("A", "C")]
+        assert [c.timelines for c in selected] == [("A", "C")]
 
     def test_at_exact_equality_only(self, gold_field: MatchClaimField) -> None:
         assert len(gold_field.at("C", 20.0000001)) == 0
@@ -560,13 +555,13 @@ class TestConnectsGroups:
 
 
 def _ids_row_by_row(field: MatchClaimField) -> set[str]:
-    """The timeline ids as they were read before: every row, A column first."""
+    """The timeline ids read row by row, node by node, from the stored rows."""
     data = field._raw.data
     ids: set[str] = set()
     if data is None or len(data) == 0:
         return ids
-    for name in ("timeline_a_id", "timeline_b_id"):
-        ids.update(v for v in data.field(name).to_pylist() if v is not None)
+    for row in data.field("nodes").to_pylist():
+        ids.update(node["timeline_id"] for node in row)
     return ids
 
 
@@ -715,9 +710,9 @@ class TestEveryKind:
             "conceptual",
         ]
         assert [claim.id for claim in field] == ["c1", "midi 96", "c3", "c4", "c5"]
-        # Each anchor is rebuilt on its row's timelines.
-        assert field[0].end_anchor == claims[0].end_anchor
-        assert field[0].end_anchor.timelines == ("score", "audio")
+        # Each anchor is rebuilt from its row's nodes, on their timelines.
+        assert field[0].anchors() == claims[0].anchors()
+        assert [a.timelines for a in field[0].anchors()] == [("score", "audio")] * 2
         assert MatchClaimField.from_dict(field.to_dict()).to_claims() == claims
 
     def test_queries_read_the_kinds(self) -> None:
@@ -741,9 +736,8 @@ class TestEveryKind:
             "<div style='font-family: monospace;'><strong>MatchClaimField</strong> "
             "<span style='color: #555;'>claims=1, timelines=2</span><table "
             "style='border-collapse: collapse; margin-top: 4px;'><thead><tr><th>#</th>"
-            "<th>timeline A</th><th>coord A</th><th>timeline B</th><th>coord B</th>"
-            "</tr></thead><tbody><tr><td>0</td><td>score</td><td>—</td>"
-            "<td>audio</td><td>—</td></tr></tbody></table></div>"
+            "<th>id</th><th>nodes</th></tr></thead><tbody><tr><td>0</td><td>c4</td>"
+            "<td>score<br>audio</td></tr></tbody></table></div>"
         )
 
 

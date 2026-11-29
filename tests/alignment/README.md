@@ -1422,12 +1422,13 @@ These assertions are exact strings (ZERO TOLERANCE).
 ### What We're Validating
 
 `MatchClaim.claim_type` is derived from two structural facts and never
-stored: whether the claim is synchronous, and whether `event_a_id` or
-`event_b_id` is the NOMATCH sentinel. Three kinds: `event_match`
-(synchronous, each side an event or CHUNK: a CHUNK–CHUNK claim is an
-`event_match` too), `nomatch` (non-synchronous, `NOMATCH` on one side) and
-`conceptual` (non-synchronous, two events). The kinds for a side, or both,
-without an event (`projection`, `anchor`) and the kind of a correspondence a
+stored: whether the claim is synchronous, and whether any of its nodes
+names the NOMATCH sentinel. Three kinds: `event_match` (synchronous, each
+node an event or CHUNK: a claim of CHUNK nodes only is an `event_match`
+too), `nomatch` (non-synchronous, `NOMATCH` on at least one node, an event
+on at least one other) and `conceptual` (non-synchronous, every node an
+event). The kinds for a node, or every node, without an event
+(`projection`, `anchor`) and the kind of a correspondence a
 MatchGraph infers (`implicit`, now the graph's own `InferredEdge`, never a
 MatchClaim) are not members of `ClaimType`: `ClaimType("projection")`,
 `ClaimType("anchor")` and `ClaimType("implicit")` raise, the member list is
@@ -1436,7 +1437,10 @@ the path that makes it (`from_events`, `from_events(...,
 is_synchronous=False)`, `nomatch`, a `MatchClaimField` row), and the
 display: `repr` badges every kind but a plain `event_match` (a NOMATCH claim
 reads `MatchClaim(score:1 <-> recording:1 [NOMATCH])`, no coordinate: it
-holds none), and a conceptual claim never reads NOMATCH.
+holds none), and a conceptual
+claim never reads NOMATCH. A conceptual claim made from event dicts keeps
+the coordinates they give, so its `str` shows them; it states no
+synchrony all the same and gives no anchor.
 
 ---
 
@@ -1558,7 +1562,7 @@ it in every row's cell, and a field read from it holds it per row, no
 provenance at field level, equal to the field written. Each coordinate is stored as the library's one coordinate cell
 (`core/time.py`, `COORDINATE_CELL_TYPE`, which is TimeToShare's
 `COORDINATE_TYPE`) `{value, numerator, denominator, unit, number_type}`,
-both sides of the number filled on every cell: a float's ratio is its exact
+both representations of the number filled on every cell: a float's ratio is its exact
 dyadic (`0.1` seconds holds `3602879701896397/36028797018963968`, `21.0`
 holds `21/1`), never a guessed ratio. The number type decides which side is
 read, so a coordinate comes back in the number type it was written in, never
@@ -1566,8 +1570,8 @@ the unit's default — a `quarters` timeline declaring `float` keeps its
 floats.
 
 **The table is TimeToShare's table type.** The columns, their types and
-their order are TimeToShare's `MATCH_CLAIM_SCHEMA` (`provenance` before
-`certainty`; no `id_minted`, `is_explicit`, `source_claim_id`,
+their order are TimeToShare's `MATCH_CLAIM_SCHEMA` (`id`, `is_synchronous`,
+`nodes`, `certainty`, `provenance`; no `id_minted`, `is_explicit`, `source_claim_id`,
 `source_coordinate`), asserted equal schema to schema; `from_table` reads the
 columns by name, so a table holding them in another order is read the same.
 Every row states its own provenance in its `provenance` cell, as the
@@ -1577,45 +1581,57 @@ back unchanged.
 
 ### Every kind of MatchClaim is a row
 
-The table holds every kind of claim: synchronous claims with their anchors
-(interval claims with both), **NOMATCH and conceptual claims without** (null
-anchors). `metadata` became `provenance`, and `certainty` is the claim's own
-column. **An anchor cell holds `coordinate_a` and `coordinate_b` only**: its
-timelines are the row's `timeline_a_id` and `timeline_b_id`, stated once,
-so an anchor can no longer name other timelines than its row, and the rule
-that it joins them in that order holds by construction (the table has no
-cell that could break it). Reading rebuilds the in-memory `AlignmentAnchor`
-on the row's two timelines. Readers refuse a row no `MatchClaim` could be,
-vectorized, naming the first offending row (`MatchClaim table row {i} ...`):
-a synchronous row without a start anchor, a non-synchronous row with an
-anchor, a null event ID (a side without an event holds its sentinel:
-`MatchClaim table row 2 names no event_a_id or no event_b_id (a side
-without an event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).`), `NOMATCH` on
-a synchronous row, `CHUNK` on one that is not, `NOMATCH` on both sides
-(`MatchClaim table row 0 names NOMATCH_SENTINEL on both sides; ...`), a
-name on a sentinel side, a row naming one timeline twice, a
-certainty outside `[0, 1]` (a null certainty is read, as TimeToShare allows
-it), an anchor holding a null coordinate (a non-finite number becomes a null
-cell: `MatchClaim table row 0 start_anchor.coordinate_a: the coordinate is
-null.`, TimeToShare's `invalid_coordinate`). The last is refused by every
-reader, `from_claims` included: a claim made of `Coordinate(nan, seconds)`
-on side A of its start anchor, or `Coordinate(nan, quarters)` on side B of
-its end anchor (`... row 1 end_anchor.coordinate_b: ...`), is refused by
-`from_claims`, `from_dict` of that row, `from_table` and `from_parquet` of a
-table holding the null cell, `from_package_table` and `from_columns` (a NaN
-coordinate column), so no MatchClaim table TimeToShare refuses is ever
-written; a NOMATCH row (no anchor) is no problem. Across rows, the coordinates of one
-timeline are on one axis: a table holding `audio` in `seconds (float)` in
-one row and in `samples (int)` in another is refused, naming the timeline
-and both axes, though no timelines are given. These are the rules
-TimeToShare's table check applies, so a table the library reads is one
-TimeToShare accepts. What proves the kinds are first-class
-is the round trip of a field holding all of them (an event match, an interval
-claim, a NOMATCH claim, a conceptual claim) claim by claim, through the
-dictionary and through Parquet,
-and the queries that read them: `filter(synchronous_only=True)` keeps the
-anchored rows, `filter(nomatch_only=True)` the NOMATCH row alone,
-`at(...)` and `connects_groups` never return or count an anchorless row.
+The table holds every kind of claim as a row of the same columns: `id`,
+`is_synchronous`, `nodes`, `certainty`, `provenance`. **A row's `nodes`
+cell is the list of its nodes**, each `{timeline_id, event_id, event_name,
+start, end, parse_id}`, its coordinates on its own timeline: a synchronous
+claim's nodes all hold a start (an interval claim's all an end), a NOMATCH
+claim's hold none, a conceptual claim's hold what its event dicts gave.
+`metadata` became `provenance`, and `certainty` is the claim's own column.
+No anchor is stored: reading rebuilds the claim from its nodes, and its
+anchors are the pairs of its nodes (`anchors()`), so the anchors of a row
+read back equal the original claim's, on its nodes' timelines.
+
+Readers refuse a row no `MatchClaim` could be, vectorized, naming the first
+offending row and, where one node is at fault, the node (`MatchClaim table
+row {i} node {j} ...`): a node naming no event (a node without an event
+holds its sentinel: `MatchClaim table row 2 node 1 names no event_id (a
+node without an event holds NOMATCH_SENTINEL or CHUNK_SENTINEL).`),
+`NOMATCH` on a node of a synchronous row, a node of a synchronous row
+without a start (`MatchClaim table row 2 is synchronous and node 1 holds
+no start.`), an end on some nodes of a synchronous row only, `NOMATCH` on
+every node (`MatchClaim table row 0 names NOMATCH_SENTINEL on every node;
+...`), a certainty outside `[0, 1]` (a null certainty is read, as
+TimeToShare allows it), and a coordinate no cell holds. A non-finite number
+becomes a null cell, which TimeToShare refuses (`invalid_coordinate`), so
+the library refuses it in every reader, `from_claims` included: a claim
+whose node 0 starts at `Coordinate(nan, seconds)` (`MatchClaim table row 0
+nodes[0].start: the coordinate is null.`), or whose node 1 ends at
+`Coordinate(nan, seconds)` (`... row 1 nodes[1].end: ...`), is refused by
+`from_claims` and by `from_columns` (a NaN coordinate column), so no
+MatchClaim table TimeToShare refuses is ever written. A cell read as null by
+`from_dict`, `from_table`, `from_package_table` or `from_parquet` is a node
+without that coordinate, which a synchronous row refuses (`MatchClaim table
+row 0 is synchronous and node 0 holds no start.`); a NOMATCH row (no
+coordinate) is no problem. Across rows, the coordinates of one timeline are
+on one axis: a table holding `audio` in `seconds (float)` in one row and in
+`samples (int)` in another is refused, naming the timeline and both axes,
+though no timelines are given; swapping the timelines of a row's two nodes
+puts each coordinate on the other's axis and is refused the same way. These
+are the rules TimeToShare's table check applies, so a table the library
+reads is one TimeToShare accepts. The table states no rule on a node set
+that the claim does not: whether CHUNK may stand on a claim that is not
+synchronous, and whether two nodes on one timeline give an anchor, are
+asserted by no test here.
+
+What proves the kinds are first-class is the round trip of a field holding
+all of them (an event match, an interval claim, a NOMATCH claim, a
+conceptual claim) claim by claim, through the dictionary and through
+Parquet, and the queries that read them: `filter(synchronous_only=True)`
+keeps the synchronous rows, `filter(nomatch_only=True)` the NOMATCH row
+alone, `at(...)` never returns the NOMATCH row (it holds no coordinate) and
+`connects_groups` counts no row that is not synchronous, the conceptual row
+holding coordinates included.
 
 ### `from_claims` keeps every claim whole
 
@@ -1655,9 +1671,11 @@ one holding a belief), `to_claims()` equals `[field[i] for i in ...]` and
 equals `MatchClaim.from_row` of each row of `to_pylist()` (the copy the row
 reader made), given the field's provenance where it holds one; the claims
 come in the same order, with the same IDs, the same provenance and the same
-end anchors, and every anchor coordinate keeps its Python type and unit
-(`Fraction` quarters and `float` seconds for the interval claim, `int` ticks
-and samples, `float` quarters on the timeline declaring `float`), compared
+interval or instant form, and every node coordinate keeps its Python type
+and unit, per node its start then its end (`Fraction` quarters and `float`
+seconds for the interval claim, `int` ticks and samples, `float` quarters on
+the timeline declaring `float`, `Fraction` quarters and `float` seconds for
+the conceptual claim, none for the NOMATCH claim), compared
 separately because `Fraction(3, 2) == 1.5` would let a number type change
 pass an equality. `MatchClaim.from_row` still leaves the row it is given
 unchanged: it copies a row a caller hands it, while the bulk path builds
@@ -1665,47 +1683,49 @@ from rows made for it.
 
 ### `from_columns`: event matches on their timelines
 
-The vectorized constructor takes the two timeline-id columns, the two
-**event-id** columns and the two coordinate columns, optional end columns,
-and `timelines=` (timelines, or a mapping from an id to a timeline or its
-`(unit, number_type)` pair). A coordinate is a number on its row's timeline,
-written in that timeline's unit and declared number type, and the field is
-checked against the timelines before it is returned. A side is an event ID
-or `CHUNK` (a position on a timeline holding no event for it: the CHUNK
-section); a null event ID is refused (`Row 1 names nothing on side b:
-...`), and so is a row naming a timeline not given, and `NOMATCH` (a row
-of `from_columns` is synchronous). The
+The vectorized constructor of two-node claims takes the two timeline-id
+columns, the two **event-id** columns and the two coordinate columns,
+optional end columns, and `timelines=` (timelines, or a mapping from an id
+to a timeline or its `(unit, number_type)` pair); each row becomes a claim
+whose node 0 is on the first timeline column, node 1 on the second. A
+coordinate is a number on its node's timeline, written in that timeline's
+unit and declared number type, and the field is checked against the
+timelines before it is returned. A node is an event ID or `CHUNK` (a
+position on a timeline holding no event for it: the CHUNK section); a null
+event ID is refused (`Row 1 names nothing on node 1: ...`), and so is a row
+naming a timeline not given, and `NOMATCH` (a row of `from_columns` is
+synchronous). The
 gold vector below exercises the per-row axes (a `fraction` quarters timeline
 beside two `float` ones) and the end columns make one row an interval claim.
 
-**Only a row without an end on either side is an instant claim.** An end
-given on one side alone, or one that is no number a cell holds (a NaN),
+**Only a row without an end on either node is an instant claim.** An end
+given on one node alone, or one that is no number a cell holds (a NaN),
 must not turn an interval claim into an instant claim that is then written
-without complaint: the end anchor keeps its null coordinate and the reader
-refuses it. Evidence (`TestNullCoordinateRefused`), on `score` (quarters)
-↔ `audio` (seconds), row 0 an interval claim with both ends and row 1 the
-case: an end on side A only (`[2/3, 1]`, `[0.75, None]`) is refused with
-`MatchClaim table row 1 end_anchor.coordinate_b: the coordinate is null.`,
-an end on side B only (`[2/3, None]`, `[0.75, 2.0]`) with `... row 1
-end_anchor.coordinate_a: ...`, a NaN end on side B (`[2/3, 1]`, `[0.75,
-nan]`) with `... row 1 end_anchor.coordinate_b: ...`, and NaN on both sides
-(`[2/3, nan]`, `[0.75, nan]`) with `... row 1 end_anchor.coordinate_a:
-...`; a null end on both sides stays the instant claim of
+without complaint. Evidence (`TestNullCoordinateRefused`), on `score`
+(quarters) ↔ `audio` (seconds), row 0 an interval claim with both ends and
+row 1 the case: an end on node 0 only (`[2/3, 1]`, `[0.75, None]`) and an
+end on node 1 only (`[2/3, None]`, `[0.75, 2.0]`) are each refused with
+`MatchClaim table row 1 is synchronous and holds an end on some of its
+nodes only; every node has an end, or none (an interval or an instant as a
+whole).`, a NaN end on node 1 (`[2/3, 1]`, `[0.75, nan]`) with `MatchClaim
+table row 1 nodes[1].end: the coordinate is null.`, and NaN on both nodes
+(`[2/3, nan]`, `[0.75, nan]`) with `... row 1 nodes[0].end: ...`, the first
+node read; a null end on both nodes stays the instant claim of
 `test_from_columns_end_columns`.
 
 **A null row is no MatchClaim, and the field refuses it at construction.**
-Every reader already refuses one (`from_table` because the row names no
-timeline, `from_dict` because the row is no mapping), and TimeToShare's
-MatchClaim table requires both timeline ids, so a field holding a null row
+Every reader already refuses one (`from_table` because the row holds no
+nodes, `from_dict` because the row is no mapping), and TimeToShare's
+MatchClaim table requires the nodes, so a field holding a null row
 could only be built by wrapping a struct array directly; it then reported a
 length its rows could not be read for. Evidence (`TestNullRowRefused`): the
 two-row field `score` ↔ `audio` with row 1 masked null, wrapped by the bare
 constructor as a plain and as a chunked struct array, is refused with
 `MatchClaimField row 1 is null: a MatchClaim table holds no null rows.`; the
 same field unmasked is accepted (two claims); and the two readers keep their
-own messages for the same row (`MatchClaim table row 1 names no
-timeline_a_id or no timeline_b_id.` and `In a MatchClaimField dictionary,
-row 1 must be a mapping holding the keys [...], not None.`).
+own messages for the same row (`MatchClaim table row 1 holds no nodes.`
+and `In a MatchClaimField dictionary, row 1 must be a mapping holding the
+keys [...], not None.`).
 
 ### One spelling of a value in memory (`TestOneSpelling`)
 
@@ -1721,9 +1741,9 @@ fraction) ↔ `audio` (seconds, float), one claim `n1` ↔ `o1` at `1/2` ↔
 `1.0`:
 
 - `from_columns` with `coordinate_a` a number-struct column holding
-  `{0.5, 2, 4}` equals the field built from `Fraction(1, 2)`, and its cell
-  holds `{0.5, 1, 2, "quarters", "fraction"}`;
-- `from_table` of that field's table with the cell rewritten to `(2, 4)`
+  `{0.5, 2, 4}` equals the field built from `Fraction(1, 2)`, and node 0's
+  start cell holds `{0.5, 1, 2, "quarters", "fraction"}`;
+- `from_table` of that field's table with that cell rewritten to `(2, 4)`
   equals it;
 - through a file (the fields, both built with `seed=1` so their one claim
   holds one id, held by a bundle, which keeps it): the
@@ -1750,12 +1770,11 @@ state is refused, a believer given or not.
 
 `MatchClaimField.check_on_timelines(timelines)` is the vectorized form of the
 scalar check: every coordinate cell is compared with the unit and number type
-of the timeline it is on (`coordinate_a` on the row's `timeline_a_id`,
-`coordinate_b` on its `timeline_b_id`), and the first offending cell
-is refused with the scalar check's message, prefixed by its row and path.
-Evidence: a field of a claim in `seconds` on the `samples` timeline refused
-(`Row 1 start_anchor.coordinate_b is in seconds (float), but timeline 'pcm'
-counts in samples (int): ...`), the same field accepted against `(unit,
+of the timeline its node is on, and the first offending cell is refused
+with the scalar check's message, prefixed by its row and node path.
+Evidence: a field of a claim whose node 1 is in `seconds` on the `samples`
+timeline refused (`Row 1 nodes[1].start is in seconds (float), but timeline
+'pcm' counts in samples (int): ...`), the same field accepted against `(unit,
 number_type)` pairs that state seconds, a row on a timeline not given
 refused; `from_parquet(..., timelines=...)` runs the same check.
 
@@ -1765,34 +1784,33 @@ refused; `from_parquet(..., timelines=...)` runs the same check.
 layout: `{"provenance": <Provenance.to_dict() or None>, "rows": [...]}` with
 one mapping per claim whose keys are the table's columns, in their order.
 Every cell is the table's cell as stored (a nested property a nested mapping,
-the beliefs a list of mappings, an anchor `{coordinate_a, coordinate_b}`)
-except the coordinate cells (both anchors' `coordinate_a` / `coordinate_b`),
-which are coordinate
+the beliefs a list of mappings, the nodes a list of node mappings) except
+the coordinate cells (each node's `start` and `end`), which are coordinate
 dicts `{unit, number_type, value}`, a Fraction value as `[numerator,
 denominator]` — the form `MatchClaim.to_dict()` writes. What proves the form:
 
 - **The literal dictionary** of a two-claim field (`score` quarters `1/3` ↔
   `audio` seconds `0.5`; `midi` ticks `96` ↔ `pcm` samples `44100`), asserted
-  whole: nothing in it holds `numerator`/`denominator`, no anchor holds a
-  timeline id, and each row holds the id the field minted for it at its
+  whole: nothing in it holds `numerator`/`denominator`, each node names its
+  timeline and event, and each row holds the id the field minted for it at its
   construction (read from the field's `id` column: the literal is not about
   minting).
-- **The same values as the claim**: each anchor of each row equals the anchor
-  of `field[i].to_dict()`, and the cells that are not coordinates equal
-  `field.table.to_pylist()`'s.
+- **The same values as the claim**: the nodes of each row equal the nodes
+  of `field[i].to_dict()`, the NOMATCH row's nodes holding no coordinate,
+  and the cells that are not coordinates equal `field.table.to_pylist()`'s.
 - **Round trip**: `from_dict(to_dict())` gives claims equal to the originals
   and a table equal to the original's, schema metadata included; the
   dictionary through `timetoshare.dumps(..., "yaml")` / `loads` is equal and
   reads back to the original claims.
-- **An edit is read**: changing an exact cell's `value` from `[1, 3]` to
-  `[2, 3]` reads `2/3` quarters, a float cell's `0.5` to `0.75` reads `0.75`
-  seconds.
+- **An edit is read**: changing node 0's exact start `value` from `[1, 3]`
+  to `[2, 3]` reads `2/3` quarters, node 1's float start `0.5` to `0.75`
+  reads `0.75` seconds.
 
 `from_dict` refuses a mapping whose keys are not exactly those it must hold,
 at every depth: the mapping itself (`provenance`, `rows`), a row (the table's
-columns), an anchor, a provenance, each belief of its list, and a coordinate
-dict — a missing and an unknown key each named with the path of the mapping
-(`row 0 provenance.beliefs.0`), since Arrow would otherwise fill a missing key
+columns), each node of its list, a provenance, each belief of its list, and
+a coordinate dict — a missing and an unknown key each named with the path of
+the mapping (`row 0 nodes.1.start`, `row 0 provenance.beliefs.0`), since Arrow would otherwise fill a missing key
 with null or drop an unknown one silently.
 
 ### Arrow table and Parquet file (`TestTableRoundTrip`, `TestParquetFile`)
@@ -1824,7 +1842,7 @@ format may hold further columns, which a reader keeps and never checks. A
 table lacking a property's column is refused naming what it lacks (the
 gold field's table without `id`: `A MatchClaim table holds one column per
 MatchClaim property, [...]; this table lacks ['id'].`; a table of one
-struct column `match_claim` lacks all twelve). The gold field's table with
+struct column `match_claim` lacks all five). The gold field's table with
 a further column `extra` (`[1, 2, 3]`) is read: its `table` is the input
 with `extra` last, its `package_table` likewise; `filter(timeline_id="C")`
 keeps `extra` for its two rows (`[2, 3]`); the field read is not equal to
@@ -1839,19 +1857,20 @@ its own, never a row). A failed write leaves no temporary file beside it.
 `to_parquet(path)` / `from_parquet(path)` write and read the canonical
 `match_claims.parquet` (a directory takes that file name). The file holds
 the package form (`package_table`; `from_package_table` reads it): every
-anchor coordinate cell writes its number once, in the member its
+node's coordinate cell writes its number once, in the member its
 `number_type` names, the others null (`test_coordinate_cell.py`'s
 "package form"); memory keeps both sides. So the file's schema equals
 `package_table`'s, not `pa_schema`, and the cells written for the field
-below, as `(numerator, denominator, value)` of each start anchor's
-coordinates A and B, are exactly: `c1` `(7, 3, null)` and `(null, null,
-1.25)` (its end anchor `(10, 3, null)` and `(null, null, 2.5)`), `midi
-96` `(96, null, null)` and `(44100, null, null)`, `c3` `(null, null, 1.5)`
-on the float-declared quarters and `(null, null, 0.75)`; the NOMATCH and
-conceptual rows' anchors are null. A file whose int cell keeps the
-denominator `1` (the `midi 96` row's `coordinate_b` rewritten to `(44100,
-1, null)`) is refused on reading, with the message naming `MatchClaim
-table start_anchor.coordinate_b row 1` and what the cell holds. A round trip
+below, as `(numerator, denominator, value)` of each node's start (and
+end), are exactly: `c1` `(7, 3, null)` to `(10, 3, null)` and `(null,
+null, 1.25)` to `(null, null, 2.5)`, `midi 96` `(96, null, null)` and
+`(44100, null, null)`, `c3` `(null, null, 1.5)` on the float-declared
+quarters and `(null, null, 0.75)`, the conceptual `c5` `(4, 1, null)` and
+`(null, null, 2.0)`; the NOMATCH row's cells are null. A file whose int
+cell keeps the denominator `1` (the `midi 96` row's node 1 start rewritten
+to `(44100, 1, null)`) is refused on reading, with the message naming the
+row and node (`MatchClaim table row 1 nodes[1].start`) and what the cell
+holds. A round trip
 proves losslessness only when compared **claim by claim against the original
 claims** — a table-to-table comparison would pass a column both sides drop
 alike — so the field holds one claim per stored representation: exact
@@ -1868,8 +1887,8 @@ the same table with a belief added to one claim's provenance, and with one
 new claim, are written; a table lacking a claim of the old one is refused
 naming the claim (`... lacks the MatchClaim 'c3' of the existing one: a
 MatchClaim is never removed ...`), and a table changing a claim's certainty,
-or an anchor coordinate, is refused naming the claim and the leaf column
-(`'certainty'`, `'start_anchor.coordinate_b.value'`); after a refusal the
+or a node's coordinate, is refused naming the claim and the leaf column
+(`'certainty'`, `'nodes.start.value'`); after a refusal the
 file holds what it held.
 
 ### Canonical gold vector
@@ -1891,9 +1910,8 @@ field = MatchClaimField.from_columns(
 )
 ```
 
-Row 2's `B` coordinate is a float (`1.0` seconds) on side a while row 0's
-`B` coordinate is on side b: the per-row axes are read from each row's
-timeline.
+Row 2's `B` coordinate is a float (`1.0` seconds) on node 0 while row 0's
+`B` coordinate is on node 1: the axes are read from each node's timeline.
 
 ### Key Evidence (exact, zero-tolerance)
 
@@ -1901,19 +1919,21 @@ timeline.
 |------|-----------|
 | `test_from_columns_length` | `len(f) == 3` |
 | `test_is_semantic_field` | `issubclass(MatchClaimField, SemanticField)` |
-| `test_pa_schema_is_derived` | `pa_schema == derive_arrow_struct(MatchClaim)`; the coordinate cell is `COORDINATE_CELL_TYPE`, `{value, numerator, denominator, unit, number_type}` |
-| `test_table_one_column_per_property` | the column names and types are the derived struct's fields, in order (and the literal name list, `provenance` before `certainty`) |
+| `test_pa_schema_is_derived` | `pa_schema == derive_arrow_struct(MatchClaim)`; a node is `{timeline_id, event_id, event_name, start, end, parse_id}`, its coordinate cells `COORDINATE_CELL_TYPE`, `{value, numerator, denominator, unit, number_type}` |
+| `test_table_one_column_per_property` | the column names and types are the derived struct's fields, in order (and the literal name list `id`, `is_synchronous`, `nodes`, `certainty`, `provenance`) |
 | `test_float_cells_carry_their_exact_ratio` | the gold vector's float cells hold `10/1`, `20/1`, `21/1`, and `0.1` seconds its exact dyadic |
 | `test_timeline_ids` | `f.timeline_ids == {"A", "B", "C"}` |
-| `test_from_columns_writes_each_row_on_its_axis` | row 0 `A` is `Fraction(0)` quarters, row 2 `B` `1.0` seconds, the events named, `certainty` 1.0 |
-| `test_from_columns_end_columns` | an end on both sides makes the row an interval claim, a null end an instant |
+| `test_from_columns_writes_each_row_on_its_axis` | row 0 node 0 (`A`) is `Fraction(0)` quarters, row 2 node 0 (`B`) `1.0` seconds, the events named, `certainty` 1.0 |
+| `test_from_columns_end_columns` | an end on both nodes makes the row an interval claim, a null end an instant |
 | `test_from_columns_refusals` | unequal lengths, a null event id, a timeline not given, one end column alone |
-| `test_refuses_rows_no_claim_could_be` | each row rule, the null event ID and `NOMATCH` on a synchronous row among them, with its exact message |
-| `test_refuses_anchorless_row_naming_no_event` | a NOMATCH row whose event side is made `NOMATCH` too is refused: `NOMATCH` on both sides |
-| `TestNullCoordinateRefused` | a null coordinate refused by every reader; an end on one side only or a NaN end refused by `from_columns`, as specified above |
+| `test_refuses_a_certainty_outside_the_unit_interval` | a certainty of `1.5` refused, with its exact message |
+| `test_refuses_a_node_no_claim_could_hold` | a node naming no event and `NOMATCH` on a node of a synchronous row, each with its exact message |
+| `test_refuses_synchronous_node_without_start` | a synchronous row whose node 1 holds no start |
+| `test_refuses_nomatch_row_naming_no_event` | a NOMATCH row whose event node is made `NOMATCH` too is refused: `NOMATCH` on every node |
+| `TestNullCoordinateRefused` | a non-finite coordinate refused by `from_claims` and `from_columns`, a null cell by every other reader; an end on one node only or a NaN end refused by `from_columns`, as specified above |
 | `TestNullRowRefused` | a null row refused by the constructor (plain and chunked), by `from_table` and by `from_dict`, each with its exact message, as specified above |
 | `TestOneSpelling` | an unreduced fraction is held reduced, so fields compare and succeed by value, as specified above |
-| `test_getitem_first_row` | `f[0]` is a `MatchClaim`, `A`↔`B`, synchronous instant, events `a0`/`b0`, provenance identity `is` the field's |
+| `test_getitem_first_row` | `f[0]` is a `MatchClaim` on `A` and `B`, synchronous instant, events `a0`/`b0`, provenance identity `is` the field's |
 | `test_getitem_injects_provenance` | the `provenance` column held is null, a materialised claim carries the field's, and `.table` writes it into every row's cell |
 | `test_getitem_out_of_range` | `f[3]` / `f[-4]` raise `IndexError` |
 | `TestFilters`, `TestAt`, `TestConnectsGroups` | the vectorized primitives, below |
@@ -1924,7 +1944,7 @@ timeline.
 | `TestTableRoundTrip`, `TestParquetFile` | the table, the file and the succession rule |
 | `TestEquality` | a claim equals its copy held by a bundle; the `from_claims` round trip holds; table equality as specified above |
 | `test_repr` | `repr(f) == "MatchClaimField(claims=3, timelines=3)"` |
-| `test_repr_html_contains_summary` | `_repr_html_()` of the gold vector, exact (a NOMATCH row's, with `—` for its coordinates: `TestEveryKind`) |
+| `test_repr_html_contains_summary` | `_repr_html_()` of the gold vector, exact: per row its id and its nodes with their positions (a NOMATCH row's nodes without a position: `TestEveryKind`) |
 | `test_top_level_export` | `MatchClaimField`, `Provenance` and `Belief` importable from `timetoalign` and `timetoalign.alignment` |
 
 ### Vectorized query primitives
@@ -1936,13 +1956,13 @@ the canonical gold vector above (three rows, `A↔B`, `A↔C`, `B↔C`).
 
 | Test | Validates |
 |------|-----------|
-| `test_at_matches_a_side` | `f.at("A", 0)` has `len == 2` (rows 0 and 1) |
-| `test_at_matches_b_side` | `f.at("C", 20.0)` has `len == 1`, the `A↔C` row |
+| `test_at_matches_a_first_node` | `f.at("A", 0)` has `len == 2` (rows 0 and 1) |
+| `test_at_matches_a_second_node` | `f.at("C", 20.0)` has `len == 1`, the `A↔C` row |
 | `test_at_exact_equality_only` | `f.at("C", 20.0000001)` is empty — no tolerance, no nearest-value fallback |
 | `test_at_unknown_timeline_empty` | `f.at("Z", 0)` is empty; the provenance still carries over |
 | `test_filter_id_pattern` | `filter(id_pattern=r"^A$")` has `len == 2` (rows 0 and 1) |
 | `test_filter_between_order_independent` | `filter(between=("A","B"))` == `filter(between=("B","A"))`, `len == 1` |
-| `test_filter_within_requires_both_sides` | `filter(within={"A","B"})` has `len == 1` |
+| `test_filter_within_requires_every_node` | `filter(within={"A","B"})` has `len == 1` |
 | `test_filter_mutually_exclusive_raises` | `synchronous_only` and `nomatch_only` together raise `ValueError` |
 | `test_connects_groups` | `{"A"}`/`{"C"}` True either way round, `{"A"}`/`{"Z"}` False, False on an empty field |
 
@@ -1955,16 +1975,16 @@ set to `within`.
 ### Timeline ids, read once per table (`TestTimelineIdsReadOnce`)
 
 `timeline_ids` is asked on every position query (the bundle's warp units),
-so it is read from the two id columns once per struct array and kept beside
-it. Two things must hold, and each has its own proof:
+so it is read from the nodes' timeline ids once per struct array and kept
+beside it. Two things must hold, and each has its own proof:
 
 1. **The answer is the one the row-by-row reading gave**, as a set and in
    its iteration order: for every field the alignment fixtures build (the
    gold vector, every claim kind from `_every_kind`, the Thoresen segment
-   claims of `conftest.py`, a field whose B column names an id before its
-   A column does, a filtered field, an empty one) `list(ids)` equals
-   `list` of a set filled from `timeline_a_id` then `timeline_b_id` row by
-   row (the former expression, kept in the test as the oracle). Equal
+   claims of `conftest.py`, a field whose rows' second nodes name ids before
+   their first nodes do, a filtered field, an empty one) `list(ids)` equals
+   `list` of a set filled row by row, node by node, from the stored rows
+   (kept in the test as the oracle). Equal
    insertion sequences make equal sets with equal iteration order, so the
    comparison is exact in one process.
 2. **It is read once per table state**: the read is counted (a wrapper
@@ -5297,8 +5317,8 @@ Tests for the Unified Stamp & Query API, using a star-topology bundle (1 score +
 ## `create_match_claims` refusals (`test_create_match_claims_refusals.py`)
 
 `AlignmentBundle.create_match_claims` places every stated position on its
-timeline's axis before anything is added. Six rules decide what a side may
-state; each is proved by the refusal itself (exception type and the three
+timeline's axis before anything is added. Each side of a pair becomes one
+node of the claim made, so six rules decide what a node may state; each is proved by the refusal itself (exception type and the three
 parts of the message: the value given, the cause, the remedy), by the
 accepted neighbour that differs from it in one respect only, and by the
 bundle and timelines being unchanged after a refusal (no claim, no
@@ -5307,10 +5327,10 @@ Projection: `len(bundle.match_claim_table)` and the timeline's
 would pass for a refusal raised for another reason; the neighbour is what
 shows the rule is drawn where it is stated.
 
-A pair of two bare positions on a synchronous call is CHUNK on both sides
+A pair of two bare positions on a synchronous call is CHUNK on both nodes
 (the CHUNK section): no Projection stands there, but every rule below holds
-for a CHUNK position as for a Projection's, since the anchor holds it on
-the same axis, and its timeline grows to it as it would to a Projection.
+for a CHUNK position as for a Projection's, since the node holds it on the
+same axis, and its timeline grows to it as it would to a Projection.
 Where a rule is about what a Projection stores, the score side is the Note
 `n1` (a held event), so the other side is a Projection of it.
 
@@ -5327,8 +5347,8 @@ an unlocked one with `locked=False`.
    given `as an int`; `a position in seconds`, to be converted) and the
    remedy `Coordinate`; `{"start": 22050.0}`, a float holding a whole
    number, is refused alike (the rule is about the number type, not the
-   value). Accepted neighbours: the `int` `22050` gives the anchor
-   coordinate `22050` samples, `int`; `Coordinate(0.5, "seconds")` gives
+   value). Accepted neighbours: the `int` `22050` gives the `audio` node
+   the start `22050` samples, `int`; `Coordinate(0.5, "seconds")` gives
    exactly `22050` samples, `int` (the C-Map route). The rule is the
    samples axis's alone: `10.5` on a ticks timeline is not refused (it
    lands on `10`, as before; not asserted beyond that it is accepted).
@@ -5336,10 +5356,11 @@ an unlocked one with `locked=False`.
    (the case of a source whose last span runs backwards) is a `ValueError`
    naming `201.18`, `226.08`, `backwards` and the remedy (swap or correct);
    on `score` `{"start": 8, "end": 4}` likewise (every axis). Accepted:
-   `{"start": 201.18, "end": 226.08}` gives an interval claim whose anchors
-   on `clock` are `201.18` and `226.08`. An end equal to the start is
-   accepted as before: between two positions an interval claim whose two
-   anchors are equal (CHUNK on both sides, `audio` holding no event);
+   `{"start": 201.18, "end": 226.08}` gives an interval claim whose node on
+   `clock` starts at `201.18` and ends at `226.08`. An end equal to the start is
+   accepted as before: between two positions an interval claim whose
+   `audio` node starts and ends at `30` (CHUNK on both nodes, `audio`
+   holding no event);
    beside `n1` a Projection of duration `0` (`temporal_type` `interval`).
 3. **Past the end of a locked timeline.** On a locked `audio`
    `{"start": 44000, "end": 50000}` is a `ValueError` naming `50000`, the
@@ -5360,7 +5381,7 @@ an unlocked one with `locked=False`.
    (length 5, at offset 0, added with `locked=False`), and `other`
    (quarters, length 20), each tree its own group. The pairs `({"start":
    1}, other, {"start": 2}, root)` and `({"start": 3}, other, {"start":
-   12}, kid)` are a `ValueError` naming the side (`Pair 1`, `kid`), the
+   12}, kid)` are a `ValueError` naming the pair and timeline (`Pair 1`, `kid`), the
    value `12 quarters`, the end it passes (`kid` at `5 quarters`; on
    `root`, which ends at `10`) and the remedy (correct the span, or state
    it on the parent `root`). After it, the full event tables of `root`,
@@ -5369,8 +5390,8 @@ an unlocked one with `locked=False`.
    the call: when the refusal came only as the child grew, `other` had
    received two Projections and `root` one, so comparing the whole tables
    is what proves the refusal now comes first. Accepted neighbour, the same
-   pairs with `{"start": 4}` on `kid`: two claims, CHUNK on both sides,
-   their anchors on `root` at `2` and on `kid` at `4`, `kid` keeping its
+   pairs with `{"start": 4}` on `kid`: two claims, CHUNK on both nodes,
+   their second nodes on `root` at `2` and on `kid` at `4`, `kid` keeping its
    length `5`, and no timeline holding a Projection. The same rule on a segment line,
    whose parent decides a segment's end: `line` (quarters, length 9) holds
    `a` (length 4, at 0) and `b` (unknown length, at 4, so it ends at `5`
@@ -5382,35 +5403,36 @@ an unlocked one with `locked=False`.
    and the MatchClaim table exactly as before (whole tables compared), as
    the same pairs did not when the refusal came only as the segment grew.
    Accepted neighbours: `5` on `b` (its length stays unknown) and `4` on
-   `a` (its length stays `4`), each claim's anchor at that position, CHUNK
-   on both sides, no Projection added.
+   `a` (its length stays `4`), each claim's node there at that position,
+   CHUNK on both nodes, no Projection added.
 4. **An existing ID with another span.** A first call projects
-   `{"id": "m1", "start": 0, "end": 4}` on `score`; a second side
+   `{"id": "m1", "start": 0, "end": 4}` on `score`; a second
    `{"id": "m1", "start": 2, "end": 6}` is a `ValueError` naming `m1`,
    both spans (`0` to `4`, `2` to `6`) and the remedy. A held Note named
    with a span not its own (`{"id": "n1", "start": 5}`, the Note at 4) is
    refused alike. Accepted: `{"id": "m1", "start": 0, "end": 4}` (same
-   span) and `{"id": "m1"}` (no span) both claim the Projection `m1` with
-   the anchors `0` and `4`, and `score` holds `m1` once. **A dict side with
-   `start` alone states an instant**, so the held span `m1` named with its
+   span) and `{"id": "m1"}` (no span) both claim the Projection `m1`, the
+   `score` node starting at `0` and ending at `4`, and `score` holds `m1`
+   once. **A dict with `start` alone states an instant**, so the held span `m1` named with its
    own start only (`{"id": "m1", "start": 0}`) is refused, the message
    naming the span `from 0 quarters to 4 quarters` and the instant `at 0
-   quarters`: a matching start is not enough, since the side would claim
+   quarters`: a matching start is not enough, since the node would claim
    an instant the event is not. Its neighbour, differing only by stating
    the end `4` as well, is the accepted same-span case, which returns `m1`
-   (an interval claim with the anchors `0` and `4`).
-5. **A side's name is kept.** A first claim joins `n1` to `{"start": 1.0,
+   (an interval claim whose `score` node spans `0` to `4`).
+5. **A node's name is kept.** A first claim joins `n1` to `{"start": 1.0,
    "name": "beat 1"}` on `clock`, a Projection of `n1`; a second call
    claims the same position beside `n1` without a name, a third names the
    Projection by its ID (the one the first claim names, minted when the
-   first call added it): both claims show `event_b_name == "beat 1"`, and
+   first call added it): both claims' `clock` node shows the name `"beat 1"`,
+   and
    `clock` holds that one Projection, at `1.0`. Within one call the same holds
    (the second pair on the same Projection without a name shows the name of
-   the first). A later side giving another name (`"first bar"`) shows the
+   the first). A later node giving another name (`"first bar"`) shows the
    first name, `"bar 1"`: the name a Projection was first claimed under is
    the one every claim on it shows (the claim table holds one name per
    Projection). A Note's name is its own and stays untouched by this rule.
-   A name on a CHUNK side is refused (the CHUNK section): no event holds
+   A name on a CHUNK node is refused (the CHUNK section): no event holds
    it.
 6. **A float a timeline cannot store.** A timeline stores a float position
    as a number cell, which refuses a non-finite value (`nan`, `inf`,
@@ -5436,8 +5458,8 @@ an unlocked one with `locked=False`.
    finite start is refused as a backwards span (rule 2), as before.
    Accepted neighbours: `9e18`, below `2**63`, as a start on `clock`, and
    a finite span `{"start": 1.0, "end": 2.0}`, each one claim, `clock`
-   holding the one Projection. A CHUNK position is held by the anchor's
-   number cell, so the same values are refused for it with the same
+   holding the one Projection. A CHUNK position is held by its node's
+   coordinate cell, so the same values are refused for it with the same
    message, before anything is added (the CHUNK section).
 
 ## MatchStamp table order (`test_stamp_table_order.py`)

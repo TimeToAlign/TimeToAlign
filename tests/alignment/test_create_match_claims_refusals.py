@@ -43,6 +43,11 @@ def _timeline(bundle: AlignmentBundle, timeline_id: str):
     return bundle.timelines[timeline_id]
 
 
+def _chunk_timelines(claim) -> tuple[str, ...]:
+    """The timelines of the claim's CHUNK nodes, in node order."""
+    return tuple(node.timeline_id for node in claim.chunk_nodes)
+
+
 def _state(bundle: AlignmentBundle) -> tuple[int, ...]:
     """Claims held, then each timeline's events and length, to prove a refusal changed nothing."""
     return (
@@ -90,7 +95,7 @@ class TestFloatOnSamples:
         (claim,) = bundle.create_match_claims(
             [({"start": 1}, "score", {"start": 22050}, "audio")]
         )
-        coordinate = claim.start_anchor.coordinate_b
+        coordinate = claim.nodes[1].start
         assert (coordinate.value, coordinate.unit, coordinate.number_type) == (
             22050,
             TimeUnit.samples,
@@ -103,7 +108,7 @@ class TestFloatOnSamples:
         (claim,) = bundle.create_match_claims(
             [({"start": 1}, "score", {"start": Coordinate(0.5, "seconds")}, "audio")]
         )
-        coordinate = claim.start_anchor.coordinate_b
+        coordinate = claim.nodes[1].start
         assert (coordinate.value, coordinate.unit, coordinate.number_type) == (
             22050,
             TimeUnit.samples,
@@ -116,7 +121,7 @@ class TestFloatOnSamples:
         (claim,) = bundle.create_match_claims(
             [({"start": 1}, "score", {"start": 10.5}, "ticks")]
         )
-        assert claim.start_anchor.coordinate_b.value == 10
+        assert claim.nodes[1].start.value == 10
 
 
 class TestBackwardsSpan:
@@ -158,22 +163,22 @@ class TestBackwardsSpan:
                 )
             ]
         )
-        assert claim.start_anchor.coordinate_b.value == 201.18
-        assert claim.end_anchor.coordinate_b.value == 226.08
+        assert claim.nodes[1].start.value == 201.18
+        assert claim.nodes[1].end.value == 226.08
 
     def test_an_empty_span_is_accepted(self) -> None:
         bundle = _bundle()
         (claim,) = bundle.create_match_claims(
             [({"start": 2, "end": 2}, "score", {"start": 30, "end": 30}, "audio")]
         )
-        assert claim.chunk_sides == ("score", "audio")
+        assert _chunk_timelines(claim) == ("score", "audio")
         assert _timeline(bundle, "audio").n_events == 0
-        assert claim.start_anchor.coordinate_b.value == 30
-        assert claim.end_anchor.coordinate_b.value == 30
+        assert claim.nodes[1].start.value == 30
+        assert claim.nodes[1].end.value == 30
         (projected,) = bundle.create_match_claims(
             [("n1", "score", {"start": 30, "end": 30}, "audio")]
         )
-        event = _timeline(bundle, "audio").get_event(projected.event_b_id)
+        event = _timeline(bundle, "audio").get_event(projected.nodes[1].event_id)
         assert event["temporal_type"] == "interval"
         assert event["duration"] == {"value": 0.0, "numerator": 0, "denominator": 1}
 
@@ -220,7 +225,7 @@ class TestPastTheEndOfALockedTimeline:
         (claim,) = bundle.create_match_claims(
             [({"start": 4, "end": 8}, "score", {"start": 44000, "end": 44100}, "audio")]
         )
-        assert claim.end_anchor.coordinate_b.value == 44100
+        assert claim.nodes[1].end.value == 44100
         assert _timeline(bundle, "audio").length == Coordinate(44100, "samples")
 
     @pytest.mark.parametrize(
@@ -307,9 +312,9 @@ class TestHeldIdWithAnotherSpan:
         (claim,) = bundle.create_match_claims(
             [(side, "score", {"start": 0.0, "end": 2.0}, "clock")]
         )
-        assert claim.event_a_id == "m1"
-        assert claim.start_anchor.coordinate_a.value == Fraction(0)
-        assert claim.end_anchor.coordinate_a.value == Fraction(4)
+        assert claim.nodes[0].event_id == "m1"
+        assert claim.nodes[0].start.value == Fraction(0)
+        assert claim.nodes[0].end.value == Fraction(4)
         ids = _timeline(bundle, "score").get_events().table.column("id").to_pylist()
         assert ids.count("m1") == 1
 
@@ -320,9 +325,9 @@ class TestNameKept:
         (first,) = bundle.create_match_claims(
             [("n1", "score", {"start": 1.0, "name": "beat 1"}, "clock")]
         )
-        projection = first.event_b_id
+        projection = first.nodes[1].event_id
         assert _own_projections(bundle, "clock") == [(projection, 1)]
-        assert first.event_b_name == "beat 1"
+        assert first.nodes[1].event_name == "beat 1"
         (unnamed,) = bundle.create_match_claims(
             [("n1", "score", {"start": 1.0}, "clock")]
         )
@@ -330,7 +335,10 @@ class TestNameKept:
         (renamed,) = bundle.create_match_claims(
             [("n1", "score", {"start": 1.0, "name": "first beat"}, "clock")]
         )
-        assert [(c.event_b_id, c.event_b_name) for c in (unnamed, by_id, renamed)] == [
+        assert [
+            (c.nodes[1].event_id, c.nodes[1].event_name)
+            for c in (unnamed, by_id, renamed)
+        ] == [
             (projection, "beat 1"),
             (projection, "beat 1"),
             (projection, "beat 1"),
@@ -346,7 +354,7 @@ class TestNameKept:
             ]
         )
         ((projection, _),) = _own_projections(bundle, "clock")
-        assert [(c.event_b_id, c.event_b_name) for c in claims] == [
+        assert [(c.nodes[1].event_id, c.nodes[1].event_name) for c in claims] == [
             (projection, "beat 1"),
             (projection, "beat 1"),
         ]
@@ -356,7 +364,7 @@ class TestNameKept:
         (claim,) = bundle.create_match_claims(
             [("n1", "score", {"start": 1.0}, "clock")]
         )
-        assert claim.event_a_name is None
+        assert claim.nodes[0].event_name is None
 
 
 def _own_projections(
@@ -429,14 +437,15 @@ class TestPastWhereANestedTimelineReaches:
     def test_a_child_within_its_length_is_accepted(self) -> None:
         bundle = self._nested()
         claims = bundle.create_match_claims(self._pairs(4))
-        assert [
-            (c.timeline_b_id, c.start_anchor.coordinate_b.value) for c in claims
-        ] == [
+        assert [(c.nodes[1].timeline_id, c.nodes[1].start.value) for c in claims] == [
             ("root", Fraction(2)),
             ("kid", Fraction(4)),
         ]
         assert bundle.get_timeline("kid").length == Coordinate(5, "quarters")
-        assert [c.chunk_sides for c in claims] == [("other", "root"), ("other", "kid")]
+        assert [_chunk_timelines(c) for c in claims] == [
+            ("other", "root"),
+            ("other", "kid"),
+        ]
         assert {t: _own_projections(bundle, t) for t in ("root", "kid", "other")} == {
             "root": [],
             "kid": [],
@@ -527,12 +536,12 @@ class TestPastWhereASegmentReaches:
     ) -> None:
         bundle = self._line()
         claims = bundle.create_match_claims(self._pairs(segment, start))
-        assert [c.start_anchor.coordinate_b.value for c in claims] == [
+        assert [c.nodes[1].start.value for c in claims] == [
             Fraction(2),
             Fraction(start),
         ]
         assert bundle.get_timeline(segment).length == length
-        assert [c.chunk_sides for c in claims] == [
+        assert [_chunk_timelines(c) for c in claims] == [
             ("other", "line"),
             ("other", segment),
         ]

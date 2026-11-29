@@ -159,7 +159,7 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
     :meth:`EventRegistry.update <timetoalign.storage.EventRegistry.update>`)
     removes the events a parser's new run no longer gives and leaves the
     MatchClaims and Projections naming them as they were. A MatchClaim's
-    side naming an event (no sentinel), or a Projection's ``projection_of``,
+    node naming an event (no sentinel), or a Projection's ``projection_of``,
     is refused where the event is one an update removed from the timeline
     it names, or from a descendant of it (:meth:`EventRegistry.removed
     <timetoalign.storage.EventRegistry.removed>`), and that tree holds no
@@ -170,10 +170,11 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
     registry outside the package, which a package may name) is no event
     removed and is written as read. A bundle's write calls this before
     anything is written. Column-wise: the removed events keyed by event and
-    by each timeline whose tree held them, then one set lookup per side.
+    by each timeline whose tree held them, then one set lookup over the
+    claims' nodes and one over the Projections' sources.
 
     Raises:
-        ValueError: Naming every offending MatchClaim (by ID and side) and
+        ValueError: Naming every offending MatchClaim (by ID and node) and
             Projection, each in the words :meth:`create_match_claims
             <timetoalign.alignment.AlignmentBundle.create_match_claims>`
             refuses an ID with; nothing is written then.
@@ -183,39 +184,57 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
         return
     registry = bundle.registry.table
     claims = bundle.match_claim_table
-    sides: list[tuple[str, pa.Array, pa.Array, pa.Array]] = []
+    # Per holder kind: the holders, the ID and timeline each names, and per
+    # entry where it names them (a MatchClaim's node, a Projection's source).
+    sides: list[tuple[str, pa.Array, pa.Array, pa.Array, pa.Array | None]] = []
     if len(claims):
+        from timetoalign.alignment.claims import _flat_nodes
+
         rows = claims._struct_array()
-        for side in ("a", "b"):
-            sides.append(
-                (
-                    f"event_{side}_id",
-                    rows.field("id"),
-                    rows.field(f"event_{side}_id"),
-                    rows.field(f"timeline_{side}_id"),
-                )
+        nodes, parents = _flat_nodes(rows)
+        lengths = pc.list_value_length(rows.field("nodes")).to_numpy(
+            zero_copy_only=False
+        )
+        offsets = np.concatenate(([0], np.cumsum(lengths)[:-1]))
+        parent_rows = parents.to_numpy(zero_copy_only=False)
+        sides.append(
+            (
+                "MatchClaim",
+                rows.field("id").take(parents),
+                nodes.field("event_id"),
+                nodes.field("timeline_id"),
+                pa.array(np.arange(len(nodes)) - offsets[parent_rows]),
             )
+        )
     projected = registry.filter(pc.is_valid(registry.column("projection_of")))
     if projected.num_rows:
         source = projected.column("projection_of").combine_chunks()
         sides.append(
             (
-                "projection_of",
+                "Projection",
                 projected.column("id").combine_chunks(),
                 pc.struct_field(source, "event_id"),
                 pc.struct_field(source, "timeline_id"),
+                None,
             )
         )
     gone = _tree_keys(bundle, removed)
     found: list[str] = []
-    for where, holders, events, timelines in sides:
+    for what, holders, events, timelines, node_indices in sides:
         keys = _joined_strings(events, timelines, _KEY_SEPARATOR)
         missing = _filled(pc.is_in(keys, value_set=gone), pa.scalar(False))
         if not pc.any(missing).as_py():
             continue
-        what = "Projection" if where == "projection_of" else "MatchClaim"
-        for holder, event_id, timeline_id in zip(
+        wheres = (
+            ["projection_of"] * pc.sum(missing).as_py()
+            if node_indices is None
+            else [
+                f"nodes[{i}].event_id" for i in node_indices.filter(missing).to_pylist()
+            ]
+        )
+        for holder, where, event_id, timeline_id in zip(
             holders.filter(missing).to_pylist(),
+            wheres,
             events.filter(missing).to_pylist(),
             timelines.filter(missing).to_pylist(),
             strict=True,
@@ -903,41 +922,34 @@ def _recorded_names(
     """The names earlier MatchClaims recorded for the events *keys* name.
 
     Each key is ``(timeline_id, event_id)``; its name is the first non-null
-    name a claim of *earlier* gives that event, in row order (side A before
-    side B within a row). Read column-wise: only the rows naming one of the
+    name a claim of *earlier* gives that event, in row order (in node order
+    within a row). Read column-wise: only the nodes naming one of the
     wanted event IDs with a name are materialised.
     """
+    from timetoalign.alignment.claims import _flat_nodes
+
     if not keys or len(earlier) == 0:
         return {}
     wanted = set(keys)
     event_ids = pa.array(sorted({event_id for _, event_id in wanted}), pa.string())
-    table = earlier.table
-    found: list[tuple[int, str, tuple[str, str], str]] = []
-    for side in ("a", "b"):
-        names = table.column(f"event_{side}_name").combine_chunks()
-        ids = table.column(f"event_{side}_id").combine_chunks()
-        mask = _filled(
-            pc.and_(pc.is_valid(names), pc.is_in(ids, value_set=event_ids)),
-            pa.scalar(False),
-        )
-        rows = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
-        timeline_ids = table.column(f"timeline_{side}_id").combine_chunks().take(rows)
-        for row, timeline_id, event_id, name in zip(
-            rows.tolist(),
-            timeline_ids.to_pylist(),
-            ids.take(rows).to_pylist(),
-            names.take(rows).to_pylist(),
-            strict=True,
-        ):
-            # The mask keeps the rows naming a wanted event with a name; a row
-            # without a timeline ID names no wanted key.
-            if timeline_id is None or event_id is None or name is None:
-                continue
-            found.append((row, side, (timeline_id, event_id), name))
+    nodes, _parents = _flat_nodes(earlier._struct_array())
+    names = nodes.field("event_name")
+    ids = nodes.field("event_id")
+    mask = _filled(
+        pc.and_(pc.is_valid(names), pc.is_in(ids, value_set=event_ids)),
+        pa.scalar(False),
+    )
+    # Flattened nodes keep row order, and node order within a row.
+    positions = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
     recorded: dict[tuple[str, str], str] = {}
-    for _, _, key, name in sorted(found):
-        if key in wanted:
-            recorded.setdefault(key, name)
+    for timeline_id, event_id, name in zip(
+        nodes.field("timeline_id").take(positions).to_pylist(),
+        ids.take(positions).to_pylist(),
+        names.take(positions).to_pylist(),
+        strict=True,
+    ):
+        if (timeline_id, event_id) in wanted:
+            recorded.setdefault((timeline_id, event_id), name)
     return recorded
 
 

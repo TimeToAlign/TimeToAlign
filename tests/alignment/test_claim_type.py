@@ -2,16 +2,15 @@
 
 A :class:`MatchClaim` never stores its semantic kind. ``claim_type`` reads the
 kind back from two structural facts: whether it is synchronous, and whether
-one of its two sides (``event_a_id`` / ``event_b_id``) is the NOMATCH
-sentinel. Three kinds. Validation strategy:
+one of its nodes names the NOMATCH sentinel. Three kinds. Validation strategy:
 ``tests/alignment/README.md`` ("Claim Kinds").
 
 ======================================  =================  ===========================
 Structure                               ``ClaimType``      Typical origin
 ======================================  =================  ===========================
-synchronous (each side event or CHUNK)  ``event_match``    ``MatchClaim.from_events``
-non-synchronous, NOMATCH on one side    ``nomatch``        ``MatchClaim.nomatch``
-non-synchronous, an event on each side  ``conceptual``     ``from_events(..., is_synchronous=False)``
+synchronous (each node event or CHUNK)  ``event_match``    ``MatchClaim.from_events``
+non-synchronous, a NOMATCH node         ``nomatch``        ``MatchClaim.nomatch``
+non-synchronous, an event on each node  ``conceptual``     ``from_events(..., is_synchronous=False)``
 ======================================  =================  ===========================
 
 Display
@@ -71,7 +70,7 @@ class TestClaimTypeClassification:
     def test_from_events_is_event_match(self) -> None:
         assert _event_match().claim_type is ClaimType.event_match
 
-    def test_chunk_sides_are_an_event_match(self) -> None:
+    def test_chunk_nodes_are_an_event_match(self) -> None:
         chunk = MatchClaim.from_events(
             {"start": 100}, SCORE, {"start": 45.5}, RECORDING
         )
@@ -84,13 +83,13 @@ class TestClaimTypeClassification:
     def test_from_events_not_synchronous_is_conceptual(self) -> None:
         claim = _conceptual()
         assert claim.claim_type is ClaimType.conceptual
-        assert claim.anchors == []
-        assert (claim.event_a_id, claim.event_b_id) == ("e001", "e042")
+        assert claim.anchors() == []
+        assert [node.event_id for node in claim.nodes] == ["e001", "e042"]
 
     def test_nomatch_is_nomatch(self) -> None:
         claim = _nomatch()
         assert claim.claim_type is ClaimType.nomatch
-        assert (claim.event_a_id, claim.event_b_id) == ("x", "NOMATCH_SENTINEL")
+        assert [node.event_id for node in claim.nodes] == ["x", "NOMATCH_SENTINEL"]
 
     def test_field_row_materialises_as_event_match(self) -> None:
         field = MatchClaimField.from_columns(
@@ -159,10 +158,10 @@ class TestClaimTypeDisplay:
     def test_str_conceptual_does_not_say_nomatch(self) -> None:
         assert str(_conceptual()) == (
             "MatchClaim (CONCEPTUAL)\n"
-            "  Timeline A:  score:1\n"
-            "  Event A:     e001\n"
-            "  Timeline B:  recording:1\n"
-            "  Event B:     e042"
+            "  Node 1:      score:1  @100 quarters\n"
+            "  Event 1:     e001\n"
+            "  Node 2:      recording:1  @45.5 seconds\n"
+            "  Event 2:     e042"
         )
 
     def test_repr_nomatch_says_nomatch(self) -> None:

@@ -16,7 +16,8 @@ import importlib
 
 import pytest
 
-from timetoalign.alignment import AlignmentAnchor, MatchClaim
+from timetoalign.alignment import MatchClaim
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.core import Coordinate, Provenance, TimeUnit
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines import (
@@ -190,24 +191,20 @@ def thoresen_segment_claims() -> list[MatchClaim]:
 
     for i in range(5):
         claim = MatchClaim(
-            timeline_a_id="dgt_1",
-            timeline_b_id="dgt_2",
-            event_a_id=f"system_{i + 1}",
-            event_b_id=f"page_{i + 1}",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="dgt_1",
-                coordinate_a=Coordinate(offset_dgt1, TimeUnit.pixels),
-                timeline_b_id="dgt_2",
-                coordinate_b=Coordinate(offset_dgt2, TimeUnit.pixels),
-            ),
-            end_anchor=AlignmentAnchor(
-                timeline_a_id="dgt_1",
-                coordinate_a=Coordinate(
-                    offset_dgt1 + DGT1_SEGMENT_LENGTH, TimeUnit.pixels
+            nodes=(
+                ClaimNode(
+                    timeline_id="dgt_1",
+                    event_id=f"system_{i + 1}",
+                    start=Coordinate(offset_dgt1, TimeUnit.pixels),
+                    end=Coordinate(offset_dgt1 + DGT1_SEGMENT_LENGTH, TimeUnit.pixels),
                 ),
-                timeline_b_id="dgt_2",
-                coordinate_b=Coordinate(
-                    offset_dgt2 + DGT2_SEGMENT_LENGTHS[i], TimeUnit.pixels
+                ClaimNode(
+                    timeline_id="dgt_2",
+                    event_id=f"page_{i + 1}",
+                    start=Coordinate(offset_dgt2, TimeUnit.pixels),
+                    end=Coordinate(
+                        offset_dgt2 + DGT2_SEGMENT_LENGTHS[i], TimeUnit.pixels
+                    ),
                 ),
             ),
             provenance=Provenance(

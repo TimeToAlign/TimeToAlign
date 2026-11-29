@@ -2,7 +2,8 @@
 
 Validation logic: ``tests/loader/score/README.md``, "MS3 facet discovery",
 "MS3 empty note cells", "MS3 pitch names", "MS3 measures without a count or a
-length" and "MS3 files that hold no table".
+length", "A short first measure is an anacrusis" and "MS3 files that hold no
+table".
 """
 
 from __future__ import annotations
@@ -13,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from timetoalign.core import SpecificPitch
+from timetoalign.core import IrregularMeasure, MeasureConstituent, SpecificPitch
 from timetoalign.loader.score.ms3 import Ms3Loader
+from timetoalign.maps import FloatingMeasureMap
 
 MEASURES = (
     "mc\tmn\tquarterbeats\tact_dur\ttimesig\n"
@@ -271,6 +273,54 @@ def test_a_row_without_mn_is_unnumbered(tmp_path):
         (None, None),
         (3, "3"),
     ]
+
+
+def _upbeat_table(first_row: str) -> str:
+    """A quarter upbeat in 4/4, then two whole bars at 1 and 5, numbered on from it."""
+    first = int(first_row.split("\t")[1] or 0)
+    return (
+        "mc\tmn\tquarterbeats\tact_dur\tmc_offset\ttimesig\n"
+        + first_row
+        + f"2\t{first + 1}\t1\t1\t\t4/4\n"
+        + f"3\t{first + 2}\t5\t1\t\t4/4\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_row", "kind", "number", "name", "offset", "readings"),
+    [
+        ("1\t0\t0\t1/4\t\t4/4\n", MeasureConstituent, 0, "0", 3, [0.75, 1, 2, 3]),
+        ("1\t\t0\t1/4\t\t4/4\n", MeasureConstituent, None, None, 3, [0.75, 1, 2, 3]),
+        ("1\t0\t0\t1/4\t1/2\t4/4\n", MeasureConstituent, 0, "0", 2, [0.666, 1, 2, 3]),
+        ("1\t1\t0\t1/4\t\t4/4\n", IrregularMeasure, 1, "1", 0, [1, 2, 3, 4]),
+    ],
+    ids=["numbered-0", "unnumbered", "stated-offset", "numbered-1"],
+)
+def test_a_short_first_measure_is_an_anacrusis(
+    tmp_path, first_row, kind, number, name, offset, readings
+):
+    path = _measures(tmp_path, _upbeat_table(first_row))
+
+    measure_map = _load(path).create_timeline().measure_map
+
+    first = measure_map[0]
+    assert (type(first), first.number, first.name) == (kind, number, name)
+    assert getattr(first, "offset_within_measure", Fraction(0)) == offset
+    floating = FloatingMeasureMap(measure_map)
+    assert [floating(x) for x in (0, 1, 5, 9)] == readings
+
+
+def test_only_the_first_measure_is_an_anacrusis(tmp_path):
+    text = (
+        "mc\tmn\tquarterbeats\tact_dur\ttimesig\n"
+        "1\t1\t0\t1\t4/4\n"
+        "2\t\t4\t1/4\t4/4\n"
+    )
+
+    second = _load(_measures(tmp_path, text)).create_timeline().measure_map[1]
+
+    assert type(second) is IrregularMeasure
+    assert second.number is None
 
 
 def test_a_row_without_mc_is_refused(tmp_path):

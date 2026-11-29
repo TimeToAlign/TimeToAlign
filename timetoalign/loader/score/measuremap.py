@@ -42,7 +42,7 @@ from typing import Any
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source, describe_source, source_record
 from timetoalign.loader.base import locate
-from timetoalign.timelines.structure import MeasureMap
+from timetoalign.timelines.structure import MeasureMap, _place_anacrusis
 
 from .base import ScoreLoader
 from .store import ScoreStore
@@ -63,8 +63,9 @@ class MeasureMapLoader(ScoreLoader):
     - Validation of structure (MC unique, qstamp monotonic, next valid)
     - The standard's anacrusis convention: a first row numbered 0 that is
       shorter than its nominal length is the closing part of nominal bar 0,
-      at offset ``nominal_length - actual_length`` within it (see
-      :meth:`_apply_anacrusis_convention`)
+      at offset ``nominal_length - actual_length`` within it, unless the
+      row states an offset of its own (the rule
+      :meth:`MeasureMap.from_measure_data` applies to every score)
     - ``-1`` in ``next``, the measure-table spelling of the end of the piece:
       the rows are read without it (it names no row) and the measure map
       leaves it out, while ``expanded_data`` and the measure table keep it
@@ -167,7 +168,7 @@ class MeasureMapLoader(ScoreLoader):
         for bar in expanded:
             if bar["count"] in ends:
                 bar["next"] = [*bar["next"], -1]
-        self._apply_anacrusis_convention(expanded)
+        _place_anacrusis(expanded)
         incomplete = next(
             (
                 row
@@ -237,34 +238,6 @@ class MeasureMapLoader(ScoreLoader):
                 for bar in self._expanded_data
             ]
         )
-
-    @staticmethod
-    def _apply_anacrusis_convention(expanded: list[dict[str, Any]]) -> None:
-        """Give an anacrusis its offset inside nominal bar 0.
-
-        The Measure Map standard states one convention for a short opening
-        bar: a first row numbered 0 whose actual length is shorter than its
-        nominal length is an anacrusis, the closing part of nominal bar 0.
-        Its offset within that bar is therefore ``nominal - actual``. This
-        loader applies the convention to a first row that states no
-        ``offset_within_measure`` of its own, before measures are built; no
-        other row is ever read as part of a split measure.
-
-        Args:
-            expanded: Rows returned by :meth:`MeasureMap.expand_rows`,
-                updated in place.
-        """
-        first = expanded[0]
-        nominal = first["nominal_length"]
-        actual = first["actual_length"]
-        if (
-            first["number"] == 0
-            and not first["offset_within_measure"]
-            and nominal is not None
-            and actual is not None
-            and actual < nominal
-        ):
-            first["offset_within_measure"] = nominal - actual
 
     def _validate_measuremap(self, expanded: list[dict[str, Any]]) -> None:
         """Validate the expanded MeasureMap.

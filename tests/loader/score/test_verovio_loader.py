@@ -18,6 +18,7 @@ from .conftest import FLOW_CONTROL_DIR, PARANGONAR_DIR, SCORE_DIR, VIENNA_DIR
 verovio = pytest.importorskip("verovio")
 
 from tests.loader.minting import minted  # noqa: E402
+from timetoalign.core import MeasureConstituent  # noqa: E402
 from timetoalign.core.events import Note, ScoreNote  # noqa: E402
 from timetoalign.core.time import struct_to_rational  # noqa: E402
 from timetoalign.loader._xml import XML_ID  # noqa: E402
@@ -571,10 +572,15 @@ class TestUnnumberedMeasures:
             ("m2", 4, 2, "2", Fraction(5), Fraction(2)),
         ]
 
+    def test_the_upbeat_is_an_anacrusis(self, measure_map: MeasureMap) -> None:
+        upbeat = measure_map[0]
+        assert type(upbeat) is MeasureConstituent
+        assert upbeat.offset_within_measure == Fraction(1)
+
     def test_floating_measures_count_through(self, measure_map: MeasureMap) -> None:
         floating = FloatingMeasureMap(measure_map)
         positions = [0, Fraction(1, 2), 1, 3, 5, 7]
-        assert [floating(x) for x in positions] == [1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+        assert [floating(x) for x in positions] == [0.5, 0.75, 1.0, 2.0, 3.0, 4.0]
 
     def test_number_view_reads_the_count(self, measure_map: MeasureMap) -> None:
         numbers = MeasureNumberMap(measure_map)

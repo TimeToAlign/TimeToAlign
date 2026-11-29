@@ -423,6 +423,36 @@ with the second row's `mn` removed, the `MeasureMap` numbers read 1, `None`, 3 a
 `"1"`, `None`, `"3"` (the loader used to number it by its `mc`, 2, which the table does not
 state).
 
+## A short first measure is an anacrusis
+
+A first measure shorter than its time signature that states no `mc_offset` is an anacrusis,
+the closing part of bar 0: its offset is its nominal length minus its actual length, inferred
+where the table states none, so floating measures read it inside measure 0 and the measure
+after it at 1, the reading DCML states with `mc_offset` and the Measure Map standard defines for
+a short first row numbered 0. `MeasureMap.from_measure_data` applies the rule, so every loader
+that builds its map from measure rows reads it alike (Verovio's Humdrum and MEI upbeats among
+them; the `.mm.json` loader applies the same function to its rows). What proves it: a measures
+TSV in `tmp_path` of an upbeat of one quarter in 4/4 (`act_dur` 1/4, `quarterbeats` 0) and two
+whole 4/4 bars (at 1 and 5, numbered on from the upbeat: 1 and 2 after an `mn` 0 or empty, 2 and
+3 after an `mn` 1), the first row varied:
+
+| First row | First measure | Floating measures at 0, 1, 5, 9 |
+|---|---|---|
+| `mn` 0, no `mc_offset` | `MeasureConstituent`, number 0, offset 3 | 0.75, 1.0, 2.0, 3.0 |
+| `mn` empty, no `mc_offset` | `MeasureConstituent`, number and name `None`, offset 3 | 0.75, 1.0, 2.0, 3.0 |
+| `mn` 0, `mc_offset` 1/2 | `MeasureConstituent`, offset 2, the stated one | 0.666, 1.0, 2.0, 3.0 |
+| `mn` 1, no `mc_offset` | `IrregularMeasure`, number 1, no offset | 1.0, 2.0, 3.0, 4.0 |
+
+The inferred offset makes the knot of measure 0 lie at -3, three quarters before the upbeat,
+so the upbeat reads 0.75 and the bar after it exactly 1.0; without it the upbeat was a floating
+measure of its own, a quarter long, and every later bar read one higher (2.0 at 1). The
+stated offset is kept, not replaced by the inferred one: its knot lies at -2, so the upbeat
+reads 2/3 of the way to 1, truncated to 0.666 (3 would read 0.75). A short first measure
+numbered 1 claims to be bar 1, so it is left as stated, as the `.mm.json` loader leaves a short
+first row numbered 1. Only the first measure is read so: in a table of a whole bar `mn` 1 and a
+second, last row with `mn` empty and `act_dur` 1/4, the second measure is an
+`IrregularMeasure` without offset.
+
 The last case states a length the loader cannot read: the cell holds a value, so the row is
 not "without a length", but no number can be read from it. Reading it as anything (`0`, the
 nominal length, the next row's position) would invent the length again, so it is refused
@@ -950,13 +980,15 @@ the measures are read as stated and not numbered by position:
   `None`, 1, `None`, 2 and names `None`, `"1"`, `None`, `"2"`, at 0, 1, 3, 5 with actual lengths
   1, 2, 2, 2 (Verovio times the upbeat by its quarter note). A count standing in for a missing
   number would give 1 and 3, and the upbeat's 1 would equal `m1`'s.
-- **Floating measures.** No two adjacent measures carry one number, so each measure is its own
-  floating measure and the ordinals count through, the unnumbered ones included: knots at 0, 1,
-  3, 5 and the end 7 carry 1, 2, 3, 4, 5, so the readings at 0, 1/2, 1, 3, 5, 7 are 1.0, 1.5,
-  2.0, 3.0, 4.0, 5.0. Under the invented numbers `u0` (1) and `m1` (1) joined into one floating
-  measure spread over 3 quarters, which these values exclude (1/2 would read 1.166, 1 read
-  1.333 and 3 read 2.0). The upbeat states no offset, so it is no anacrusis of the format (the
-  first ordinal is 1, not 0).
+- **Floating measures.** The upbeat is a short first measure stating no offset, so it is an
+  anacrusis (see "A short first measure is an anacrusis"): a `MeasureConstituent` at offset 1,
+  2/4 less its quarter. No two adjacent measures carry one number, so each measure is its own
+  floating measure and the ordinals count through, the unnumbered ones included: knots at -1, 1,
+  3, 5 and the end 7 carry 0, 1, 2, 3, 4, so the readings at 0, 1/2, 1, 3, 5, 7 are 0.5, 0.75,
+  1.0, 2.0, 3.0, 4.0. Read without the offset, the upbeat was floating measure 1 of its own and
+  every later bar read one higher (1 read 2.0); under the invented numbers `u0` (1) and `m1` (1)
+  joined into one floating measure spread over 3 quarters (1 read 1.333 and 3 read 2.0). These
+  values exclude both.
 - **Measure-number view.** `MeasureNumberMap` answers the row's count where a measure states no
   number, as the format defines it: at 0, 1, 3, 5 it gives 1, 1, 3, 2.
 - **Known issue: rows.** The format lets a row state no `number`, but the library's row

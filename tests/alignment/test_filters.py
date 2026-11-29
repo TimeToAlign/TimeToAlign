@@ -26,11 +26,11 @@ import re
 import pytest
 from timetoshare import DEFAULT_BELIEFS
 
-from timetoalign.alignment.claims import MatchClaim, MatchClaimField
+from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
 from timetoalign.alignment.filters import ClaimFilter
 from timetoalign.core import NOMATCH, Belief, Coordinate, Provenance, TimeUnit
 
-from .helpers import event_id, match_claim
+from .helpers import conceptual_claim, event_id, match_claim, nomatch_claim
 
 # region Fixtures
 
@@ -67,24 +67,18 @@ def claim_score_perf5() -> MatchClaim:
 @pytest.fixture
 def claim_nomatch() -> MatchClaim:
     """NOMATCH claim: an event of score:clt_1 has no counterpart on perf:dlt_5."""
-    return MatchClaim(
-        timeline_a_id="score:clt_1",
-        timeline_b_id="perf:dlt_5",
-        is_synchronous=False,
-        event_a_id=event_id("score:clt_1", Coordinate(20.0, TimeUnit.number)),
-        event_b_id=NOMATCH,
+    return nomatch_claim(
+        "score:clt_1",
+        event_id("score:clt_1", Coordinate(20.0, TimeUnit.number)),
+        "perf:dlt_5",
     )
 
 
 @pytest.fixture
 def claim_conceptual() -> MatchClaim:
     """Conceptual claim: two events of score:clt_1 and perf:dlt_5, not synchronous."""
-    return MatchClaim(
-        timeline_a_id="score:clt_1",
-        timeline_b_id="perf:dlt_5",
-        is_synchronous=False,
-        event_a_id="score:clt_1@section",
-        event_b_id="perf:dlt_5@section",
+    return conceptual_claim(
+        "score:clt_1", "score:clt_1@section", "perf:dlt_5", "perf:dlt_5@section"
     )
 
 
@@ -361,7 +355,7 @@ class TestClaimFilterCombined:
         f = ClaimFilter(id_pattern=r"^perf:", between=("score:clt_1", "perf:dlt_1"))
         results = [c for c in all_claims if f.matches_claim(c)]
         assert len(results) == 1
-        assert results[0].timeline_b_id == "perf:dlt_1"
+        assert results[0].nodes[1].timeline_id == "perf:dlt_1"
 
     def test_empty_filter_matches_all(self, all_claims):
         """Empty filter matches every claim."""
@@ -535,29 +529,22 @@ def _parity_claims() -> list[MatchClaim]:
     """One claim of every kind, each with its id, the interval one disbelieved."""
     return [
         _claim("score:clt_1", 0.0, "perf:dlt_1", 0.0, id="sync"),
-        MatchClaim(
-            id="nm_a",
-            timeline_a_id="score:clt_1",
-            timeline_b_id="perf:dlt_5",
-            is_synchronous=False,
-            event_a_id="score:clt_1@20.0",
-            event_b_id=NOMATCH,
-        ),
+        nomatch_claim("score:clt_1", "score:clt_1@20.0", "perf:dlt_5", id="nm_a"),
+        # The NOMATCH node first: no reader takes the event from the first node.
         MatchClaim(
             id="nm_b",
-            timeline_a_id="score:clt_1",
-            timeline_b_id="audio:cpt_1",
+            nodes=(
+                ClaimNode(timeline_id="score:clt_1", event_id=NOMATCH),
+                ClaimNode(timeline_id="audio:cpt_1", event_id="audio:cpt_1@3.0"),
+            ),
             is_synchronous=False,
-            event_b_id="audio:cpt_1@3.0",
-            event_a_id=NOMATCH,
         ),
-        MatchClaim(
+        conceptual_claim(
+            "perf:dlt_1",
+            "perf:dlt_1@section",
+            "perf:dlt_5",
+            "perf:dlt_5@section",
             id="conceptual",
-            timeline_a_id="perf:dlt_1",
-            timeline_b_id="perf:dlt_5",
-            is_synchronous=False,
-            event_a_id="perf:dlt_1@section",
-            event_b_id="perf:dlt_5@section",
         ),
         match_claim(
             "score:clt_1",

@@ -1265,7 +1265,11 @@ class TestParseSources:
 
         assert caught == [_local_warning([file.source], root)]
         assert opened.manifests == ["score.tts.yaml", "filed.tts.yaml"]
-        rows = pq.read_table(_one_part(root, "tables/parses")).to_pylist()
+        # The part of score's parse loses no row and stays; filed's parse
+        # goes into a new part.
+        parts = sorted((root / "tables" / "parses").glob("*.parquet"))
+        assert len(parts) == 2
+        rows = [row for part in parts for row in pq.read_table(part).to_pylist()]
         assert {row["id"]: row["source"] for row in rows}[file.id] == local
         read = Package.from_file(root / "package.yaml").bundle("filed.tts.yaml")
         assert read.registry.parses == [file]
@@ -1425,14 +1429,15 @@ class TestPackage:
         assert _event_rows(first) == []
         assert _non_events(first) == _non_events(non_event_rows(tmp_path))
         (projection,) = [row["id"] for row in events if row["kind"] == "Projection"]
+        # In the order staged: a's rows as its registry lists them, then b's.
         assert [(row["timeline_id"], row["id"]) for row in events] == [
-            ("a_bar", "a_n3"),
             ("a_pcm", "a_o1"),
+            ("a_seg", "a_rect"),
+            ("a_bar", "a_n3"),
             ("a_score", "a_n1"),
             ("a_score", projection),
             ("a_score", "a_b1"),
             ("a_score", "a_n2"),
-            ("a_seg", "a_rect"),
             ("b_score", "b_n1"),
             ("b_score", "b_b1"),
         ]
@@ -1440,7 +1445,7 @@ class TestPackage:
         assert [row["parse_id"] for row in events] == [
             _tool(root_of.get(row["timeline_id"], row["timeline_id"])) for row in events
         ]
-        assert events[0]["start"] == _number(17, 2)
+        assert events[2]["start"] == _number(17, 2)
         assert sorted(
             pq.read_table(_one_part(tmp_path, "tables/parses")).column("id").to_pylist()
         ) == sorted(parses)
@@ -1533,11 +1538,12 @@ class TestPackage:
             _tool(root) for root in roots
         )
         notes = pq.read_table(tmp_path / "tables" / "Note" / parts["Note"][0])
-        # In the order of the events' registry rows, by timeline and start;
-        # e's Note holds nothing but its ID, so e writes no Note table.
+        # In the order staged, each bundle's as its registry lists its events
+        # (a staged again replacing a staged before); e's Note holds nothing
+        # but its ID, so e writes no Note table.
         assert notes.column("id").to_pylist() == [
-            "a_n3",
             "a_o1",
+            "a_n3",
             "a_n1",
             "a_n2",
             "b_n1",
@@ -1580,28 +1586,40 @@ class TestPackage:
         package.write_bundle(changed, "a.tts.yaml")
 
         after = _files(tmp_path)
-        # The registry's part of event rows and the Note table's one part keep
-        # their names; the other tables' rows, and the registry's non-event
-        # rows in its first part, are given back unchanged.
-        assert [name for name in after if name.startswith("registry/")] == [
-            f"registry/{_FIRST}",
-            registry_name,
+        # The registry's part of event rows and the Note table's one part are
+        # rewritten, each named anew from its rows; the other tables' parts,
+        # and the registry's non-event rows in its first part, are left as
+        # they lay.
+        (rewritten,) = [
+            name
+            for name in after
+            if name.startswith("registry/") and name != f"registry/{_FIRST}"
         ]
-        assert after[registry_name] != before[registry_name]
+        assert rewritten != registry_name
+        assert _PART.fullmatch(rewritten.rsplit("/", 1)[1])
+        assert registry_name not in after
         assert after[f"registry/{_FIRST}"] == before[f"registry/{_FIRST}"]
         tables = sorted(name for name in before if name.startswith("tables/"))
         assert len(tables) == 4
-        assert sorted(name for name in after if name.startswith("tables/")) == tables
         (notes,) = [name for name in tables if name.startswith("tables/Note/")]
+        (renamed,) = [
+            name for name in after if name.startswith("tables/Note/") and name != notes
+        ]
+        assert notes not in after
+        assert sorted(name for name in after if name.startswith("tables/")) == sorted(
+            [*(name for name in tables if name != notes), renamed]
+        )
         for name in tables:
-            assert (after[name] == before[name]) is (name != notes)
-        assert _ids(pq.read_table(tmp_path / notes)) == [
-            "a_n3",
+            if name != notes:
+                assert after[name] == before[name]
+        # The rows the part keeps, then a's rows in the order staged.
+        assert _ids(pq.read_table(tmp_path / renamed)) == [
+            "b_n1",
             "a_o1",
+            "a_n3",
             "a_n1",
             "a_n2",
             "a_n4",
-            "b_n1",
         ]
         assert [row["id"] for row in b_before] == ["b_n1", "b_b1"]
         assert b_rows() == b_before

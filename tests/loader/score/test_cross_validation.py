@@ -307,11 +307,9 @@ class TestNoteTypes:
         assert _kept_as_notes(store) == {"MidiNote": 3}
         assert store.notes.table.column("midi_pitch").to_pylist() == [61, 64, 67]
 
-    @pytest.mark.parametrize(
-        ("loader_class", "part_id"), [(PartituraLoader, "P1"), (Music21Loader, "0")]
-    )
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
     def test_a_midi_file_states_no_spelling_staff_or_voice(
-        self, loader_class, part_id, tmp_path
+        self, loader_class, tmp_path
     ):
         store = loader_class().load(_triad(tmp_path)).store
         notes = store.notes
@@ -342,7 +340,7 @@ class TestNoteTypes:
         assert table.column("velocity").to_pylist() == [70, 70, 70]
         assert table.column("channel").to_pylist() == [2, 2, 2]
         assert table.column("track").to_pylist() == [0, 0, 0]
-        assert table.column("part_id").to_pylist() == [part_id] * 3
+        assert table.column("part_id").to_pylist() == ["0"] * 3
         read = list(notes.get_field(MidiNote))
         assert [type(note) for note in read] == [MidiNote] * 3
         assert [note.pitch for note in read] == [
@@ -375,8 +373,12 @@ class TestNoteTypes:
         ) == {(0, 1): 1325, (1, 2): 1163, (2, 3): 934, (3, 4): 764}
 
 
-def _two_tracks(folder: Path) -> Path:
-    """A conductor track and two note tracks (README "Every note of a MIDI file ...")."""
+def _midi_file(folder: Path, name: str, *tracks: list[tuple[int, ...]]) -> Path:
+    """Write a 4/4 MIDI file: a conductor track 0, then one track per *tracks*.
+
+    Each note is ``(onset, duration, MIDI pitch, velocity, channel)`` in
+    ticks, 480 to the quarter; an empty list writes a track holding no notes.
+    """
     mido = pytest.importorskip("mido")
     conductor = mido.MidiTrack(
         [
@@ -384,25 +386,50 @@ def _two_tracks(folder: Path) -> Path:
             mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0),
         ]
     )
-    first = mido.MidiTrack()
-    for pitch, velocity in ((60, 50), (64, 51)):
-        first.append(
-            mido.Message("note_on", note=pitch, velocity=velocity, channel=0, time=0)
-        )
-        first.append(
-            mido.Message("note_off", note=pitch, velocity=0, channel=0, time=480)
-        )
-    second = mido.MidiTrack()
-    for pitch, velocity, rest in ((60, 90, 480), (67, 91, 0)):
-        second.append(
-            mido.Message("note_on", note=pitch, velocity=velocity, channel=5, time=rest)
-        )
-        second.append(
-            mido.Message("note_off", note=pitch, velocity=0, channel=5, time=480)
-        )
-    source = folder / "two_tracks.mid"
-    mido.MidiFile(ticks_per_beat=480, tracks=[conductor, first, second]).save(source)
+    written = [conductor]
+    for notes in tracks:
+        events = []
+        for onset, duration, pitch, velocity, channel in notes:
+            events.append((onset, 1, "note_on", pitch, velocity, channel))
+            events.append((onset + duration, 0, "note_off", pitch, 0, channel))
+        track, now = mido.MidiTrack(), 0
+        for at, _, kind, pitch, velocity, channel in sorted(events):
+            track.append(
+                mido.Message(
+                    kind, note=pitch, velocity=velocity, channel=channel, time=at - now
+                )
+            )
+            now = at
+        written.append(track)
+    source = folder / name
+    mido.MidiFile(ticks_per_beat=480, tracks=written).save(source)
     return source
+
+
+def _two_tracks(folder: Path) -> Path:
+    """A conductor track and two note tracks (README "Every note of a MIDI file ...")."""
+    return _midi_file(
+        folder,
+        "two_tracks.mid",
+        [(0, 480, 60, 50, 0), (480, 480, 64, 51, 0)],
+        [(480, 480, 60, 90, 5), (960, 480, 67, 91, 5)],
+    )
+
+
+def _messages(table: pa.Table) -> list[tuple]:
+    """``(midi_pitch, start, duration, velocity, channel, track, part_id)`` per row, sorted."""
+    return sorted(
+        (
+            row["midi_pitch"],
+            row["start"]["value"],
+            row["duration"]["value"],
+            row["velocity"],
+            row["channel"],
+            row["track"],
+            row["part_id"],
+        )
+        for row in table.to_pylist()
+    )
 
 
 class TestMidiMessages:
@@ -423,8 +450,71 @@ class TestMidiMessages:
             (row["midi_pitch"], row["velocity"], row["channel"], row["track"])
             for row in rows
         ] == [(60, 50, 0, 1), (64, 51, 0, 1), (60, 90, 5, 2), (67, 91, 5, 2)]
-        if loader_class is Music21Loader:
-            assert sorted(set(table.column("part_id").to_pylist())) == ["1", "2"]
+        assert sorted(set(table.column("part_id").to_pylist())) == ["1", "2"]
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_a_tied_note_keeps_its_messages(self, loader_class, tmp_path):
+        source = _midi_file(
+            tmp_path,
+            "tie.mid",
+            [(0, 480, 60, 71, 2), (480, 1920, 64, 71, 2), (2400, 480, 67, 71, 2)],
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            table = loader_class().load(source).store.notes.table
+        assert _messages(table) == [
+            (60, 0.0, 1.0, 71, 2, 1, "1"),
+            (64, 1.0, 3.0, 71, 2, 1, "1"),
+            (64, 4.0, 1.0, 71, 2, 1, "1"),
+            (67, 5.0, 1.0, 71, 2, 1, "1"),
+        ]
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_part_ids_are_the_tracks(self, loader_class, tmp_path):
+        source = _midi_file(
+            tmp_path,
+            "gap.mid",
+            [(0, 480, 60, 50, 0)],
+            [],
+            [(0, 480, 64, 60, 1)],
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            table = loader_class().load(source).store.notes.table
+        assert [
+            (row[0], row[3], row[4], row[5], row[6]) for row in _messages(table)
+        ] == [(60, 50, 0, 1, "1"), (64, 60, 1, 3, "3")]
+
+    @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
+    def test_a_quantized_unison_keeps_its_messages(self, loader_class, tmp_path):
+        source = _midi_file(
+            tmp_path, "unison.mid", [(0, 960, 60, 50, 0), (20, 480, 60, 90, 1)]
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            table = loader_class().load(source).store.notes.table
+        # Partitura keeps the tick onset 20 (of 480 to the quarter), music21
+        # quantizes it to 0.
+        second = 20 / 480 if loader_class is PartituraLoader else 0.0
+        assert sorted(
+            (row[2], row[1], row[3], row[4], row[5]) for row in _messages(table)
+        ) == [(1.0, second, 90, 1, 1), (2.0, 0.0, 50, 0, 1)]
+
+    def test_quantized_onsets_pair_in_either_order(self, tmp_path):
+        from timetoalign.loader.midi.base import _StatedMidiNotes
+
+        source = _midi_file(
+            tmp_path, "unison.mid", [(0, 960, 60, 50, 0), (20, 480, 60, 90, 1)]
+        )
+        stated = _StatedMidiNotes(source, "Reader")
+        assert stated.messages([(0, 60, 0, 1), (0, 60, 0, 2)]) == [
+            (90, 1, 1),
+            (50, 0, 1),
+        ]
+        assert stated.messages([(0, 60, 0, 2), (0, 60, 0, 1)]) == [
+            (50, 0, 1),
+            (90, 1, 1),
+        ]
 
     def test_counts_that_disagree_join_nothing(self, tmp_path):
         from timetoalign.loader.midi.base import _StatedMidiNotes

@@ -200,17 +200,20 @@ class PartituraLoader(ScoreLoader):
         control_rows = []
         annotation_rows = []
         has_rests = False
-        # A MIDI file's notes, with the part, pitch, onset and duration that
-        # join each to the velocity, channel and track the file states.
-        # Partitura splits a note at a barline into tied notes: the file's
-        # note is the first with its whole duration, and each of its rows
-        # takes that note's messages.
-        midi_rows: list[list[dict[str, Any]]] = []
-        midi_notes: list[tuple[int, int | None, Any, Any]] = []
-        tied_rows: dict[int, list[dict[str, Any]]] = {}
+        # A MIDI file's messages state each note's velocity, channel and
+        # track, which Partitura's score reading keeps none of, and its
+        # tracks the parts: Partitura's ids of them renumber the tracks.
+        file_notes = (
+            _StatedMidiNotes(source, type(self).__name__)
+            if note_type == ScoreEventType.MIDI_NOTE
+            else None
+        )
 
         for part_idx, part in enumerate(parts):
-            part_id = getattr(part, "id", f"P{part_idx+1}")
+            if file_notes is not None:
+                part_id = file_notes.part_id(part_idx)
+            else:
+                part_id = getattr(part, "id", f"P{part_idx+1}")
 
             # Get quarter beat mapping — use quarter_map, NOT beat_map.
             # beat_map is time-signature-relative in partitura; quarter_map
@@ -688,21 +691,27 @@ class PartituraLoader(ScoreLoader):
                     "mn_onset": None,
                     "part_id": part_id,
                 }
-                if is_midi_note:
-                    # Partitura's score reading keeps no velocity, channel
-                    # or track: they are joined from the file's messages.
+                if is_midi_note and file_notes is not None:
+                    # The velocity, channel and track are joined from the
+                    # file's messages. Partitura splits a note at a barline
+                    # into tied notes, the file's note being the first with
+                    # the chain's whole duration.
                     note_rows.append({**common, "name": None, "midi_pitch": midi})
                     first = obj
                     while (earlier := getattr(first, "tie_prev", None)) is not None:
                         first = earlier
-                    if first is obj:
-                        tied_rows[id(obj)] = [note_rows[-1]]
-                        midi_rows.append(tied_rows[id(obj)])
-                        midi_notes.append(
-                            (part_idx, midi, start_div, obj.duration_tied)
+                    last = getattr(obj, "tie_next", None) is None
+                    if first is obj or not file_notes.tie(
+                        note_rows[-1], obj.duration, id(first), last
+                    ):
+                        file_notes.add(
+                            note_rows[-1],
+                            part_idx,
+                            midi,
+                            start_div,
+                            obj.duration,
+                            chain=None if last else id(obj),
                         )
-                    else:
-                        tied_rows[id(first)].append(note_rows[-1])
                     continue
                 note_rows.append(
                     {
@@ -790,13 +799,8 @@ class PartituraLoader(ScoreLoader):
                     }
                 )
 
-        if midi_rows:
-            messages = _StatedMidiNotes(source, type(self).__name__).messages(
-                midi_notes
-            )
-            for rows, (velocity, channel, track) in zip(midi_rows, messages):
-                for row in rows:
-                    row.update(velocity=velocity, channel=channel, track=track)
+        if file_notes is not None:
+            file_notes.join()
 
         offset = self._normalise_anacrusis(
             note_rows, measure_rows, control_rows, annotation_rows

@@ -153,8 +153,6 @@ class Music21Loader(ScoreLoader):
             if note_type == ScoreEventType.MIDI_NOTE
             else None
         )
-        midi_rows: list[dict[str, Any]] = []
-        midi_notes: list[tuple[int, int | None, Any, Any]] = []
 
         for part_idx, part in enumerate(parts):
             # Ensure part_id is always a string (MEI may return int IDs). A
@@ -350,9 +348,8 @@ class Music21Loader(ScoreLoader):
                         )
                         note_rows[-1][LOCATOR] = locate(*place, key=_stated_id(obj))
                         if stated is not None:
-                            midi_rows.append(note_rows[-1])
-                            midi_notes.append(
-                                (part_idx, int(obj.pitch.midi), qb, dur_qb)
+                            _hand_to_join(
+                                stated, note_rows[-1], obj, part_idx, qb, dur_qb
                             )
                     elif isinstance(obj, m21.chord.Chord):
                         for n, note in enumerate(obj.notes):
@@ -373,9 +370,8 @@ class Music21Loader(ScoreLoader):
                                 *place, ("note", n), key=_stated_id(note)
                             )
                             if stated is not None:
-                                midi_rows.append(note_rows[-1])
-                                midi_notes.append(
-                                    (part_idx, int(note.pitch.midi), qb, dur_qb)
+                                _hand_to_join(
+                                    stated, note_rows[-1], note, part_idx, qb, dur_qb
                                 )
 
                 # Controls
@@ -441,10 +437,7 @@ class Music21Loader(ScoreLoader):
                     )
 
         if stated is not None:
-            for row, (velocity, channel, track) in zip(
-                midi_rows, stated.messages(midi_notes)
-            ):
-                row.update(velocity=velocity, channel=channel, track=track)
+            stated.join()
 
         m21_offset = self._normalise_anacrusis(
             note_rows, measure_rows, control_rows, annotation_rows
@@ -840,3 +833,42 @@ def _stated_id(obj: Any) -> str | None:
     """
     stated = getattr(obj, "id", None)
     return stated if isinstance(stated, str) and stated else None
+
+
+def _hand_to_join(
+    stated: _StatedMidiNotes,
+    row: dict[str, Any],
+    note: Any,
+    part: int,
+    onset: Fraction,
+    duration: Fraction,
+) -> None:
+    """Hand a MIDI file's note, as music21 reads it, to the join of messages.
+
+    music21 splits a note crossing a barline, or of a duration it cannot
+    write, into tied notes, each with its own tie (in a chord, the note's
+    own). The note of the file is the first of the chain: a note whose tie
+    continues or stops a chain is added to the open chain of its part and
+    MIDI pitch, the first note of which takes the chain's whole duration.
+
+    Args:
+        stated: The file's notes, joined to the reader's.
+        row: The note's row.
+        note: The music21 note.
+        part: The note's part, its index from 0.
+        onset: The note's onset in quarter notes.
+        duration: The note's duration in quarter notes.
+    """
+    pitch = int(note.pitch.midi)
+    tie = note.tie.type if note.tie is not None else None
+    chain = (part, pitch)
+    if tie in ("continue", "stop") and stated.tie(row, duration, chain, tie == "stop"):
+        return
+    stated.add(
+        row,
+        part,
+        pitch,
+        onset,
+        duration,
+        chain=chain if tie in ("start", "continue") else None,
+    )

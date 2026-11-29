@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -166,13 +166,21 @@ class _StatedMidiNotes:
 
     A score reader (Partitura, music21) makes one part of each track
     holding notes, in the file's order, and keeps no channel or track of a
-    note (and Partitura no velocity). Its notes of a part and one MIDI pitch
-    are paired, in the order of their onsets and durations, with the file's
-    notes of that track and pitch in the order of theirs (a quantizing
-    reader keeps that order). Where the reader holds another number of such
-    notes than the file states, they keep none (nothing is invented and the
-    file is still read), and one ``UserWarning`` per file names the first
-    pitch and part.
+    note (and Partitura no velocity). It splits a note crossing a barline,
+    or of a duration it cannot write, into tied notes: the reader hands the
+    first note of such a chain to the join with the chain's whole duration
+    (:meth:`add`), each later one to the chain (:meth:`tie`), and every row
+    of the chain takes the file note's messages (:meth:`join`).
+
+    The reader's notes of a part and one MIDI pitch are paired with the
+    file's notes of that track and pitch. A quantizing reader keeps the
+    order of onsets but can move two onsets onto one, and then orders the
+    two by duration: the file's notes, in the order of their onsets, take
+    the reader's onsets in the order of theirs, and both are paired in the
+    order of those onsets and of their durations. Where the reader holds
+    another number of such notes than the file states, they keep none
+    (nothing is invented and the file is still read), and one
+    ``UserWarning`` per file names the first pitch and part.
     """
 
     def __init__(self, source: Source, reader: str) -> None:
@@ -198,10 +206,80 @@ class _StatedMidiNotes:
                 self._by_track.setdefault((note[5], note[1]), []).append(note)
         #: The tracks holding notes, the track of part ``i`` at index ``i``.
         self.tracks: list[int] = sorted({track for track, _ in self._by_track})
+        # The reader's notes handed to the join, each with the rows of its
+        # tie chain, and the open chains by the reader's key of each.
+        self._notes: list[tuple[int, int | None, Any, Any]] = []
+        self._rows: list[list[dict[str, Any]]] = []
+        self._chains: dict[Hashable, int] = {}
 
     def part_id(self, part: int) -> str:
         """The track number of the reader's part *part*, else the part's index."""
         return str(self.tracks[part] if part < len(self.tracks) else part)
+
+    def add(
+        self,
+        row: dict[str, Any],
+        part: int,
+        pitch: int | None,
+        onset: Any,
+        duration: Any,
+        chain: Hashable | None = None,
+    ) -> None:
+        """Hand one of the reader's notes, read as *row*, to the join.
+
+        Args:
+            row: The note's row, given its velocity, channel and track by
+                :meth:`join`.
+            part: The note's part, its index from 0.
+            pitch: The note's MIDI pitch.
+            onset: The note's onset, in any unit that orders the part's.
+            duration: The note's duration, in the unit of *onset*.
+            chain: The key of the tie chain the note opens, under which
+                :meth:`tie` finds it; none for a note tied to no later one.
+        """
+        self._notes.append((part, pitch, onset, duration))
+        self._rows.append([row])
+        if chain is not None:
+            self._chains[chain] = len(self._notes) - 1
+
+    def tie(
+        self, row: dict[str, Any], duration: Any, chain: Hashable, last: bool
+    ) -> bool:
+        """Add a note tied to an earlier one, read as *row*, to its chain.
+
+        Args:
+            row: The tied note's row; it takes the messages of the chain's
+                first note.
+            duration: The tied note's duration, added to the chain's.
+            chain: The key :meth:`add` opened the chain under.
+            last: Whether the note ends the chain (no later note is tied
+                to it); the chain is then closed.
+
+        Returns:
+            ``False``, and nothing added, where no chain *chain* is open:
+            the caller hands the note to :meth:`add` as a note of its own.
+        """
+        index = self._chains.get(chain)
+        if index is None:
+            return False
+        part, pitch, onset, held = self._notes[index]
+        self._notes[index] = (part, pitch, onset, held + duration)
+        self._rows[index].append(row)
+        if last:
+            del self._chains[chain]
+        return True
+
+    def join(self) -> None:
+        """Write the velocity, channel and track of every note into its rows.
+
+        Each row of a tie chain takes the messages of the chain's first
+        note; a note :meth:`messages` cannot join keeps ``None`` for each.
+        """
+        for rows, (velocity, channel, track) in zip(
+            self._rows, self.messages(self._notes)
+        ):
+            for row in rows:
+                row.update(velocity=velocity, channel=channel, track=track)
 
     def messages(
         self, notes: Sequence[tuple[int, int | None, Any, Any]]
@@ -237,7 +315,15 @@ class _StatedMidiNotes:
             ordered = sorted(
                 indices, key=lambda index: (notes[index][2], notes[index][3])
             )
-            for index, note in zip(ordered, stated):
+            # The file's notes in onset order take the reader's onsets in
+            # theirs: two the reader quantized onto one onset are then
+            # ordered by duration on both sides.
+            onsets = [notes[index][2] for index in ordered]
+            paired = sorted(
+                zip(onsets, stated),
+                key=lambda pair: (pair[0], pair[1][2], pair[1][0], pair[1][4]),
+            )
+            for index, (_, note) in zip(ordered, paired):
                 messages[index] = (note[3], note[4], note[5])
         if unjoined:
             part, pitch, held, stated_count = unjoined[0]

@@ -239,8 +239,9 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   joins them to the reader's notes. Through both readers `velocity` is `[70, 70, 70]`,
   `channel` `[2, 2, 2]` and `track` `[0, 0, 0]`, the values the test wrote into the file (the
   file's one track counted from 0), and `get_field(MidiNote)` reads them on each `MidiNote`.
-  `part_id` is the part's track number for music21 (`"0"`; music21's own id of a MIDI part is a
-  Python object's, different on every run) and Partitura's part id (`"P1"`).
+  `part_id` is the part's track number through both readers (`"0"`): music21's own id of a MIDI
+  part is a Python object's, different on every run, and Partitura's (`"P1"`) a renumbering of the
+  tracks, so neither is the file's.
   `get_field(MidiNote)` reads each row as a `MidiNote` whose pitch is `EnharmonicPitch(61)` …
   and `get_field(SpecificPitch)` raises `KeyError`. Written with `ScoreStore.to_parquet` and
   read back with `from_parquet` (`tmp_path`), the notes are again a `MidiNoteEventData` with
@@ -253,16 +254,42 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   at 91 from tick 960, a quarter each. C4 sounds in both tracks, at different times, so a join
   by pitch alone would mix them up. Through both readers each note, read as `(midi_pitch,
   velocity, channel, track)` in onset order per track, is `(60, 50, 0, 1)`, `(64, 51, 0, 1)`,
-  `(60, 90, 5, 2)`, `(67, 91, 5, 2)`; music21's `part_id`s are `"1"` and `"2"`, the tracks.
+  `(60, 90, 5, 2)`, `(67, 91, 5, 2)`; the `part_id`s are `"1"` and `"2"`, the tracks, through
+  both readers.
   The join pairs a reader's notes of one part and pitch with the file's notes of that track
   and pitch in onset order; where the counts disagree it invents nothing:
   `_StatedMidiNotes.messages` given four reader notes of part 0 (track 1), two of pitch 60
   where the file states one, gives `(None, None, None)` for both, the other notes their
   messages, and one `UserWarning` naming the two of four notes, MIDI pitch 60 and part 0.
-  A Partitura note split at a barline into tied notes is one note of the file: each of its
-  rows takes the messages of the note (`beethoven_op18.mid`, slow: every one of its 4186 rows
+  A note split at a barline into tied notes is one note of the file: each of its rows takes the
+  messages of the note (`beethoven_op18.mid`, slow, through Partitura: every one of its 4186 rows
   joined without a warning, by `(channel, track)` `(0, 1)` 1325, `(1, 2)` 1163, `(2, 3)` 934,
-  `(3, 4)` 764).
+  `(3, 4)` 764). Both readers split such a note, so both are tested on a file the test writes
+  (`tie.mid`: 480 ticks per quarter, a conductor track 0 with 4/4, track 1 on channel 2 with C4
+  from tick 0 for a quarter, E4 from tick 480 for four quarters, crossing the barline at tick 1920,
+  and G4 from tick 2400 for a quarter, all at velocity 71). Without the chain the reader holds two
+  E4s where the file states one, the count check fails and both E4 rows lose their messages, so
+  the test pins that the reader really split the note (two E4 rows: start `1` quarter and `4`
+  quarters, durations `3` and `1`) and that both E4 rows, like the C4 and G4 rows, read
+  `(71, 2, 1)`, with no `UserWarning` raised.
+- **A track holding no notes between two that do keeps the parts' track numbers**
+  (`TestMidiMessages.test_part_ids_are_the_tracks`). A file the test writes holds a conductor
+  track 0, C4 in track 1, an empty track 2 and E4 in track 3. The reader makes one part per track
+  holding notes, so its parts are two while the tracks run to 3: a renumbering (`P1`, `P2`) would
+  hide the gap. Through both readers the `part_id`s are `"1"` for C4 and `"3"` for E4, and each
+  note's `track` the same number.
+- **A note quantized onto another's onset keeps its own messages**
+  (`TestMidiMessages.test_a_quantized_unison_keeps_its_messages`). A file the test writes holds,
+  in track 1, C4 on channel 0 at velocity 50 from tick 0 for two quarters, and C4 on channel 1 at
+  velocity 90 from tick 20 for one quarter (480 ticks per quarter). music21 quantizes both onsets
+  to 0, so it holds C4 for one quarter and C4 for two at one onset and orders them by duration,
+  while the file orders them by onset: paired in those two orders each note would take the
+  other's velocity and channel, silently, since the counts agree. The join therefore gives the
+  file's notes, in onset order, the reader's onsets in theirs and orders both by onset and
+  duration. Through music21 the row of duration `1` reads `(90, 1, 1)` and the row of duration
+  `2` reads `(50, 0, 1)`, with no warning. Through Partitura, which does not quantize (onsets 0
+  and 1/24), the same two rows read the same. `_StatedMidiNotes.messages` given the reader's
+  notes in either row order pairs them alike.
 - **A MIDI file's notes beside a score's read the same whichever came first**
   (`TestMidiBesideScore`). A MusicXML file the test writes (E♭4, F♯4, a quarter each) and
   `triad.midi`, loaded together through `PartituraLoader` and through `Music21Loader`, in both

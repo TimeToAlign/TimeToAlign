@@ -1682,9 +1682,15 @@ class MetricMap(_MetricValue):
 
         The first oscillator starts with the first measure, at its
         ``qstamp`` (stated as ``from`` where it is not 0). A first measure
-        shorter than its signature (a pickup) is measure 0, ending where the
-        signature's measure ends: the oscillator's ``start_beat`` names the
-        beat the pickup begins on. Every later oscillator starts at the
+        shorter than its signature that floating measures read as an
+        anacrusis (a pickup) is measure 0, ending where the signature's
+        measure ends: the oscillator's ``start_beat`` names the beat at its
+        offset within the bar, the one its source states or, where it states
+        none, ``nominal_length - actual_length`` (the anacrusis convention of
+        :meth:`QuartersToFloatingMeasures.from_measure_map
+        <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+        A short first measure stating the offset 0, and the first part of a
+        split first bar, begin at the downbeat: measure 1. Every later oscillator starts at the
         measure where the signature changes, an address counting measures
         on the oscillator before it (``{previous: {measure: n}}``), and that
         one stops there (``until: {measure: n}``). Measures are counted, not
@@ -1723,6 +1729,8 @@ class MetricMap(_MetricValue):
             >>> [oscillator.meter for oscillator in metric_map.readings[0].oscillators]
             ['four_four', 'three_four']
         """
+        from timetoalign.maps.interval import QuartersToFloatingMeasures
+
         if unit not in (TimeUnit.quarters, TimeUnit.whole_notes):
             raise ValueError(
                 "a default reading is generated on a score's axis, in quarters or whole "
@@ -1734,6 +1742,7 @@ class MetricMap(_MetricValue):
         #: measure's index and count on the oscillator (0 for a pickup), and
         #: the index after its last measure.
         plan: list[tuple[DefinitionUse, Measure, int, int, int]] = []
+        opening = QuartersToFloatingMeasures._opening_offset(measure_map)
         for signature, stretch in _signature_stretches(measure_map):
             first_index, first = stretch[0]
             end = stretch[-1][0] + 1
@@ -1750,11 +1759,12 @@ class MetricMap(_MetricValue):
             nominal, actual = first.nominal_length, first.actual_length
             if (
                 first_index == 0
+                and opening > 0
                 and nominal is not None
                 and actual is not None
                 and actual < nominal
             ):
-                start_beat = _start_beat(beats, (nominal - actual) / 4)
+                start_beat = _start_beat(beats, opening / 4)
                 use: DefinitionUse = DefinitionReference(
                     use=name, start_beat=start_beat
                 )

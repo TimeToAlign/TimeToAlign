@@ -5,6 +5,7 @@ The test strategy is in this folder's README, section 7.
 
 from __future__ import annotations
 
+import warnings
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from timetoalign.core import (
 from timetoalign.loader.alignment.performance_precision import (
     PerformancePrecisionLoader,
 )
+from timetoalign.maps import FloatingMeasureMap
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines.metric import MetricAddress, MetricMap
 from timetoalign.timelines.metric_check import (
@@ -592,6 +594,136 @@ def test_an_override_cutting_measures_of_the_chain_ends_and_resumes_them() -> No
         (4, 4, {FIRST: {"measure": 3}}, _q(9), _q(9), _d(3), _d(3)),
         (5, 5, {FIRST: {"measure": 4}}, _q(12), _q(12), _d(4), _d(4)),
     ]
+
+
+# endregion
+
+# region 10. The pickup floating measures read
+
+
+def _opening(first: dict[str, Any]) -> MeasureMap:
+    """A 4/4 opening of a quarter (*first*'s keys added), then two bars; numbered 0-2."""
+    return MeasureMap.from_rows(
+        [
+            {
+                "count": 1,
+                "number": 0,
+                "time_signature": "4/4",
+                "actual_length": 1,
+                **first,
+            },
+            {"count": 2, "number": 1},
+            {"count": 3, "number": 2},
+        ]
+    )
+
+
+def _split_first_bar() -> MeasureMap:
+    """A first bar split into two records numbered 1, then a bar numbered 2."""
+    return MeasureMap.from_rows(
+        [
+            {"count": 1, "number": 1, "time_signature": "4/4", "actual_length": 2},
+            {
+                "count": 2,
+                "number": 1,
+                "actual_length": 2,
+                "offset_within_measure": 2,
+            },
+            {"count": 3, "number": 2},
+        ]
+    )
+
+
+def _default_reading(
+    measure_map: MeasureMap,
+) -> tuple[MetricMap, Any, Coordinate, float]:
+    """The default reading, its meter, its first downbeat and the fm read there."""
+    metric_map = MetricMap.from_measure_map(measure_map, timeline="clt_check")
+    (oscillator,) = metric_map.readings[0].oscillators
+    meter = oscillator.meter
+    downbeat = metric_map.resolve().get_coordinate_for(
+        MetricAddress.of({"measure": 1}, oscillator.id)
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        floating = FloatingMeasureMap(measure_map)(downbeat.value)
+    return (
+        metric_map,
+        meter if isinstance(meter, str) else meter.to_dict(),
+        downbeat,
+        floating,
+    )
+
+
+@pytest.mark.parametrize(
+    "first",
+    [{}, {"offset_within_measure": 3}],
+    ids=["no-offset", "offset-3"],
+)
+def test_an_upbeat_floating_measures_read_is_the_pickup(first: dict[str, Any]) -> None:
+    measure_map = _opening(first)
+    if first:
+        assert type(measure_map[0]) is MeasureConstituent
+    else:
+        assert type(measure_map[0]) is IrregularMeasure
+        assert measure_map.stated_offset("1") is None
+
+    metric_map, meter, downbeat, floating = _default_reading(measure_map)
+    check = compare_with_measure_map(metric_map, measure_map)
+
+    assert meter == {"use": "four_four", "start_beat": 4}
+    assert (downbeat, floating) == (_q(1), 1.0)
+    oscillator = check.oscillators[0]
+    assert _pairs(check.matches) == [
+        (1, 0, {oscillator: {"measure": 0}}, _q(0), _q(0), _d(1), _d(1)),
+        (2, 1, {oscillator: {"measure": 1}}, _q(1), _q(1), _d(4), _d(4)),
+        (3, 2, {oscillator: {"measure": 2}}, _q(5), _q(5), _d(4), _d(4)),
+    ]
+    assert check.differences == ()
+    assert check.not_checked == ()
+
+
+def test_an_upbeat_stating_offset_0_is_no_pickup() -> None:
+    measure_map = MeasureMap(_opening({}), zero_offsets={"1"})
+    assert measure_map.stated_offset("1") == 0
+
+    metric_map, meter, downbeat, floating = _default_reading(measure_map)
+    check = compare_with_measure_map(metric_map, measure_map)
+
+    assert meter == "four_four"
+    assert (downbeat, floating) == (_q(0), 1.0)
+    assert check.matches == ()
+    assert check.differences == ()
+    assert _unchecked(check.not_checked) == [
+        (1, "irregular_length"),
+        (2, "not_met"),
+        (3, "not_met"),
+    ]
+
+
+def test_a_split_first_bar_is_no_pickup() -> None:
+    measure_map = _split_first_bar()
+    assert [type(measure) for measure in measure_map] == [
+        IrregularMeasure,
+        MeasureConstituent,
+        RegularMeasure,
+    ]
+
+    metric_map, meter, downbeat, floating = _default_reading(measure_map)
+    check = compare_with_measure_map(metric_map, measure_map)
+
+    assert meter == "four_four"
+    assert (downbeat, floating) == (_q(0), 1.0)
+    oscillator = check.oscillators[0]
+    assert _pairs(check.matches) == [
+        (3, 2, {oscillator: {"measure": 2}}, _q(4), _q(4), _d(4), _d(4)),
+    ]
+    assert check.differences == ()
+    assert _unchecked(check.not_checked) == [
+        (1, "irregular_length"),
+        (2, "split_measure"),
+    ]
+    assert check.is_consistent is True
 
 
 # endregion

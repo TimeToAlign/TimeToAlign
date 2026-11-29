@@ -1049,6 +1049,25 @@ class QuartersToFloatingMeasures(TableMap):
         )
 
     @staticmethod
+    def _opening_offset(measure_map: MeasureMap) -> Fraction:
+        """Where the map's first measure begins within its nominal bar, in quarters.
+
+        The lattice's reading of the opening: the offset the first measure's
+        source states, 0 included; where it states none, the offset the
+        anacrusis convention infers (see :meth:`from_measure_map`); and 0
+        where the convention infers none either (a thetic opening, the first
+        part of a split first bar). An opening above 0 is an anacrusis.
+        """
+        if not measure_map.measures:
+            return Fraction(0)
+        inferred = QuartersToFloatingMeasures._anacrusis_record(measure_map)
+        if inferred is not None:
+            return _offset(inferred)
+        first = measure_map.measures[0]
+        stated = None if first.id is None else measure_map.stated_offset(first.id)
+        return Fraction(0) if stated is None else stated
+
+    @staticmethod
     def _read_compounds(
         measure_map: MeasureMap,
     ) -> tuple[list[list[Measure]], list[str], list[str]]:

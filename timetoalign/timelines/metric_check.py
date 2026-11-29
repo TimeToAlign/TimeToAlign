@@ -38,8 +38,13 @@ measure of the MeasureMap whose actual length differs from its nominal length
 (a split bar's first half, a final bar, an odd bar of 19/16 in a 4/4), a part
 of a split measure (a constituent at an offset) and a cadenza are listed as
 not checked and never count as differences. The first measure shorter than
-its nominal length is the exception: it is the pickup, compared with the
-reading's measure 0. After a measure not checked the comparison resumes at
+its nominal length is the exception where floating measures read it as an
+anacrusis (by the offset its source states, or, where it states none, by
+their convention; see :meth:`QuartersToFloatingMeasures.from_measure_map
+<timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`):
+it is the pickup, compared with the reading's measure 0. A short first
+measure stating the offset 0 and the first part of a split first bar are
+irregular measures like any other. After a measure not checked the comparison resumes at
 the first measure of the MeasureMap that starts on a barline of the reading,
 pairing it with the reading's measure starting there; the measures before it
 are listed as not checked, the two not meeting there. A MeasureMap whose
@@ -67,6 +72,7 @@ from timetoalign.core import (
 )
 from timetoalign.core.ids import quote_id
 from timetoalign.core.time import format_number
+from timetoalign.maps.interval import QuartersToFloatingMeasures
 from timetoalign.timelines.metric import (
     DefinitionReference,
     MetricAddress,
@@ -296,8 +302,9 @@ def compare_with_measure_map(
     not_checked: list[UncheckedMeasure] = []
     barlines = {span.start: index for index, span in enumerate(spans)}
     index, resuming = 0, False
+    pickup = QuartersToFloatingMeasures._opening_offset(measure_map) > 0
     for position, measure in enumerate(measures):
-        reason = _irregularity(measure, position == 0)
+        reason = _irregularity(measure, pickup and position == 0)
         if reason is not None:
             not_checked.append(UncheckedMeasure(measure, reason))
             resuming = True
@@ -345,14 +352,14 @@ def _length(measure: Measure) -> Fraction:
     return measure.actual_length
 
 
-def _irregularity(measure: Measure, first: bool) -> UncheckedReason | None:
-    """Why *measure* is not checked, or ``None``; the first measure may be a pickup."""
+def _irregularity(measure: Measure, pickup: bool) -> UncheckedReason | None:
+    """Why *measure* is not checked, or ``None``; *pickup* marks the opening anacrusis."""
     if isinstance(measure, CadenzaMeasure):
         return "cadenza"
     if not isinstance(measure, IrregularMeasure):
         return None
     nominal = measure.nominal_length
-    if first and nominal is not None and _length(measure) < nominal:
+    if pickup and nominal is not None and _length(measure) < nominal:
         return None
     if isinstance(measure, MeasureConstituent):
         return "split_measure"

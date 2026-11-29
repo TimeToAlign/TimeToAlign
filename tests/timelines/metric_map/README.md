@@ -305,8 +305,9 @@ MeasureMap. What it compares is fixed by the format's rules, not by the code:
   its nominal length (a split bar's halves, a final bar, an odd bar of
   19/16 in a 4/4), a part of a split measure and a cadenza are listed as
   not checked with the reason, and never count as differences. The one
-  exception is the first measure shorter than its nominal length: the
-  pickup, which is compared with the reading's measure 0. After a measure
+  exception is the first measure shorter than its nominal length that
+  floating measures read as an anacrusis (case 10): the pickup, which is
+  compared with the reading's measure 0. After a measure
   not checked, the comparison resumes at the first measure of the
   MeasureMap that starts on a barline of the reading; the measures before
   it are listed as not checked because the two do not meet.
@@ -376,6 +377,41 @@ by the code under test. The cases:
    (9 quarters) over the 4/4 gives the chain's measures [0, 4), [4, 6), the
    3/4's measure 1 [6, 9), and [9, 12), [12, 16) of the 4/4, the cut ones
    addressed by the 4/4's measure holding their start (2 and 3).
+10. **The pickup is the anacrusis floating measures read.** A measure map
+   keeps what its source states, and floating measures read its opening by
+   one convention (`tests/maps/README.md`): a first measure of one record,
+   shorter than its bar, is the closing part of bar 0 at the offset it
+   states, or at `nominal_length - actual_length` where it states none; a
+   first measure stating the offset 0 begins where its bar begins, and the
+   first part of a split first bar is no anacrusis. The default reading
+   (`MetricMap.from_measure_map`) and the comparison place the pickup by
+   that same reading, so that the reading's first downbeat lies where
+   floating measures read 1.0. What proves it, on 4/4 maps built with
+   `MeasureMap.from_rows`, each checked against its own default reading:
+   (a) an opening quarter stating no offset, then two bars (numbered 0, 1,
+   2; starts 0, 1, 5; end 9): the oscillator's meter is `{use: four_four, start_beat: 4}`, the
+   reading's measure 1 begins at 1 quarter, where floating measures read
+   1.0, and the check gives three matches (measures 0, 1, 2 at 0, 1, 5,
+   lengths 1, 4, 4), nothing unchecked; (b) the same opening stating the
+   offset 3 (a `MeasureConstituent`, as a DCML measures table states an
+   upbeat) gives the same meter, downbeat and matches; (c) the same opening
+   stating the offset 0 (`zero_offsets={"1"}`) is no pickup: the meter is
+   the plain `four_four`, measure 1 begins at 0, where floating measures
+   read 1.0, the first measure is not checked (`irregular_length`), the two
+   bars after it, at 1 and 5, meet no barline of the reading (`not_met`),
+   and nothing matches or differs; (d) a first bar split into two records
+   numbered 1 (2 quarters, then a constituent of 2 at offset 2) and a bar
+   numbered 2 (starts 0, 2, 4; end 8) is no pickup: the plain `four_four`,
+   measure 1 at 0 where floating measures read 1.0, the two records not
+   checked (`irregular_length`, `split_measure`), and the bar numbered 2
+   matching the reading's measure 2 at 4 quarters, 4 long; consistent. A
+   pickup read from the length alone, as the reading and the check did
+   before, would enter (c) and (d) on beat 4 and beat 3: their first
+   downbeat would fall at 1 and 2 quarters, where floating measures read
+   2.0 and 1.5. This carries the proof the forest model's hierarchy gave
+   for its default grid (an upbeat stating no offset clipped as floating
+   measures read it, one stating 0 left without a window) to the metric
+   map.
 
 ### 8. Default readings (`test_metric_default.py`)
 
@@ -403,7 +439,8 @@ signature. What proves it:
   character for character; read with the generated meters, the same plot
   without the half row, every measure start weighing 2 (measure and beat) and
   every other beat 1, since the default 4/4 has no half-bar layer.
-- **A pickup is measure 0.** A first measure shorter than its signature ends
+- **A pickup is measure 0.** A first measure shorter than its signature,
+  which floating measures read as an anacrusis (section 7, case 10), ends
   where the signature's measure ends, so it begins at the beat its length
   leaves: in fast 3/8 a one-eighth pickup is `start_beat: [5, 3]`, in 12/8
   (beat a dotted quarter) the one-eighth pickup `0+11/8` is

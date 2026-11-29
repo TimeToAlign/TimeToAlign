@@ -258,7 +258,7 @@ class ClaimFilter:
             return False
         if self.nomatch_only and not claim.is_nomatch:
             return False
-        ends = (claim.timeline_a_id, claim.timeline_b_id)
+        ends = claim.timelines
         if self.timeline_id is not None and not claim.connects(self.timeline_id):
             return False
         if self.timeline_ids is not None and not any(

@@ -240,10 +240,7 @@ class MatchStamp(Stamp["AlignmentBundle"]):
             if coordinate is None
             else _format_stamp_value(coordinate.value, coordinate.unit.value)
         )
-        return (
-            f"claim {index} {claim.timeline_a_id}<->{claim.timeline_b_id}: "
-            f"{timeline_id}={value}"
-        )
+        return f"claim {index} {'<->'.join(claim.timelines)}: " f"{timeline_id}={value}"
 
     @overload
     def get_coordinate_for(
@@ -558,7 +555,7 @@ class MatchStamp(Stamp["AlignmentBundle"]):
                 else _format_stamp_value(coordinate.value, coordinate.unit.value)
             )
             tag = f"interval claim {index} ({timeline_id})"
-            label = f"{claim.timeline_a_id}<->{claim.timeline_b_id}"
+            label = "<->".join(claim.timelines)
             rows.append(_DisplayRow(label, value, tag, "muted", tag))
         return rows
 

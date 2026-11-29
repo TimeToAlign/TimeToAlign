@@ -5039,7 +5039,7 @@ def numbers_from_package(
             name, in any order).
         number_types: Per row the number type, as a string column.
         where: What the column is, for a message (``"MatchClaim table
-            start_anchor.coordinate_a"``); the row follows.
+            nodes.start"``); the row follows.
 
     Returns:
         A ``pa.StructArray`` of :data:`RATIONAL_STRUCT_TYPE`, null where

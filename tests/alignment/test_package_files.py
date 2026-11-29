@@ -31,6 +31,7 @@ from timetoshare.tables import (
     read_table,
 )
 
+from tests.alignment.helpers import assert_same_package, rows_by_id
 from timetoalign.alignment import AlignmentBundle, MatchClaim, Package
 from timetoalign.alignment import package as package_module
 from timetoalign.alignment import resolve
@@ -306,7 +307,6 @@ class TestTablesBesideAManifest:
         fraction = {"unit": "quarters", "number_type": "fraction"}
         rows = {
             _tool("a_score"): [
-                ("a_n3", "Note", "a_bar", fraction, _number(17, 2), None),
                 (
                     "a_n1",
                     "Note",
@@ -315,6 +315,8 @@ class TestTablesBesideAManifest:
                     _number(0, 1),
                     _number(1, 1),
                 ),
+                ("a_n2", "Note", "a_score", fraction, _number(3, 2), None),
+                ("a_b1", "Beat", "a_score", fraction, _number(1, 3), None),
                 (
                     claim.event_a_id,
                     "Projection",
@@ -323,8 +325,7 @@ class TestTablesBesideAManifest:
                     _number(0, 1),
                     _number(4, 1),
                 ),
-                ("a_b1", "Beat", "a_score", fraction, _number(1, 3), None),
-                ("a_n2", "Note", "a_score", fraction, _number(3, 2), None),
+                ("a_n3", "Note", "a_bar", fraction, _number(17, 2), None),
             ],
             _tool("a_pcm"): [
                 (
@@ -364,7 +365,9 @@ class TestTablesBesideAManifest:
                 "locator": None,
                 "projection_of": of.get(event_id),
             }
-            for parse_id in sorted(rows)
+            # In the registry's order: the families as the bundle took them,
+            # each family's timelines in joining order, their events as added.
+            for parse_id in rows
             for event_id, kind, timeline_id, axis, start, duration in rows[parse_id]
         ]
         assert _non_events(registry) == _non_events(
@@ -372,18 +375,13 @@ class TestTablesBesideAManifest:
         )
         notes = pq.read_table(tmp_path / "Note.parquet")
         assert notes.column_names == ["id", "name", "midi", "staff"]
-        # In the registry's order: the parses by ID, a_score's or a_pcm's first.
-        score_notes = [
-            {"id": "a_n3", "name": None, "midi": 64, "staff": None},
+        # In their timelines' order: a_score, a_bar, a_pcm.
+        assert notes.to_pylist() == [
             {"id": "a_n1", "name": "C4", "midi": 60, "staff": None},
             {"id": "a_n2", "name": None, "midi": 62, "staff": 1},
+            {"id": "a_n3", "name": None, "midi": 64, "staff": None},
+            {"id": "a_o1", "name": None, "midi": None, "staff": None},
         ]
-        pcm_notes = [{"id": "a_o1", "name": None, "midi": None, "staff": None}]
-        assert notes.to_pylist() == (
-            score_notes + pcm_notes
-            if _tool("a_score") < _tool("a_pcm")
-            else pcm_notes + score_notes
-        )
         assert [
             Parse.from_row(row)
             for row in pq.read_table(tmp_path / "parses.parquet").to_pylist()
@@ -404,14 +402,16 @@ class TestTablesBesideAManifest:
             "denominator": 2,
         }
         assert read.match_claim_table == bundle.match_claim_table
-        assert event_tables(read.registry, events=True).rows.equals(
+        # Readers never rely on row order: the rows compared by ID.
+        assert rows_by_id(event_tables(read.registry, events=True).rows) == rows_by_id(
             event_tables(bundle.registry, events=True).rows
         )
         assert sorted(read.registry.parses, key=lambda item: item.id) == sorted(
             bundle.registry.parses, key=lambda item: item.id
         )
         read.to_file(tmp_path / "second" / "a.yaml")
-        assert _files(tmp_path / "second") == _files(tmp_path / "first")
+        # Rows come in the order they were read: the package compared row by ID.
+        assert_same_package(tmp_path / "first", tmp_path / "second")
 
     def test_without_events_the_tables_alone_are_written(self, tmp_path: Path) -> None:
         _a().to_file(tmp_path / "a.yaml")
@@ -426,13 +426,9 @@ class TestTablesBesideAManifest:
         assert [
             row["kind"]
             for row in _event_rows(pq.read_table(tmp_path / "registry.parquet"))
-        ] == (
-            ["Projection", "Box"]
-            if _tool("a_score") < _tool("a_seg")
-            else ["Box", "Projection"]
-        )
+        ] == ["Projection", "Box"]
 
-    def test_the_sort_is_exact(self) -> None:
+    def test_the_rows_keep_the_order_added(self) -> None:
         floats = ContinuousPhysicalTimeline(length=10.0, uid="t_float")
         floats.add_events(
             [
@@ -482,15 +478,14 @@ class TestTablesBesideAManifest:
         by_timeline: dict[str, list[str]] = {}
         for row in rows:
             by_timeline.setdefault(row["timeline_id"], []).append(row["id"])
-        assert by_timeline == {
-            "t_float": ["p", "q"],
-            "t_frac": ["d", "b", "a", "c"],
-            "t_int": ["y", "x", "z"],
-            "t_big": ["m", "n"],
-        }
-        assert [row["parse_id"] for row in rows] == sorted(
-            row["parse_id"] for row in rows
-        )
+        # Never sorted: the timelines as the bundle took them, the events as
+        # added, however their starts compare.
+        assert list(by_timeline.items()) == [
+            ("t_int", ["z", "y", "x"]),
+            ("t_frac", ["a", "b", "c", "d"]),
+            ("t_float", ["q", "p"]),
+            ("t_big", ["n", "m"]),
+        ]
         (b,) = [row for row in rows if row["id"] == "b"]
         assert b["start"] == _number(6004799503160661, 2**54)
 
@@ -1431,13 +1426,13 @@ class TestPackage:
         (projection,) = [row["id"] for row in events if row["kind"] == "Projection"]
         # In the order staged: a's rows as its registry lists them, then b's.
         assert [(row["timeline_id"], row["id"]) for row in events] == [
+            ("a_score", "a_n1"),
+            ("a_score", "a_n2"),
+            ("a_score", "a_b1"),
+            ("a_score", projection),
+            ("a_bar", "a_n3"),
             ("a_pcm", "a_o1"),
             ("a_seg", "a_rect"),
-            ("a_bar", "a_n3"),
-            ("a_score", "a_n1"),
-            ("a_score", projection),
-            ("a_score", "a_b1"),
-            ("a_score", "a_n2"),
             ("b_score", "b_n1"),
             ("b_score", "b_b1"),
         ]
@@ -1445,7 +1440,7 @@ class TestPackage:
         assert [row["parse_id"] for row in events] == [
             _tool(root_of.get(row["timeline_id"], row["timeline_id"])) for row in events
         ]
-        assert events[2]["start"] == _number(17, 2)
+        assert events[4]["start"] == _number(17, 2)
         assert sorted(
             pq.read_table(_one_part(tmp_path, "tables/parses")).column("id").to_pylist()
         ) == sorted(parses)
@@ -1542,10 +1537,10 @@ class TestPackage:
         # (a staged again replacing a staged before); e's Note holds nothing
         # but its ID, so e writes no Note table.
         assert notes.column("id").to_pylist() == [
-            "a_o1",
-            "a_n3",
             "a_n1",
             "a_n2",
+            "a_n3",
+            "a_o1",
             "b_n1",
         ]
         unstored = sorted(
@@ -1616,10 +1611,10 @@ class TestPackage:
         assert _ids(pq.read_table(tmp_path / renamed)) == [
             "b_n1",
             "a_o1",
-            "a_n3",
             "a_n1",
             "a_n2",
             "a_n4",
+            "a_n3",
         ]
         assert [row["id"] for row in b_before] == ["b_n1", "b_b1"]
         assert b_rows() == b_before
@@ -1628,7 +1623,7 @@ class TestPackage:
             row["id"]
             for row in _event_rows(registry)
             if row["timeline_id"] == "a_score" and row["kind"] != "Projection"
-        ] == ["a_n1", "a_b1", "a_n2", "a_n4"]
+        ] == ["a_n1", "a_n2", "a_b1", "a_n4"]
         assert sorted(
             pq.read_table(_one_part(tmp_path, "tables/parses")).column("id").to_pylist()
         ) == sorted(_tool(root) for root in ("a_score", "a_pcm", "a_seg", "b_score"))

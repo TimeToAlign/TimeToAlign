@@ -2304,17 +2304,18 @@ the time of the run, compared with the parse the bundle holds.
   `parses.parquet`, `match_claims.parquet` and `registry.parquet` (the
   Notes are not written without `events`; a Projection has no pre-parsed
   table). The
-  registry's event rows, sorted by parse, timeline, exact start and
-  ID, are the five Projections: `onset_a` and `P4` on `audio` (`seconds`,
-  `float`, starts `(null, null, 0.5)` and `(null, null, 9.0)`, no
-  duration) named by `audio`'s parse; `P1` (start `(0, null, null)`,
-  duration `(44100, null, null)`), `P3` (`(22050, null, null)`) and `P2`
-  (`(66150, null, null)`) on `pcm` (`samples`, `int`) named by `pcm`'s;
+  registry's event rows, in the registry's order (never sorted: the
+  families as the bundle took them, the Projections as the claims minted
+  them), are the five Projections: `P1` (start `(0, null, null)`,
+  duration `(44100, null, null)`), `P2` (`(66150, null, null)`) and `P3`
+  (`(22050, null, null)`) on `pcm` (`samples`, `int`) named by `pcm`'s
+  parse; `onset_a` and `P4` on `audio` (`seconds`, `float`, starts
+  `(null, null, 0.5)` and `(null, null, 9.0)`, no duration) named by
+  `audio`'s;
   each of kind `Projection`, its location null, no locator (the registry
   holds no name column, nor a `vanished_in`), and its `projection_of`, in the
   registry's order: `onset_a` and `P3` null (positions standing for no
-  event), `P4` `part`/`p1`, `P1` `score`/`n1`, `P2` `score`/`n2`; the two
-  parses sorted by their IDs decide which timeline comes first. Its
+  event), `P4` `part`/`p1`, `P1` `score`/`n1`, `P2` `score`/`n2`. Its
   non-event rows are, by location and
   ID, the five MatchClaims at `match_claims.parquet`, the manifest's
   elements at `package.yaml` (`audio`, `package` the manifest, `part`,
@@ -2919,21 +2920,21 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   timeline object of the manifest holds `events`; its resources name the
   registry (`Registry`, timelines `a_bar`, `a_pcm`, `a_score`, `a_seg`)
   and the MatchClaim table (`a_pcm`, `a_score`) alone. The registry's
-  event rows, sorted by parse, timeline, exact start and ID, are
-  `a_n3` on `a_bar` at `{17, 2, null}` (the root's axis, not the child's
-  1/2), `a_n1` (`{0, 1, null}` for `{1, 1, null}`), the
-  Projection (`{0, 1, null}` for `{4, 1, null}`), `a_b1` (`{1, 3, null}`)
-  and `a_n2` (`{3, 2, null}`) on `a_score`, all named by `a_score`'s
-  parse; `a_o1` on `a_pcm` (`{22050, null, null}`) by `a_pcm`'s;
+  event rows, in the registry's order (never sorted: the families as the
+  bundle took them, each family's timelines in joining order, their
+  events as added), are `a_n1` (`{0, 1, null}` for `{1, 1, null}`),
+  `a_n2` (`{3, 2, null}`), `a_b1` (`{1, 3, null}`) and the Projection
+  (`{0, 1, null}` for `{4, 1, null}`) on `a_score`, then `a_n3` on
+  `a_bar` at `{17, 2, null}` (the root's axis, not the child's 1/2), all
+  named by `a_score`'s parse; `a_o1` on `a_pcm` (`{22050, null, null}`) by `a_pcm`'s;
   `a_rect` on `a_seg` (`{378, null, null}` for `{139, null, null}`) by
   `a_seg`'s; each Note and the Box at the location of its kind's table
   (`Note.parquet`, `boxes.parquet`), the Beat and the Projection at none;
   the Projection's `projection_of` `{a_pcm, a_o1}`, every other row's
   null; no row has a `name` column. `Note.parquet` holds `id`, then the
   further columns its rows hold in the events' order (`name`, `midi`,
-  `staff`: a name is content), its rows in the registry's order (the two
-  parses by ID): `a_n3` 64, `a_n1` "C4" 60, `a_n2` 62 with `staff` 1
-  (`a_score`'s parse), `a_o1` none (`a_pcm`'s). The non-event rows are
+  `staff`: a name is content), its rows in their timelines' order:
+  `a_n1` "C4" 60, `a_n2` 62 with `staff` 1, `a_n3` 64, `a_o1` none. The non-event rows are
   exactly TimeToShare's `non_event_rows`
   of the manifest, its MatchClaim table and its Parse table, read as a
   package of one manifest. A writer dropping `staff` or `name`, or writing
@@ -2997,9 +2998,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   there, holding `page1.png`, is carried as well, never read.
 - **Without `events`**, `a` writes exactly `a.yaml`, `boxes.parquet`,
   `match_claims.parquet`, `parses.parquet` and `registry.parquet`, the
-  registry's event rows the Projection and the Box alone (in the order of
-  their parses' IDs).
-- **The sort is exact.** The event rows of a bundle of three timelines'
+  registry's event rows the Projection and the Box alone, in that order
+  (the families' order).
+- **The rows keep the order added.** The event rows of a bundle of three timelines'
   Beats, `t_float` (seconds, float: `q` 0.5, `p` 0.25), `t_frac`
   (quarters, fraction: `a` 1/3, `b` 6004799503160661/2^54, the double
   nearest 1/3 and below it, `c` 1/3, `d` 0) and `t_int` (ticks, int: `z`
@@ -3007,9 +3008,11 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   2431060582285925452/1165837368502584049 and `m`
   4862121164571850412/2331674737005167863, terms above 2^61 whose floats
   are inverted), each timeline its own family and parse
-  (`event_tables`): per timeline, `p`, `q`; `d`, `b`, `a`, `c` (`b` before
-  `a` although both floats are equal); `y`, `x`, `z`; `m`, `n`; `b`'s
-  start written `{6004799503160661, 2^54, null}`.
+  (`event_tables`), the timelines added `t_int`, `t_frac`, `t_float`,
+  `t_big`: the timelines in that order, each timeline's rows as added,
+  whatever their starts (`z`, `y`, `x`; `a`, `b`, `c`, `d`; `q`, `p`; `n`,
+  `m`); `b`'s start written exactly, `{6004799503160661, 2^54, null}`. A
+  writer sorting the rows, or passing a start through a float, fails.
 - **A further coordinate cell is written once.** A Note holding a further
   column `alt` of coordinate cells (0.5 seconds as a float, 3/4 quarters as
   a fraction) is written into `Note.parquet` as the package's coordinate
@@ -3583,17 +3586,18 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   staged and written with the limit: the registry's parts and the Note
   table's parts are each a run of the event rows staged (each bundle's
   rows as `event_tables` gives them, `x`'s, `y`'s, `z`'s), and the runs,
-  read one after the other, are exactly those rows. A part is closed once
+  read one after the other, are exactly those rows (never sorted: a
+  bundle's rows in its registry's order, the families as it took them). A part is closed once
   its bytes are estimated to reach the limit: the first part of a write
   from the rows' bytes in memory, every later one from how much the part
   before shrank them on disk, so the first part is the smallest. Pinned
   per part (its first and its last event row, its count of event rows
-  and of non-event rows): the registry `x_t1_n0`–`x_t1_n72` (73),
-  `x_t1_n73`–`x_t0_n55` (283), `x_t0_n56`–`y_t0_n118` (663),
-  `y_t0_n119`–`z_t1_n299` (781), and its first part,
+  and of non-event rows): the registry `x_t0_n0`–`x_t0_n72` (73),
+  `x_t0_n73`–`x_t1_n55` (283), `x_t1_n56`–`y_t1_n118` (663),
+  `y_t1_n119`–`z_t1_n299` (781), and its first part,
   `part_0000000000000.parquet`, holding the 18 non-event rows and no
-  event row; the Note table `x_t1_n0`–`x_t1_n286` (287),
-  `x_t1_n287`–`y_t0_n266` (880), `y_t0_n267`–`z_t1_n299` (633); every part
+  event row; the Note table `x_t0_n0`–`x_t0_n286` (287),
+  `x_t0_n287`–`y_t1_n270` (884), `y_t1_n271`–`z_t1_n299` (629); every part
   on disk at most the limit; `package_problems`
   reports nothing; every manifest reads back its 600 Notes with their `midi` and
   `label`.
@@ -3606,13 +3610,13 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   keeps its bytes, as do `y`'s and `z`'s manifests and `package.yaml`.
   `x` then given 600 Notes per timeline: the Note and registry parts
   holding `x`'s rows are rewritten, each new part under the limit (the
-  registry five event parts, of 598, 781, 665, 73 and 283 rows, the Note
-  table five, of 342, 855, 633, 285 and 285, pinned as above), the parts
+  registry five event parts, of 598, 73, 283, 781 and 665 rows, the Note
+  table five, of 341, 285, 285, 860 and 629, pinned as above), the parts
   holding none of `x`'s rows (one registry part, two Note parts, the
   Parse part) keeping their bytes; `x` then rewritten with no event at
   all: its rows leave, the parts left without a row are deleted, the
-  others are not merged (the registry's parts of 781, 63, 73 and 283
-  rows, the Note table's of 633, 285 and 282), and every manifest still
+  others are not merged (the registry's parts of 73, 283, 781 and 63
+  rows, the Note table's of 285, 285, 1 and 629), and every manifest still
   reads back what it holds.
 - **`"per_write"` adds one part per write.** `x` and `y` written in one
   package: one part per table, two in the registry (its first part and
@@ -3656,7 +3660,7 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   non-event rows (the 18, `x`'s new MatchClaim table entry and the 600
   MatchClaims) grow its first part past the limit, which is split by
   into non-event parts under the limit, rolled in their order, the first
-  keeping its name: three parts, of 77 (the first), 256 and 286 rows, no
+  keeping its name: three parts, of 79 (the first), 304 and 236 rows, no
   event row among them; the MatchClaim table is four new parts, of 41,
   124, 161 and 274 rows; the
   changed files are exactly those, `package.yaml` and `x`'s manifest; the
@@ -3683,7 +3687,7 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   of one row of its table (the limit then bounds a part's pages alone);
   the registry holds its first part and four parts of the 600 event rows
   (30, 97, 265 and 208 rows, in the order staged), the Note table three
-  (117, 253 and 230); `x` reads back its 600 Notes; the package check
+  (117, 251 and 232); `x` reads back its 600 Notes; the package check
   reports nothing.
 - **A carried table of a governed type.** A lone manifest of `v`
   carrying a `Note` table `extra.parquet` of its own (IDs `x1`, `x2`,

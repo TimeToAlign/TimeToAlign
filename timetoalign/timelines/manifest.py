@@ -883,122 +883,9 @@ def _packaged(
     )
 
 
-def _start_order(part: pa.Table, number_type: NumberType) -> np.ndarray:
-    """The order of one timeline's rows: by ``start`` compared exactly, then
-    by ``id``.
-
-    An int's numerator and a float's value sort exactly as they stand. A
-    fraction is sorted by its float first, then by its ratio: where two
-    neighbours' floats are equal or at most 16 units of the last place
-    apart and their ratios differ, the run of such rows is sorted again on
-    the exact ratios, so a float rounding two ratios alike or the wrong way
-    round never orders them. Vectorized but for those runs.
-
-    The window is proven, not tuned. The float of ``n/d`` is ``n`` cast,
-    ``d`` cast and their quotient, each rounded to nearest: at most three
-    relative errors of ``u = 2**-53``, so it lies within ``3.01 u |n/d|``
-    of the ratio (below ``2**53`` the casts are exact and the division
-    alone rounds, monotonically: no two ratios are inverted, only made
-    equal). Two ratios ``x < y`` whose floats are inverted therefore lie
-    less than ``6.02 u M`` apart, ``M`` the larger float, which is less
-    than 7 units of the last place of ``M``; every float sorted between
-    them lies within that span, at most one binade below ``M``, where a
-    unit of the last place is half of ``M``'s. So every neighbour of the
-    span lies within 14 units of the last place of the larger of the two,
-    inside the window, and the span is one run.
-    """
-    start = part.column("start").combine_chunks()
-    ids = part.column("id").combine_chunks()
-    numerator = pc.struct_field(start, "numerator")
-    if number_type is NumberType.float:
-        keys = pa.table({"key": pc.struct_field(start, "value"), "id": ids})
-        names = ["key", "id"]
-    elif number_type is NumberType.int:
-        keys = pa.table({"key": numerator, "id": ids})
-        names = ["key", "id"]
-    else:
-        denominator = pc.struct_field(start, "denominator")
-        # The nearest doubles of large terms: a first key only.
-        approximate = pc.divide(
-            pc.cast(numerator, pa.float64(), safe=False),
-            pc.cast(denominator, pa.float64(), safe=False),
-        )
-        keys = pa.table(
-            {"key": approximate, "n": numerator, "d": denominator, "id": ids}
-        )
-        names = ["key", "n", "d", "id"]
-    # Nulls (a start a table lacks) sort last, Arrow's default.
-    order = (
-        pc.sort_indices(keys, sort_keys=[(name, "ascending") for name in names])
-        .to_numpy(zero_copy_only=False)
-        .copy()
-    )
-    if number_type is not NumberType.fraction or len(order) < 2:
-        return order
-    taken = keys.take(order)
-    key = taken.column("key").to_numpy(zero_copy_only=False).astype(np.float64)
-    n = _filled(taken.column("n"), pa.scalar(0)).to_numpy(zero_copy_only=False)
-    d = _filled(taken.column("d"), pa.scalar(1)).to_numpy(zero_copy_only=False)
-    with np.errstate(invalid="ignore"):
-        near = np.abs(np.diff(key)) <= 16 * np.spacing(
-            np.maximum(np.abs(key[:-1]), np.abs(key[1:]))
-        )
-    differ = (n[1:] != n[:-1]) | (d[1:] != d[:-1])
-    doubtful = near & differ
-    if not doubtful.any():
-        return order
-    runs = np.concatenate([[0], np.cumsum(~near)])
-    for run in np.unique(runs[1:][doubtful]):
-        members = np.flatnonzero(runs == run)
-        exact = sorted(
-            members,
-            key=lambda at: (
-                Fraction(int(n[at]), int(d[at])),
-                taken.column("id")[int(at)].as_py(),
-            ),
-        )
-        order[members] = order[np.array(exact)]
-    return order
-
-
 def _repeated(value: str | None, n: int) -> pa.Array:
     """*value* *n* times, a string column."""
     return pa.repeat(pa.scalar(value, pa.string()), n)
-
-
-def _sorted_rows(rows: pa.Table) -> pa.Table:
-    """Event rows of a registry in memory, sorted: by
-    ``parse_id``, then ``timeline_id`` (by code point), then ``start``
-    by exact value (one timeline lies on one axis, :func:`_start_order`),
-    then ``id``."""
-    if rows.num_rows < 2:
-        return rows
-    rows = rows.take(
-        pc.sort_indices(
-            rows,
-            sort_keys=[("parse_id", "ascending"), ("timeline_id", "ascending")],
-        )
-    )
-    keys = pa.Table.from_arrays(
-        [
-            _filled(rows.column("parse_id"), pa.scalar("")),
-            rows.column("timeline_id"),
-        ],
-        names=["parse_id", "timeline_id"],
-    )
-    groups = keys.group_by(["parse_id", "timeline_id"], use_threads=False).aggregate(
-        [([], "count_all")]
-    )
-    order: list[np.ndarray] = []
-    first = 0
-    # The groups come in the order the sorted rows hold them.
-    for count in groups.column("count_all").to_pylist():
-        count = int(count or 0)
-        part = rows.slice(first, count)
-        number_type = NumberType[part.column("number_type")[0].as_py()]
-        order.append(_start_order(part, number_type) + first)
-        first += count
-    return rows.take(pa.array(np.concatenate(order), pa.int64()))
 
 
 @dataclass(frozen=True)
@@ -1009,8 +896,8 @@ class EventTables:
         rows: The event rows of the registry, in TimeToShare's Registry
             columns (:data:`timetoshare.tables.REGISTRY_SCHEMA`), every
             position on the axis of its timeline's root in the package
-            number form, sorted by ``parse_id``, ``timeline_id``,
-            ``start`` (by exact value) and ``id``; ``location`` null until
+            number form, in the order the registry gives them (never
+            sorted); ``location`` null until
             :meth:`located` names the pre-parsed tables.
         pre_parsed: Row for row, whether the event's content is written in
             the pre-parsed table of its kind; an event with nothing to store
@@ -1020,7 +907,7 @@ class EventTables:
         contents: The pre-parsed table of each kind holding a pre-parsed
             row, keyed by ``id``, without positions
             (:func:`pre_parsed_schema`, then the further columns its rows
-            hold), its rows in the order of :attr:`rows`.
+            hold), its rows in their timelines' order.
         parses: The parses the rows name (``parse_id``), sorted by ID.
     """
 
@@ -1342,13 +1229,14 @@ def event_tables(registry: EventRegistry, *, events: bool) -> EventTables:
     (the rows recording a child's place are the manifest's, never written),
     each in the Registry columns on the axis of its timeline's root, its
     numbers in the package form
-    (:func:`~timetoalign.core.time.package_numbers`), sorted by
-    parse, timeline, exact start and ID (:func:`_sorted_rows`); each kind's content (every column of
+    (:func:`~timetoalign.core.time.package_numbers`), in the order the
+    registry gives them (never sorted); each kind's content (every column of
     its events but the registry's, its name among them, a column none of a
     timeline's events of the kind holds a value in left out), keyed by
-    ``id`` and without positions, as its pre-parsed table, the columns of
-    its type declared (:func:`pre_parsed_schema`) and the further ones in
-    the order the timelines first hold them (:func:`joined_parts`); and the
+    ``id`` and without positions, as its pre-parsed table, its rows in their
+    timelines' order, the columns of its type declared
+    (:func:`pre_parsed_schema`) and the further ones in the order the
+    timelines first hold them (:func:`joined_parts`); and the
     parses the rows name. A Projection's row names the event it stands for
     (``projection_of``). A kind whose events hold nothing but their ID (no
     column but ``id`` would be written: a Projection always, an ``Onset``
@@ -1399,7 +1287,7 @@ def event_tables(registry: EventRegistry, *, events: bool) -> EventTables:
         sorted(e.id for e in written.parses if e.source is not None),
         pa.string(),
     )
-    rows = _sorted_rows(table)
+    rows = table
     contents: dict[str, pa.Table] = {}
     stored_ids: list[pa.Array] = []
     for kind, parts in content_parts.items():
@@ -1407,14 +1295,6 @@ def event_tables(registry: EventRegistry, *, events: bool) -> EventTables:
         if joined.column_names == ["id"]:
             # Nothing but IDs: the events lie in their registry rows alone.
             continue
-        # In the order of the registry's rows, so equal events give equal bytes.
-        joined = joined.take(
-            pc.sort_indices(
-                pc.index_in(
-                    joined.column("id"), value_set=rows.column("id").combine_chunks()
-                )
-            )
-        )
         ids = joined.column("id").combine_chunks()
         at = pc.index_in(ids, value_set=table.column("id").combine_chunks())
         parse = table.column("parse_id").combine_chunks().take(at)

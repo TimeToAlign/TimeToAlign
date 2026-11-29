@@ -32,6 +32,7 @@ from timetoshare.tables import (
     registry_problems,
 )
 
+from tests.alignment.helpers import assert_same_package, rows_by_id
 from tests.helpers import refusal
 from timetoalign.alignment import (
     AlignmentBundle,
@@ -437,15 +438,17 @@ class TestWriting:
             spans: {"timeline_id": "score", "event_id": "n1"},
             n2: {"timeline_id": "score", "event_id": "n2"},
         }
+        # In the registry's order: the families as the bundle took them, the
+        # Projections as the claims minted them.
         rows = {
+            on_pcm: [
+                (spans, "pcm", samples, _number(0), _number(44100)),
+                (n2, "pcm", samples, _number(66150), None),
+                (onset, "pcm", samples, _number(22050), None),
+            ],
             on_audio: [
                 ("onset_a", "audio", seconds, _number(value=0.5), None),
                 (p1, "audio", seconds, _number(value=9.0), None),
-            ],
-            on_pcm: [
-                (spans, "pcm", samples, _number(0), _number(44100)),
-                (onset, "pcm", samples, _number(22050), None),
-                (n2, "pcm", samples, _number(66150), None),
             ],
         }
         assert events == [
@@ -461,7 +464,7 @@ class TestWriting:
                 "locator": None,
                 "projection_of": of.get(event_id),
             }
-            for parse_id in sorted(rows)
+            for parse_id in rows
             for event_id, timeline_id, axis, start, duration in rows[parse_id]
         ]
         claim_ids = sorted(claim.id for claim in bundle.get_match_claims())
@@ -549,13 +552,13 @@ class TestWriting:
         assert read.match_claim_table == bundle.match_claim_table
         written = event_tables(bundle.registry, events=False)
         again = event_tables(read.registry, events=False)
-        assert again.rows.equals(written.rows)
+        assert rows_by_id(again.rows) == rows_by_id(written.rows)
         assert again.contents == written.contents == {}
         assert again.parses == written.parses
         assert read.to_dict() == bundle.to_dict()
         (tmp_path / "second").mkdir()
         read.to_file(tmp_path / "second" / "package.yaml")
-        assert _bytes(tmp_path / "second") == _bytes(tmp_path / "first")
+        assert_same_package(tmp_path / "first", tmp_path / "second")
 
     def test_the_actor_context_survives_the_package(self, tmp_path: Path) -> None:
         bundle = _bundle().add_prefix("orcid", "https://orcid.org/")
@@ -587,7 +590,7 @@ class TestWriting:
             ] == [believed]
         (tmp_path / "second").mkdir()
         read.to_file(tmp_path / "second" / "package.yaml")
-        assert _bytes(tmp_path / "second") == _bytes(tmp_path / "first")
+        assert_same_package(tmp_path / "first", tmp_path / "second")
 
     def test_a_prefix_nothing_uses_is_not_written(self, tmp_path: Path) -> None:
         bundle = (
@@ -2315,7 +2318,7 @@ class TestSeveralResourcesOfAType:
 
         assert read.match_claim_table == bundle.match_claim_table
         again = event_tables(read.registry, events=False)
-        assert again.rows.equals(written.rows)
+        assert rows_by_id(again.rows) == rows_by_id(written.rows)
         (claim_resource,) = [r for r in bundle.resources if r.type == "MatchClaim"]
         assert read.resources == [
             claim_resource,
@@ -2333,12 +2336,12 @@ class TestSeveralResourcesOfAType:
             "parses.parquet",
             "pcm.parquet",
         ]
-        rewritten = pq.read_table(second / "pcm.parquet").to_pylist()
-        assert [row for row in rewritten if row["start"] is not None] == [
-            row for row in original.to_pylist() if row["start"] is not None
-        ]
+        rewritten = pq.read_table(second / "pcm.parquet")
+        assert rows_by_id(rewritten.filter(rewritten.column("start").is_valid())) == (
+            rows_by_id(original.filter(original.column("start").is_valid()))
+        )
         assert sorted(
-            row["id"] for row in rewritten if row["kind"] == "Resource"
+            row["id"] for row in rewritten.to_pylist() if row["kind"] == "Resource"
         ) == sorted([claim_entry["id"].removeprefix("#"), "resource_p"])
         assert original_bytes != (second / "pcm.parquet").read_bytes()
         assert read.resources == [
@@ -2346,7 +2349,9 @@ class TestSeveralResourcesOfAType:
             _resource_of(second / "pcm.parquet", "resource_p", ("audio", "pcm")),
         ]
         reread = AlignmentBundle.from_file(second / "package.yaml")
-        assert event_tables(reread.registry, events=False).rows.equals(written.rows)
+        assert rows_by_id(event_tables(reread.registry, events=False).rows) == (
+            rows_by_id(written.rows)
+        )
         assert reread.match_claim_table == bundle.match_claim_table
 
 

@@ -1,10 +1,15 @@
-"""Typed construction helpers shared by alignment tests."""
+"""Typed construction and comparison helpers shared by alignment tests."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from timetoalign.alignment import AlignmentAnchor, MatchClaim
 from timetoalign.alignment.graph import MatchStamp
@@ -103,3 +108,36 @@ def match_claim(
         provenance=provenance,
         certainty=certainty,
     )
+
+
+def rows_by_id(table: pa.Table) -> list[dict[str, Any]]:
+    """The rows of *table*, sorted by ``id``: tables compared whatever their
+    row order, which no reader relies on."""
+    return sorted(table.to_pylist(), key=lambda row: row["id"])
+
+
+def assert_same_package(first: Path, second: Path) -> None:
+    """Assert that the folders *first* and *second* hold the same package,
+    whatever the order of their tables' rows: the same files, every Parquet
+    table's rows equal by ID, every other file's bytes equal but for the
+    digest and size a manifest records of a resource (a table's bytes
+    follow its row order)."""
+
+    def unsized(data: bytes) -> bytes:
+        return re.sub(rb'(digest: "?[0-9a-f]+"?|size: \d+)\n', b"", data)
+
+    names = sorted(
+        p.relative_to(first).as_posix() for p in first.rglob("*") if p.is_file()
+    )
+    assert names == sorted(
+        p.relative_to(second).as_posix() for p in second.rglob("*") if p.is_file()
+    )
+    for name in names:
+        if name.endswith(".parquet"):
+            assert rows_by_id(pq.read_table(second / name)) == rows_by_id(
+                pq.read_table(first / name)
+            ), name
+        else:
+            assert unsized((second / name).read_bytes()) == unsized(
+                (first / name).read_bytes()
+            ), name

@@ -29,7 +29,8 @@ exact: a fraction axis receives and returns ``Fraction`` values, never floats.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import warnings
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeAlias, get_args
@@ -43,8 +44,16 @@ from pydantic import (
     model_validator,
 )
 
-from timetoalign.core import Coordinate, Duration, NumberType, Tempo, TimeUnit
-from timetoalign.core.ids import content_minter, quote_id, validate_id
+from timetoalign.core import (
+    BeatPolicy,
+    Coordinate,
+    Duration,
+    Measure,
+    NumberType,
+    Tempo,
+    TimeUnit,
+)
+from timetoalign.core.ids import content_minter, minting_from, quote_id, validate_id
 from timetoalign.core.time import format_number, number_from_json, number_to_json
 from timetoalign.timelines.manifest import (
     axis_value_from_json,
@@ -57,6 +66,7 @@ from timetoalign.timelines.manifest import (
 
 if TYPE_CHECKING:
     from timetoalign.timelines import metric_reading
+    from timetoalign.timelines.structure import MeasureMap
 
 __all__ = [
     "HYPERMETER_ROLES",
@@ -1130,6 +1140,110 @@ class TempoMap(_MetricValue):
         return self._written({"id": self.id, **self._fields()})
 
 
+# region Default readings
+
+_NUMBER_WORDS = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+    "fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+_TENS_WORDS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _number_word(number: int) -> str:
+    """Spell a positive integer in words joined by ``_`` (digits from 100 on)."""
+    if number < 20:
+        return _NUMBER_WORDS[number]
+    if number < 100:
+        tens, ones = divmod(number, 10)
+        return _TENS_WORDS[tens] + ("" if ones == 0 else f"_{_NUMBER_WORDS[ones]}")
+    return str(number)
+
+
+def _default_meter(
+    signature: str,
+) -> tuple[str, MetricDefinition, tuple[Fraction, ...]]:
+    """The default meter of a time signature: its name, its layers, its beats.
+
+    The pulse is the signature's unit (the note value of its denominator).
+    Beats: a stated sum (``3+2/8``) groups the stated sizes; a numerator that
+    is a multiple of three above three groups three units; a numerator of
+    three with a unit shorter than a quarter makes the measure one beat;
+    otherwise the unit is the beat. The measure groups the beats.
+
+    Returns:
+        The definition's name (``four_four``, ``three_plus_two_eight``), the
+        definition, and the beats' lengths in whole notes, in order.
+
+    Raises:
+        ValueError: If the signature cannot be read.
+    """
+    policy = BeatPolicy.from_time_signature(signature)
+    assert policy.division is not None
+    unit = policy.division / 4
+    denominator = unit.denominator
+    sizes = policy.grouping
+    numerator = sum(sizes)
+    stated_sum = len(set(sizes)) > 1 or sizes[0] not in (1, 3)
+    if stated_sum:
+        name = "_plus_".join(_number_word(size) for size in sizes)
+    else:
+        name = _number_word(numerator)
+    name = f"{name}_{_number_word(denominator)}"
+    pulse = MetricLayer(pulse=unit)
+    if stated_sum:
+        beats = sizes
+        layers = (
+            pulse,
+            MetricLayer(grouping=tuple(sizes), role=("beat",)),
+            MetricLayer(grouping=len(sizes), role=("measure",)),
+        )
+    elif numerator % 3 == 0 and numerator > 3:
+        beats = (3,) * (numerator // 3)
+        layers = (
+            pulse,
+            MetricLayer(grouping=3, role=("beat",)),
+            MetricLayer(grouping=numerator // 3, role=("measure",)),
+        )
+    elif numerator == 3 and unit < Fraction(1, 4):
+        beats = (3,)
+        layers = (pulse, MetricLayer(grouping=3, role=("beat", "measure")))
+    else:
+        beats = (1,) * numerator
+        layers = (
+            MetricLayer(pulse=unit, role=("beat",)),
+            MetricLayer(grouping=numerator, role=("measure",)),
+        )
+    return name, MetricDefinition(layers=layers), tuple(size * unit for size in beats)
+
+
+def _start_beat(beats: tuple[Fraction, ...], offset: Fraction) -> int | Fraction:
+    """The beat label of *offset* (whole notes from the downbeat) in a measure of *beats*."""
+    begins = Fraction(0)
+    for label, length in enumerate(beats, start=1):
+        if offset < begins + length:
+            beat = label + (offset - begins) / length
+            return beat.numerator if beat.denominator == 1 else beat
+        begins += length
+    raise ValueError(f"the offset {offset} lies past a measure of {sum(beats)}")
+
+
+def _signature_stretches(
+    measures: Iterable[Measure],
+) -> list[tuple[str | None, list[tuple[int, Measure]]]]:
+    """The measures with their indices, in stretches of one time signature."""
+    stretches: list[tuple[str | None, list[tuple[int, Measure]]]] = []
+    for index, measure in enumerate(measures):
+        signature = measure.time_signature
+        if stretches and stretches[-1][0] == signature:
+            stretches[-1][1].append((index, measure))
+        else:
+            stretches.append((signature, [(index, measure)]))
+    return stretches
+
+
+# endregion
+
+
 class MetricMap(_MetricValue):
     """One timeline's meters, hypermeters, readings and tempo maps.
 
@@ -1230,6 +1344,175 @@ class MetricMap(_MetricValue):
                 for item in tempo_maps
             ),
         )._keep_unknown(data)
+
+    @classmethod
+    def from_measure_map(
+        cls,
+        measure_map: MeasureMap,
+        *,
+        timeline: str,
+        unit: TimeUnit = TimeUnit.quarters,
+        number_type: NumberType = NumberType.fraction,
+        id: str | None = None,  # noqa: A002 - the manifest's key
+        seed: int | None = None,
+    ) -> MetricMap:
+        """Generate the default reading of a measure map's time signatures.
+
+        The map holds one meter per distinct signature and one reading, the
+        default one: an oscillator per stretch of measures of one signature.
+        A meter's pulse is the signature's unit; its beats are the default
+        beats of the signature, provisionally music21's: a stated sum
+        (``3+2/8``) groups the stated sizes, a numerator that is a multiple
+        of three above three makes beats of three units (``6/8``, ``6/4``,
+        ``12/8``), ``3/8`` and ``3/16`` are one beat to the measure, every
+        other signature beats its unit; the measure groups the beats. No
+        other layer is added.
+
+        The first oscillator starts with the first measure, at its
+        ``qstamp`` (stated as ``from`` where it is not 0). A first measure
+        shorter than its signature (a pickup) is measure 0, ending where the
+        signature's measure ends: the oscillator's ``start_beat`` names the
+        beat the pickup begins on. Every later oscillator starts at the
+        measure where the signature changes, an address counting measures
+        on the oscillator before it (``{previous: {measure: n}}``), and that
+        one stops there (``until: {measure: n}``). Measures are counted, not
+        measured: a measure of irregular length other than the pickup is
+        counted as a measure of its signature.
+
+        Args:
+            measure_map: The measure map whose signatures are read.
+            timeline: The ID of the timeline the metric map belongs to.
+            unit: The unit of that timeline's axis: quarters or whole notes.
+            number_type: The number type of that timeline.
+            id: The metric map's ID; minted from the content when None.
+            seed: The seed of the minter of every ID the call mints.
+
+        Returns:
+            The metric map: the meters, named by their signatures
+            (``four_four``, ``six_eight``, ``three_plus_two_eight``), and the
+            default reading. Measures stating no signature, or one that
+            cannot be read (a cadenza), have no oscillator.
+
+        Raises:
+            ValueError: If *unit* is not quarters or whole notes.
+
+        Warns:
+            UserWarning: Naming the measures left without an oscillator and
+                their signatures.
+
+        Examples:
+            >>> from timetoalign.timelines import MeasureMap
+            >>> measures = MeasureMap.from_rows(
+            ...     [{"count": 1, "time_signature": "4/4"}, {"count": 3, "time_signature": "3/4"}]
+            ... )
+            >>> metric_map = MetricMap.from_measure_map(measures, timeline="clt_1")
+            >>> metric_map.meters["three_four"].to_dict()
+            {'layers': [{'pulse': [1, 4], 'role': 'beat'}, {'grouping': 3, 'role': 'measure'}]}
+            >>> [oscillator.meter for oscillator in metric_map.readings[0].oscillators]
+            ['four_four', 'three_four']
+        """
+        if unit not in (TimeUnit.quarters, TimeUnit.whole_notes):
+            raise ValueError(
+                "a default reading is generated on a score's axis, in quarters or whole "
+                f"notes, not {unit.value}"
+            )
+        meters: dict[str, MetricDefinition] = {}
+        skipped: list[str] = []
+        #: Per stretch with a meter: its use, its first measure, that
+        #: measure's index and count on the oscillator (0 for a pickup), and
+        #: the index after its last measure.
+        plan: list[tuple[DefinitionUse, Measure, int, int, int]] = []
+        for signature, stretch in _signature_stretches(measure_map):
+            first_index, first = stretch[0]
+            end = stretch[-1][0] + 1
+            try:
+                if signature is None:
+                    raise ValueError("no time signature")
+                name, definition, beats = _default_meter(signature)
+            except ValueError:
+                skipped.append(
+                    f"{first.name}-{stretch[-1][1].name} ({signature or 'none'})"
+                )
+                continue
+            meters.setdefault(name, definition)
+            nominal, actual = first.nominal_length, first.actual_length
+            if (
+                first_index == 0
+                and nominal is not None
+                and actual is not None
+                and actual < nominal
+            ):
+                start_beat = _start_beat(beats, (nominal - actual) / 4)
+                use: DefinitionUse = DefinitionReference(
+                    use=name, start_beat=start_beat
+                )
+                plan.append((use, first, 0, 0, end))
+            else:
+                plan.append((name, first, first_index, 1, end))
+        if skipped:
+            warnings.warn(
+                f"measure map {quote_id(measure_map.id)}: no default meter for the "
+                f"measures {', '.join(skipped)}; they have no oscillator",
+                stacklevel=2,
+            )
+        total = len(measure_map)
+        with minting_from(seed):
+            oscillators: list[Oscillator] = []
+            for position, (meter, first, first_index, count, end) in enumerate(plan):
+                values: dict[str, Any] = {"meter": meter}
+                if oscillators:
+                    _, _, before_index, before_count, _ = plan[position - 1]
+                    values["from_"] = MetricAddress.of(
+                        {"measure": before_count + first_index - before_index},
+                        oscillators[-1].id,
+                    )
+                else:
+                    values["from_"] = cls._default_reading_start(
+                        first, unit, number_type
+                    )
+                if end < total:
+                    values["until"] = MetricAddress.of(
+                        {"measure": count + end - first_index}
+                    )
+                oscillators.append(Oscillator(**values))
+            readings = (
+                (
+                    Reading(
+                        name="default reading of the time signatures",
+                        provenance={
+                            "method": "inferred",
+                            "basis": "the default beats of the time signatures of "
+                            f"measure map {measure_map.id}",
+                        },
+                        oscillators=tuple(oscillators),
+                    ),
+                )
+                if oscillators
+                else ()
+            )
+            return cls(
+                id=id or "",
+                timeline=timeline,
+                unit=unit,
+                number_type=number_type,
+                meters=meters,
+                readings=readings,
+            )
+
+    @staticmethod
+    def _default_reading_start(
+        measure: Measure, unit: TimeUnit, number_type: NumberType
+    ) -> Coordinate | None:
+        """Where a default reading begins: its first measure's ``qstamp``, absent at 0."""
+        if measure.qstamp is None:
+            raise ValueError(
+                f"measure {measure.name!r} states no position, so the default reading "
+                "cannot begin there"
+            )
+        if measure.qstamp == 0:
+            return None
+        value = measure.qstamp if unit is TimeUnit.quarters else measure.qstamp / 4
+        return Coordinate(value, unit, number_type=number_type)
 
     @field_validator("readings", "tempo_maps", mode="before")
     @classmethod

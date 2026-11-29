@@ -191,3 +191,59 @@ by the code under test. The cases:
    of 6, two of 3, one of 2, two of 6, the addresses measures 0 to 32 of
    the first oscillator and from 1 on each later one; no difference.
 8. **A recording's axis is refused**: a MeasureMap is in quarters.
+
+### 8. Default readings (`test_metric_default.py`)
+
+`MetricMap.from_measure_map` generates, from a measure map's time signatures,
+the metric map whose one reading is the default reading: one meter per
+distinct signature and one oscillator per stretch of measures of one
+signature. What proves it:
+
+- **Every signature gives the stated layers.** For each signature of the
+  format's table of default meters (2/4, 2/2, 3/4, 4/4, 5/4, 6/8, 6/4, 9/8,
+  12/8, 15/8, 3/8, 3/16, 3+2/8), a one-measure map yields exactly one meter
+  whose dictionary form equals the layer list the table gives, copied
+  literally, under its stated name (`four_four`, `six_eight`,
+  `three_plus_two_eight`, …). Equality of the whole list proves that no layer
+  is added (no half-bar layer in 4/4, no finer pulse) and that the beat role
+  sits on the stated layer: 3/8 and 6/8 have the same pulse, and only the
+  role tells the one beat of 3/8 from the two of 6/8.
+- **A change of signature is succession.** 4/4 for two measures, then 3/4,
+  gives the form of the format's worked example of a change of meter: the
+  first oscillator `until: {measure: 3}`, the second `from` an address on the
+  first, `{<first>: {measure: 3}}`. The ID in the address is compared by
+  reference (it is the first oscillator's ID), never by spelling. Two plots
+  prove the placement: the generated oscillators read with the worked
+  example's `four_four` (which has a half-bar layer) reproduce its plot
+  character for character; read with the generated meters, the same plot
+  without the half row, every measure start weighing 2 (measure and beat) and
+  every other beat 1, since the default 4/4 has no half-bar layer.
+- **A pickup is measure 0.** A first measure shorter than its signature ends
+  where the signature's measure ends, so it begins at the beat its length
+  leaves: in fast 3/8 a one-eighth pickup is `start_beat: [5, 3]`, in 12/8
+  (beat a dotted quarter) the one-eighth pickup `0+11/8` is
+  `start_beat: [14, 3]`, in 6/4 (Couperin) `start_beat: [17, 6]`. The plot
+  of K. 280/iii from its start, at the eighth pulse, is the corpus README's
+  fast plot, character for character.
+- **The corpus cases**, as `tests/loader/metric/README.md` states them (cases
+  4 to 7), with the measures read by the library from the sources: the
+  Verovio timemap of the Chopin nocturne (four oscillators, `0 12/8`,
+  `33 3/4`, `35 2/4`, `36 12/8`, each later one placed by an address on the
+  one before it, as each signature lasts a different number of measures); its
+  measure layer gives exactly 38 measures with the lengths stated there, and
+  every row of a performer's beat file is the address (measure, eighth pulse)
+  of a pulse tick at `1/8 + (m − 1) · 3/2 + offset` whole notes, the rows of
+  mm. 0–31 being all 373 pulse ticks there. K. 280/iii is read from its
+  MusicXML score through the score loader. The DCML Couperin and Ravel
+  measures tables are read through the ms3 loader: Couperin's stored 6/4
+  with its pickup, Ravel's changes beginning at the downbeats of the
+  measures the corpus README names (the positions the measures table
+  states), and their measure layers agreeing with the tables' measures over
+  the stated stretches.
+- **What has no default meter is reported.** A stretch stating no signature
+  or a cadenza has no oscillator, the next oscillator is placed by counting
+  measures on the one before it (counted, not measured, as every irregular
+  measure other than the pickup), and a warning names the measures left out.
+- **The form is the format's.** Every generated map is written with
+  `to_dict`, read back with `from_dict` and written again: the two
+  dictionaries are equal.

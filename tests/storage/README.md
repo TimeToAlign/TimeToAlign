@@ -418,12 +418,17 @@ pitch column of the library holds, ms3's `midi`), which `NoteField`'s struct
 leaves out. One rule, stated for fields in general: a property the field's
 struct leaves out is read from the columns holding a field of the
 property's type (each arm of its annotation with a paired field, by every
-discovery strategy), and where the scalar names the columns it reads the
-property from (a Note: `specific_pitch`, `midi_pitch`, `midi`) only from
-those, since a column of another name would be carried and never read;
-those columns ride in the composed struct under their own names, so the
-scalar's `from_row` reads them, and the stored table still holds the pitch
-once. A column of the property's own name (`pitch`) is no such column. Such a property
+discovery strategy: declared, stated in the column's metadata or shape, or
+afforded over a raw column), whatever the column's name. Where the scalar
+names the columns it reads the property from, per type (a Note:
+`specific_pitch` for a spelling, `midi_pitch` or ms3's `midi` for a MIDI
+pitch), a column of one of those names rides in the composed struct under
+its own name, and a field of the type under another name rides under the
+type's first name (`specific_pitch`, `midi_pitch`), so the scalar's
+`from_row` reads it; it never displaces a column of the name read. The
+stored table still holds the pitch once. A raw number no field declares
+and the table does not afford is no such column, whatever its name (an
+int `pitch` is not read as a MIDI pitch: that would be a guess). Such a property
 needs a representing column whether the scalar requires it or not: a table
 of Notes without one states its pitches in a form the scalar cannot read
 (a pitch name string, a spelling split over raw columns) or not at all,
@@ -454,20 +459,24 @@ rule names a type.
 - **No column the scalar reads a pitch from: no field.** Each table below
   answers `get_field(Note)` with the `KeyError` every field the table
   cannot give raises (`No field matching 'NoteField' found in table.
-  Available columns: [...]`) and `has_field(NoteField)` with `False`,
-  exactly as `get_field(Note)` answered on every table before an event
-  type's field was composed: the three-row table of the previous section
+  Available columns: [...]`), followed by the sentence saying where a Note
+  reads its pitch (``. A Note reads its pitch from `specific_pitch`,
+  `midi_pitch` or `midi`, or from a column declared as `SpecificPitchField`
+  or `EnharmonicPitchField`.``; the message is compared whole), and
+  `has_field(NoteField)` with `False`: the three-row table of the previous section
   (its Note row has no pitch column at all); one Note row whose `pitch` is
   the name string `"E♭5"` (as the EEP note files state it); one Note row
   with a bare `midi` integer on a base `EventData`, which declares no view
   of a `midi` column (only a score's `NoteEventData` does); one Note row
   spelling its pitch in raw `step`, `octave` and `actual_accidental`
-  columns; one Note row whose `pitch` is the integer 63, and one whose
-  `pitch` is the struct `{midi_number: 63}` (a column of the property's own
-  name is not read: only `midi_pitch` names a MIDI pitch). What would show
-  it broken: a `NoteField` whose items are all rests. The same row with
-  `midi_pitch` the integer 63 gives `[Note(..., EnharmonicPitch(63))]`, as
-  does `midi_pitch` the struct `{midi_number: 63}`. The corpus tables these shapes come
+  columns; one Note row whose `pitch` is the integer 63 (an undeclared
+  number is no MIDI pitch). What would show it broken: a `NoteField` whose
+  items are all rests. The same row with `midi_pitch` the integer 63 gives
+  `[Note(..., EnharmonicPitch(63))]`, as does `midi_pitch` the struct
+  `{midi_number: 63}`, and as does `pitch` the struct `{midi_number: 63}`:
+  `from_dicts` states that column an `EnharmonicPitchField` in its
+  metadata, so it is a field of the pitch's type and the Note reads it under
+  any name. The corpus tables these shapes come
   from are read in `tests/timelines/README.md`, "A field only where the
   table holds the type's data".
 - **A ScoreNote on its rows, a Note on the same.** A `quarters`/`fraction`

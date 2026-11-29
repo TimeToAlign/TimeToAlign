@@ -28,6 +28,7 @@ import re
 from abc import abstractmethod
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
 from types import UnionType
@@ -251,17 +252,21 @@ def spelled_pitch(
     return {"fifths": fifths, "octave": int(octave)}
 
 
-def split_alteration(alteration: float) -> tuple[int, float | None]:
+def split_alteration(alteration: float | Decimal) -> tuple[int, float | None]:
     """Split an alteration in semitones into whole accidentals and cents.
 
     A source stating a fractional alteration (MusicXML ``<alter>-0.5</alter>``,
     an MPM ``accidentals="1.5"``) states a deviation from the spelled pitch:
     the whole accidentals, counted towards zero, go to :func:`spelled_pitch`,
     the remainder times 100 is the note's ``cents`` (-0.5 is no accidental
-    and -50.0 cents, 1.5 one sharp and 50.0 cents).
+    and -50.0 cents, 1.5 one sharp and 50.0 cents). The remainder is taken
+    exactly, from the decimal the float is written as (``0.3`` gives 30.0
+    cents, never ``30.000000000000004``) or from an exact number as it is,
+    and only the cents are made a float.
 
     Args:
-        alteration: The alteration in semitones, sharps positive.
+        alteration: The alteration in semitones, sharps positive: a float, an
+            int, a ``Fraction`` or a ``Decimal``.
 
     Returns:
         The whole accidentals and the deviation in cents, ``None`` where the
@@ -274,10 +279,20 @@ def split_alteration(alteration: float) -> tuple[int, float | None]:
         >>> split_alteration(-0.5), split_alteration(1.5), split_alteration(-2)
         ((0, -50.0), (1, 50.0), (-2, None))
     """
-    if isinstance(alteration, bool) or not isinstance(alteration, numbers.Real):
+    value: object = alteration
+    exact: Fraction | Decimal
+    if isinstance(value, bool):
         raise TypeError(f"alteration must be a number, got {alteration!r}")
-    accidentals = int(alteration)
-    cents = (float(alteration) - accidentals) * 100
+    if isinstance(value, Decimal):
+        exact = value
+    elif isinstance(value, numbers.Rational):
+        exact = Fraction(value)
+    elif isinstance(value, numbers.Real):
+        exact = Decimal(str(float(value)))
+    else:
+        raise TypeError(f"alteration must be a number, got {alteration!r}")
+    accidentals = int(exact)
+    cents = float((exact - accidentals) * 100)
     return accidentals, cents if cents else None
 
 
@@ -3642,12 +3657,18 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     #: are those of every subtype (read off this class itself, never inherited).
     _abstract_event_type: ClassVar[bool] = True
 
-    #: The columns a table states the pitch in, which :meth:`_pitch_from_row`
-    #: reads (the pitch is left out of the field's struct, held once in a
-    #: column of its own): a spelling, the library's MIDI pitch column, ms3's
-    #: ``midi``. A table holding the pitch under another name holds no Note.
-    _property_columns: ClassVar[dict[str, tuple[str, ...]]] = {
-        "pitch": ("specific_pitch", "midi_pitch", "midi"),
+    #: Per property left out of the field's struct (held once, in a column of
+    #: its own), per type the property may hold: the names
+    #: :meth:`_pitch_from_row` reads it from, the first the key a column of
+    #: that type under any other name (one declared as the type's field) is
+    #: carried under. A spelling is read from ``specific_pitch``; a MIDI pitch
+    #: from the library's ``midi_pitch``, else ms3's ``midi``. A raw number
+    #: under another name that no field declares is never read as a pitch.
+    _property_columns: ClassVar[dict[str, dict[type[BaseModel], tuple[str, ...]]]] = {
+        "pitch": {
+            SpecificPitch: ("specific_pitch",),
+            EnharmonicPitch: ("midi_pitch", "midi"),
+        },
     }
 
     start: Coordinate

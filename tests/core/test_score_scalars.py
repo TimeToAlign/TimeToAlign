@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from fractions import Fraction
 
 import numpy as np
@@ -295,6 +296,12 @@ class TestSpelledPitchCodec:
             (1.0, (1, None)),
             (Fraction(1, 4), (0, 25.0)),
             (np.int64(-1), (-1, None)),
+            (0.3, (0, 30.0)),
+            (1.1, (1, 10.0)),
+            (-0.3, (0, -30.0)),
+            (np.float64(0.3), (0, 30.0)),
+            (Decimal("0.3"), (0, 30.0)),
+            (Fraction(1, 3), (0, float(Fraction(100, 3)))),
         ],
     )
     def test_a_fractional_alteration_splits_into_cents(

@@ -1728,7 +1728,14 @@ whole. Exact pairs: `-0.5` → `(0, -50.0)`, `0.5` → `(0, 50.0)`, `1.5` →
 `(1, 50.0)`, `-1.5` → `(-1, -50.0)`, `-2` → `(-2, None)`, `0` → `(0, None)`,
 `1.0` → `(1, None)`, `Fraction(1, 4)` → `(0, 25.0)`, NumPy `int64(-1)` →
 `(-1, None)`; `True` and `"1"` raise `TypeError` (`alteration must be a
-number, got True`).
+number, got True`). The remainder is taken exactly, from the decimal a float
+is written as, so the cents are the source's decimal and carry no binary
+noise: `0.3` → `(0, 30.0)` and `1.1` → `(1, 10.0)`, both compared with `==`
+against the float literal (subtracting in doubles gave `30.000000000000004`
+and `10.000000000000009`), `-0.3` → `(0, -30.0)`, NumPy `float64(0.3)` →
+`(0, 30.0)`, `Decimal("0.3")` → `(0, 30.0)`, `Fraction(1, 3)` →
+`(0, 100/3)` as the float `float(Fraction(100, 3))` (the exact number, one
+rounding at the end).
 
 **A spelled pitch stored in the former form is refused, never read as
 none.** A struct holding a letter `step` and an alteration `alter` but no

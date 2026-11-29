@@ -202,6 +202,21 @@ def _get_scalar_to_field_map() -> dict[type[BaseModel], type[SemanticField[Any]]
     return mapping
 
 
+def _annotation_arms(scalar_cls: type[BaseModel], prop: str) -> tuple[Any, ...]:
+    """The arms of the annotation of the property *prop* of *scalar_cls*:
+    each member of a union, else the annotation itself.
+    """
+    annotation = scalar_cls.model_fields[prop].annotation
+    if isinstance(annotation, UnionType) or get_origin(annotation) is Union:
+        return get_args(annotation)
+    return (annotation,)
+
+
+def _spoken_list(items: list[str]) -> str:
+    """*items* joined as a sentence lists them: ``a``, ``a or b``, ``a, b or c``."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} or {items[-1]}"
+
+
 def _event_type_names(event_type: str | type[BaseModel]) -> list[str]:
     """The event types whose rows are rows of *event_type*.
 
@@ -818,10 +833,12 @@ class SemanticFieldAccessMixin:
         that axis.
 
         A property the field's struct leaves out is represented once, in a
-        column of its own: the struct carries, under their own names, the
-        columns holding a field of the property's type (a Note's pitch:
-        ``specific_pitch``, ``midi_pitch``, ms3's ``midi``), from which the
-        scalar's ``from_row`` reads it (:meth:`_columns_representing`).
+        column of its own: the struct carries the columns holding a field of
+        the property's type, each under the name the scalar's ``from_row``
+        reads it from (a Note's pitch: ``specific_pitch`` for a spelling,
+        ``midi_pitch`` or ms3's ``midi`` for a MIDI pitch; a column declared as
+        either field under another name is carried as ``specific_pitch`` or
+        ``midi_pitch``; :meth:`_columns_representing`).
 
         The rows of the type are those whose ``event_type`` names its
         scalar; where none does, those of its nearest base type holding a
@@ -874,12 +891,12 @@ class SemanticFieldAccessMixin:
         for prop in scalar_cls.model_fields:
             if prop in members:
                 continue
-            for column_name in self._columns_representing(scalar_cls, prop):
-                if column_name in members:
+            for column_name, key in self._columns_representing(scalar_cls, prop):
+                if key in members:
                     continue
                 column = table.column(column_name).combine_chunks()
-                members[column_name] = column
-                fields.append(pa.field(column_name, column.type))
+                members[key] = column
+                fields.append(pa.field(key, column.type))
         array = pa.StructArray.from_arrays(
             [members[field.name] for field in fields],
             fields=fields,
@@ -982,44 +999,92 @@ class SemanticFieldAccessMixin:
 
     def _columns_representing(
         self, scalar_cls: type[BaseModel], prop: str
-    ) -> list[str]:
+    ) -> list[tuple[str, str]]:
         """The columns representing the property *prop* of *scalar_cls*, which
         its field's struct leaves out (represented once, in a column of its
-        own).
+        own), each with the key the field's struct carries it under.
 
         For each type the property may hold (each arm of its annotation that
-        has a paired field), the columns this table holds a field of that
-        type in (by every discovery strategy of :meth:`get_fields`), in the
-        annotation's order, each once. Where the scalar names the columns it
-        reads the property from (its ``_property_columns``; a Note's pitch:
-        ``specific_pitch``, ``midi_pitch``, ms3's ``midi``), only those: a
-        column of another name would be carried and never read, every event
-        then reading as if it had none. A column named after the property
-        itself is no such column unless the scalar names it (a number in a
-        ``pitch`` column is not read as a MIDI pitch). Empty where the table
+        has a paired field), every column this table holds a field of that
+        type in (by every discovery strategy of :meth:`get_fields`: a column
+        declared as the field, one whose metadata or shape states it, a raw
+        column the table affords as it), in the annotation's order, each
+        once. Where the scalar names the columns it reads the property from
+        (its ``_property_columns``, per type; a Note's pitch:
+        ``specific_pitch`` for a spelling, ``midi_pitch`` or ms3's ``midi``
+        for a MIDI pitch), a column of one of those names keeps it, and a
+        column of the type under another name is carried under the type's
+        first name, so the scalar's ``from_row`` reads it; where that key is
+        held already (the table states the property in a column of the name
+        read), the column is not carried. A raw column no field declares and
+        the table does not afford is not discovered, whatever its name (a
+        number in a ``pitch`` column is no MIDI pitch). Empty where the table
         holds none.
         """
-        annotation = scalar_cls.model_fields[prop].annotation
-        arms = (
-            get_args(annotation)
-            if isinstance(annotation, UnionType) or get_origin(annotation) is Union
-            else (annotation,)
-        )
+        arms = _annotation_arms(scalar_cls, prop)
         paired = _get_scalar_to_field_map()
-        fields = [
-            paired[arm] for arm in arms if isinstance(arm, type) and arm in paired
-        ]
-        read = getattr(scalar_cls, "_property_columns", {}).get(prop)
-        names: list[str] = []
-        for field_cls in fields:
-            for field in self.get_fields(field_cls):
-                if (
-                    field.name in self._table.column_names
-                    and field.name not in names
-                    and (read is None or field.name in read)
+        read: dict[type[BaseModel], tuple[str, ...]] = getattr(
+            scalar_cls, "_property_columns", {}
+        ).get(prop, {})
+        discovered: list[tuple[str, tuple[str, ...]]] = []
+        for arm in arms:
+            if not (isinstance(arm, type) and arm in paired):
+                continue
+            # get_fields stops at the first strategy finding one; a raw column
+            # the table affords (``midi_pitch``) is the scalar's beside a
+            # column declared under another name.
+            found = self.get_fields(paired[arm]) + self._discover_afforded(
+                paired[arm], self._field_cache, strict=False
+            )
+            for field in found:
+                if field.name in self._table.column_names and all(
+                    field.name != name for name, _ in discovered
                 ):
-                    names.append(field.name)
-        return names
+                    discovered.append((field.name, read.get(arm, ())))
+        # A column of a name read first, so a column of another name never
+        # takes the key from the column the scalar reads by name.
+        keyed = [
+            (name, name) for name, names in discovered if not names or name in names
+        ]
+        held = {key for _, key in keyed}
+        for name, names in discovered:
+            if names and name not in names and names[0] not in held:
+                keyed.append((name, names[0]))
+                held.add(names[0])
+        return keyed
+
+    def _unrepresented_properties_hint(self, scalar_cls: type[BaseModel] | None) -> str:
+        """The sentences naming where *scalar_cls* reads each property its
+        field's struct leaves out (its ``_property_columns``) that no column
+        of this table represents (:meth:`_columns_representing`), for the
+        message of a field not found; empty where there is none.
+        """
+        if scalar_cls is None:
+            return ""
+        paired = _get_scalar_to_field_map()
+        per_property: dict[str, dict[type[BaseModel], tuple[str, ...]]] = getattr(
+            scalar_cls, "_property_columns", {}
+        )
+        hints: list[str] = []
+        for prop, per_type in per_property.items():
+            if prop not in scalar_cls.model_fields or self._columns_representing(
+                scalar_cls, prop
+            ):
+                continue
+            arms = _annotation_arms(scalar_cls, prop)
+            per_type = {kind: names for kind, names in per_type.items() if kind in arms}
+            if not per_type:
+                continue
+            names = [f"`{name}`" for names in per_type.values() for name in names]
+            declared = [
+                f"`{paired[kind].__name__}`" for kind in per_type if kind in paired
+            ]
+            hints.append(
+                f" A {scalar_cls.__name__} reads its {prop} from "
+                f"{_spoken_list(names)}, or from a column declared as "
+                f"{_spoken_list(declared)}."
+            )
+        return "." + "".join(hints) if hints else ""
 
     def _discover_afforded(
         self,
@@ -1375,6 +1440,7 @@ class SemanticFieldAccessMixin:
             raise KeyError(
                 f"No field matching {field_type.__name__!r} found in table. "
                 f"Available columns: {self._table.column_names}"
+                + self._unrepresented_properties_hint(field_type.scalar_cls)
             )
         if len(fields) > 1:
             names = [f.name for f in fields]

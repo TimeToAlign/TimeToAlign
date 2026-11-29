@@ -1275,6 +1275,40 @@ shape), and caches it.  Tested invariants:
   holding `pitch=72` and no `midi_pitch` gives no `MidiNote` field
   (`KeyError`, `has_field(MidiNoteField)` `False`), rather than a note read
   without its pitch;
+- a pitch field the user **declares** feeds the Note whatever its column's
+  name (`TestDeclaredPitchFeedsTheNote`). The proof is the user's own
+  route through the public API, not a hand-built struct: a `CsvLoader`
+  typing its rows `Note`, with an int `pitch` column (60, 64) and
+  `field_specs = [EnharmonicPitchField(source_fields="pitch")]` (the
+  pattern the CSV how-to teaches), gives `get_field(Note)` two Notes whose
+  pitches are exactly `EnharmonicPitch(60)` and `EnharmonicPitch(64)`; a
+  column `spelling` holding `SpecificPitchField` structs (C4, B♭4, the
+  type stated in the column's metadata) gives two `ScoreNote`s whose
+  pitches are exactly `SpecificPitch(0, 4)` and `SpecificPitch(-2, 4)`.
+  A field of the property's type is what the Note reads, so the column's
+  name cannot decide it. The same loader **without** the declaration gives
+  no Note: the undeclared number is no pitch (that would be a guess), and
+  the `KeyError` says where a Note reads its pitch, in one sentence the
+  test compares verbatim: ``A Note reads its pitch from `specific_pitch`,
+  `midi_pitch` or `midi`, or from a column declared as
+  `SpecificPitchField` or `EnharmonicPitchField`.`` A `MidiNote`'s sentence
+  names only the MIDI pitch (`midi_pitch` or `midi`, `EnharmonicPitchField`):
+  a MidiNote never reads a spelling. Where a table holds both a
+  `midi_pitch` column and a declared MIDI pitch under another name, the
+  Note reads `midi_pitch` (the column of the name the Note reads is never
+  displaced): row values 72 and 74 in `midi_pitch` against 60 and 64 in the
+  declared column give pitches 72 and 74;
+- the two notes classes hold the same instance state
+  (`TestNotesClassesHoldOneState`): a store joining a MIDI file's notes
+  with a score's re-classes the joined table by copying the instance and
+  swapping its class, which is correct only while `MidiNoteEventData`
+  adds no attribute and neither class declares `__slots__`. The test fails
+  the day either changes: `MidiNoteEventData` defines no `__init__` (it is
+  `NoteEventData.__init__`), neither class's own namespace holds
+  `__slots__`, a `NoteEventData` and a `MidiNoteEventData` built from the
+  same row hold exactly the same attribute names, and the re-classed join
+  (a `MidiNoteEventData` concatenated with a `NoteEventData`, re-classed to
+  `NoteEventData`) holds exactly the attributes and values of the join;
 - `NoteEventData` declares `{"midi": EnharmonicPitchField}` — a
   *non-default* affordance over the raw MIDI number, alongside the
   default `specific_pitch` struct;

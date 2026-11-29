@@ -1287,9 +1287,6 @@ class TestEventTypeFields:
                 id="raw spelling columns",
             ),
             pytest.param({"pitch": 63}, id="a number in a pitch column"),
-            pytest.param(
-                {"pitch": {"midi_number": 63}}, id="a struct in a pitch column"
-            ),
         ],
     )
     def test_no_column_the_pitch_is_read_from_no_field(
@@ -1302,14 +1299,23 @@ class TestEventTypeFields:
             data.get_field(Note)
         assert refused.value.args[0] == (
             "No field matching 'NoteField' found in table. "
-            f"Available columns: {data.table.column_names}"
+            f"Available columns: {data.table.column_names}. "
+            "A Note reads its pitch from `specific_pitch`, `midi_pitch` or `midi`, "
+            "or from a column declared as `SpecificPitchField` or "
+            "`EnharmonicPitchField`."
         )
 
     @pytest.mark.parametrize(
-        "midi_pitch", [63, {"midi_number": 63}], ids=["integer", "struct"]
+        "columns",
+        [
+            {"midi_pitch": 63},
+            {"midi_pitch": {"midi_number": 63}},
+            {"pitch": {"midi_number": 63}},
+        ],
+        ids=["integer", "struct", "declared struct in a pitch column"],
     )
-    def test_a_midi_pitch_is_read(self, midi_pitch: Any) -> None:
-        (note,) = self._one_note(midi_pitch=midi_pitch).get_field(Note)
+    def test_a_midi_pitch_is_read(self, columns: dict[str, Any]) -> None:
+        (note,) = self._one_note(**columns).get_field(Note)
         assert note == Note(
             start=Coordinate(Fraction(0), "quarters"),
             end=Coordinate(Fraction(1), "quarters"),

@@ -60,7 +60,16 @@ def _notes_class(columns: Collection[str]) -> type[NoteEventData]:
 
 
 def _as_held(notes: NoteEventData) -> NoteEventData:
-    """*notes* as the class its columns make it (:func:`_notes_class`), its state kept."""
+    """*notes* as the class its columns make it (:func:`_notes_class`), its state kept.
+
+    The instance is copied and its class swapped, which keeps every attribute
+    as it is (the parses, ``has_rests``, the axes of a table spanning
+    timelines). That is correct because :class:`MidiNoteEventData` and
+    :class:`NoteEventData` hold the same instance state: the MIDI class adds
+    columns and no attribute, defines no ``__init__`` of its own and neither
+    class declares ``__slots__``. A class that broke this would leave the
+    swapped instance without state its methods read; a test pins it.
+    """
     held = _notes_class(notes.table.column_names)
     if type(notes) is held:
         return notes

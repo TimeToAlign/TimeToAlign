@@ -31,7 +31,8 @@ The validation logic is documented in ``tests/loader/README.md`` under
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pyarrow as pa
 import pytest
@@ -45,6 +46,8 @@ from timetoalign.core.events import (
     MidiNoteField,
     MidiPitch,
     MidiPitchField,
+    Note,
+    ScoreNote,
     SpecificPitch,
     SpecificPitchClass,
     SpecificPitchClassField,
@@ -53,7 +56,9 @@ from timetoalign.core.events import (
 from timetoalign.core.fields import TIMETOALIGN_METADATA_KEY, parse_metadata_blob
 from timetoalign.loader.midi.events import MidiEventData
 from timetoalign.loader.score.ms3 import Ms3Loader
-from timetoalign.loader.score.stores.notes import NoteEventData
+from timetoalign.loader.score.store import _as_held
+from timetoalign.loader.score.stores.notes import MidiNoteEventData, NoteEventData
+from timetoalign.loader.tabular import CsvLoader
 from timetoalign.storage.events import EventData
 from timetoalign.testdata import ensure_data
 
@@ -682,3 +687,155 @@ class TestMultiBatchConcatAffordance:
         assert _ep_numbers(events.get_field(EnharmonicPitch)) == [60, 62, 64]
         assert isinstance(events.get_pitch_field(), EnharmonicPitchField)
         assert events.schema.field("midi_pitch").type == pa.int64()
+
+
+# ---------------------------------------------------------------------------
+# A declared pitch field feeds the Note, whatever its column's name
+# ---------------------------------------------------------------------------
+
+
+_NOTE_PITCH_SENTENCE = (
+    "A Note reads its pitch from `specific_pitch`, `midi_pitch` or `midi`, "
+    "or from a column declared as `SpecificPitchField` or `EnharmonicPitchField`."
+)
+
+
+class _PitchCsvLoader(CsvLoader):
+    """Rows typed ``Note``, their MIDI pitch in an int ``pitch`` column."""
+
+    start_column: ClassVar[str] = "start"
+    duration_column: ClassVar[str | None] = "duration"
+    default_event_type: ClassVar[str] = "Note"
+    _default_unit: ClassVar[TimeUnit] = TimeUnit.quarters
+
+
+class _DeclaredPitchCsvLoader(_PitchCsvLoader):
+    """The same, the ``pitch`` column declared as a MIDI pitch."""
+
+    field_specs: ClassVar[list[Any]] = [EnharmonicPitchField(source_fields="pitch")]
+
+
+def _pitch_csv(tmp_path: Path) -> Path:
+    path = tmp_path / "notes.csv"
+    path.write_text("start,duration,pitch\n0,1,60\n1,1,64\n", encoding="utf-8")
+    return path
+
+
+class TestDeclaredPitchFeedsTheNote:
+    """A field of the pitch's type feeds the Note; an undeclared number never."""
+
+    def test_declared_midi_pitch_under_another_name(self, tmp_path: Path) -> None:
+        events = (
+            _DeclaredPitchCsvLoader.from_file(_pitch_csv(tmp_path))
+            .create_timeline()
+            .events
+        )
+        notes = list(events.get_field(Note))
+        assert [note.pitch for note in notes] == [
+            EnharmonicPitch(midi_number=60),
+            EnharmonicPitch(midi_number=64),
+        ]
+
+    def test_declared_spelling_under_another_name(self) -> None:
+        events = EventData.from_dicts(
+            [
+                {
+                    "event_type": "ScoreNote",
+                    "start": 0,
+                    "end": 1,
+                    "spelling": {"fifths": 0, "octave": 4},
+                },
+                {
+                    "event_type": "ScoreNote",
+                    "start": 1,
+                    "end": 2,
+                    "spelling": {"fifths": -2, "octave": 4},
+                },
+            ],
+            TimeUnit.quarters,
+        )
+        assert _field_type_meta(events.table, "spelling") == "SpecificPitchField"
+        expected = [
+            SpecificPitch(fifths=0, octave=4),
+            SpecificPitch(fifths=-2, octave=4),
+        ]
+        assert [note.pitch for note in events.get_field(ScoreNote)] == expected
+        assert [note.pitch for note in events.get_field(Note)] == expected
+
+    def test_undeclared_number_gives_no_note(self, tmp_path: Path) -> None:
+        events = (
+            _PitchCsvLoader.from_file(_pitch_csv(tmp_path)).create_timeline().events
+        )
+        with pytest.raises(KeyError) as raised:
+            events.get_field(Note)
+        assert _NOTE_PITCH_SENTENCE in str(raised.value)
+
+    def test_midi_note_sentence_names_no_spelling(self) -> None:
+        events = EventData.from_dicts(
+            [{"event_type": "MidiNote", "start": 0, "end": 480, "pitch": 72}],
+            TimeUnit.ticks,
+        )
+        with pytest.raises(KeyError) as raised:
+            events.get_field(MidiNote)
+        assert (
+            "A MidiNote reads its pitch from `midi_pitch` or `midi`, "
+            "or from a column declared as `EnharmonicPitchField`."
+        ) in str(raised.value)
+
+    def test_the_column_of_the_name_read_is_never_displaced(self) -> None:
+        events = EventData.from_dicts(
+            [
+                {
+                    "event_type": "MidiNote",
+                    "start": 0,
+                    "end": 1,
+                    "midi_pitch": 72,
+                    "declared": {"midi_number": 60},
+                },
+                {
+                    "event_type": "MidiNote",
+                    "start": 1,
+                    "end": 2,
+                    "midi_pitch": 74,
+                    "declared": {"midi_number": 64},
+                },
+            ],
+            TimeUnit.ticks,
+        )
+        assert _field_type_meta(events.table, "declared") == "EnharmonicPitchField"
+        assert [note.pitch for note in events.get_field(MidiNote)] == [
+            EnharmonicPitch(midi_number=72),
+            EnharmonicPitch(midi_number=74),
+        ]
+
+
+# ---------------------------------------------------------------------------
+# The two notes classes hold one state (a join re-classes by swapping)
+# ---------------------------------------------------------------------------
+
+
+class TestNotesClassesHoldOneState:
+    """``_as_held`` swaps the class of a copy; both classes must hold one state."""
+
+    _ROW: ClassVar[dict[str, object]] = {
+        "event_type": "MidiNote",
+        "start": 0,
+        "end": 480,
+        "midi_pitch": 60,
+    }
+
+    def test_no_state_of_its_own(self) -> None:
+        assert MidiNoteEventData.__init__ is NoteEventData.__init__
+        assert "__slots__" not in vars(MidiNoteEventData)
+        assert "__slots__" not in vars(NoteEventData)
+        score = NoteEventData.from_dicts([self._ROW], TimeUnit.ticks)
+        midi = MidiNoteEventData.from_dicts([self._ROW], TimeUnit.ticks)
+        assert set(vars(score)) == set(vars(midi))
+
+    def test_the_reclassed_join_keeps_every_attribute(self) -> None:
+        midi = MidiNoteEventData.from_dicts([self._ROW], TimeUnit.ticks)
+        score = NoteEventData.from_dicts([self._ROW], TimeUnit.ticks)
+        joined = midi.concat(score)
+        held = _as_held(joined)
+        assert (type(joined), type(held)) == (MidiNoteEventData, NoteEventData)
+        assert vars(held) == vars(joined)

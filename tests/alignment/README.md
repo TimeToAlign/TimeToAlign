@@ -109,6 +109,34 @@ table carries every node exactly.
 Rules still open (CHUNK on a claim that is not synchronous; which
 manifests a claim belongs to) are asserted neither way.
 
+## Consumers Read a Claim of Many Nodes as Its Pairs (`test_many_node_consumers.py`)
+
+### What We're Validating
+
+Every consumer built on pairs (the MatchGraph and what is read from it, the
+stamp table's anchors, the closure a matchstamp walks) reads a claim of
+many nodes as the set of its pairs (`MatchClaim.anchors()`). The proof is
+an equivalence: one synchronous claim with nodes on `score`, `take_1` and
+`take_2` must give exactly what the three two-node claims made of its
+pairs give, compared whole and exactly (Fractions on `score`, floats on
+the takes). A consumer that read only the first two nodes, or the first
+node against each other, would lose the `take_1`–`take_2` edge and fail.
+
+1. **MatchGraph edges.** The graph's node set and edge set (each edge as
+   its two `(timeline, value)` nodes) are equal; so are its stamps'
+   coordinates (the stamps MatchLine and WarpMap are read from).
+2. **Interval claims.** The same for an interval claim: start and end
+   edges for every pair.
+3. **Stamp table anchors.** The anchors read column by column from a
+   MatchClaim table equal, tuple for tuple and in order, those of the
+   three two-node rows.
+4. **Closure.** In a bundle holding the three timelines ungrouped, the
+   matchstamp at `score`'s position reaches the same coordinates on both
+   takes.
+
+Whether two nodes on one timeline give an anchor between them is open and
+asserted neither way.
+
 ## TimelineGroup Architecture
 
 ### What a group is

@@ -48,6 +48,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+from tests.alignment.helpers import node_column
 from tests.loader.minting import minted, shape, shapes
 from timetoalign.alignment.claims import MatchClaim, MatchClaimField
 from timetoalign.core import (
@@ -97,8 +98,8 @@ def _graphical_events(timeline: SegmentLine[DiscreteGraphicalTimeline]) -> pa.Ta
 
 
 def _projection_ids(loader: Ieee1599Loader) -> list[str]:
-    """Return the side-A timeline id of every claim, in field order."""
-    return loader.get_field(MatchClaim).table.column("timeline_a_id").to_pylist()
+    """Return the first node's timeline id of every claim, in field order."""
+    return node_column(loader.get_field(MatchClaim).table, 0, "timeline_id")
 
 
 def _layer_uids(loader: Ieee1599Loader) -> dict[str, set[str]]:
@@ -1055,13 +1056,13 @@ class TestClaims:
     def test_claim_units_are_per_row(
         self, ieee1599_loader, layer: str, unit: TimeUnit
     ) -> None:
-        """One field, but each row carries its own layer's unit on side A."""
+        """One field, but each row carries its own layer's unit on its first node."""
         loader = ieee1599_loader("animals")
         claim = loader.get_field(MatchClaim)[_first_claim_index(loader, layer)]
 
-        assert claim.start_anchor.coordinate_a.unit == unit
-        assert claim.start_anchor.coordinate_b.unit == TimeUnit.ticks
-        assert claim.timeline_b_id == loader.spine_uid
+        assert claim.nodes[0].start.unit == unit
+        assert claim.nodes[1].start.unit == TimeUnit.ticks
+        assert claim.nodes[1].timeline_id == loader.spine_uid
         assert claim.is_synchronous
 
     def test_first_graphic_claim_is_exact(self, ieee1599_loader) -> None:
@@ -1069,12 +1070,12 @@ class TestClaims:
         loader = ieee1599_loader("gymnopedie")
         claim = loader.get_field(MatchClaim)[_first_claim_index(loader, "notational")]
 
-        assert claim.timeline_a_id == loader.edition_uids[0]
-        assert shape(claim.timeline_a_id) == (
+        assert claim.nodes[0].timeline_id == loader.edition_uids[0]
+        assert shape(claim.nodes[0].timeline_id) == (
             "eng_montreal_les_editions_outremontaises_2006:dgt"
         )
-        assert claim.start_anchor.coordinate_a.value == 50.0
-        assert claim.start_anchor.coordinate_b.value == 0
+        assert claim.nodes[0].start.value == 50.0
+        assert claim.nodes[1].start.value == 0
 
     def test_claim_provenance(self, ieee1599_loader) -> None:
         """The document's ``creator`` is named; the alignment is read, not run."""
@@ -1089,9 +1090,9 @@ class TestClaims:
     def test_claims_name_their_events(self, ieee1599_loader, specimen: str) -> None:
         """Each claim names a layer event and the spine event it references.
 
-        Side A is an event of the layer's timeline (a graphic event lives on
-        an accolade of its edition), and the claim holds the coordinate that
-        timeline gives the event; side B is the spine event the layer event's
+        The first node is an event of the layer's timeline (a graphic event
+        lives on an accolade of its edition), at the coordinate that timeline
+        gives the event; the second is the spine event the layer event's
         ``event_ref`` names, at its VTU.
         """
         loader = ieee1599_loader(specimen)
@@ -1105,15 +1106,20 @@ class TestClaims:
         }
         claims = list(loader.get_field(MatchClaim))
         assert len(claims) == len(event_refs)
-        assert {(c.timeline_a_id, c.event_a_id) for c in claims} == set(event_refs)
+        assert {(c.nodes[0].timeline_id, c.nodes[0].event_id) for c in claims} == set(
+            event_refs
+        )
         for claim in claims:
-            timeline = layers[claim.timeline_a_id]
+            timeline = layers[claim.nodes[0].timeline_id]
             assert (
-                claim.event_b_id == event_refs[(claim.timeline_a_id, claim.event_a_id)]
+                claim.nodes[1].event_id
+                == event_refs[(claim.nodes[0].timeline_id, claim.nodes[0].event_id)]
             )
-            assert claim.start_anchor.coordinates == (
-                timeline.get_coordinate_for(claim.event_a_id, format="coordinate"),
-                spine.get_coordinate_for(claim.event_b_id, format="coordinate"),
+            assert (claim.nodes[0].start, claim.nodes[1].start) == (
+                timeline.get_coordinate_for(
+                    claim.nodes[0].event_id, format="coordinate"
+                ),
+                spine.get_coordinate_for(claim.nodes[1].event_id, format="coordinate"),
             )
 
     def test_layer_events_are_given_ids(self, ieee1599_path) -> None:

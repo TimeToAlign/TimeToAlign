@@ -1,22 +1,26 @@
 # The worked examples of the metric map format, as a manifest file writes them
-# (IDs with a leading #). Copied literally, with two changes: the kind of the
-# Beethoven tempo map, which the library spells tempo_indication, and every
+# (IDs with a leading #). Copied literally, with three changes: the kind of the
+# Beethoven tempo map, which the library spells tempo_indication; every
 # provenance, written as the format's array of provenance entries (a source
-# file in `basis`, the prose in `note`).
+# file in `basis`, the prose in `note`); and every definition the examples
+# write in place under `meter:`, which the format names: it is held under
+# `meters` and the oscillator names it.
 
 cases:
   - name: "1. 4/4 with five layers"
+    meters:
+      five_layers:
+        layers:
+          - {pulse: [1, 16]}
+          - {grouping: 2, name: eighth}
+          - {grouping: 2, role: beat, name: quarter}
+          - {grouping: 2, name: half}
+          - {grouping: 2, role: measure}
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
-            meter:
-              layers:
-                - {pulse: [1, 16]}
-                - {grouping: 2, name: eighth}
-                - {grouping: 2, role: beat, name: quarter}
-                - {grouping: 2, name: half}
-                - {grouping: 2, role: measure}
+            meter: five_layers
     plot: {show: 1}
   - name: "2. four bars of 4/4 with a hypermeter"
     meters: &defs
@@ -57,15 +61,17 @@ cases:
             meter: {use: four_four, cycle_shift: [1, 4], start_beat: 2}
     plot: {show: [9, 4]}
   - name: "6. phase_shift on one level: heavy weights on 2 and 4"
+    meters:
+      backbeat:
+        layers:
+          - {pulse: [1, 4], role: beat}
+          - {grouping: 2, name: backbeat, phase_shift: [1, 4], weight: 2}
+          - {grouping: 2, role: measure}
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
-            meter:
-              layers:
-                - {pulse: [1, 4], role: beat}
-                - {grouping: 2, name: backbeat, phase_shift: [1, 4], weight: 2}
-                - {grouping: 2, role: measure}
+            meter: backbeat
     plot: {show: 2}
   - name: "7. the same keys in a hypermeter: cycle_shift of one bar"
     meters: *defs
@@ -102,33 +108,39 @@ cases:
             from: {"#oscillator_0k3f9a2m7xq1b": {measure: 3}}
     plot: {show: [7, 2]}
   - name: "10. a fractional grouping: quarters and dotted quarters in one stack"
+    meters:
+      quarters_and_dotted_quarters:
+        layers:
+          - {pulse: [1, 8]}
+          - {grouping: 2, name: quarter}
+          - {grouping: [[3, 2]], role: beat, name: dotted quarter}
+          - {grouping: 2, role: measure}
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
-            meter:
-              layers:
-                - {pulse: [1, 8]}
-                - {grouping: 2, name: quarter}
-                - {grouping: [[3, 2]], role: beat, name: dotted quarter}
-                - {grouping: 2, role: measure}
+            meter: quarters_and_dotted_quarters
     plot: {show: [3, 2]}
   - name: "11. Gotham's ((2,2),(2,3))"
+    meters:
+      two_two_two_three:
+        layers: [{pulse: [1, 8]}, {grouping: [2, 2, 2, 3], role: beat}, {grouping: 2, name: half}, {grouping: 2, role: measure}]
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
-            meter:
-              layers: [{pulse: [1, 8]}, {grouping: [2, 2, 2, 3], role: beat}, {grouping: 2, name: half}, {grouping: 2, role: measure}]
+            meter: two_two_two_three
     plot: {show: [9, 4]}
   - name: "12. fast 3/8 entered on beat 1 2/3 (an eighth pickup)"
+    meters:
+      fast_three_eight:
+        start_beat: [5, 3]
+        layers: [{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
-            meter:
-              start_beat: [5, 3]
-              layers: [{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]
+            meter: fast_three_eight
     plot: {show: [7, 8]}
 
 metric_maps:

@@ -75,6 +75,26 @@ def test_the_score_marking_is_spelled_tempo_indication() -> None:
         MetricMap.from_dict(data, unit=SCORE[0], number_type=SCORE[1])
 
 
+def test_a_tempo_indication_of_words_alone_is_written_back_unchanged() -> None:
+    data = bare(examples()["metric_maps"]["beethoven_9_ii"])
+    entry = {"at": {"oscillator_0k3f9a2m7xq1b": {"measure": 1}}, "text": "Allegro"}
+    data["tempo_maps"][0]["entries"] = [entry]
+    read = MetricMap.from_dict(data, unit=SCORE[0], number_type=SCORE[1])
+    assert read.to_dict() == data
+    (stated,) = read.tempo_maps[0].entries
+    assert (stated.tempo.text, stated.tempo.bpm, stated.per) == ("Allegro", None, None)
+    reading = read.resolve(read.readings[0].id)
+    with pytest.raises(
+        ValueError,
+        match=r"^an entry of tempo map 'tempo_map_0a9s3d7f1gh5j' states no bpm or no "
+        r"per, so it gives no seconds$",
+    ):
+        reading.get_seconds_for(
+            MetricAddress.of({"measure": 9}, "oscillator_0k3f9a2m7xq1b"),
+            tempo_map="tempo_map_0a9s3d7f1gh5j",
+        )
+
+
 def test_numbers_keep_their_json_form() -> None:
     layer = MetricLayer.from_dict(
         {"grouping": [2, [3, 2]], "weight": 2, "phase_shift": [1, 4]}

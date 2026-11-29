@@ -132,21 +132,24 @@ def test_the_rows_shown_of_the_hypermeter_plot_are_rows_of_the_full_plot() -> No
     assert shown["hyperbeats"] == full["hyperbeats"]
 
 
-def _written_in_place(name: str) -> dict[str, object] | None:
-    """The definition of a case's one oscillator, if it is written in place."""
-    oscillators = case(name)["readings"][-1]["oscillators"]
-    use = oscillators[0].get("meter")
-    if len(oscillators) == 1 and isinstance(use, dict) and "layers" in use:
-        return use
+def _used_alone(name: str) -> dict[str, object] | None:
+    """The meter of a case's one oscillator, if it names it and nothing else."""
+    data = case(name)
+    oscillators = data["readings"][-1]["oscillators"]
+    oscillator = oscillators[0]
+    if (
+        len(oscillators) == 1
+        and isinstance(oscillator.get("meter"), str)
+        and "hypermeter" not in oscillator
+    ):
+        return data["meters"][oscillator["meter"]]
     return None
 
 
-@pytest.mark.parametrize(
-    "name", [name for name in sorted(PLOTS) if _written_in_place(name)]
-)
-def test_an_inline_definition_alone_plots_as_its_reading(name: str) -> None:
+@pytest.mark.parametrize("name", [name for name in sorted(PLOTS) if _used_alone(name)])
+def test_a_definition_alone_plots_as_its_reading(name: str) -> None:
     settings = case_plot(name)
-    definition = MetricDefinition.from_dict(_written_in_place(name) or {})
+    definition = MetricDefinition.from_dict(_used_alone(name) or {})
     assert (
         definition.plot(settings["show"], by=settings.get("by", "pulse")) == PLOTS[name]
     )

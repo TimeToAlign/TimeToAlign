@@ -3277,7 +3277,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         parses, then one event row per event on the axis of its
         timeline's root), the Parse table (``parses.parquet``),
         one pre-parsed table per kind holding more than IDs
-        (``boxes.parquet``, ``Note.parquet``; a Projection lies in its
+        (``boxes.parquet``, ``ScoreNote.parquet``; a Projection lies in its
         registry row alone) and the MatchClaim table
         (``match_claims.parquet``). Projections and Boxes are written
         always; with ``events`` (given, or as the file read had events of

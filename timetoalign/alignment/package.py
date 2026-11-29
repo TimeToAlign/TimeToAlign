@@ -1129,8 +1129,8 @@ def _layout_url(kind: str, layout: ParquetLayout) -> str:
     writes its table of *kind*: a file, or a folder (ending in ``/``).
 
     Examples:
-        >>> [_layout_url(kind, "file") for kind in ("Registry", "Parse", "Note")]
-        ['registry.parquet', 'tables/parses.parquet', 'tables/Note.parquet']
+        >>> [_layout_url(kind, "file") for kind in ("Registry", "Parse", "ScoreNote")]
+        ['registry.parquet', 'tables/parses.parquet', 'tables/ScoreNote.parquet']
         >>> [_layout_url(kind, Chunks()) for kind in ("Registry", "MatchClaim")]
         ['registry/', 'tables/MatchClaim/']
     """

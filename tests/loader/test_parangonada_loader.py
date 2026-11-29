@@ -354,7 +354,13 @@ def test_claims_name_the_rows_notes(bundle, performer_key: str) -> None:
     ]
     claims = _performer_claims(bundle, performer_key)
     assert [
-        (c.timeline_a_id, c.event_a_id, c.timeline_b_id, c.event_b_id) for c in claims
+        (
+            c.nodes[0].timeline_id,
+            c.nodes[0].event_id,
+            c.nodes[1].timeline_id,
+            c.nodes[1].event_id,
+        )
+        for c in claims
     ] == expected
 
 
@@ -474,14 +480,14 @@ def test_szegedi_align_row_zero_spot_check(bundle) -> None:
         c
         for c in bundle.get_match_claims()
         if c.is_synchronous
-        and (c.event_a_id, c.event_b_id) == ("ngx1f26", "n149")
-        and c.start_anchor is not None
-        and c.start_anchor.timeline_a_id == score_id
-        and c.start_anchor.timeline_b_id == cpt_id
-        and c.start_anchor.coordinate_a.value == 40.0
-        and c.start_anchor.coordinate_a.unit is TimeUnit.quarters
-        and c.start_anchor.coordinate_b.value == 38.183334
-        and c.start_anchor.coordinate_b.unit is TimeUnit.seconds
+        and (c.nodes[0].event_id, c.nodes[1].event_id) == ("ngx1f26", "n149")
+        and c.is_synchronous
+        and c.nodes[0].timeline_id == score_id
+        and c.nodes[1].timeline_id == cpt_id
+        and c.nodes[0].start.value == 40.0
+        and c.nodes[0].start.unit is TimeUnit.quarters
+        and c.nodes[1].start.value == 38.183334
+        and c.nodes[1].start.unit is TimeUnit.seconds
     ]
     assert len(matching) == 1
 
@@ -538,13 +544,13 @@ def test_duplicate_row_yields_duplicate_claim(bundle) -> None:
         c
         for c in bundle.get_match_claims()
         if c.is_synchronous
-        and c.start_anchor is not None
-        and c.start_anchor.timeline_a_id == score_id
-        and c.start_anchor.timeline_b_id == cpt_id
-        and c.start_anchor.coordinate_a.value == src
-        and c.start_anchor.coordinate_a.unit is TimeUnit.quarters
-        and c.start_anchor.coordinate_b.value == tgt
-        and c.start_anchor.coordinate_b.unit is TimeUnit.seconds
+        and c.is_synchronous
+        and c.nodes[0].timeline_id == score_id
+        and c.nodes[1].timeline_id == cpt_id
+        and c.nodes[0].start.value == src
+        and c.nodes[0].start.unit is TimeUnit.quarters
+        and c.nodes[1].start.value == tgt
+        and c.nodes[1].start.unit is TimeUnit.seconds
     ]
     assert len(matching) == 2
 

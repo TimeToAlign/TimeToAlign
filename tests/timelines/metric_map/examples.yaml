@@ -1,10 +1,10 @@
-# The worked examples of the metric map format, as a manifest file writes them
-# (IDs with a leading #). Copied literally, with three changes: the kind of the
-# Beethoven tempo map, which the library spells tempo_indication; every
-# provenance, written as the format's array of provenance entries (a source
-# file in `basis`, the prose in `note`); and every definition the examples
-# write in place under `meter:`, which the format names: it is held under
-# `meters` and the oscillator names it.
+# Worked examples of metric maps, as a manifest file writes them (IDs with a
+# leading #): plot cases, complete maps, definitions, readings and tempo maps.
+# TimeToShare's fixture fixtures/0.2.0/bundles/bundle_metric_maps.yaml holds the
+# same maps with other IDs. The kind of the Beethoven tempo map is
+# tempo_indication; every provenance is an array of provenance entries (a source
+# file in `basis`, the prose in `note`); every definition is named under
+# `meters` or `hypermeters`, and an oscillator names the one it uses.
 
 cases:
   - name: "1. 4/4 with five layers"

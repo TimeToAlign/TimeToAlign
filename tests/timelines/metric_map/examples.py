@@ -1,4 +1,4 @@
-"""The worked examples of the metric map format, read from ``examples.yaml``.
+"""The worked examples of metric maps, read from ``examples.yaml``.
 
 A manifest file writes every ID with a leading ``#``; in memory an ID is bare.
 :func:`bare` and :func:`filed` convert the examples between the two forms: the

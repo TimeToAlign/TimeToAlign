@@ -459,3 +459,139 @@ def test_a_recording_axis_is_refused() -> None:
         compare_with_measure_map(
             metric_map, MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}])
         )
+
+
+# endregion
+
+# region 9. Overriding meters
+
+
+def _varied_and_varying(overriding: dict[str, Any]) -> MetricMap:
+    """A 4/4 running on, and a reading varying it with *overriding*."""
+    return MetricMap.from_dict(
+        {
+            "id": "metric_map_check",
+            "timeline": "clt_check",
+            "meters": METERS,
+            "readings": [
+                {
+                    "id": "reading_varied",
+                    "oscillators": [{"id": FIRST, "meter": "four_four"}],
+                },
+                {
+                    "id": "reading_varying",
+                    "varies": "reading_varied",
+                    "oscillators": [{"id": SECOND, **overriding}],
+                },
+            ],
+        },
+        unit=TimeUnit.quarters,
+        number_type=NumberType.fraction,
+    )
+
+
+def _three_four_over_bars_3_to_6(overrides: bool | str) -> MetricMap:
+    return _varied_and_varying(
+        {
+            "meter": {"use": "three_four", "overrides": overrides},
+            "from": {FIRST: {"measure": 3}},
+            "until": {"measure": 5},
+        }
+    )
+
+
+def _two_bars_four_bars_of_three_two_bars() -> MeasureMap:
+    return MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 3, "time_signature": "3/4"},
+            {"count": 7, "time_signature": "4/4"},
+            {"count": 8},
+        ]
+    )
+
+
+@pytest.mark.parametrize("overrides", [True, "four_four"])
+def test_an_overriding_meter_is_compared_over_its_stretch(
+    overrides: bool | str,
+) -> None:
+    check = compare_with_measure_map(
+        _three_four_over_bars_3_to_6(overrides),
+        _two_bars_four_bars_of_three_two_bars(),
+        reading="reading_varying",
+    )
+    assert check.oscillators == (FIRST, SECOND, FIRST)
+    assert check.is_consistent is True
+    assert check.not_checked == ()
+    assert (check.measure_count, check.reading_measure_count) == (8, 8)
+    assert _pairs(check.matches) == [
+        (1, 1, {FIRST: {"measure": 1}}, _q(0), _q(0), _d(4), _d(4)),
+        (2, 2, {FIRST: {"measure": 2}}, _q(4), _q(4), _d(4), _d(4)),
+        (3, 3, {SECOND: {"measure": 1}}, _q(8), _q(8), _d(3), _d(3)),
+        (4, 4, {SECOND: {"measure": 2}}, _q(11), _q(11), _d(3), _d(3)),
+        (5, 5, {SECOND: {"measure": 3}}, _q(14), _q(14), _d(3), _d(3)),
+        (6, 6, {SECOND: {"measure": 4}}, _q(17), _q(17), _d(3), _d(3)),
+        (7, 7, {FIRST: {"measure": 6}}, _q(20), _q(20), _d(4), _d(4)),
+        (8, 8, {FIRST: {"measure": 7}}, _q(24), _q(24), _d(4), _d(4)),
+    ]
+
+
+#: The 4/4 chain alone against the bars of the MeasureMap of case 9.
+FOUR_FOUR_CHAIN = [
+    (3, 3, {FIRST: {"measure": 3}}, _q(8), _q(8), _d(3), _d(4)),
+    (4, 4, {FIRST: {"measure": 4}}, _q(11), _q(12), _d(3), _d(4)),
+    (5, 5, {FIRST: {"measure": 5}}, _q(14), _q(16), _d(3), _d(4)),
+    (6, 6, {FIRST: {"measure": 6}}, _q(17), _q(20), _d(3), _d(4)),
+    (7, 7, {FIRST: {"measure": 7}}, _q(20), _q(24), _d(4), _d(4)),
+    (8, 8, None, _q(24), None, _d(4), None),
+]
+
+
+@pytest.mark.parametrize(
+    ("reading", "overrides"),
+    [("reading_varied", True), ("reading_varying", "two_four")],
+)
+def test_without_an_override_of_its_meter_the_chain_is_the_varied_one(
+    reading: str, overrides: bool | str
+) -> None:
+    check = compare_with_measure_map(
+        _three_four_over_bars_3_to_6(overrides),
+        _two_bars_four_bars_of_three_two_bars(),
+        reading=reading,
+    )
+    assert check.oscillators == (FIRST,)
+    assert check.is_consistent is False
+    assert check.reading_measure_count == 7
+    assert [item.address for item in check.matches] == [_at(FIRST, 1), _at(FIRST, 2)]
+    assert _pairs(check.differences) == FOUR_FOUR_CHAIN
+
+
+def test_an_override_cutting_measures_of_the_chain_ends_and_resumes_them() -> None:
+    metric_map = _varied_and_varying(
+        {
+            "meter": {"use": "three_four", "overrides": True},
+            "from": {FIRST: {"measure": 2, "beat": 3}},
+            "until": {"measure": 2},
+        }
+    )
+    measure_map = MeasureMap.from_rows(
+        [
+            {"count": 1, "time_signature": "4/4"},
+            {"count": 2, "time_signature": "2/4"},
+            {"count": 3, "time_signature": "3/4"},
+            {"count": 5, "time_signature": "4/4"},
+        ]
+    )
+    check = compare_with_measure_map(metric_map, measure_map, reading="reading_varying")
+    assert check.oscillators == (FIRST, SECOND, FIRST)
+    assert check.is_consistent is True
+    assert _pairs(check.matches) == [
+        (1, 1, {FIRST: {"measure": 1}}, _q(0), _q(0), _d(4), _d(4)),
+        (2, 2, {FIRST: {"measure": 2}}, _q(4), _q(4), _d(2), _d(2)),
+        (3, 3, {SECOND: {"measure": 1}}, _q(6), _q(6), _d(3), _d(3)),
+        (4, 4, {FIRST: {"measure": 3}}, _q(9), _q(9), _d(3), _d(3)),
+        (5, 5, {FIRST: {"measure": 4}}, _q(12), _q(12), _d(4), _d(4)),
+    ]
+
+
+# endregion

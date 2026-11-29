@@ -30,7 +30,7 @@ exact: a fraction axis receives and returns ``Fraction`` values, never floats.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeAlias, get_args
@@ -135,6 +135,119 @@ def _read_exact(value: object, what: str) -> ExactValue:
     return read if isinstance(read, int) else Fraction(read)
 
 
+def exact_value(value: int | float | Fraction) -> Fraction:
+    """The exact value of a number of the format, a float read as the decimal it writes.
+
+    A JSON number on a float axis is the decimal its file writes: ``0.061``
+    is 61/1000, read from the float's shortest round-trip spelling
+    (:func:`repr`), not the binary fraction the float holds. This reads what
+    was written; it guesses no ratio. Integers and Fractions are themselves.
+    """
+    if isinstance(value, float):
+        return Fraction(repr(value))
+    return Fraction(value)
+
+
+def _note_value_refusal(what: str, shown: str) -> ValueError:
+    return ValueError(
+        f"{what} is a note value, a Fraction [n, d] in whole notes ([1, 1] for a "
+        f"whole note), not {shown}"
+    )
+
+
+def _read_note_value(value: object, what: str) -> Fraction:
+    """Read a note value, which the format writes as a ``[n, d]`` pair only."""
+    if not isinstance(value, list):
+        raise _note_value_refusal(what, spell(value))
+    return Fraction(number_from_json(value))
+
+
+def _check_note_value(value: object, what: str) -> object:
+    """Refuse a note value that is no Fraction (an integer counts, it measures no time)."""
+    if not isinstance(value, Fraction):
+        raise _note_value_refusal(what, repr(value))
+    return value
+
+
+def _check_shift(
+    value: int | Fraction | None, pulse_is_unknown: bool, what: str
+) -> None:
+    """Refuse a shift whose form its pulse rules out.
+
+    Under a pulse that is a note value a shift is a note value, a Fraction in
+    whole notes; under ``pulse: unknown`` it is an integer count of pulses.
+    """
+    if value is None:
+        return
+    if pulse_is_unknown and not isinstance(value, int):
+        raise ValueError(
+            f"{what} {format_number(value)} is a note value, but the pulse is unknown: "
+            "write an integer count of pulses"
+        )
+    if not pulse_is_unknown and isinstance(value, int):
+        raise ValueError(
+            f"{what} {value} is a count of pulses, but the pulse is a note value: "
+            "write a Fraction [n, d] in whole notes"
+        )
+
+
+def _layer_owners(
+    layers: Sequence[MetricLayer],
+) -> tuple[dict[str, int], tuple[str, int, int] | None]:
+    """Map every address key of a stack of layers to the index of its layer.
+
+    The keys of a layer are its roles and its name, and ``pulse`` for the
+    lowest layer. Returns the map, and the first key two layers answer to
+    (the key, the index holding it, the index answering too), or ``None``.
+    """
+    owners: dict[str, int] = {}
+    for index, layer in enumerate(layers):
+        keys = [*layer.role, *([] if layer.name is None else [layer.name])]
+        if index == 0:
+            keys.append("pulse")
+        for key in dict.fromkeys(keys):
+            held = owners.setdefault(key, index)
+            if held != index:
+                return owners, (key, held, index)
+    return owners, None
+
+
+def oscillator_layer_keys(
+    oscillator: str,
+    definitions: Sequence[tuple[DefinitionKind, str, MetricDefinition]],
+) -> dict[str, int]:
+    """Map every address key of an oscillator to the index of the layer answering to it.
+
+    The layers are those of the oscillator's definitions, its meter's first:
+    their roles, their names, and ``pulse`` for the lowest layer (the meter's
+    pulse, or the hypermeter's where the oscillator uses no meter).
+
+    Args:
+        oscillator: The oscillator's ID, for the message.
+        definitions: ``(kind, name, definition)`` of each definition the
+            oscillator uses, the meter first.
+
+    Raises:
+        ValueError: If two layers answer to one key, which would make an
+            address counting on it ambiguous.
+    """
+    labels: list[str] = []
+    layers: list[MetricLayer] = []
+    for kind, name, definition in definitions:
+        for number, layer in enumerate(definition.layers, 1):
+            labels.append(f"layer {number} of {kind} {name!r}")
+            layers.append(layer)
+    owners, clash = _layer_owners(layers)
+    if clash is not None:
+        key, held, index = clash
+        raise ValueError(
+            f"{labels[held]} and {labels[index]} of oscillator {quote_id(oscillator)} "
+            f"both answer to {key!r}, which would make an address counting on it "
+            "ambiguous: give each role and each name to one layer of the oscillator"
+        )
+    return owners
+
+
 def _check_weight(value: object) -> None:
     """Refuse a weight that is no JSON number: a pair, a Fraction, a boolean."""
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -142,13 +255,6 @@ def _check_weight(value: object) -> None:
         raise ValueError(
             f"a weight must be a number (an integer or a float), not {shown}"
         )
-
-
-def _write_rate(value: Fraction) -> int | list[int]:
-    """Write a rate held as a Fraction: an integer when it is one."""
-    if value.denominator == 1:
-        return value.numerator
-    return [value.numerator, value.denominator]
 
 
 def _check_exact(value: object, what: str) -> None:
@@ -212,7 +318,9 @@ class MetricLayer(_MetricValue):
     the layer tick at that multiple of the unit below.
 
     Attributes:
-        pulse: The note value of the lowest layer, in whole notes.
+        pulse: The note value of the lowest layer, a Fraction in whole
+            notes (``Fraction(1)`` for a whole note; an integer is refused,
+            since an integer counts and measures no time).
         grouping: Units of the layer below per unit.
         role: What the layer is counted as: one or more of ``beat`` and
             ``measure`` in a meter, ``hyperbeat`` and ``hypermeasure`` in a
@@ -221,9 +329,10 @@ class MetricLayer(_MetricValue):
         weight: The layer's weight where it ticks, 1 unless stated: an
             integer or a float, never a Fraction (the format writes a
             number).
-        phase_shift: Moves this layer's ticks by a note value, in whole notes
-            (in pulses under an unknown pulse); the layers above still group
-            the unshifted units.
+        phase_shift: Moves this layer's ticks by a note value, a Fraction in
+            whole notes (an integer count of pulses under an unknown pulse,
+            which the definition checks); the layers above still group the
+            unshifted units.
 
     Examples:
         >>> MetricLayer(pulse=Fraction(1, 4), role=("beat",)).to_dict()
@@ -241,7 +350,7 @@ class MetricLayer(_MetricValue):
         "phase_shift",
     )
 
-    pulse: int | Fraction | Literal["unknown"] | None = None
+    pulse: Fraction | Literal["unknown"] | None = None
     grouping: int | tuple[int | Fraction, ...] | None = None
     role: tuple[MetricRole, ...] = ()
     name: str | None = None
@@ -260,7 +369,9 @@ class MetricLayer(_MetricValue):
         if "pulse" in data:
             pulse = data["pulse"]
             values["pulse"] = (
-                pulse if pulse == UNKNOWN_PULSE else _read_exact(pulse, "the pulse")
+                pulse
+                if pulse == UNKNOWN_PULSE
+                else _read_note_value(pulse, "the pulse")
             )
         if "grouping" in data:
             grouping = data["grouping"]
@@ -290,6 +401,13 @@ class MetricLayer(_MetricValue):
             return tuple(value)
         return value
 
+    @field_validator("pulse", mode="before")
+    @classmethod
+    def _note_value_pulse(cls, value: object) -> object:
+        if value is None or value == UNKNOWN_PULSE:
+            return value
+        return _check_note_value(value, "the pulse")
+
     @field_validator("weight", mode="before")
     @classmethod
     def _number_weight(cls, value: object) -> object:
@@ -310,8 +428,7 @@ class MetricLayer(_MetricValue):
                 "a layer states either a pulse (the first layer) or a grouping "
                 "(every other layer)"
             )
-        if self.pulse is not None and self.pulse != UNKNOWN_PULSE:
-            _check_exact(self.pulse, "the pulse")
+        if isinstance(self.pulse, Fraction):
             if self.pulse <= 0:
                 raise ValueError(f"the pulse must be positive, not {self.pulse}")
         if self.grouping is not None:
@@ -413,8 +530,8 @@ class MetricDefinition(_MetricValue):
             begin at a cycle start; a fraction is a share of the beat
             (``Fraction(5, 3)``: two thirds through beat 1).
         cycle_shift: Moves every tick of the list later against the cycle
-            start, in whole notes (an anacrusis when positive); under an
-            unknown pulse it counts pulses.
+            start, a Fraction in whole notes (an anacrusis when positive);
+            under an unknown pulse an integer count of pulses.
 
     Examples:
         A definition is built up layer by layer:
@@ -475,26 +592,31 @@ class MetricDefinition(_MetricValue):
             )
         self._check_keys()
         _check_phase_keys(self.start_beat, self.cycle_shift)
+        unknown = self.pulse_is_unknown
+        _check_shift(self.cycle_shift, unknown, "the cycle_shift of a definition")
+        for number, layer in enumerate(self.layers, 1):
+            _check_shift(
+                layer.phase_shift,
+                unknown,
+                f"the phase_shift of layer {number} of a definition",
+            )
         return self
 
     def _check_keys(self) -> None:
         """Refuse two layers answering to one address key (a role or a name).
 
-        An address counts on a layer by role, else by name, and ``pulse``
-        names the first layer; a key that two layers answer to would leave
-        the address ambiguous.
+        An address counts on a layer by role or by name, and ``pulse`` names
+        the first layer; a key that two layers answer to would leave the
+        address ambiguous.
         """
-        owner: dict[str, int] = {"pulse": 1}
-        for index, layer in enumerate(self.layers, 1):
-            keys = [*layer.role, *([] if layer.name is None else [layer.name])]
-            for key in dict.fromkeys(keys):
-                held = owner.setdefault(key, index)
-                if held != index:
-                    raise ValueError(
-                        f"layers {held} and {index} of a definition both answer to "
-                        f"{key!r}, which would make an address counting on it "
-                        "ambiguous: give each role and each name to one layer"
-                    )
+        _, clash = _layer_owners(self.layers)
+        if clash is not None:
+            key, held, index = clash
+            raise ValueError(
+                f"layers {held + 1} and {index + 1} of a definition both answer to "
+                f"{key!r}, which would make an address counting on it "
+                "ambiguous: give each role and each name to one layer"
+            )
 
     @property
     def roles(self) -> tuple[MetricRole, ...]:
@@ -971,11 +1093,25 @@ class Reading(_MetricValue):
             object.__setattr__(self, "id", _mint(READING_PREFIX, self._fields()))
         else:
             validate_id(self.id)
-        if self.varies is None and not self.oscillators:
+        if not self.oscillators:
             raise ValueError(
-                f"reading {quote_id(self.id)} varies no other reading and lists no "
-                "oscillator to begin it"
+                f"reading {quote_id(self.id)} lists no oscillator: a reading, varying "
+                "another or not, lists at least one"
             )
+        if self.varies is None:
+            for oscillator in self.oscillators:
+                for kind in _KINDS:
+                    use = oscillator.uses(kind)
+                    if (
+                        isinstance(use, DefinitionReference)
+                        and use.overrides is not False
+                    ):
+                        raise ValueError(
+                            f"the {kind} of oscillator {quote_id(oscillator.id)} "
+                            f"overrides, but reading {quote_id(self.id)} varies no "
+                            "reading: overrides switches off a varied reading's "
+                            f"{kind}s"
+                        )
         return self
 
     def _fields(self) -> dict[str, Any]:
@@ -994,18 +1130,28 @@ class Reading(_MetricValue):
 class TempoEntry(BaseModel):
     """One statement of a tempo map: a tempo from a place on.
 
+    A rate the format writes as a float (``bpm: 123.4``) is held as the exact
+    decimal it writes (617/5) and written back as the same float; an exact
+    rate is written back exact, as an integer where it is one (``[160, 1]``
+    as ``160``), else as a pair.
+
     Attributes:
         at: Where the tempo holds from: an address, or a coordinate on the
             timeline's axis.
         tempo: The rate (:class:`~timetoalign.core.Tempo`): ``bpm``, its
-            ``beat`` (written ``per``, the note value the rate is stated for),
-            ``to_bpm`` and ``mean_at`` of a ramp, and ``text``.
+            ``beat`` (written ``per``, the note value the rate is stated for,
+            a ``[n, d]`` pair), ``to_bpm`` and ``mean_at`` of a ramp, and
+            ``text``.
     """
 
     model_config = _FROZEN
 
+    _RATES: ClassVar[tuple[str, ...]] = ("bpm", "to_bpm", "mean_at")
+
     at: MetricAddress | Coordinate
     tempo: Tempo
+    #: The rates the dictionary wrote as floats, written back as floats.
+    _float_rates: frozenset[str] = PrivateAttr(default_factory=frozenset[str])
 
     @classmethod
     def from_dict(
@@ -1017,25 +1163,41 @@ class TempoEntry(BaseModel):
         number_type: NumberType,
     ) -> TempoEntry:
         """Read an entry: ``{at, bpm, per, to_bpm?, mean_at?, text?}``."""
-        require_object(data, f"an entry of tempo map {quote_id(owner)}", ("at",))
+        what = f"an entry of tempo map {quote_id(owner)}"
+        require_object(data, what, ("at",))
         per = data.get("per")
+        floats = frozenset(
+            key for key in cls._RATES if isinstance(data.get(key), float)
+        )
         rates = Tempo.from_dict(
-            {key: data.get(key) for key in ("bpm", "to_bpm", "mean_at", "text")}
+            {
+                key: (
+                    number_to_json(exact_value(data[key]))
+                    if key in floats
+                    else data.get(key)
+                )
+                for key in cls._RATES
+            }
+            | {"text": data.get("text")}
         )
         tempo = Tempo(
             bpm=rates.bpm,
             beat=(
                 None
                 if per is None
-                else Duration(Fraction(_read_exact(per, "per")), TimeUnit.whole_notes)
+                else Duration(
+                    _read_note_value(per, f"the per of {what}"), TimeUnit.whole_notes
+                )
             ),
             to_bpm=rates.to_bpm,
             mean_at=rates.mean_at,
             text=rates.text,
         )
-        return cls(
+        entry = cls(
             at=_read_place(data["at"], "at", owner, unit, number_type), tempo=tempo
         )
+        entry._float_rates = floats
+        return entry
 
     @property
     def per(self) -> Fraction | None:
@@ -1054,15 +1216,23 @@ class TempoEntry(BaseModel):
     def to_dict(self) -> dict[str, Any]:
         """Return the entry's JSON object, absent keys left out."""
         tempo = self.tempo
+        rates = {"bpm": tempo.bpm, "to_bpm": tempo.to_bpm, "mean_at": tempo.mean_at}
         written = {
             "at": _write_place(self.at),
-            "bpm": None if tempo.bpm is None else _write_rate(tempo.bpm),
-            "to_bpm": None if tempo.to_bpm is None else _write_rate(tempo.to_bpm),
-            "mean_at": _optional_json(tempo.mean_at),
+            **{key: self._write_rate(key, value) for key, value in rates.items()},
             "per": _optional_json(self.per),
             "text": tempo.text,
         }
         return {key: value for key, value in written.items() if value is not None}
+
+    def _write_rate(self, key: str, value: Fraction | None) -> Any:
+        """A rate in its JSON number type: a float stays a float; an exact rate is
+        an integer where it is one, else a pair."""
+        if value is None:
+            return None
+        if key in self._float_rates:
+            return float(value)
+        return value.numerator if value.denominator == 1 else number_to_json(value)
 
 
 class TempoMap(_MetricValue):
@@ -1167,7 +1337,7 @@ class TempoMap(_MetricValue):
                 raise ValueError(
                     f"{what} is observed: it states per and times, and no entries"
                 )
-            values = [Fraction(time.value) for time in self.times]
+            values = [exact_value(time.value) for time in self.times]
             if any(later <= earlier for earlier, later in zip(values, values[1:])):
                 raise ValueError(f"the times of {what} must increase")
         else:
@@ -1323,10 +1493,13 @@ class MetricMap(_MetricValue):
     naming no reading (or a chain of readings varying each other in a
     circle), an address naming no oscillator of the reading and its varied
     chain or one listed later than the oscillator using it, an address
-    counting on a layer its oscillator does not have, a later oscillator
-    without an address ``from`` (a coordinate ``from`` included), an
-    ``until`` at or before its oscillator's ``from``, and two elements
-    holding one ID.
+    counting on a layer its oscillator does not have, a key two layers of
+    one oscillator answer to (its meter's and its hypermeter's layers
+    together), a later oscillator without an address ``from`` (a coordinate
+    ``from`` included), an ``until`` at or before its oscillator's ``from``,
+    a reference's ``cycle_shift`` whose form its definition's pulse rules
+    out, an observed tempo map whose ``per`` names no layer of an oscillator
+    beginning a reading, and two elements holding one ID.
 
     Attributes:
         id: The map's ID; minted (prefix ``metric_map``) when none is given.
@@ -1605,7 +1778,18 @@ class MetricMap(_MetricValue):
         for reading in self.readings:
             self._check_reading(reading, layers_of)
         self._check_stretches()
+        beginning: set[str] = set()
+        for reading in self.readings:
+            if reading.varies is None:
+                beginning |= layers_of[reading.oscillators[0].id]
         for tempo_map in self.tempo_maps:
+            if tempo_map.per is not None and tempo_map.per not in beginning:
+                raise ValueError(
+                    f"tempo map {quote_id(tempo_map.id)} times {tempo_map.per!r}, which "
+                    "is no layer of an oscillator beginning a reading of metric map "
+                    f"{quote_id(self.id)}: per names 'pulse', a role or a layer's name "
+                    f"of one. Available layers: {sorted(beginning)}"
+                )
             for entry in tempo_map.entries:
                 self._check_place(
                     entry.at,
@@ -1746,6 +1930,12 @@ class MetricMap(_MetricValue):
                     f"the {kind} of {what} names {name!r}, which is no {kind} of metric map "
                     f"{quote_id(self.id)}. Available {kind}s: {list(named)}"
                 )
+        if isinstance(use, DefinitionReference):
+            _check_shift(
+                use.cycle_shift,
+                named[use.use].pulse_is_unknown,
+                f"the cycle_shift of the {kind} of {what} ({kind} {use.use!r})",
+            )
 
     def _check_place(
         self,
@@ -1781,16 +1971,26 @@ class MetricMap(_MetricValue):
                 )
 
     def _layer_keys(self, oscillator: Oscillator) -> set[str]:
-        keys: set[str] = set()
+        """The address keys of *oscillator* (see :func:`oscillator_layer_keys`).
+
+        Raises:
+            ValueError: If two of its layers answer to one key.
+        """
+        return set(oscillator_layer_keys(oscillator.id, self._used(oscillator)))
+
+    def _used(
+        self, oscillator: Oscillator
+    ) -> list[tuple[DefinitionKind, str, MetricDefinition]]:
+        """The definitions *oscillator* uses, the meter first, with their kinds and names."""
+        used: list[tuple[DefinitionKind, str, MetricDefinition]] = []
         for kind in _KINDS:
-            definition = self.definition(oscillator.uses(kind), kind)
-            if definition is not None:
-                keys.add("pulse")
-                for layer in definition.layers:
-                    keys.update(layer.role)
-                    if layer.name is not None:
-                        keys.add(layer.name)
-        return keys
+            use = oscillator.uses(kind)
+            definition = self.definition(use, kind)
+            if use is not None and definition is not None:
+                used.append(
+                    (kind, use if isinstance(use, str) else use.use, definition)
+                )
+        return used
 
     def definition(
         self, use: DefinitionUse | None, kind: DefinitionKind

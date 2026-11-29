@@ -10,7 +10,7 @@ from fractions import Fraction
 import pytest
 
 from tests.timelines.metric_map.examples import bare, examples, metric_map
-from timetoalign.core import NumberType, TimeUnit
+from timetoalign.core import Coordinate, NumberType, TimeUnit
 from timetoalign.timelines.metric import MetricAddress, MetricMap
 
 METER = "oscillator_0k3f9a2m7xq1b"
@@ -41,13 +41,83 @@ def test_bass_kick_places_and_weighs_the_bars_as_stated(
     resolved = metric_map("bass_kick").resolve()
     downbeat = MetricAddress.of({"measure": measure}, METER)
     position = resolved.get_coordinate_for(downbeat)
-    # 160 quarters a minute: a 4/4 bar lasts 3/2 s, from the first beat at 0.061 s.
-    exact = Fraction(0.061) + (measure - 1) * Fraction(3, 2)
+    # 160 quarters a minute: a 4/4 bar lasts 3/2 s, from the first beat at 0.061 s,
+    # the decimal the file writes.
+    exact = Fraction(61, 1000) + (measure - 1) * Fraction(3, 2)
     assert position.unit is TimeUnit.seconds
     assert position.value == float(exact)
     assert f"{position.value:.3f}" == printed
     assert resolved.get_label_at(downbeat, "hyperbeat") == hyperbeat
     assert resolved.get_weight_at(downbeat) == weight
+
+
+def test_a_decimal_on_the_float_axis_is_the_decimal_it_writes() -> None:
+    resolved = metric_map("bass_kick").resolve()
+    third = MetricAddress.of({"measure": 1, "beat": 3}, METER)
+    position = resolved.get_coordinate_for(third)
+    # 0.061 + 2 * 3/8 s = 811/1000 s, which leaves the library as the float 0.811.
+    assert isinstance(position.value, float)
+    assert repr(position.value) == "0.811"
+    assert resolved.get_address_at(0.811).to_dict() == {
+        METER: {"measure": 1, "beat": 3}
+    }
+    assert resolved.get_address_at(position).to_dict() == {
+        METER: {"measure": 1, "beat": 3}
+    }
+
+
+def test_an_address_entry_and_a_coordinate_entry_at_one_instant_are_in_order() -> None:
+    data = bare(examples()["metric_maps"]["bass_kick"])
+    data["tempo_maps"][0]["entries"] = [
+        {"at": 0.061, "bpm": 160, "per": [1, 4]},
+        {"at": {METER: {"measure": 2}}, "bpm": 160, "per": [1, 4]},
+        {"at": 1.561, "bpm": 160, "per": [1, 4]},
+    ]
+    resolved = MetricMap.from_dict(
+        data, unit=TimeUnit.seconds, number_type=NumberType.float
+    ).resolve()
+    assert resolved.get_seconds_for(
+        MetricAddress.of({"measure": 2}, METER)
+    ) == Coordinate(1.561, TimeUnit.seconds)
+    assert (
+        resolved.get_coordinate_for(MetricAddress.of({"measure": 3}, METER)).value
+        == 3.061
+    )
+
+
+@pytest.mark.parametrize(
+    ("bpm", "seconds"),
+    [(123.4, float(Fraction(300, 617))), ([617, 5], Fraction(300, 617))],
+)
+def test_a_float_rate_is_its_decimal_and_gives_float_seconds(
+    bpm: object, seconds: float | Fraction
+) -> None:
+    data = {
+        "id": "metric_map_1",
+        "timeline": "clt_1",
+        "meters": {"four_four": examples()["definitions"]["beats_only"]},
+        "readings": [
+            {
+                "id": "reading_1",
+                "oscillators": [{"id": "oscillator_1", "meter": "four_four"}],
+            }
+        ],
+        "tempo_maps": [
+            {
+                "id": "tempo_map_1",
+                "kind": "tempo_indication",
+                "entries": [
+                    {"at": {"oscillator_1": {"measure": 1}}, "bpm": bpm, "per": [1, 4]}
+                ],
+            }
+        ],
+    }
+    resolved = MetricMap.from_dict(
+        data, unit=TimeUnit.quarters, number_type=NumberType.fraction
+    ).resolve()
+    quarter = resolved.get_seconds_for(1, tempo_map="tempo_map_1")
+    assert quarter.value == seconds
+    assert type(quarter.value) is type(seconds)
 
 
 #: The first twelve rows of ``01. See Me Coming.beats.csv`` (time, measure,
@@ -137,7 +207,8 @@ def test_a_time_of_the_clock_reads_back_as_its_tick() -> None:
 
 def test_between_observed_ticks_a_time_falls_between_their_positions() -> None:
     resolved = metric_map("rwc_c025b").resolve()
-    halfway = (Fraction(0.59) + Fraction(1.78)) / 2
+    # The times are the decimals the file writes: halfway is 237/200 s.
+    halfway = (Fraction("0.59") + Fraction("1.78")) / 2
     assert resolved.get_address_at(halfway, layers=("measure",)).to_dict() == {
         METER: {"measure": 0}
     }

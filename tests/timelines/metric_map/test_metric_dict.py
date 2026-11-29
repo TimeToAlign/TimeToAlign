@@ -114,6 +114,48 @@ def test_numbers_keep_their_json_form() -> None:
     assert MetricLayer.from_dict({"grouping": [3]}).to_dict() == {"grouping": [3]}
 
 
+@pytest.mark.parametrize(
+    ("rates", "written"),
+    [
+        ({"bpm": 123.4}, {"bpm": 123.4}),
+        ({"bpm": 160}, {"bpm": 160}),
+        ({"bpm": [321, 2]}, {"bpm": [321, 2]}),
+        ({"bpm": [160, 1]}, {"bpm": 160}),
+        (
+            {"bpm": 60.5, "to_bpm": 63.25, "mean_at": 0.5},
+            {"bpm": 60.5, "to_bpm": 63.25, "mean_at": 0.5},
+        ),
+        (
+            {"bpm": 60, "to_bpm": 63, "mean_at": [17, 32]},
+            {"bpm": 60, "to_bpm": 63, "mean_at": [17, 32]},
+        ),
+    ],
+)
+def test_a_rate_keeps_its_json_number_type(
+    rates: dict[str, object], written: dict[str, object]
+) -> None:
+    entry = {"at": {"oscillator_1": {"measure": 1}}, **rates, "per": [1, 4]}
+    data = {
+        "id": "metric_map_1",
+        "timeline": "clt_1",
+        "meters": {"four_four": examples()["definitions"]["beats_only"]},
+        "readings": [
+            {
+                "id": "reading_1",
+                "oscillators": [{"id": "oscillator_1", "meter": "four_four"}],
+            }
+        ],
+        "tempo_maps": [{"id": "tempo_map_1", "kind": "modelled", "entries": [entry]}],
+    }
+    read = MetricMap.from_dict(data, unit=SCORE[0], number_type=SCORE[1])
+    assert read.to_dict()["tempo_maps"][0]["entries"] == [
+        {"at": {"oscillator_1": {"measure": 1}}, **written, "per": [1, 4]}
+    ]
+    if rates.get("bpm") == 123.4:
+        # Held as the decimal written, 617/5, not as the binary fraction of the float.
+        assert read.tempo_maps[0].entries[0].tempo.bpm == Fraction(617, 5)
+
+
 def test_defaults_are_left_out() -> None:
     assert MetricLayer.from_dict({"grouping": 2, "weight": 1}).to_dict() == {
         "grouping": 2

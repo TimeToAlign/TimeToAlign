@@ -1,16 +1,19 @@
 # Metric map tests
 
-The tests of `timetoalign/timelines/metric.py` and `metric_plot.py`: the metric
+The tests of `timetoalign/timelines/metric.py` and `metric_reading.py`: the metric
 map value (meters, hypermeters, readings, oscillators, tempo maps), its
 dictionary form, its queries and its text plots; and of `metric_check.py`, the
 comparison of a reading with a MeasureMap.
 
-The expected values are the worked examples of the metric map format, copied
-literally: the plots, the tables and the YAML. The YAML lives in
-`examples.yaml` beside the tests, as the format writes it (IDs with `#`); the
-tests read and write it through the in-memory form, where an ID is bare. No
-expected value is computed by the code under test or by a second
-implementation inside the tests.
+The expected values are the worked examples in `examples.yaml` beside the
+tests: the plots, the tables and the maps, copied literally. The file holds
+the maps as a manifest file writes them (IDs with `#`); the tests read and
+write them through the in-memory form, where an ID is bare. The same maps
+(Beethoven's ninth symphony, ii; Bass Kick; See Me Coming; RWC C025B; the plot
+cases) stand, with other IDs, in TimeToShare's fixture
+`fixtures/0.2.0/bundles/bundle_metric_maps.yaml`. No expected value is
+computed by the code under test or by a second implementation inside the
+tests.
 
 ## What would prove the feature works
 
@@ -27,20 +30,18 @@ integer, cycling and fractional `grouping`, one role and a list of roles,
 and on a reference; readings with `name`, `provenance`,
 `varies`; oscillators with `meter`, `hypermeter`, both, `from` as a coordinate
 and as an address, `until` with and without an oscillator ID, `overrides` as
-`true` and as a definition's name; tempo maps of the four kinds. The one
-spelling the fixture changes is the kind of a score's tempo marking: the
-format's examples write `indication`, the library (which uses the full term in
-kind literals) `tempo_indication`, and a map spelling it `indication` is
-refused, naming the right spelling. Provenance is the other change: the
-format writes it as an array of provenance entries, so the examples' prose
-provenance is written as one entry each, a source file in `basis` and the
-words in `note` (as the format's fixture of these maps writes them), and an
-entry stating an actor by a bare name, which is no IRI, leaves the actor out.
-An object instead of the array is refused. The third change: the format
-names every definition (an oscillator states a definition's name or
-`{use: name, …}`), so the plot cases whose examples write a definition in
-place under `meter:` hold it as a named meter instead; the plots do not name
-definitions and stay as copied.
+`true` and as a definition's name; tempo maps of the four kinds. Three facts of both files are tested
+as such. The kind of a score's tempo marking is spelled `tempo_indication`
+(the full term), and a map spelling it `indication` is refused, naming the
+right spelling. Every provenance is an array of provenance entries, a source
+file in `basis` and the words in `note`; an entry stating an actor by a bare
+name, which is no IRI, leaves the actor out, and an object instead of the
+array is refused. Every definition is named under `meters` or
+`hypermeters`, and an oscillator states a definition's name or
+`{use: name, …}`; the plots do not name definitions. A note value (`pulse`,
+a shift under a note-value pulse, a tempo entry's `per`) is a pair, `[1, 1]`
+for a whole note, and the library writes it so: `MetricLayer(pulse=
+Fraction(1))` writes `pulse: [1, 1]`.
 
 A score's tempo indication may be words alone: an entry of a
 `tempo_indication` map stating only `text: Allegro` (no `bpm`, no `per`) is
@@ -50,7 +51,11 @@ it states no rate; a `steady` or `modelled` entry without `bpm` or without
 
 Positions on the timeline's axis keep the axis's number type: a recording's
 `0.061` is a float and written back as the same JSON number, a score's
-coordinate an exact value.
+coordinate an exact value. A tempo entry's rates keep their JSON number type
+too: `bpm: 123.4` and `mean_at: 0.5` are written back as `123.4` and `0.5`
+(not as the binary pairs of the floats), `bpm: 160` as `160`, `bpm: [321, 2]`
+as `[321, 2]`; an exact rate that is an integer is written as one
+(`bpm: [160, 1]` as `160`).
 
 ### 2. Every rejection (`test_metric_rejections.py`)
 
@@ -72,8 +77,25 @@ above the first), which would make an address ambiguous; an `until` at or
 before its oscillator's `from`, both as the same unit and as an earlier one
 (on construction of the map, since only the placed reading knows where an
 address lies); a weight written as a fraction `[n, d]` or given as a
-`Fraction` (the format writes a number). A rejection test that passes on a
-different error would prove nothing, so each pins the message.
+`Fraction` (the format writes a number). And the one rule set for keys and
+counts, each refused on construction and on reading, not only when a
+manifest is validated: an integer note value (`pulse: 1`, a tempo entry's
+`per: 1`, in a dictionary and as a Python `int`); a shift whose form its
+pulse rules out (an integer `cycle_shift` or `phase_shift` under a
+note-value pulse, a pair under `pulse: unknown`, on a definition and on a
+reference to one); `overrides` in a reading that varies none; a reading with
+no oscillators, whether it varies another or not; an observed tempo map whose
+`per` names no layer (role, name or `pulse`) of an oscillator beginning a
+reading; a key two layers of one oscillator answer to (a meter layer and a
+hypermeter layer both named `half`, a hypermeter layer named like a role of
+the meter, a hypermeter's first layer named `pulse` beside a meter, whose
+pulse answers to it); a count below 1 on any but an address's highest layer
+(`{measure: 6, beat: 0}`). What stays accepted is pinned beside each: a
+count of 0 on the highest layer (the pickup), an address counting on
+`pulse` (the lowest layer of its oscillator), an integer shift under
+`pulse: unknown`, a pair under a note-value pulse, `pulse` naming a
+definition's first layer. A rejection test that passes on a different error
+would prove nothing, so each pins the message.
 
 ### 3. Ticks, weights, labels and cycle starts (`test_metric_plots.py`)
 
@@ -89,15 +111,15 @@ bars of a 3/4); a change of meter; a fractional grouping; Gotham's
 ((2,2),(2,3)); an eighth-note pickup in fast 3/8 (`start_beat: [5, 3]`); the
 meters listed as documentation examples, each with its stated weight pattern;
 Gotham's two readings of a Bartók bar (`[3, 2, 2, 2]` and `[2, 2, 3, 2]`),
-whose beats rows and weights are the expected values; the format states only
-the beat groupings, so the tests complete each as the ((2,2),(2,3)) case is
+whose beats rows and weights are the expected values; only the beat
+groupings are stated, so the tests complete each as the ((2,2),(2,3)) case is
 built (an eighth pulse, a half-bar layer of two beats, a measure of two
 halves), which the stated weights require. The plot of a
 definition alone and the plot of a stretch of a reading are both compared.
 
-Where the format's prose shows a plot with fewer rows than the full plot (the
-phase keys in a hypermeter show three of its rows), those rows are asserted to
-be rows of the full plot, character for character.
+Where an expected plot shows fewer rows than the full plot (case 7, the phase
+keys in a hypermeter, shows three of its rows), those rows are asserted to be
+rows of the full plot, character for character.
 
 ### 4. Readings that vary others (`test_metric_beethoven.py`)
 
@@ -116,11 +138,26 @@ stated 4.138, 91.034 and 120.517 s), on request and only then.
 
 Bass Kick: for each listed measure, the address resolves to a position in
 seconds through the steady tempo map, compared with the exact value of the
-stated tempo (`0.061 + (m - 1) * 3/2`, the float `0.061` read exactly), and
-the hyperbeat label and weight are those of the table; the seconds also print
-as stated to three decimals. This proves addresses on the first oscillator
-past the hypermeters' `until`, three hypermeters in succession and the
-coordinate `from`.
+stated tempo (`0.061 + (m - 1) * 3/2`, the decimal `0.061` read as the
+decimal it writes, 61/1000), and the hyperbeat label and weight are those of
+the table; the seconds also print as stated to three decimals. This proves
+addresses on the first oscillator past the hypermeters' `until`, three
+hypermeters in succession and the coordinate `from`.
+
+**A decimal on a float axis is the decimal it writes.** A JSON number on a
+float axis (a `from`, a tempo entry's `at`, observed `times`, a query given
+as a float) and a float rate (`bpm: 123.4`) are read as the exact decimal of
+their shortest spelling and computed exactly; the positions leave as floats.
+So the third beat of Bass Kick's first measure, `0.061 + 2 · 3/8` s, is the
+float `0.811` (`repr` gives `0.811`, not `0.8109999999999999`), and a query
+at `0.811` is that beat's address back. On Bass Kick's steady map with the
+entries `at: 0.061`, an address entry at measure 2 and `at: 1.561`, all at 160
+quarters a minute, the last two name one instant and are in order: read as
+binary floats, `1.561` lies 5.6e-17 s before measure 2 and the map was
+refused as out of order; read as decimals, both lie at 1.561 s, and measure 3
+sounds at 3.061 s. A rate of `123.4` bpm per quarter on a score makes a
+quarter last exactly 300/617 s, given as the float of it (a float rate makes
+the seconds floats), and `[617, 5]` bpm gives the Fraction 300/617.
 
 Rekordbox and RWC: a source grid is a meter, a start beat and a tempo map. The
 first twelve rows of each source file are copied into the test: the
@@ -156,7 +193,10 @@ MeasureMap. What it compares is fixed by the format's rules, not by the code:
   barline to the next, the stretch before an oscillator's first barline
   included (measure 0, the pickup) and its last measure ended by its
   `until`. A chain whose last oscillator runs on is compared up to the end
-  of the MeasureMap.
+  of the MeasureMap. Where the reading varies another, the chain is
+  built on the varied readings' oscillators, and a stretch an oscillator of
+  a varying reading takes over by a meter marked `overrides` is compared
+  with that oscillator's measures instead (case 9).
 - **Pairing.** Measures are paired in order, the first of the MeasureMap
   with the first of the reading. A pair matches when the two start at the
   same position and have the same length, both exact; anything else is a
@@ -217,6 +257,28 @@ by the code under test. The cases:
    of 6, two of 3, one of 2, two of 6, the addresses measures 0 to 32 of
    the first oscillator and from 1 on each later one; no difference.
 8. **A recording's axis is refused**: a MeasureMap is in quarters.
+9. **An overriding meter takes over its stretch.** A reading varying
+   another is checked on the varied reading's chain, with every stretch an
+   oscillator of the varying reading takes over by a meter marked
+   `overrides` replaced by that oscillator's measures. The varied reading
+   is one 4/4 running on; the varying one a 3/4 from its measure 3 (8
+   quarters) until its own measure 5 (20 quarters), marked
+   `overrides: true`. Against a MeasureMap of two bars of 4/4, four of 3/4
+   and two of 4/4 (starts 0, 4, 8, 11, 14, 17, 20, 24; end 28): the varying
+   reading's check gives eight matches, the addresses measures 1 and 2 of
+   the 4/4, 1 to 4 of the 3/4, 6 and 7 of the 4/4, the chain listing the
+   4/4, the 3/4 and the 4/4 again; consistent. The same with
+   `overrides: four_four` (the name of the definition the chain's 4/4
+   uses) gives the same result. The varied reading alone, and the varying
+   one with `overrides` naming a definition the chain does not use
+   (`two_four`), keep the 4/4 chain: seven measures of 4 quarters, the
+   first two matching and the 3/4 bars differing (start 8 against 8, length
+   3 against 4; then starts 11 against 12, …), not consistent. Where the
+   override starts or stops inside a measure of the chain, that measure is
+   cut there: a 3/4 from measure 2 beat 3 (6 quarters) until its measure 2
+   (9 quarters) over the 4/4 gives the chain's measures [0, 4), [4, 6), the
+   3/4's measure 1 [6, 9), and [9, 12), [12, 16) of the 4/4, the cut ones
+   addressed by the 4/4's measure holding their start (2 and 3).
 
 ### 8. Default readings (`test_metric_default.py`)
 
@@ -226,16 +288,16 @@ distinct signature and one oscillator per stretch of measures of one
 signature. What proves it:
 
 - **Every signature gives the stated layers.** For each signature of the
-  format's table of default meters (2/4, 2/2, 3/4, 4/4, 5/4, 6/8, 6/4, 9/8,
-  12/8, 15/8, 3/8, 3/16, 3+2/8), a one-measure map yields exactly one meter
-  whose dictionary form equals the layer list the table gives, copied
-  literally, under its stated name (`four_four`, `six_eight`,
+  table of default meters in `test_metric_default.py` (2/4, 2/2, 3/4, 4/4,
+  5/4, 6/8, 6/4, 9/8, 12/8, 15/8, 3/8, 3/16, 3+2/8), a one-measure map yields
+  exactly one meter whose dictionary form equals the layer list the table
+  gives, under its stated name (`four_four`, `six_eight`,
   `three_plus_two_eight`, …). Equality of the whole list proves that no layer
   is added (no half-bar layer in 4/4, no finer pulse) and that the beat role
   sits on the stated layer: 3/8 and 6/8 have the same pulse, and only the
   role tells the one beat of 3/8 from the two of 6/8.
 - **A change of signature is succession.** 4/4 for two measures, then 3/4,
-  gives the form of the format's worked example of a change of meter: the
+  gives the form of the change of meter of `examples.yaml` (case 9): the
   first oscillator `until: {measure: 3}`, the second `from` an address on the
   first, `{<first>: {measure: 3}}`. The ID in the address is compared by
   reference (it is the first oscillator's ID), never by spelling. Two plots
@@ -282,3 +344,24 @@ list of beats, the two beat-table loaders) are named in the `__all__` of
 their package's facade and of the root package, and each facade answers with
 the very object its module defines: a name listed but bound to another
 object, or reachable from one facade only, fails.
+
+### 10. Parity with the format's rejection cases (`test_metric_parity.py`)
+
+TimeToShare's rejection cases for metric maps and tempo maps
+(`fixtures/rejections/<schema version>/metric_*.yaml` and `tempo_map_*.yaml`,
+found by a glob, so a case added later is read too) each change one thing in
+an otherwise valid manifest that the format refuses. The library must refuse
+every one without the validator, else a map built in code would be refused
+only when its manifest is written. Each case is read twice. First, every entry
+of its `metric_maps` is read by `MetricMap.from_dict` on the axis of the
+timeline it names: a case that one entry's reading refuses is refused by the
+map itself. The cases that only a whole manifest can show (an entry naming a
+timeline the manifest lacks, two entries naming one timeline, an ID a map
+shares with another element of the manifest) are listed by name in the test,
+each with its reason, and are read through the library's manifest reader
+(`AlignmentBundle.from_dict`) with the format's validator replaced by a
+function that accepts everything: the reader must refuse them, naming what is
+wrong. A case in neither group fails the test, and so does a listed manifest
+case that a map's own reading already refuses (the list would be stale). The
+valid fixtures `bundles/bundle_metric_maps.yaml` and its `.minimal` form are
+accepted on both paths.

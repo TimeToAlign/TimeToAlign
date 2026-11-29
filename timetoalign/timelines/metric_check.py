@@ -17,6 +17,16 @@ an oscillator's first barline (measure 0, a pickup) included, and an
 oscillator's last measure ends at its ``until``. A chain whose last oscillator
 runs on is compared up to the end of the MeasureMap.
 
+**Overriding meters.** Where the reading varies another, the chain is built
+on the oscillators of the varied readings, and every stretch that an
+oscillator of a varying reading takes over by a meter marked ``overrides``
+(``True``, or the name of the definition the chain's oscillator uses) is
+compared with that oscillator's measures instead, from its start to its
+``until`` (to the end of the MeasureMap where it runs on). A measure of the
+chain that the stretch cuts ends, or begins again, at the stretch's edge.
+An overriding oscillator that takes over no stretch of the chain overlaps
+it and is not compared.
+
 **Pairing.** The measures of the MeasureMap and of the reading are paired in
 order. A pair matches when both start at the same position and have the same
 length, compared exactly; anything else is a difference. A measure that has
@@ -57,7 +67,12 @@ from timetoalign.core import (
 )
 from timetoalign.core.ids import quote_id
 from timetoalign.core.time import format_number
-from timetoalign.timelines.metric import MetricAddress, MetricMap, Oscillator
+from timetoalign.timelines.metric import (
+    DefinitionReference,
+    MetricAddress,
+    MetricMap,
+    Oscillator,
+)
 from timetoalign.timelines.metric_reading import ResolvedReading
 from timetoalign.timelines.structure import MeasureMap
 
@@ -167,8 +182,9 @@ class MeasureMapCheck:
     Attributes:
         reading: The ID of the reading compared.
         measure_map: The ID of the MeasureMap.
-        oscillators: The IDs of the chain of oscillators whose measures were
-            compared, in succession.
+        oscillators: The IDs of the oscillators whose measures were compared,
+            stretch by stretch in succession: an oscillator whose stretch an
+            overriding meter interrupts is listed again where it resumes.
         matches: The pairs that agree, in order.
         differences: The pairs that disagree, in order: a measure of one
             side without a counterpart on the other included.
@@ -257,8 +273,8 @@ def compare_with_measure_map(
     scale = _QUARTERS_PER_UNIT[unit]
     measures = _measures(measure_map)
     end = _start(measures[-1]) + _length(measures[-1]) if measures else Fraction(0)
-    chain = _chain(resolved)
-    spans = _spans(resolved, chain, end, scale)
+    stretches = _overridden(resolved, _chain(resolved), end, scale)
+    spans = _spans(resolved, stretches, scale)
 
     def axis(quarters: Fraction) -> Coordinate:
         return Coordinate(quarters / scale, unit, number_type=metric_map.number_type)
@@ -300,7 +316,7 @@ def compare_with_measure_map(
     return MeasureMapCheck(
         reading=resolved.reading.id,
         measure_map=measure_map.id,
-        oscillators=tuple(oscillator.id for oscillator in chain),
+        oscillators=tuple(stretch.oscillator.id for stretch in stretches),
         matches=tuple(item for item in pairs if item.matches),
         differences=tuple(item for item in pairs if not item.matches),
         not_checked=tuple(not_checked),
@@ -343,9 +359,28 @@ def _irregularity(measure: Measure, first: bool) -> UncheckedReason | None:
     return "irregular_length"
 
 
+def _overrides(oscillator: Oscillator) -> bool | str:
+    """What *oscillator*'s meter overrides: ``True``, a definition's name, or ``False``."""
+    meter = oscillator.meter
+    return meter.overrides if isinstance(meter, DefinitionReference) else False
+
+
+def _meter_name(oscillator: Oscillator) -> str | None:
+    meter = oscillator.meter
+    return meter.use if isinstance(meter, DefinitionReference) else meter
+
+
 def _chain(resolved: ResolvedReading) -> list[Oscillator]:
-    """The reading's first oscillator and the meter oscillators succeeding it."""
-    oscillators = resolved.oscillators
+    """The reading's first oscillator and the meter oscillators succeeding it.
+
+    An oscillator whose meter overrides does not continue the chain: it
+    takes over a stretch of it (:func:`_overridden`).
+    """
+    oscillators = [
+        oscillator
+        for oscillator in resolved.oscillators
+        if _overrides(oscillator) is False
+    ]
     first = oscillators[0]
     if first.meter is None:
         raise ValueError(
@@ -392,24 +427,87 @@ def _until(resolved: ResolvedReading, oscillator: Oscillator) -> Coordinate | No
     return resolved.get_coordinate_for(until)
 
 
-def _spans(
+@dataclass(frozen=True, slots=True)
+class _Stretch:
+    """A stretch of the timeline whose measures are one oscillator's, in quarters."""
+
+    oscillator: Oscillator
+    begin: Fraction
+    stop: Fraction
+
+
+def _overridden(
     resolved: ResolvedReading,
     chain: list[Oscillator],
     end: Fraction,
     scale: Fraction,
-) -> list[_Span]:
-    """The measures of the chain, in quarters: from barline to barline."""
-    spans: list[_Span] = []
+) -> list[_Stretch]:
+    """The stretches of the chain, each taken over by an overriding meter replaced.
+
+    The overriding oscillators are taken in the order they are placed; each
+    takes over the stretches of the oscillators it overrides: placed before
+    it, in another reading, and using the definition it names (any, for
+    ``True``).
+    """
+
+    def quarters(value: Coordinate) -> Fraction:
+        return Fraction(value.value) * scale
+
+    stretches: list[_Stretch] = []
     for oscillator in chain:
-        begin = Fraction(_begin(resolved, oscillator).value) * scale
         until = _until(resolved, oscillator)
-        stop = end if until is None else Fraction(until.value) * scale
-        if stop <= begin:
+        begin = quarters(_begin(resolved, oscillator))
+        stop = end if until is None else quarters(until)
+        if begin < stop:
+            stretches.append(_Stretch(oscillator, begin, stop))
+    reading_of = {
+        oscillator.id: reading.id
+        for reading in resolved.metric_map.varied_chain(resolved.reading)
+        for oscillator in reading.oscillators
+    }
+    placed = list(resolved.oscillators)
+    for position, overriding in enumerate(placed):
+        flag = _overrides(overriding)
+        if flag is False:
             continue
+        earlier = {oscillator.id for oscillator in placed[:position]}
+        taken = [
+            stretch
+            for stretch in stretches
+            if stretch.oscillator.id in earlier
+            and reading_of[stretch.oscillator.id] != reading_of[overriding.id]
+            and (flag is True or _meter_name(stretch.oscillator) == flag)
+        ]
+        until = _until(resolved, overriding)
+        begin = quarters(_begin(resolved, overriding))
+        stop = end if until is None else quarters(until)
+        taken = [item for item in taken if item.begin < stop and begin < item.stop]
+        if not taken or stop <= begin:
+            continue
+        kept = [item for item in stretches if item not in taken]
+        for item in taken:
+            if item.begin < begin:
+                kept.append(_Stretch(item.oscillator, item.begin, begin))
+            if stop < item.stop:
+                kept.append(_Stretch(item.oscillator, stop, item.stop))
+        kept.append(_Stretch(overriding, begin, stop))
+        stretches = sorted(kept, key=lambda item: item.begin)
+    return stretches
+
+
+def _spans(
+    resolved: ResolvedReading, stretches: list[_Stretch], scale: Fraction
+) -> list[_Span]:
+    """The measures of the stretches, in quarters: from barline to barline."""
+    spans: list[_Span] = []
+    unit = resolved.metric_map.unit
+    for stretch in stretches:
+        oscillator, begin, stop = stretch.oscillator, stretch.begin, stretch.stop
         ticks = resolved.get_ticks(
             _MEASURE,
             oscillator=oscillator.id,
-            end=Coordinate(stop / scale, resolved.metric_map.unit),
+            start=Coordinate(begin / scale, unit),
+            end=Coordinate(stop / scale, unit),
         )
         bounds = sorted({begin, *(Fraction(tick.value) * scale for tick in ticks)})
         for start, finish in zip(bounds, [*bounds[1:], stop], strict=True):

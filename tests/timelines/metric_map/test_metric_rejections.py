@@ -14,6 +14,7 @@ import pytest
 
 from tests.timelines.metric_map.examples import SCORE
 from timetoalign.timelines.metric import (
+    MetricAddress,
     MetricDefinition,
     MetricLayer,
     MetricMap,
@@ -50,6 +51,21 @@ MAP: dict[str, Any] = {
         }
     ],
 }
+
+
+def _varying(reading_id: str, varies: str, hypermeter: Any = "four_bars") -> Any:
+    """A reading varying *varies*, with one hypermeter from measure 1 of the 4/4."""
+    return {
+        "id": reading_id,
+        "varies": varies,
+        "oscillators": [
+            {
+                "id": f"oscillator_{reading_id}",
+                "hypermeter": hypermeter,
+                "from": {"oscillator_1": {"measure": 1}},
+            }
+        ],
+    }
 
 
 def _read(data: dict[str, Any]) -> MetricMap:
@@ -372,7 +388,7 @@ def test_an_address_counting_on_a_layer_of_the_varied_chain_is_accepted() -> Non
 
 def test_varies_naming_no_reading_is_refused() -> None:
     def change(data: dict[str, Any]) -> None:
-        data["readings"].append({"id": "reading_2", "varies": "reading_9"})
+        data["readings"].append(_varying("reading_2", "reading_9"))
 
     with pytest.raises(
         ValueError,
@@ -384,8 +400,8 @@ def test_varies_naming_no_reading_is_refused() -> None:
 
 def test_readings_varying_one_another_in_a_circle_are_refused() -> None:
     def change(data: dict[str, Any]) -> None:
-        data["readings"].append({"id": "reading_2", "varies": "reading_3"})
-        data["readings"].append({"id": "reading_3", "varies": "reading_2"})
+        data["readings"].append(_varying("reading_2", "reading_3"))
+        data["readings"].append(_varying("reading_3", "reading_2"))
 
     with pytest.raises(ValueError, match=r"vary one another in a circle"):
         _read(_changed(change))
@@ -420,15 +436,18 @@ def test_a_name_naming_no_definition_is_refused() -> None:
 
 def test_overrides_naming_no_definition_is_refused() -> None:
     def change(data: dict[str, Any]) -> None:
-        data["readings"][0]["oscillators"][1]["hypermeter"] = {
-            "use": "four_bars",
-            "overrides": "eight_bars",
-        }
+        data["readings"].append(
+            _varying(
+                "reading_2",
+                "reading_1",
+                {"use": "four_bars", "overrides": "eight_bars"},
+            )
+        )
 
     with pytest.raises(
         ValueError,
-        match=r"the hypermeter of oscillator 'oscillator_2' names 'eight_bars', which is no "
-        r"hypermeter",
+        match=r"the hypermeter of oscillator 'oscillator_reading_2' names 'eight_bars', "
+        r"which is no hypermeter",
     ):
         _read(_changed(change))
 
@@ -613,3 +632,293 @@ def test_a_rate_entry_of_words_alone_is_refused(kind: str) -> None:
         ValueError, match=r"every entry of tempo map 'tempo_map_1' states bpm and per"
     ):
         _read(_changed(change))
+
+
+# region The one rule set for keys, counts and note values
+
+UNKNOWN_BEATS = {
+    "layers": [{"pulse": "unknown", "role": "beat"}, {"grouping": 4, "role": "measure"}]
+}
+
+
+@pytest.mark.parametrize("pulse", [1, 2])
+def test_an_integer_pulse_is_refused_read_and_built(pulse: int) -> None:
+    message = (
+        r"the pulse is a note value, a Fraction \[n, d\] in whole notes "
+        rf"\(\[1, 1\] for a whole note\), not {pulse}"
+    )
+    with pytest.raises(ValueError, match=message):
+        MetricDefinition.from_dict({"layers": [{"pulse": pulse, "role": "beat"}]})
+    with pytest.raises(ValueError, match=message):
+        MetricLayer(pulse=pulse)
+
+
+def test_a_whole_note_pulse_is_a_pair_read_and_written() -> None:
+    assert MetricLayer(pulse=Fraction(1)).to_dict() == {"pulse": [1, 1]}
+    assert MetricLayer.from_dict({"pulse": [1, 1]}).pulse == Fraction(1)
+    assert MetricLayer.from_dict({"pulse": [1, 1]}).to_dict() == {"pulse": [1, 1]}
+
+
+def _with_tempo_map(tempo_map: dict[str, Any]) -> dict[str, Any]:
+    def change(data: dict[str, Any]) -> None:
+        data["tempo_maps"] = [tempo_map]
+
+    return _changed(change)
+
+
+def test_an_integer_per_of_a_tempo_entry_is_refused() -> None:
+    data = _with_tempo_map(
+        {
+            "id": "tempo_map_1",
+            "kind": "steady",
+            "entries": [{"at": {"oscillator_1": {"measure": 1}}, "bpm": 60, "per": 1}],
+        }
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"the per of an entry of tempo map 'tempo_map_1' is a note value, a "
+        r"Fraction \[n, d\] in whole notes \(\[1, 1\] for a whole note\), not 1",
+    ):
+        _read(data)
+    data["tempo_maps"][0]["entries"][0]["per"] = [1, 1]
+    assert _read(data).to_dict()["tempo_maps"][0]["entries"][0]["per"] == [1, 1]
+
+
+@pytest.mark.parametrize(
+    ("definition", "message"),
+    [
+        (
+            {**FOUR_FOUR, "cycle_shift": 1},
+            r"the cycle_shift of a definition 1 is a count of pulses, but the pulse is "
+            r"a note value: write a Fraction \[n, d\] in whole notes",
+        ),
+        (
+            {**UNKNOWN_BEATS, "cycle_shift": [1, 4]},
+            r"the cycle_shift of a definition 1/4 is a note value, but the pulse is "
+            r"unknown: write an integer count of pulses",
+        ),
+        (
+            {
+                "layers": [
+                    {"pulse": [1, 4], "role": "beat"},
+                    {"grouping": 2, "name": "backbeat", "phase_shift": 1},
+                ]
+            },
+            r"the phase_shift of layer 2 of a definition 1 is a count of pulses, but "
+            r"the pulse is a note value",
+        ),
+        (
+            {
+                "layers": [
+                    {"pulse": "unknown", "role": "beat"},
+                    {"grouping": 2, "name": "backbeat", "phase_shift": [1, 4]},
+                ]
+            },
+            r"the phase_shift of layer 2 of a definition 1/4 is a note value, but the "
+            r"pulse is unknown",
+        ),
+    ],
+)
+def test_a_shift_whose_form_its_pulse_rules_out_is_refused(
+    definition: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MetricDefinition.from_dict(definition)
+
+
+def test_a_shift_in_the_form_its_pulse_selects_is_accepted() -> None:
+    assert MetricDefinition.from_dict(
+        {**FOUR_FOUR, "cycle_shift": [1, 4]}
+    ).cycle_shift == Fraction(1, 4)
+    assert MetricDefinition.from_dict(
+        {**UNKNOWN_BEATS, "cycle_shift": 1}
+    ).to_dict() == {
+        **UNKNOWN_BEATS,
+        "cycle_shift": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("meter", "shift", "message"),
+    [
+        (
+            "four_four",
+            1,
+            r"the cycle_shift of the meter of oscillator 'oscillator_1' \(meter "
+            r"'four_four'\) 1 is a count of pulses, but the pulse is a note value",
+        ),
+        (
+            "unknown_beats",
+            [1, 4],
+            r"the cycle_shift of the meter of oscillator 'oscillator_1' \(meter "
+            r"'unknown_beats'\) 1/4 is a note value, but the pulse is unknown",
+        ),
+    ],
+)
+def test_a_reference_s_shift_whose_form_its_pulse_rules_out_is_refused(
+    meter: str, shift: Any, message: str
+) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["meters"]["unknown_beats"] = UNKNOWN_BEATS
+        data["readings"][0]["oscillators"][0]["meter"] = {
+            "use": meter,
+            "cycle_shift": shift,
+        }
+
+    with pytest.raises(ValueError, match=message):
+        _read(_changed(change))
+
+
+def test_overrides_in_a_reading_that_varies_none_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["hypermeter"] = {
+            "use": "four_bars",
+            "overrides": True,
+        }
+
+    with pytest.raises(
+        ValueError,
+        match=r"the hypermeter of oscillator 'oscillator_2' overrides, but reading "
+        r"'reading_1' varies no reading: overrides switches off a varied reading's "
+        r"hypermeters",
+    ):
+        _read(_changed(change))
+
+    def varying(data: dict[str, Any]) -> None:
+        data["readings"].append(
+            _varying("reading_2", "reading_1", {"use": "four_bars", "overrides": True})
+        )
+
+    assert _read(_changed(varying)).readings[1].varies == "reading_1"
+
+
+@pytest.mark.parametrize("varies", [None, "reading_1"])
+def test_a_reading_without_oscillators_is_refused(varies: str | None) -> None:
+    def change(data: dict[str, Any]) -> None:
+        reading: dict[str, Any] = {"id": "reading_2", "oscillators": []}
+        if varies is not None:
+            reading["varies"] = varies
+        data["readings"].append(reading)
+
+    with pytest.raises(
+        ValueError,
+        match=r"reading 'reading_2' lists no oscillator: a reading, varying another or "
+        r"not, lists at least one",
+    ):
+        _read(_changed(change))
+
+
+def _observed(per: str) -> dict[str, Any]:
+    return _with_tempo_map(
+        {"id": "tempo_map_1", "kind": "observed", "per": per, "times": [[0, 1], [1, 2]]}
+    )
+
+
+def test_an_observed_tempo_map_timing_no_layer_of_a_beginning_oscillator_is_refused() -> (
+    None
+):
+    with pytest.raises(
+        ValueError,
+        match=r"tempo map 'tempo_map_1' times 'hyperbeat', which is no layer of an "
+        r"oscillator beginning a reading of metric map 'metric_map_1': per names "
+        r"'pulse', a role or a layer's name of one\. Available layers: \['beat', "
+        r"'measure', 'pulse'\]",
+    ):
+        _read(_observed("hyperbeat"))
+
+
+@pytest.mark.parametrize("per", ["pulse", "beat", "measure"])
+def test_an_observed_tempo_map_timing_a_layer_of_the_first_oscillator_is_accepted(
+    per: str,
+) -> None:
+    assert _read(_observed(per)).tempo_maps[0].per == per
+
+
+@pytest.mark.parametrize(
+    ("hypermeter", "message"),
+    [
+        (
+            {
+                "layers": [
+                    {"pulse": [1, 1], "role": "hyperbeat"},
+                    {"grouping": 2, "name": "half"},
+                    {"grouping": 2, "role": "hypermeasure"},
+                ]
+            },
+            r"layer 2 of meter 'four_four' and layer 2 of hypermeter 'four_bars' of "
+            r"oscillator 'oscillator_1' both answer to 'half'",
+        ),
+        (
+            {
+                "layers": [
+                    {"pulse": [1, 1], "role": "hyperbeat", "name": "measure"},
+                    {"grouping": 4, "role": "hypermeasure"},
+                ]
+            },
+            r"layer 3 of meter 'four_four' and layer 1 of hypermeter 'four_bars' of "
+            r"oscillator 'oscillator_1' both answer to 'measure'",
+        ),
+        (
+            {
+                "layers": [
+                    {"pulse": [1, 1], "role": "hyperbeat", "name": "pulse"},
+                    {"grouping": 4, "role": "hypermeasure"},
+                ]
+            },
+            r"layer 1 of meter 'four_four' and layer 1 of hypermeter 'four_bars' of "
+            r"oscillator 'oscillator_1' both answer to 'pulse', which would make an "
+            r"address counting on it ambiguous: give each role and each name to one "
+            r"layer of the oscillator",
+        ),
+    ],
+)
+def test_a_key_two_layers_of_one_oscillator_answer_to_is_refused(
+    hypermeter: dict[str, Any], message: str
+) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["meters"]["four_four"] = {
+            "layers": [
+                {"pulse": [1, 4], "role": "beat"},
+                {"grouping": 2, "name": "half"},
+                {"grouping": 2, "role": "measure"},
+            ]
+        }
+        data["hypermeters"]["four_bars"] = hypermeter
+        oscillators = data["readings"][0]["oscillators"]
+        oscillators[0]["hypermeter"] = "four_bars"
+        del oscillators[1]
+
+    with pytest.raises(ValueError, match=message):
+        _read(_changed(change))
+
+
+def test_a_hypermeter_s_pulse_answers_to_pulse_where_no_meter_is_used() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["until"] = {"pulse": 8}
+
+    resolved = _read(_changed(change)).resolve()
+    # The hypermeter starts at measure 2 (4 quarters); its pulse is a whole note.
+    assert resolved.get_coordinate_for(
+        MetricAddress.of({"pulse": 2}, "oscillator_2")
+    ).value == Fraction(8)
+
+
+def test_an_address_counting_on_pulse_names_the_lowest_layer() -> None:
+    resolved = _read(copy.deepcopy(MAP)).resolve()
+    assert resolved.get_coordinate_for(
+        MetricAddress.of({"pulse": 6}, "oscillator_1")
+    ).value == Fraction(5)
+    assert resolved.get_address_at(5, layers=("measure", "pulse")).to_dict() == {
+        "oscillator_1": {"measure": 2, "pulse": 2}
+    }
+
+
+def test_an_inner_count_below_one_is_refused_and_a_pickup_accepted() -> None:
+    with pytest.raises(
+        ValueError, match=r"the count of 'beat' in an address must be at least 1, not 0"
+    ):
+        MetricAddress.from_dict({"oscillator_1": {"measure": 6, "beat": 0}})
+    assert MetricAddress.from_dict({"measure": 0}).counts == (("measure", 0),)
+
+
+# endregion

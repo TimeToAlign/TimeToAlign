@@ -12,7 +12,8 @@ one period), so a query at measure 3000 costs what one at measure 3 does: no
 tick is generated outside the stretch asked for.
 
 Metric positions are whole notes from where the reading begins (pulses under
-an unknown pulse), always exact.
+an unknown pulse), always exact. A float on the timeline's axis is read as the
+decimal it writes (:func:`~timetoalign.timelines.metric.exact_value`).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from timetoalign.core.ids import quote_id
 from timetoalign.core.time import format_number
 from timetoalign.timelines.metric import (
     UNKNOWN_PULSE,
+    DefinitionKind,
     DefinitionReference,
     DefinitionUse,
     ExactValue,
@@ -39,6 +41,8 @@ from timetoalign.timelines.metric import (
     Reading,
     TempoMap,
     Weight,
+    exact_value,
+    oscillator_layer_keys,
 )
 
 __all__ = ["Position", "ResolvedReading", "plot_definition"]
@@ -213,6 +217,8 @@ class _Placed:
     start: Fraction
     layers: tuple[_Layer, ...]
     names: dict[bool, str | None]
+    #: The index in :attr:`layers` of the one layer each address key names.
+    keys: dict[str, int]
     until: Fraction | None = None
     #: Stretches where the meter (False) or hypermeter (True) is switched off.
     off: dict[bool, list[tuple[Fraction, Fraction | None]]] = field(
@@ -223,27 +229,15 @@ class _Placed:
         return self.start <= position and (self.until is None or position < self.until)
 
     def layer(self, key: str) -> _Layer:
-        """The layer of a role, else of a name; ``pulse`` names the first layer."""
-        for layer in self.layers:
-            if key in layer.metric_layer.role:
-                return layer
-        for layer in self.layers:
-            if layer.metric_layer.name == key:
-                return layer
-        if key == "pulse":
-            return self.layers[0]
-        available = sorted(
-            {role for layer in self.layers for role in layer.metric_layer.role}
-            | {
-                layer.metric_layer.name
-                for layer in self.layers
-                if layer.metric_layer.name
-            }
-        )
-        raise KeyError(
-            f"oscillator {quote_id(self.oscillator.id)} has no layer {key!r}. "
-            f"Available layers: {['pulse', *available]}"
-        )
+        """The one layer answering to *key*: a role, a name, or ``pulse`` (the lowest)."""
+        index = self.keys.get(key)
+        if index is None:
+            available = sorted(name for name in self.keys if name != "pulse")
+            raise KeyError(
+                f"oscillator {quote_id(self.oscillator.id)} has no layer {key!r}. "
+                f"Available layers: {['pulse', *available]}"
+            )
+        return self.layers[index]
 
 
 @dataclass
@@ -350,6 +344,7 @@ class _Engine:
         layers: list[_Layer] = []
         names: dict[bool, str | None] = {False: None, True: None}
         overriding: dict[bool, bool | str] = {False: False, True: False}
+        used: list[tuple[DefinitionKind, str, MetricDefinition]] = []
         for hyper, use in ((False, oscillator.meter), (True, oscillator.hypermeter)):
             if use is None:
                 continue
@@ -358,8 +353,22 @@ class _Engine:
                 names[hyper], overriding[hyper] = use.use, use.overrides
             elif isinstance(use, str):
                 names[hyper] = use
+            used.append(
+                (
+                    "hypermeter" if hyper else "meter",
+                    use if isinstance(use, str) else use.use,
+                    definition,
+                )
+            )
             layers += _place(definition, start_beat, cycle_shift, start, hyper)
-        placed = _Placed(oscillator, reading, start, tuple(layers), names)
+        placed = _Placed(
+            oscillator,
+            reading,
+            start,
+            tuple(layers),
+            names,
+            oscillator_layer_keys(oscillator.id, used),
+        )
         self.placed.append(placed)
         self.by_id[oscillator.id] = placed
         if oscillator.until is not None:
@@ -658,7 +667,9 @@ class ResolvedReading:
     def _origin(self) -> Fraction:
         """The first oscillator's ``from`` on the timeline's axis, 0 if it states none."""
         begins = self._engine.first.oscillator.from_
-        return Fraction(begins.value) if isinstance(begins, Coordinate) else Fraction(0)
+        return (
+            exact_value(begins.value) if isinstance(begins, Coordinate) else Fraction(0)
+        )
 
     def _is_exact(self) -> bool:
         begins = self._engine.first.oscillator.from_
@@ -710,12 +721,12 @@ class ResolvedReading:
                     f"the coordinate {at} is not on the timeline's axis, which is in "
                     f"{self._unit.value}"
                 )
-            return self._from_axis(Fraction(at.value))
+            return self._from_axis(exact_value(at.value))
         if isinstance(at, bool) or not isinstance(at, int | float | Fraction):
             raise TypeError(
                 f"a position is a number, a coordinate or an address, not {at!r}"
             )
-        return self._from_axis(Fraction(at))
+        return self._from_axis(exact_value(at))
 
     def _clock(self, tempo_map: str | None) -> _Clock:
         chosen = tempo_map or self._tempo_map
@@ -1004,7 +1015,7 @@ class _Clock:
                 isinstance(time.value, float) for time in tempo_map.times
             )
             times = [
-                resolved.to_seconds(Fraction(time.value)) for time in tempo_map.times
+                resolved.to_seconds(exact_value(time.value)) for time in tempo_map.times
             ]
             self._observed = (positions, times)
             return
@@ -1015,6 +1026,7 @@ class _Clock:
                     f"tempo map {quote_id(tempo_map.id)} states a ramp, which is not "
                     "converted to seconds yet"
                 )
+            self.exact &= "bpm" not in entry._float_rates  # noqa: SLF001
             bpm, per = entry.tempo.bpm, entry.per
             if bpm is None or per is None:
                 raise ValueError(
@@ -1032,10 +1044,12 @@ class _Clock:
                 time = base_time + (position - base_position) * base_rate
             elif physical:
                 self.exact = self.exact and not isinstance(entry.at.value, float)
-                time = resolved.to_seconds(Fraction(entry.at.value))
+                time = resolved.to_seconds(exact_value(entry.at.value))
                 position = base_position + (time - base_time) / base_rate
             else:
-                position = resolved._from_axis(Fraction(entry.at.value))  # noqa: SLF001
+                position = resolved._from_axis(
+                    exact_value(entry.at.value)
+                )  # noqa: SLF001
                 time = base_time + (position - base_position) * base_rate
             if self._segments and position < base_position:
                 raise ValueError(

@@ -1,0 +1,274 @@
+# MetricMap { #timetoalign.timelines.MetricMap }
+
+```python
+timelines.MetricMap()
+```
+
+One timeline's meters, hypermeters, readings and tempo maps.
+
+A timeline holds its one map (:meth:`Timeline.add_metric_map
+<timetoalign.timelines.Timeline.add_metric_map>`); a manifest lists it in
+its top-level ``metric_maps``, beside ``measure_maps``. The IDs of the
+map, its readings, their oscillators and its tempo maps are unique in
+the manifest.
+
+The metric map refers to no measure map: its measures are those of its
+readings. Positions on the timeline's axis (a first oscillator's
+``from``, a tempo entry's ``at``, observed times) are coordinates in the
+timeline's unit and number type, which the map holds for reading them and
+for answering in them; it does not write them.
+
+Every reference is checked on construction: a role in the wrong kind of
+definition, a ``use`` or ``overrides`` naming no definition, ``varies``
+naming no reading (or a chain of readings varying each other in a
+circle), an address naming no oscillator of the reading and its varied
+chain or one listed later than the oscillator using it, an address
+counting on a layer its oscillator does not have, a key two layers of
+one oscillator answer to (its meter's and its hypermeter's layers
+together), a later oscillator without an address ``from`` (a coordinate
+``from`` included), an ``until`` at or before its oscillator's ``from``,
+a reference's ``cycle_shift`` whose form its definition's pulse rules
+out, an observed tempo map whose ``per`` names no layer of an oscillator
+beginning a reading, and two elements holding one ID.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name        | Type                                                                                                | Description                                                      |
+|-------------|-----------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
+| id          | [str](`str`)                                                                                        | The map's ID; minted (prefix ``metric_map``) when none is given. |
+| timeline    | [str](`str`)                                                                                        | The ID of the timeline the map belongs to.                       |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                                             | The unit of that timeline.                                       |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                                                         | The number type of that timeline.                                |
+| meters      | [dict](`dict`)\[[str](`str`), [MetricDefinition](`timetoalign.timelines.metric.MetricDefinition`)\] | The named meters.                                                |
+| hypermeters | [dict](`dict`)\[[str](`str`), [MetricDefinition](`timetoalign.timelines.metric.MetricDefinition`)\] | The named hypermeters.                                           |
+| readings    | [tuple](`tuple`)\[[Reading](`timetoalign.timelines.metric.Reading`), ...\]                          | The readings.                                                    |
+| tempo_maps  | [tuple](`tuple`)\[[TempoMap](`timetoalign.timelines.metric.TempoMap`), ...\]                        | The tempo maps.                                                  |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [definition](#timetoalign.timelines.MetricMap.definition) | The definition *use* names, directly or through a reference. |
+| [from_dict](#timetoalign.timelines.MetricMap.from_dict) | Read a metric map from its entry of ``metric_maps``. |
+| [from_measure_map](#timetoalign.timelines.MetricMap.from_measure_map) | Generate the default reading of a measure map's time signatures. |
+| [named](#timetoalign.timelines.MetricMap.named) | The named meters or hypermeters, by *kind*. |
+| [reading](#timetoalign.timelines.MetricMap.reading) | The reading of the ID *reading_id*. |
+| [resolve](#timetoalign.timelines.MetricMap.resolve) | Place a reading's oscillators and return the queries on it. |
+| [tempo_map](#timetoalign.timelines.MetricMap.tempo_map) | The tempo map of the ID *tempo_map_id*. |
+| [to_dict](#timetoalign.timelines.MetricMap.to_dict) | Return the map's entry of ``metric_maps``, empty collections left out. |
+| [varied_chain](#timetoalign.timelines.MetricMap.varied_chain) | *reading* and the readings it varies, the one varying none first. |
+
+### definition { #timetoalign.timelines.MetricMap.definition }
+
+```python
+timelines.MetricMap.definition(use, kind)
+```
+
+The definition *use* names, directly or through a reference.
+
+### from_dict { #timetoalign.timelines.MetricMap.from_dict }
+
+```python
+timelines.MetricMap.from_dict(data, *, unit, number_type)
+```
+
+Read a metric map from its entry of ``metric_maps``.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                                      | Description                        | Default    |
+|-------------|---------------------------------------------------------------------------|------------------------------------|------------|
+| data        | [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\] | The entry.                         | _required_ |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                   | The unit of the timeline it names. | _required_ |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                               | The number type of that timeline.  | _required_ |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                             |
+|--------|----------------------------|-------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the entry is malformed or a reference names nothing (see the class). |
+
+### from_measure_map { #timetoalign.timelines.MetricMap.from_measure_map }
+
+```python
+timelines.MetricMap.from_measure_map(
+    measure_map,
+    *,
+    timeline,
+    unit=TimeUnit.quarters,
+    number_type=NumberType.fraction,
+    id=None,
+    seed=None,
+)
+```
+
+Generate the default reading of a measure map's time signatures.
+
+The map holds one meter per distinct signature and one reading, the
+default one: an oscillator per stretch of measures of one signature.
+A meter's pulse is the signature's unit; its beats are the default
+beats of the signature, provisionally music21's: a stated sum
+(``3+2/8``) groups the stated sizes, a numerator that is a multiple
+of three above three makes beats of three units (``6/8``, ``6/4``,
+``12/8``), ``3/8`` and ``3/16`` are one beat to the measure, every
+other signature beats its unit; the measure groups the beats. No
+other layer is added.
+
+The first oscillator starts with the first measure, at its
+``qstamp`` (stated as ``from`` where it is not 0). A first measure
+shorter than its signature (a pickup) is measure 0, ending where the
+signature's measure ends: the oscillator's ``start_beat`` names the
+beat the pickup begins on. Every later oscillator starts at the
+measure where the signature changes, an address counting measures
+on the oscillator before it (``{previous: {measure: n}}``), and that
+one stops there (``until: {measure: n}``). Measures are counted, not
+measured: a measure of irregular length other than the pickup is
+counted as a measure of its signature.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                       | Description                                                | Default               |
+|-------------|------------------------------------------------------------|------------------------------------------------------------|-----------------------|
+| measure_map | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | The measure map whose signatures are read.                 | _required_            |
+| timeline    | [str](`str`)                                               | The ID of the timeline the metric map belongs to.          | _required_            |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                    | The unit of that timeline's axis: quarters or whole notes. | `TimeUnit.quarters`   |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                | The number type of that timeline.                          | `NumberType.fraction` |
+| id          | [str](`str`) \| None                                       | The metric map's ID; minted from the content when None.    | `None`                |
+| seed        | [int](`int`) \| None                                       | The seed of the minter of every ID the call mints.         | `None`                |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                  | Description                                                       |
+|--------|-------------------------------------------------------|-------------------------------------------------------------------|
+|        | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | The metric map: the meters, named by their signatures             |
+|        | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | (``four_four``, ``six_eight``, ``three_plus_two_eight``), and the |
+|        | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | default reading. Measures stating no signature, or one that       |
+|        | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | cannot be read (a cadenza), have no oscillator.                   |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                               |
+|--------|----------------------------|-------------------------------------------|
+|        | [ValueError](`ValueError`) | If *unit* is not quarters or whole notes. |
+
+#### Warns {.doc-section .doc-section-warns}
+
+| Name   | Type        | Description                                                          |
+|--------|-------------|----------------------------------------------------------------------|
+|        | UserWarning | Naming the measures left without an oscillator and their signatures. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.timelines import MeasureMap
+>>> measures = MeasureMap.from_rows(
+...     [{"count": 1, "time_signature": "4/4"}, {"count": 3, "time_signature": "3/4"}]
+... )
+>>> metric_map = MetricMap.from_measure_map(measures, timeline="clt_1")
+>>> metric_map.meters["three_four"].to_dict()
+{'layers': [{'pulse': [1, 4], 'role': 'beat'}, {'grouping': 3, 'role': 'measure'}]}
+>>> [oscillator.meter for oscillator in metric_map.readings[0].oscillators]
+['four_four', 'three_four']
+```
+
+### named { #timetoalign.timelines.MetricMap.named }
+
+```python
+timelines.MetricMap.named(kind)
+```
+
+The named meters or hypermeters, by *kind*.
+
+### reading { #timetoalign.timelines.MetricMap.reading }
+
+```python
+timelines.MetricMap.reading(reading_id)
+```
+
+The reading of the ID *reading_id*.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                   | Description                    |
+|--------|------------------------|--------------------------------|
+|        | [KeyError](`KeyError`) | Naming the available readings. |
+
+### resolve { #timetoalign.timelines.MetricMap.resolve }
+
+```python
+timelines.MetricMap.resolve(reading=None, *, tempo_map=None)
+```
+
+Place a reading's oscillators and return the queries on it.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name      | Type                 | Description                                                                                                           | Default   |
+|-----------|----------------------|-----------------------------------------------------------------------------------------------------------------------|-----------|
+| reading   | [str](`str`) \| None | The reading's ID; may be left out when the map holds one.                                                             | `None`    |
+| tempo_map | [str](`str`) \| None | The tempo map placing positions on a recording's axis; left out, the map's one tempo map that is no tempo indication. | `None`    |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                   | Description                                                                                                |
+|--------|------------------------|------------------------------------------------------------------------------------------------------------|
+|        | [KeyError](`KeyError`) | If the reading or the tempo map is none of the map's, or the map holds several readings and none is named. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> three_four = MetricDefinition.from_dict(
+...     {"layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 3, "role": "measure"}]}
+... )
+>>> metric_map = MetricMap(
+...     id="metric_map_1",
+...     timeline="clt_1",
+...     unit=TimeUnit.quarters,
+...     number_type=NumberType.fraction,
+...     meters={"three_four": three_four},
+...     readings=(
+...         Reading(id="reading_1", oscillators=(Oscillator(id="oscillator_1", meter="three_four"),)),
+...     ),
+... )
+>>> reading = metric_map.resolve()
+>>> reading.get_coordinate_for(MetricAddress.of({"measure": 300, "beat": 2}, "oscillator_1"))
+Coordinate(Fraction(898, 1), quarters)
+>>> reading.get_address_at(898).to_dict()
+{'oscillator_1': {'measure': 300, 'beat': 2}}
+```
+
+### tempo_map { #timetoalign.timelines.MetricMap.tempo_map }
+
+```python
+timelines.MetricMap.tempo_map(tempo_map_id)
+```
+
+The tempo map of the ID *tempo_map_id*.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                   | Description                      |
+|--------|------------------------|----------------------------------|
+|        | [KeyError](`KeyError`) | Naming the available tempo maps. |
+
+### to_dict { #timetoalign.timelines.MetricMap.to_dict }
+
+```python
+timelines.MetricMap.to_dict()
+```
+
+Return the map's entry of ``metric_maps``, empty collections left out.
+
+### varied_chain { #timetoalign.timelines.MetricMap.varied_chain }
+
+```python
+timelines.MetricMap.varied_chain(reading)
+```
+
+*reading* and the readings it varies, the one varying none first.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                                   |
+|--------|----------------------------|-----------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If a reading varies one that is not in the map, or the readings vary one another in a circle. |

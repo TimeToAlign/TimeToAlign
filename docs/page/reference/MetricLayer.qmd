@@ -1,0 +1,64 @@
+# MetricLayer { #timetoalign.timelines.MetricLayer }
+
+```python
+timelines.MetricLayer()
+```
+
+One layer of a meter or hypermeter.
+
+The first layer of a definition states the ``pulse`` (a note value in whole
+notes, or ``"unknown"`` for a source that counts beats without stating
+one); every other layer states a ``grouping``: how many units of the layer
+below make one of its units. A grouping is a positive integer, or a tuple
+of sizes that cycles (``(3, 2)``: after three, then after two, then three
+again); a size is a positive integer or a positive Fraction, which makes
+the layer tick at that multiple of the unit below.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name        | Type                                                                                              | Description                                                                                                                                                                                             |
+|-------------|---------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| pulse       | [Fraction](`fractions.Fraction`) \| [Literal](`typing.Literal`)\[\'unknown\'\] \| None            | The note value of the lowest layer, a Fraction in whole notes (``Fraction(1)`` for a whole note; an integer is refused, since an integer counts and measures no time).                                  |
+| grouping    | [int](`int`) \| [tuple](`tuple`)\[[int](`int`) \| [Fraction](`fractions.Fraction`), ...\] \| None | Units of the layer below per unit.                                                                                                                                                                      |
+| role        | [tuple](`tuple`)\[[MetricRole](`timetoalign.timelines.metric.MetricRole`), ...\]                  | What the layer is counted as: one or more of ``beat`` and ``measure`` in a meter, ``hyperbeat`` and ``hypermeasure`` in a hypermeter.                                                                   |
+| name        | [str](`str`) \| None                                                                              | A free name; a layer without a role is addressed by it.                                                                                                                                                 |
+| weight      | [Weight](`timetoalign.timelines.metric.Weight`)                                                   | The layer's weight where it ticks, 1 unless stated: an integer or a float, never a Fraction (the format writes a number).                                                                               |
+| phase_shift | [int](`int`) \| [Fraction](`fractions.Fraction`) \| None                                          | Moves this layer's ticks by a note value, a Fraction in whole notes (an integer count of pulses under an unknown pulse, which the definition checks); the layers above still group the unshifted units. |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> MetricLayer(pulse=Fraction(1, 4), role=("beat",)).to_dict()
+{'pulse': [1, 4], 'role': 'beat'}
+>>> MetricLayer.from_dict({"grouping": [3, [3, 2]]}).grouping
+(3, Fraction(3, 2))
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.MetricLayer.from_dict) | Read a layer from its JSON object. |
+| [to_dict](#timetoalign.timelines.MetricLayer.to_dict) | Return the layer's JSON object, defaults left out. |
+
+### from_dict { #timetoalign.timelines.MetricLayer.from_dict }
+
+```python
+timelines.MetricLayer.from_dict(data)
+```
+
+Read a layer from its JSON object.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                 |
+|--------|----------------------------|---------------------------------------------|
+|        | [ValueError](`ValueError`) | If the object is malformed (see the class). |
+
+### to_dict { #timetoalign.timelines.MetricLayer.to_dict }
+
+```python
+timelines.MetricLayer.to_dict()
+```
+
+Return the layer's JSON object, defaults left out.

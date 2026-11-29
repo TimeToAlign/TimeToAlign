@@ -1,0 +1,14 @@
+# UncheckedMeasure { #timetoalign.timelines.UncheckedMeasure }
+
+```python
+timelines.UncheckedMeasure(measure, reason)
+```
+
+A measure of the MeasureMap that the comparison leaves out, and why.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name    | Type                                                                    | Description                                      |
+|---------|-------------------------------------------------------------------------|--------------------------------------------------|
+| measure | [Measure](`timetoalign.core.Measure`)                                   | The measure.                                     |
+| reason  | [UncheckedReason](`timetoalign.timelines.metric_check.UncheckedReason`) | Why it is not checked (:data:`UncheckedReason`). |

@@ -49,7 +49,7 @@ of a stamp's coordinates follows registration.
 | match_claim_table | [MatchClaimField](`timetoalign.alignment.claims.MatchClaimField`)                      | The bundle's MatchClaims, every kind, in one :class:`~timetoalign.alignment.claims.MatchClaimField` (the MatchClaim table), queried vectorized; a claim is materialised only where a reader needs the object. A MatchClaim is addressed by its id alone. |
 | styling           | [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]                                    | The members of the manifest's ``graphical`` other than ``order`` (``styles``, ``rules``, ``timestamps`` and any other), kept as given and never interpreted.                                                                                             |
 | statements        | [dict](`dict`)\[[str](`str`), [list](`list`)\[[Any](`typing.Any`)\]\]                  | What the manifest stands for, as property–value pairs, with their :attr:`provenance` (see :mod:`~timetoalign.timelines.statements`).                                                                                                                     |
-| resources         | [list](`list`)\[[Resource](`timetoalign.timelines.manifest.Resource`)\]                | The files the manifest names (its ``resources``), each a :class:`~timetoalign.timelines.manifest.Resource`: the MatchClaim table and the Projections table that :meth:`to_file` writes beside the manifest, and any other kept as read.                  |
+| resources         | [list](`list`)\[[Resource](`timetoalign.timelines.manifest.Resource`)\]                | The files the manifest names (its ``resources``), each a :class:`~timetoalign.timelines.manifest.Resource`: the registry and the MatchClaim table that :meth:`to_file` writes beside the manifest, and any other kept as read.                           |
 
 ## Note {.doc-section .doc-section-note}
 
@@ -661,10 +661,7 @@ A MatchClaim connects two sides. Each tuple ``(event_a,
 timeline_a_id, event_b, timeline_b_id)`` names one side per
 timeline, each side one of:
 
-- the ``id`` of an event its timeline (or a descendant of it) holds:
-  the timeline's own event answers for its ID; an ID the timeline does
-  not hold and two of its descendants do names no one event and is
-  refused (name the descendant holding the event instead);
+- the ``id`` of an event its timeline (or a descendant of it) holds;
 - an event dict whose ``id`` its timeline holds: that event;
 - an event dict stating a position: ``start``, and ``end`` for a
   span, each a number on the timeline's axis or a
@@ -735,10 +732,10 @@ length.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-|--------|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If both sides of a pair are ``NOMATCH``, a side is ``CHUNK`` or a dict whose ``id`` is ``NOMATCH`` or ``CHUNK`` (a CHUNK side is a dict stating a position without ``id``, a NOMATCH side is ``NOMATCH``), a pair with CHUNK on both sides states an end on one side only, an event ID names no one event (the timeline does not hold it and two of its descendants do), a dict naming no held event states no ``start``, a position is a float on a timeline counting samples, a span runs backwards, a position lies past where its timeline can reach (the end of a locked timeline, or an end its parent cannot contain), an ``id`` the timeline holds is given with a span not its own, a position cannot be placed on its timeline's axis, a float start, end or duration is one its timeline cannot store (not finite, or too large for a number cell), or *date* is given without *actor* or is no calendar date. |
-|        | [KeyError](`KeyError`)     | If a timeline id names no timeline of the bundle's trees (a nested timeline is found whether or not it was registered), or an id string names no event of its timeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|--------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If both sides of a pair are ``NOMATCH``, a side is ``CHUNK`` or a dict whose ``id`` is ``NOMATCH`` or ``CHUNK`` (a CHUNK side is a dict stating a position without ``id``, a NOMATCH side is ``NOMATCH``), a pair with CHUNK on both sides states an end on one side only, a dict naming no held event states no ``start``, a position is a float on a timeline counting samples, a span runs backwards, a position lies past where its timeline can reach (the end of a locked timeline, or an end its parent cannot contain), an ``id`` the timeline holds is given with a span not its own, a position cannot be placed on its timeline's axis, a float start, end or duration is one its timeline cannot store (not finite, or too large for a number cell), or *date* is given without *actor* or is no calendar date. |
+|        | [KeyError](`KeyError`)     | If a timeline id names no timeline of the bundle's trees (a nested timeline is found whether or not it was registered), or an id string names no event of its timeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 #### Examples {.doc-section .doc-section-examples}
 
@@ -873,9 +870,9 @@ ids first). The statements of the
 timelines and regions travel with them, and their prefixes; the
 source bundles' own statements describe their manifests and are not
 carried. The sources' :attr:`resources` are carried, each under
-its own ID and as it stands: the merge has one MatchClaim table, one
-Projections table and one Box table, so the first source's entry of
-each table type names the merged table (:meth:`to_file` writes it
+its own ID and as it stands: the merge has one registry and one
+MatchClaim table, so the first source's entry of each table type
+names the merged table (:meth:`to_file` writes it
 there under that entry's ID) and a later source's entry of that type
 is not carried; every other resource, such as an audio file a
 resource names, is. Each source group is entered as
@@ -2127,7 +2124,12 @@ Get a timeline of the bundle's trees by ID.
 
 Every timeline of the trees the bundle holds is found, registered or
 not and at any depth; registered timelines come first when a pattern
-matches several.
+matches several. A virtual timeline's ID gives its one object
+(:meth:`VirtualTimeline.as_member
+<timetoalign.timelines.flow.VirtualTimeline.as_member>`), an axis of
+its own that holds events (``add_events``) and answers positions on
+it, as a timeline does; it holds no children, flow control or
+conversion maps.
 
 Takes an exact ID, else a regular expression matching whole IDs
 (:func:`~timetoalign.core.ids.resolve_id`): when several match, the
@@ -2142,9 +2144,9 @@ nothing.
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type         | Description          |
-|--------|--------------|----------------------|
-|        | \'Timeline\' | The Timeline object. |
+| Name   | Type         | Description                                     |
+|--------|--------------|-------------------------------------------------|
+|        | \'Timeline\' | The Timeline object, or the virtual timeline's. |
 
 #### Raises {.doc-section .doc-section-raises}
 
@@ -2345,18 +2347,25 @@ Write the package: the manifest and, beside it, the bundle's tables.
 
 As :meth:`ManifestFileMixin.to_file
 <timetoalign.timelines.manifest.ManifestFileMixin.to_file>` writes
-a manifest, with the MatchClaim table and the event tables
-(:meth:`_write_tables`), written between a first writing of the
-manifest, which validates and serializes it before any file is
-written, and the writing that names them. The tables of Projections
-and of Boxes are written always; with ``events`` (given, or as the
-file read had event rows or event files), the event table of every
-other event type the bundle's timelines hold as well, one file per
-type beside the manifest (``Note.parquet``), MatchClaims or none. A
-manifest never names an event's ID: the bundle's events lie in their
-tables alone, and ``events`` writes no event rows into the manifest.
-A bundle of a package's manifest (one whose resources name folders)
-is written into its package with :meth:`Package.write_bundle
+a manifest, with the bundle's tables (:meth:`_write_tables`),
+written between a first writing of the manifest, which validates and
+serializes it before any file is written, and the writing that names
+them. Beside the manifest: the registry (``registry.parquet``, the
+non-event rows of the manifest's elements, its MatchClaims and its
+parses, then one event row per event on the axis of its
+timeline's root), the Parse table (``parses.parquet``),
+one pre-parsed table per kind holding more than IDs
+(``boxes.parquet``, ``Note.parquet``; a Projection lies in its
+registry row alone) and the MatchClaim table
+(``match_claims.parquet``). Projections and Boxes are written
+always; with ``events`` (given, or as the file read had events of
+other kinds), every other kind the bundle's timelines hold as well.
+The manifest names the registry and the MatchClaim table, never an
+event: its events lie in the tables alone, and ``events`` writes no
+event rows into it. A bundle of a package's manifest (read through
+its package or written into one), whose registry and MatchClaim
+table the package's other manifests share, is written into its
+package with :meth:`Package.write_bundle
 <timetoalign.alignment.Package.write_bundle>`.
 
 #### Raises {.doc-section .doc-section-raises}
@@ -2364,4 +2373,4 @@ is written into its package with :meth:`Package.write_bundle
 | Name   | Type                                         | Description                                                                                                                       |
 |--------|----------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
 |        | [ValueError](`ValueError`)                   | As :meth:`ManifestFileMixin.to_file <timetoalign.timelines.manifest.ManifestFileMixin.to_file>` and :meth:`_write_tables` refuse. |
-|        | [NotImplementedError](`NotImplementedError`) | As :meth:`_write_tables` refuses a table resource naming a folder, before any file is written.                                    |
+|        | [NotImplementedError](`NotImplementedError`) | As :meth:`_write_tables` refuses a table resource naming a folder or a package's table, before any file is written.               |

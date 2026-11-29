@@ -9,14 +9,15 @@ The accompanying [TISMIR article](https://transactions.ismir.net/articles/10.533
 these concepts through five worked examples; this page serves as the
 authoritative reference for formal definitions and visual conventions.
 
-The model is organised in six layers, each building on the previous:
+The model is organised in seven layers, each building on the previous:
 
 1. [**Foundations**](#foundations): Domains, timelines, coordinates, instants, events
 2. [**Flow control**](#flow-control): Contiguity, breaks, jumps
 3. [**Conversion maps**](#conversion-maps): Coordinate transformations
-4. [**Nested timelines**](#nested-timelines): Children, segments, timestamps
-5. [**Regions and derivative timelines**](#regions): Named parts, traversals, warps
-6. [**Alignment**](#alignment): MatchClaims, AlignmentAnchors, MatchGraph, MatchLine, WarpMap, AlignmentBundle
+4. [**Metric maps**](#metric-maps): Meters, hypermeters, readings, tempo maps
+5. [**Nested timelines**](#nested-timelines): Children, segments, timestamps
+6. [**Regions and derivative timelines**](#regions): Named parts, traversals, warps
+7. [**Alignment**](#alignment): MatchClaims, AlignmentAnchors, MatchGraph, MatchLine, WarpMap, AlignmentBundle
 
 
 ## Foundations {#foundations}
@@ -361,7 +362,7 @@ The implementation organises C-maps into families:
 | **Straight line** | Generates *(x, y)* pairs for a line | horizontal system in an image |
 | **Discretisation** | Rounds continuous to discrete | seconds to samples |
 | **Periodic** (RotationMap) | Wraps coordinates cyclically | repeating ostinato |
-| **Metric-aware** (FloorMap, MetricMap) | Beat and measure structure | quarters to measure number |
+| **Metric-aware** (FloorMap, MeasureNumberMap, MeasureBeatMap) | Measure structure, read from a timeline's MeasureMap | quarters to measure number and beat |
 
 : Families of ConversionMaps in the `timetoalign` library. {#tbl-cmap-families}
 
@@ -384,6 +385,48 @@ Three composition strategies produce **MultiMaps**:
     them. For instance, a score with five systems has a ConcatenationMap of
     five StraightLineMaps, each valid within its system's pixel range.
 
+
+## Metric Maps {#metric-maps}
+
+How a piece is counted is an interpretation, and several may hold at once. A
+timeline's {{< glossary MetricMap >}} states them, independently of the
+{{< glossary MeasureMap >}} that records the measures a source prints.
+
+**Meters and hypermeters**
+:   Named definitions, each a list of {{< glossary "Metric layer" >}}s,
+    bottom-up: a pulse (a note value), then groupings of the layer below, with
+    roles saying which layer is the beat, the measure, the hyperbeat or the
+    hypermeasure. A {{< glossary Hypermeter >}} is built exactly as a
+    {{< glossary Meter >}} is, with a pulse of its own. Every layer ticks where
+    one of its units begins; a point's {{< glossary "Metric weight" >}} is the
+    sum of the weights of the layers ticking there, 1 each unless stated.
+
+**Readings and oscillators**
+:   A {{< glossary Reading >}} is one interpreter's array of
+    {{< glossary Oscillator >}}s, each a use of a meter, a hypermeter or both
+    over a stretch. The first begins the reading; every later one starts at a
+    {{< glossary "Metric address" >}} on an earlier one, counts on its layers
+    ("measure 177, beat 3"), and stops at another or runs on. Oscillators that
+    follow one another change the meter; oscillators that overlap state two
+    meters at once. A reading may vary another, adding its oscillators and
+    overriding some of the other's.
+
+**Tempo maps and beat grids**
+:   A {{< glossary "Tempo map" >}} is a clock on one layer: it places a
+    reading's positions in seconds. A {{< glossary "Beat grid" >}} is one
+    layer of one reading rendered on the timeline's axis, each tick with its
+    address; on a recording the tempo map places the ticks. Beats are not
+    events and have no IDs: an address names a beat, and nothing is stored per
+    beat.
+
+**The MeasureMap and the metric map**
+:   The metric map refers to no MeasureMap, so the two cannot drift by
+    construction; the library couples them instead. A score's signatures give
+    a default reading (`MetricMap.from_measure_map()`), and the
+    {{< glossary "MeasureMap check" >}} compares a reading's measures with the
+    MeasureMap in count and lengths and reports every difference.
+
+See [How to Describe Meter and Hypermeter with Metric Maps](howto/how01_metric_maps.ipynb).
 
 ## Nested Timelines {#nested-timelines}
 

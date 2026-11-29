@@ -55,11 +55,23 @@ website:
       - reference/UnknownLengthError.qmd
       section: Timelines
     - contents:
-      - reference/BeatGrid.qmd
-      - reference/BeatGridSegment.qmd
-      - reference/GridBeat.qmd
+      - reference/MetricMap.qmd
+      - reference/MetricDefinition.qmd
+      - reference/MetricLayer.qmd
+      - reference/DefinitionReference.qmd
+      - reference/Reading.qmd
+      - reference/Oscillator.qmd
+      - reference/MetricAddress.qmd
+      - reference/TempoMap.qmd
+      - reference/TempoEntry.qmd
+      - reference/ResolvedReading.qmd
+      - reference/compare_with_measure_map.qmd
+      - reference/MeasureMapCheck.qmd
+      - reference/CheckedMeasure.qmd
+      - reference/UncheckedMeasure.qmd
+      - reference/metric_map_from_beats.qmd
       - reference/BeatPolicy.qmd
-      section: Beat Grids
+      section: Metric Maps
     - contents:
       - reference/FlowControlView.qmd
       - reference/FlowControlRegistry.qmd
@@ -153,6 +165,8 @@ website:
       section: Statements
     - contents:
       - reference/Loader.qmd
+      - reference/SourceLike.qmd
+      - reference/materialize.qmd
       - reference/EventData.qmd
       - reference/EventStore.qmd
       - reference/SingleStore.qmd
@@ -162,6 +176,7 @@ website:
       - reference/EventLoader.qmd
       - reference/AudioLoader.qmd
       - reference/AudioInfo.qmd
+      - reference/RekordboxLoader.qmd
       - reference/RepoVizzLoader.qmd
       - reference/RepoVizzInfo.qmd
       - reference/EepNotesLoader.qmd
@@ -169,6 +184,8 @@ website:
       - reference/TsvLoader.qmd
       - reference/LabLoader.qmd
       - reference/SoloLoader.qmd
+      - reference/BeatTableLoader.qmd
+      - reference/RwcBeatLoader.qmd
       - reference/TabularLoader.qmd
       - reference/JsonLoader.qmd
       - reference/XmlLoader.qmd

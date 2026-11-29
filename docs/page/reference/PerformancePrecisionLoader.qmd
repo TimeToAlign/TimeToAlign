@@ -11,7 +11,8 @@ loader.alignment.performance_precision.PerformancePrecisionLoader(
 Load a Performance Precision specimen directory as an AlignmentBundle.
 
 The loader composes :class:`SoloLoader` internally for the ``.solo``
-score and :meth:`MetricMap.from_verovio_timemap` for the measure
+score and :meth:`MeasureMap.from_verovio_timemap
+<timetoalign.timelines.MeasureMap.from_verovio_timemap>` for the measure
 structure, then resolves every ``"<measure>+<offset>"`` label — both
 the score notes and the per-performer alignment rows — into absolute
 quarter-note positions.
@@ -36,12 +37,18 @@ quarter-note positions.
 | media_unit | [TimeUnit](`timetoalign.core.TimeUnit`) | Unit for the performance timelines. Default ``TimeUnit.seconds``. | `TimeUnit.seconds`  |
 | seed       | [int](`int`) \| None                    | The seed of the loader's ID minter (see ``Loader.load``).         | `None`              |
 
+Every score note names the ``.solo`` file's parse and its data
+row there with its ``note_id`` (``row:<i> key:<note_id>``,
+:class:`SoloLoader`'s rule); every performed note the parse of its
+performer's note-level alignment CSV and its data row there, counted
+from 0 below the header line, with the row's LABEL
+(``row:<i> key:<LABEL>``).
+
 ## Attributes
 
 | Name | Description |
 | --- | --- |
-| [metric_map](#timetoalign.loader.alignment.performance_precision.PerformancePrecisionLoader.metric_map) | The MetricMap of measure boundaries (built from the timemap). |
-| [metrical_position_map](#timetoalign.loader.alignment.performance_precision.PerformancePrecisionLoader.metrical_position_map) | The MetricalPositionMap linking quarters ↔ measure/beat. |
+| [measure_map](#timetoalign.loader.alignment.performance_precision.PerformancePrecisionLoader.measure_map) | The measures of the Verovio timemap, in quarters. |
 
 ## Methods
 

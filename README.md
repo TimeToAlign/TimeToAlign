@@ -209,7 +209,7 @@ tox -e lint
 |---|---|
 | AlignmentAnchor | A set of TimeStamps corresponding to matched events, representing their temporal equivalence across timelines. From a MatchClaim for TimeIntervalEvents, the library derives a start anchor and end anchor. |
 | AlignmentBundle | The primary container object that manages a collection of timelines, their groupings, and transfers between them. |
-| BeatGrid | An ordered set of tempo segments and the beats they generate on a seconds axis. Each BeatGridSegment states an anchor instant, a tempo, a BeatPolicy and the anchor's beat-in-bar index, and generates beats without end; the grid bounds each segment by its successor and labels the beats with measure and beat numbers. Not a Timeline: nothing is stored per beat. |
+| Beat grid | One layer of one reading of a *MetricMap* rendered on the timeline's axis, each tick with its address (measure, beat). It is not stored; beats are not events. On a recording a tempo map places the ticks in seconds, and sources that state grids (Rekordbox, beat tables, TiLiA beat timelines) are read as metric maps. |
 | Break | A control event that voids contiguity at its Instant. TimeIntervals cannot span a Break, and Breaks cannot be inserted into existing TimeIntervals. |
 | ChainMap | A composed ConversionMap that applies multiple ConversionMaps in sequence, creating a conversion path from source to target unit. |
 | Child | A timeline nested within a parent timeline, sharing the same measuring unit. `add_child()` locks a child by default to prevent side effects from modifications; an unlocked child may grow, contained by its parent. |
@@ -235,7 +235,7 @@ tox -e lint
 | MatchClaim | A claim that two events on different timelines are synchronous or otherwise equivalent, each coordinate on its own timeline's axis, carrying its *Provenance* and a certainty. A side without an event of its own is given a *Projection*. A claim is never deleted; who disagrees records a belief. |
 | MatchLine | An ordered line that links MatchClaim objects through MatchStamps, enabling selection and alignment of temporal correspondences. |
 | Match path | A graph traversal connecting matched events across multiple timelines, for example A -> B -> C. |
-| MetricMap | A specialized *ConversionMap* that handles complex metrical conversions (e.g., quarter notes to measure count) accounting for time signatures and anacrusis. |
+| MetricMap | One timeline's meters, hypermeters, readings and tempo maps. A meter or hypermeter is a list of layers, bottom-up, from a pulse; a reading is an interpreter's array of oscillators, each a use of a meter, a hypermeter or both over a stretch, placed at addresses (counts on an oscillator's layers); a tempo map places a reading's positions in seconds. The map refers to no MeasureMap; the library compares the two. |
 | Origin | The zero coordinate of a timeline, from which all positions are measured. |
 | PiecewiseMap | A ConversionMap that applies different sub-maps to disjoint coordinate intervals. |
 | Projection | An event standing on a timeline for an event that timeline does not hold (or for a bare position), so that a *MatchClaim* can join two events. |

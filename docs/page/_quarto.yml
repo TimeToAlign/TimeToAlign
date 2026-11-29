@@ -76,6 +76,8 @@ website:
               href: howto/how01_graphical_boxes.ipynb
             - text: "How to Read an Audiveris Book"
               href: howto/how01_audiveris_books.ipynb
+            - text: "How to Describe Meter and Hypermeter with Metric Maps"
+              href: howto/how01_metric_maps.ipynb
             - text: "How to Build Beat Grids"
               href: howto/how01_beat_grids.ipynb
             - text: "How to Encode and Play Flow Control"
@@ -247,14 +249,38 @@ quartodoc:
         - name: UnknownLengthError
           package: timetoalign.timelines
 
-    - title: Beat Grids
-      desc: Tempo segments that generate a labelled lattice of beats on a seconds axis.
+    - title: Metric Maps
+      desc: A timeline's meters, hypermeters, readings and tempo maps, the queries on a resolved reading, and the comparison of a reading with the timeline's MeasureMap.
       contents:
-        - name: BeatGrid
+        - name: MetricMap
           package: timetoalign.timelines
-        - name: BeatGridSegment
+        - name: MetricDefinition
           package: timetoalign.timelines
-        - name: GridBeat
+        - name: MetricLayer
+          package: timetoalign.timelines
+        - name: DefinitionReference
+          package: timetoalign.timelines
+        - name: Reading
+          package: timetoalign.timelines
+        - name: Oscillator
+          package: timetoalign.timelines
+        - name: MetricAddress
+          package: timetoalign.timelines
+        - name: TempoMap
+          package: timetoalign.timelines
+        - name: TempoEntry
+          package: timetoalign.timelines
+        - name: ResolvedReading
+          package: timetoalign.timelines
+        - name: compare_with_measure_map
+          package: timetoalign.timelines
+        - name: MeasureMapCheck
+          package: timetoalign.timelines
+        - name: CheckedMeasure
+          package: timetoalign.timelines
+        - name: UncheckedMeasure
+          package: timetoalign.timelines
+        - name: metric_map_from_beats
           package: timetoalign.timelines
         - name: BeatPolicy
           package: timetoalign.core
@@ -455,6 +481,8 @@ quartodoc:
           package: timetoalign.loader
         - name: AudioInfo
           package: timetoalign.loader
+        - name: RekordboxLoader
+          package: timetoalign.loader
         - name: RepoVizzLoader
           package: timetoalign.loader
         - name: RepoVizzInfo
@@ -468,6 +496,10 @@ quartodoc:
         - name: LabLoader
           package: timetoalign.loader.tabular
         - name: SoloLoader
+          package: timetoalign.loader.tabular
+        - name: BeatTableLoader
+          package: timetoalign.loader.tabular
+        - name: RwcBeatLoader
           package: timetoalign.loader.tabular
         - name: TabularLoader
           package: timetoalign.loader.tabular

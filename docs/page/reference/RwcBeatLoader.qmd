@@ -1,0 +1,21 @@
+# RwcBeatLoader { #timetoalign.loader.tabular.RwcBeatLoader }
+
+```python
+loader.tabular.RwcBeatLoader(*args, **kwargs)
+```
+
+Loader for the beat files of the RWC annotations: ``t;beat`` per line.
+
+Semicolon-separated, the time in seconds in ``t`` and the beat's label
+in its measure in ``beat`` (``0.590;2``). The files state no note value,
+so the metric map's pulse is ``unknown``.
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.testdata import ensure_data
+>>> path = ensure_data("metric") / "rwc_annotations" / "RWC_C025B.csv"
+>>> metric_map = RwcBeatLoader.from_file(path).create_metric_map()
+>>> len(metric_map.tempo_maps[0].times)
+108
+```

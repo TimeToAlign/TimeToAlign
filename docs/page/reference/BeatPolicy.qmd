@@ -25,18 +25,43 @@ offset and index question is answered from it.
 | grouping  | [tuple](`tuple`)\[[int](`int`), ...\]                | How many divisions each beat spans, in order.                                                             |
 | division  | [Fraction](`fractions.Fraction`) \| None             | The counted note value, in quarters. Given either directly or through *beat_size*, which completes it.    |
 | beat_size | [Duration](`timetoalign.core.time.Duration`) \| None | The counted value as a typed duration in whole notes or quarters. Completed from *division* when omitted. |
-| bpm       | [int](`int`) \| [float](`float`) \| None             | Optional tempo indication, in counted beats per minute.                                                   |
 | name      | [str](`str`) \| None                                 | Optional human-readable label, typically the signature the source spells.                                 |
 
 ## Methods
 
 | Name | Description |
 | --- | --- |
+| [as_divisions](#timetoalign.core.BeatPolicy.as_divisions) | Return the same bar counted once per source division. |
+| [from_dict](#timetoalign.core.BeatPolicy.from_dict) | Restore a beat policy from its JSON dictionary representation. |
 | [from_time_signature](#timetoalign.core.BeatPolicy.from_time_signature) | Derive the default counting of a bar from its time signature. |
 | [index_at](#timetoalign.core.BeatPolicy.index_at) | Return the 1-based index of the beat containing *offset*. |
 | [offset_for](#timetoalign.core.BeatPolicy.offset_for) | Return the distance from the downbeat to beat *index*. |
 | [rod_for](#timetoalign.core.BeatPolicy.rod_for) | Return the length of beat *index* (1-based), in quarters. |
+| [to_dict](#timetoalign.core.BeatPolicy.to_dict) | Return this policy as a JSON-safe dictionary. |
 | [uniform](#timetoalign.core.BeatPolicy.uniform) | Count *count* beats of one *division* each. |
+
+### as_divisions { #timetoalign.core.BeatPolicy.as_divisions }
+
+```python
+core.BeatPolicy.as_divisions()
+```
+
+Return the same bar counted once per source division.
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                               | Description                                                  |
+|--------|----------------------------------------------------|--------------------------------------------------------------|
+|        | [BeatPolicy](`timetoalign.core.events.BeatPolicy`) | A policy whose grouping contains one entry for every counted |
+|        | [BeatPolicy](`timetoalign.core.events.BeatPolicy`) | division, with the original division and name preserved.     |
+
+### from_dict { #timetoalign.core.BeatPolicy.from_dict }
+
+```python
+core.BeatPolicy.from_dict(data)
+```
+
+Restore a beat policy from its JSON dictionary representation.
 
 ### from_time_signature { #timetoalign.core.BeatPolicy.from_time_signature }
 
@@ -149,6 +174,14 @@ Return the length of beat *index* (1-based), in quarters.
 | Name   | Type                       | Description                           |
 |--------|----------------------------|---------------------------------------|
 |        | [ValueError](`ValueError`) | If *index* is outside ``1..n_beats``. |
+
+### to_dict { #timetoalign.core.BeatPolicy.to_dict }
+
+```python
+core.BeatPolicy.to_dict()
+```
+
+Return this policy as a JSON-safe dictionary.
 
 ### uniform { #timetoalign.core.BeatPolicy.uniform }
 

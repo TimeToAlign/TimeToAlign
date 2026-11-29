@@ -1,0 +1,31 @@
+# MeasureMapCheck { #timetoalign.timelines.MeasureMapCheck }
+
+```python
+timelines.MeasureMapCheck(
+    reading,
+    measure_map,
+    oscillators,
+    matches,
+    differences,
+    not_checked,
+    measure_count,
+    reading_measure_count,
+)
+```
+
+The comparison of a reading's measure layer with a MeasureMap.
+
+Built by :func:`compare_with_measure_map`.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name                  | Type                                                                                               | Description                                                                                                                                                                             |
+|-----------------------|----------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| reading               | [str](`str`)                                                                                       | The ID of the reading compared.                                                                                                                                                         |
+| measure_map           | [str](`str`)                                                                                       | The ID of the MeasureMap.                                                                                                                                                               |
+| oscillators           | [tuple](`tuple`)\[[str](`str`), ...\]                                                              | The IDs of the oscillators whose measures were compared, stretch by stretch in succession: an oscillator whose stretch an overriding meter interrupts is listed again where it resumes. |
+| matches               | [tuple](`tuple`)\[[CheckedMeasure](`timetoalign.timelines.metric_check.CheckedMeasure`), ...\]     | The pairs that agree, in order.                                                                                                                                                         |
+| differences           | [tuple](`tuple`)\[[CheckedMeasure](`timetoalign.timelines.metric_check.CheckedMeasure`), ...\]     | The pairs that disagree, in order: a measure of one side without a counterpart on the other included.                                                                                   |
+| not_checked           | [tuple](`tuple`)\[[UncheckedMeasure](`timetoalign.timelines.metric_check.UncheckedMeasure`), ...\] | The MeasureMap's measures left out, in order.                                                                                                                                           |
+| measure_count         | [int](`int`)                                                                                       | The number of measures of the MeasureMap.                                                                                                                                               |
+| reading_measure_count | [int](`int`)                                                                                       | The number of measures of the reading's chain (up to the end of the MeasureMap where the chain runs on).                                                                                |

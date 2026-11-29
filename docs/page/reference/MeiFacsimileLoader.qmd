@@ -34,7 +34,11 @@ are given, and a page whose zones are not listed accolade by accolade
 needs a path; a zone without ``xml:id`` is minted ``box_…`` from the
 loader's minter and cannot be pointed to; an element without ``xml:id``
 is left out of :attr:`facs`, and a zone stating no coordinates out of the
-timelines (:attr:`zones_without_coordinates` lists those with an id). A
+timelines (:attr:`zones_without_coordinates` lists those with an id).
+A Box's ``locator`` is its zone's path in the file
+(``/mei/music/facsimile/surface/zone[2]``, local names, a position among
+same-named siblings where there are several), followed by
+``key:<xml:id>`` where the zone states its ``xml:id``. A
 zone whose ``@points`` are not four points bounding a convex area (five
 points, a concave or crossed outline) cannot be a
 :class:`~timetoalign.core.Quadrilateral` and refuses the file, the
@@ -149,11 +153,11 @@ theirs. The volume is locked.
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                                               | Description                                                           |
-|--------|----------------------------------------------------|-----------------------------------------------------------------------|
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The volume, a ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]`` |
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | (a ``SegmentLine[DiscreteGraphicalTimeline]`` where every page is     |
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | one line given in ``paths``).                                         |
+| Name   | Type                                               | Description                                                     |
+|--------|----------------------------------------------------|-----------------------------------------------------------------|
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` of the |
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | pages, each a segment line of its accolades (one line where     |
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | ``paths`` gives it one).                                        |
 
 #### Raises {.doc-section .doc-section-raises}
 

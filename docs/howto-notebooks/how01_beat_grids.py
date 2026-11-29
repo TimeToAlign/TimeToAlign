@@ -27,7 +27,10 @@
 # one layer of one reading of the map, rendered on the timeline's axis, each
 # beat with its **address** (measure, beat in measure). Beats are not events
 # and have no IDs; an address names a beat. Nothing is stored per beat, so a
-# grid can cover a whole DJ set as cheaply as a bar.
+# grid can cover a whole DJ set as cheaply as a bar. The whole model, meters
+# and hypermeters, readings and their variants, and the check against a
+# score's measures, is in
+# [How to Describe Meter and Hypermeter with Metric Maps](how01_metric_maps.ipynb).
 
 # %%
 import csv
@@ -36,9 +39,8 @@ from tempfile import TemporaryDirectory
 
 import pandas as pd
 
-from timetoalign import NumberType, RekordboxLoader, TimeUnit
+from timetoalign import MetricAddress, MetricMap, NumberType, RekordboxLoader, TimeUnit
 from timetoalign.testdata import ensure_data
-from timetoalign.timelines.metric import MetricAddress, MetricMap
 
 
 def grid_table(ticks):
@@ -241,7 +243,9 @@ grid_table(
 #
 # You rarely write a grid by hand: a loader states the grid its source holds.
 # `RekordboxLoader.create_metric_maps()` returns one metric map per track of a
-# Rekordbox collection (`create_metric_map()` the only track's). Each
+# Rekordbox collection (`create_metric_map()` the only track's), and each
+# timeline `create_timelines()` makes holds its track's map as
+# `timeline.metric_map`. Each
 # `<TEMPO Inizio=… Bpm=… Metro=… Battito=…>` row is a meter (`Metro`), a start
 # beat (`Battito`) and a tempo entry at `Inizio`.
 

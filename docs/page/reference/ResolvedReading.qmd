@@ -1,0 +1,236 @@
+# ResolvedReading { #timetoalign.timelines.ResolvedReading }
+
+```python
+timelines.ResolvedReading(metric_map, reading, *, tempo_map=None)
+```
+
+The queries on one reading of a metric map, its oscillators placed.
+
+Positions on the timeline's axis are given as raw values, coordinates or
+:class:`~timetoalign.timelines.metric.MetricAddress` addresses, and
+returned as coordinates in the timeline's unit and number type. On a
+score (an axis in quarters or whole notes) a reading's metric positions
+map exactly: quarters are four times the whole notes, counted from the
+first oscillator's ``from``. On a recording (seconds or milliseconds) the
+tempo map places them.
+
+Built by :meth:`MetricMap.resolve
+<timetoalign.timelines.metric.MetricMap.resolve>`.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [oscillators](#timetoalign.timelines.ResolvedReading.oscillators) | The placed oscillators, those of the varied readings first. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [get_address_at](#timetoalign.timelines.ResolvedReading.get_address_at) | The address of a position on an oscillator, counting on *layers*. |
+| [get_addressed_ticks](#timetoalign.timelines.ResolvedReading.get_addressed_ticks) | The ticks of a layer in a stretch with their addresses: a beat grid. |
+| [get_coordinate_for](#timetoalign.timelines.ResolvedReading.get_coordinate_for) | The position of *address* on the timeline's axis. |
+| [get_label_at](#timetoalign.timelines.ResolvedReading.get_label_at) | The label of a position: its beat in the measure, or (*role* |
+| [get_seconds_for](#timetoalign.timelines.ResolvedReading.get_seconds_for) | The time of a position through a tempo map, in seconds. |
+| [get_ticks](#timetoalign.timelines.ResolvedReading.get_ticks) | The ticks of one layer of one oscillator in a stretch, on the timeline's axis. |
+| [get_weight_at](#timetoalign.timelines.ResolvedReading.get_weight_at) | The weight at a position: the sum of the weights of the distinct layers |
+| [plot](#timetoalign.timelines.ResolvedReading.plot) | Plot a stretch of the reading. |
+| [starts_unit_at](#timetoalign.timelines.ResolvedReading.starts_unit_at) | Whether a unit of the layer of *role* starts at a position: a ``\|`` of |
+| [to_seconds](#timetoalign.timelines.ResolvedReading.to_seconds) | A value on a recording's axis, in seconds. |
+
+### get_address_at { #timetoalign.timelines.ResolvedReading.get_address_at }
+
+```python
+timelines.ResolvedReading.get_address_at(
+    at,
+    *,
+    oscillator=None,
+    layers=('measure', 'beat'),
+)
+```
+
+The address of a position on an oscillator, counting on *layers*.
+
+The first layer names the unit holding the position (1 from the first
+cycle start within the oscillator, 0 before it); every further layer
+the label of a tick inside it. With more than one layer, the position
+must be a tick of the last.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name       | Type                                                                                                                         | Description                               | Default               |
+|------------|------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------|-----------------------|
+| at         | [Position](`timetoalign.timelines.metric_reading.Position`) \| [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) | The position.                             | _required_            |
+| oscillator | [str](`str`) \| None                                                                                                         | The oscillator's ID; left out, the first. | `None`                |
+| layers     | [Sequence](`collections.abc.Sequence`)\[[str](`str`)\]                                                                       | The layers counted on, the unit first.    | `('measure', 'beat')` |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                 |
+|--------|----------------------------|-----------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the position lies before the oscillator or is no tick of the last layer. |
+
+### get_addressed_ticks { #timetoalign.timelines.ResolvedReading.get_addressed_ticks }
+
+```python
+timelines.ResolvedReading.get_addressed_ticks(
+    layer,
+    *,
+    layers=('measure', 'beat'),
+    oscillator=None,
+    start=None,
+    end=None,
+)
+```
+
+The ticks of a layer in a stretch with their addresses: a beat grid.
+
+Each tick's address counts on *layers* of the same oscillator and is
+taken from its exact metric position, so it holds on a float axis
+too, where a position read back from a float could fall beside the
+tick. The arguments are those of :meth:`get_ticks`.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                   |
+|--------|----------------------------|-----------------------------------------------|
+|        | [ValueError](`ValueError`) | If a tick is no tick of the last of *layers*. |
+
+### get_coordinate_for { #timetoalign.timelines.ResolvedReading.get_coordinate_for }
+
+```python
+timelines.ResolvedReading.get_coordinate_for(address)
+```
+
+The position of *address* on the timeline's axis.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                 |
+|--------|----------------------------|-------------------------------------------------------------|
+|        | [KeyError](`KeyError`)     | If the address names no oscillator or layer of the reading. |
+|        | [ValueError](`ValueError`) | If an inner count names no tick of its unit.                |
+
+### get_label_at { #timetoalign.timelines.ResolvedReading.get_label_at }
+
+```python
+timelines.ResolvedReading.get_label_at(at, role='beat')
+```
+
+The label of a position: its beat in the measure, or (*role*
+``hyperbeat``) its hyperbeat in the hypermeasure; ``None`` where that
+layer does not tick.
+
+Each role is counted on the first oscillator holding it. Where one
+layer is both beat and measure (fast 3/8) every tick is beat 1; where
+no hypermeter is stated, every measure is hyperbeat 1 of its own
+hypermeasure.
+
+### get_seconds_for { #timetoalign.timelines.ResolvedReading.get_seconds_for }
+
+```python
+timelines.ResolvedReading.get_seconds_for(at, *, tempo_map=None)
+```
+
+The time of a position through a tempo map, in seconds.
+
+On a score this is how a tempo indication turns into seconds, which
+happens only when asked for. The seconds are exact where every value
+the clock reads is exact, a float otherwise.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name      | Type                                                                                                                         | Description                                                   | Default    |
+|-----------|------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|------------|
+| at        | [Position](`timetoalign.timelines.metric_reading.Position`) \| [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) | The position.                                                 | _required_ |
+| tempo_map | [str](`str`) \| None                                                                                                         | The tempo map's ID; left out, the one chosen for the reading. | `None`     |
+
+### get_ticks { #timetoalign.timelines.ResolvedReading.get_ticks }
+
+```python
+timelines.ResolvedReading.get_ticks(
+    layer,
+    *,
+    oscillator=None,
+    start=None,
+    end=None,
+)
+```
+
+The ticks of one layer of one oscillator in a stretch, on the timeline's axis.
+
+The stretch is ``[start, end)`` within the oscillator's own, from its
+start to its ``until``. On a recording whose axis an observed tempo
+map places, an oscillator that runs on ends where the map's times
+end: an observed map places ticks only where it holds a time.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name       | Type                                                                                                                                 | Description                                                                                                                 | Default    |
+|------------|--------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|------------|
+| layer      | [str](`str`)                                                                                                                         | The layer: ``pulse``, a role or a name.                                                                                     | _required_ |
+| oscillator | [str](`str`) \| None                                                                                                                 | The oscillator's ID; left out, the first.                                                                                   | `None`     |
+| start      | [Position](`timetoalign.timelines.metric_reading.Position`) \| [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| None | Where the stretch begins; left out, where the oscillator does.                                                              | `None`     |
+| end        | [Position](`timetoalign.timelines.metric_reading.Position`) \| [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| None | Where it ends; left out, at the oscillator's ``until``, else at the last time of an observed tempo map, that tick included. | `None`     |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                     |
+|--------|----------------------------|---------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If neither *end*, the oscillator's ``until`` nor an observed tempo map ends it. |
+
+### get_weight_at { #timetoalign.timelines.ResolvedReading.get_weight_at }
+
+```python
+timelines.ResolvedReading.get_weight_at(at)
+```
+
+The weight at a position: the sum of the weights of the distinct layers
+ticking there, over every active oscillator.
+
+### plot { #timetoalign.timelines.ResolvedReading.plot }
+
+```python
+timelines.ResolvedReading.plot(length, *, by='pulse', start=None)
+```
+
+Plot a stretch of the reading.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                                                                                                 | Description                                                                                  | Default    |
+|--------|--------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|------------|
+| length | [ExactValue](`timetoalign.timelines.metric.ExactValue`)                                                                              | The length of the stretch, in whole notes.                                                   | _required_ |
+| by     | [str](`str`)                                                                                                                         | The layer of the first oscillator whose ticks give the columns: ``pulse``, a role or a name. | `'pulse'`  |
+| start  | [Position](`timetoalign.timelines.metric_reading.Position`) \| [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| None | Where the stretch begins; left out, where the reading does.                                  | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type         | Description                                                        |
+|--------|--------------|--------------------------------------------------------------------|
+|        | [str](`str`) | The text plot: a row per layer (the top first, named by name, else |
+|        | [str](`str`) | by roles, else ``pulse``; layers ticking at the same places share  |
+|        | [str](`str`) | one), the counting rows (``beats``, ``hyperbeats``) with ``\|`` at |
+|        | [str](`str`) | every cycle start, and the weights. Where two layers of one name   |
+|        | [str](`str`) | are active at the same place, that name's rows add the meter or    |
+|        | [str](`str`) | hypermeter (``beat (six_four)``), else the oscillator, else the    |
+|        | [str](`str`) | oscillator and the layer's place in it, whichever first tells      |
+|        | [str](`str`) | them apart.                                                        |
+
+### starts_unit_at { #timetoalign.timelines.ResolvedReading.starts_unit_at }
+
+```python
+timelines.ResolvedReading.starts_unit_at(at, role='measure')
+```
+
+Whether a unit of the layer of *role* starts at a position: a ``|`` of
+the plots. Where no hypermeter is stated, every measure starts a
+hypermeasure.
+
+### to_seconds { #timetoalign.timelines.ResolvedReading.to_seconds }
+
+```python
+timelines.ResolvedReading.to_seconds(value)
+```
+
+A value on a recording's axis, in seconds.

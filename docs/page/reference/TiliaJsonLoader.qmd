@@ -24,6 +24,14 @@ properties for each TiLiA timeline type::
     loader.store.marker     # all marker tables concatenated
     loader.store.beat       # all beat tables concatenated
 
+Every event names its file's parse and, as its ``locator``, its
+place in the file as a JSON Pointer: ``/timelines/<i>/components/<j>``,
+both from 0, in a v1 file listing them; the timeline's and the
+component's keys in a v2 file keying them by ID. Where the component
+states its own ID (the key of a v2 file's ``components``, else its
+``id``), ``key:<id>`` follows (``/timelines/0/components/3 key:c4``).
+Events of a dict loaded with ``load_dict`` name their locators only.
+
 **Two-phase usage:**
 
 1. ``loader.load("Bruckner5_Scherzo.json")``
@@ -73,6 +81,7 @@ TiliaDictStore
 | [clear](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.clear) | Clear all loaded data, including timeline specs and cache. |
 | [create_bundle](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_bundle) | Create an ``AlignmentBundle`` wrapping all timelines in one group. |
 | [create_group](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_group) | Create a ``TimelineGroup`` containing all (or selected) timelines. |
+| [create_metric_map](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_metric_map) | Create the metric map of a beat timeline. |
 | [create_timeline](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_timeline) | Create a single ``ContinuousPhysicalTimeline`` by uid. |
 | [create_timelines](#timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_timelines) | Create multiple timelines. |
 
@@ -137,6 +146,42 @@ physical time axis (seconds).
 |--------|--------------------------------|------------------------------------|
 |        | [RuntimeError](`RuntimeError`) | If ``load()`` has not been called. |
 
+### create_metric_map { #timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_metric_map }
+
+```python
+loader.alignment.tilia.TiliaJsonLoader.create_metric_map(uid)
+```
+
+Create the metric map of a beat timeline.
+
+A TiLiA beat timeline lists its beats' times and how many beats each
+of its measures holds (``beats_in_measure``), and no note value: the
+beats of a measure are labelled 1 to that number in time order, and
+the times and labels are read by
+:func:`~timetoalign.timelines.metric_beats.metric_map_from_beats`:
+meters of an unknown pulse, one oscillator per run of measures with
+the same number of beats, an observed tempo map of every time as
+written. The measure numbers TiLiA displays are not read: the map
+counts its measures. The map names the timeline
+:meth:`create_timeline` builds for the same *uid*, which holds it
+and whose events the beats stay. It is built once, its IDs minted
+from the loader's minter, so every call and the timeline take the
+same map.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                         | Description                                        | Default    |
+|--------|------------------------------|----------------------------------------------------|------------|
+| uid    | [str](`str`) \| [int](`int`) | The beat timeline, as for :meth:`create_timeline`. | _required_ |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                           | Description                                                                                                                             |
+|--------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+|        | [RuntimeError](`RuntimeError`) | If ``load()`` has not been called.                                                                                                      |
+|        | [KeyError](`KeyError`)         | If no timeline matches *uid*.                                                                                                           |
+|        | [ValueError](`ValueError`)     | If *uid* names no beat timeline, or the timeline states no ``beats_in_measure`` or its measures hold more or fewer beats than it lists. |
+
 ### create_timeline { #timetoalign.loader.alignment.tilia.TiliaJsonLoader.create_timeline }
 
 ```python
@@ -146,7 +191,13 @@ loader.alignment.tilia.TiliaJsonLoader.create_timeline(uid)
 Create a single ``ContinuousPhysicalTimeline`` by uid.
 
 The *uid* may be an ID from ``timeline_ids`` (``cpt_…``), the
-original TiLiA source ID/title, or an integer index.
+original TiLiA source ID/title, or an integer index. The timeline
+of a TiLiA beat timeline holds the metric map of its beats
+(:meth:`create_metric_map`) as
+:attr:`~timetoalign.timelines.base.Timeline.metric_map`; beats that
+have no reading as a metric map stay the timeline's events, the
+timeline holds no map, and a warning gives the reason
+:meth:`create_metric_map` raises.
 
 #### Parameters {.doc-section .doc-section-parameters}
 

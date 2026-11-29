@@ -352,7 +352,7 @@ class ChopinSoloLoader(CsvLoader):
 
     # Canonical column wiring.  ``mn_onset`` is the fractional onset within
     # the measure, produced by Step 1's composite split; measure-number
-    # resolution against a MetricMap is left to downstream consumers.
+    # resolution against a MeasureMap is left to downstream consumers.
     id_column: ClassVar[str | None] = None  # auto-generated
     name_column: ClassVar[str | None] = None
     start_column: ClassVar[str] = "mn_onset"

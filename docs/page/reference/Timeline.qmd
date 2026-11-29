@@ -90,7 +90,7 @@ subclass, use :meth:`to_typed`.
 | [add_external_references](#timetoalign.timelines.Timeline.add_external_references) | Append incoming external references to this timeline. |
 | [add_flow_map](#timetoalign.timelines.Timeline.add_flow_map) | Attach a FlowMap to this root timeline. |
 | [add_measure_map](#timetoalign.timelines.Timeline.add_measure_map) | Attach the timeline's single authored measure map. |
-| [add_metric_hierarchy](#timetoalign.timelines.Timeline.add_metric_hierarchy) | Attach the timeline's single measure-anchored metric hierarchy. |
+| [add_metric_map](#timetoalign.timelines.Timeline.add_metric_map) | Attach the timeline's one metric map. |
 | [add_prefix](#timetoalign.timelines.Timeline.add_prefix) | Declare a prefix the holder's statements may use. |
 | [add_projections](#timetoalign.timelines.Timeline.add_projections) | Add Projections to the timeline, reusing those it already holds. |
 | [add_region](#timetoalign.timelines.Timeline.add_region) | Attach a pre-existing Region object to this timeline. |
@@ -116,7 +116,7 @@ subclass, use :meth:`to_typed`.
 | [create_segment_line_by_grouping](#timetoalign.timelines.Timeline.create_segment_line_by_grouping) | Create a SegmentLine by grouping adjacent events on a field value. |
 | [create_segment_line_by_splitting](#timetoalign.timelines.Timeline.create_segment_line_by_splitting) | Create a SegmentLine by splitting at events matching a predicate. |
 | [create_segment_line_from_regions](#timetoalign.timelines.Timeline.create_segment_line_from_regions) | Create a SegmentLine from contiguous regions. |
-| [create_virtual_timeline](#timetoalign.timelines.Timeline.create_virtual_timeline) | State that a FlowMap of this root timeline was applied to it. |
+| [create_virtual_timeline](#timetoalign.timelines.Timeline.create_virtual_timeline) | State that a FlowMap or a conversion map of this root timeline was |
 | [derive](#timetoalign.timelines.Timeline.derive) | Create a derivative timeline in a different unit via C-Map conversion. |
 | [diagram](#timetoalign.timelines.Timeline.diagram) | Generate ASCII diagram for this timeline. |
 | [empty](#timetoalign.timelines.Timeline.empty) | Create an empty Timeline with length 0. |
@@ -580,19 +580,19 @@ which its manifest writes among the conversion maps.
 |--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 |        | [ValueError](`ValueError`) | If the timeline already carries a measure map, its unit is none of quarters, whole notes and ticks, a ticks timeline is given no *to_quarters*, or *to_quarters* is given on a quarters axis or does not lead from this unit to quarters. |
 
-### add_metric_hierarchy { #timetoalign.timelines.Timeline.add_metric_hierarchy }
+### add_metric_map { #timetoalign.timelines.Timeline.add_metric_map }
 
 ```python
-timelines.Timeline.add_metric_hierarchy(metric_hierarchy)
+timelines.Timeline.add_metric_map(metric_map)
 ```
 
-Attach the timeline's single measure-anchored metric hierarchy.
+Attach the timeline's one metric map.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name             | Type                                                                 | Description                                        | Default    |
-|------------------|----------------------------------------------------------------------|----------------------------------------------------|------------|
-| metric_hierarchy | [MetricHierarchy](`timetoalign.timelines.structure.MetricHierarchy`) | Hierarchy anchored on this timeline's measure map. | _required_ |
+| Name       | Type                                                  | Description                                                                                                       | Default    |
+|------------|-------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|------------|
+| metric_map | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | A metric map naming this timeline (its ``timeline`` this timeline's ID), in this timeline's unit and number type. | _required_ |
 
 #### Returns {.doc-section .doc-section-returns}
 
@@ -602,9 +602,9 @@ Attach the timeline's single measure-anchored metric hierarchy.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                   |
-|--------|----------------------------|---------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If the timeline has no matching measure map, is not on the quarter-note axis, or already carries a hierarchy. |
+| Name   | Type                       | Description                                                                                                                                                                                                    |
+|--------|----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the timeline already carries a metric map, the map names another timeline or lies on another unit or number type, or an ID of the map or of an element it holds is already held in the timeline's manifest. |
 
 ### add_prefix { #timetoalign.timelines.Timeline.add_prefix }
 
@@ -821,10 +821,13 @@ timelines.Timeline.add_virtual_timeline(virtual)
 
 Attach a virtual timeline to this root timeline.
 
-The statement must be true of this timeline: it applies a FlowMap
-the timeline holds to the timeline itself, and states the length,
-unit and number type the FlowMap gives. Its ID must be unique in the
-timeline's manifest.
+The statement must be true of this timeline. It applies a FlowMap the
+timeline holds to the timeline itself, stating the length, unit and
+number type the FlowMap gives; or a conversion map that its
+``timeline`` (this timeline or a descendant) holds, stating the unit
+the map targets, the number type the map writes and the image of
+that timeline's length. Its ID must be unique in the timeline's
+manifest.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -840,9 +843,9 @@ timeline's manifest.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                                                                                             |
-|--------|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If this timeline is a child, the statement cannot be read against it (:meth:`VirtualTimeline.resolve <timetoalign.timelines.flow.VirtualTimeline.resolve>`) or states another length than its FlowMap gives, or its ID is already held in the manifest. |
+| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                    |
+|--------|----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If this timeline is a child, the statement cannot be read against it (:meth:`VirtualTimeline.resolve <timetoalign.timelines.flow.VirtualTimeline.resolve>`), states another unit or number type than its conversion map gives or another length than its map gives, or its ID is already held in the manifest. |
 
 ### append_child { #timetoalign.timelines.Timeline.append_child }
 
@@ -1446,7 +1449,7 @@ away and never lets a Region's ID name another stretch:
   and list the new sections; one written before for ``single`` or
   ``printed`` stays, also where its chunks have come to equal
   ``default``'s; a virtual timeline applying one takes its new
-  length.
+  length, which must hold the events it holds.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -1470,10 +1473,10 @@ away and never lets a Region's ID name another stretch:
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                                                                  | Description                                                                                                                                                                         |
-|--------|-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`)                                            | If the flow control cannot be played; an atomic section the timeline holds is none any more and no *actor* is given to reject it; or the date is invalid. Nothing has changed then. |
-|        | [UnknownLengthError](`timetoalign.timelines.base.UnknownLengthError`) | If the length is unknown.                                                                                                                                                           |
+| Name   | Type                                                                  | Description                                                                                                                                                                                                                                                                                           |
+|--------|-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`)                                            | If the flow control cannot be played; an atomic section the timeline holds is none any more and no *actor* is given to reject it; the date is invalid; or a virtual timeline applying a computed FlowMap holds an event ending past the length the FlowMap is written with. Nothing has changed then. |
+|        | [UnknownLengthError](`timetoalign.timelines.base.UnknownLengthError`) | If the length is unknown.                                                                                                                                                                                                                                                                             |
 
 #### Examples {.doc-section .doc-section-examples}
 
@@ -1942,28 +1945,39 @@ Does NOT modify self.
 
 ```python
 timelines.Timeline.create_virtual_timeline(
-    flow_map,
+    map,
     *,
     id=None,
     name=None,
+    number_type=None,
     seed=None,
 )
 ```
 
-State that a FlowMap of this root timeline was applied to it.
+State that a FlowMap or a conversion map of this root timeline was
+applied to it.
 
-Nothing but the statement is created: the virtual timeline has an
-ID, this timeline's unit and number type and the FlowMap's virtual
-length, and holds no events.
+Nothing but the statement is created: the virtual timeline has an ID
+and the axis the map gives. A FlowMap gives this timeline's unit and
+number type and its virtual length; a conversion map the unit it
+targets, the number type it writes and the image of this timeline's
+length, its positions converting through the map and back through
+its inverse (:meth:`VirtualTimeline.unfold
+<timetoalign.timelines.flow.VirtualTimeline.unfold>`,
+:meth:`VirtualTimeline.fold
+<timetoalign.timelines.flow.VirtualTimeline.fold>`). Its events are
+added to its one object (:meth:`VirtualTimeline.as_member
+<timetoalign.timelines.flow.VirtualTimeline.as_member>`).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name     | Type                 | Description                                                                                                             | Default    |
-|----------|----------------------|-------------------------------------------------------------------------------------------------------------------------|------------|
-| flow_map | \'FlowMap \| str\'   | A FlowMap this timeline holds, or its ID.                                                                               | _required_ |
-| id       | [str](`str`) \| None | The virtual timeline's ID, kept verbatim. When None, an ID with this timeline's prefix is minted (``clt`` on quarters). | `None`     |
-| name     | [str](`str`) \| None | Optional display name.                                                                                                  | `None`     |
-| seed     | [int](`int`) \| None | The seed of the minter of the ID when *id* is None; not stored.                                                         | `None`     |
+| Name        | Type                                                                      | Description                                                                                                             | Default    |
+|-------------|---------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------|------------|
+| map         | \'FlowMap \| ConversionMap\[Any\] \| str\'                                | A FlowMap or a conversion map this timeline holds, or its ID.                                                           | _required_ |
+| id          | [str](`str`) \| None                                                      | The virtual timeline's ID, kept verbatim. When None, an ID with the prefix of its unit is minted (``clt`` on quarters). | `None`     |
+| name        | [str](`str`) \| None                                                      | Optional display name.                                                                                                  | `None`     |
+| number_type | [NumberType](`timetoalign.core.enums.NumberType`) \| [str](`str`) \| None | The number type the axis is expected in; the map's decides, so any other is refused. None takes the map's.              | `None`     |
+| seed        | [int](`int`) \| None                                                      | The seed of the minter of the ID when *id* is None; not stored.                                                         | `None`     |
 
 #### Returns {.doc-section .doc-section-returns}
 
@@ -1973,10 +1987,25 @@ length, and holds no events.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                            |
-|--------|----------------------------|----------------------------------------|
-|        | [KeyError](`KeyError`)     | If the timeline holds no such FlowMap. |
-|        | [ValueError](`ValueError`) | As :meth:`add_virtual_timeline`.       |
+| Name   | Type                       | Description                                                                                                                                                                                              |
+|--------|----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [KeyError](`KeyError`)     | If the timeline holds no such FlowMap or conversion map.                                                                                                                                                 |
+|        | [ValueError](`ValueError`) | If *number_type* is not the one the map gives, the conversion map gives no axis (it targets no unit or writes no number type, or this timeline's length is unknown), or as :meth:`add_virtual_timeline`. |
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.timelines import ContinuousLogicalTimeline, MeasureMap
+>>> from timetoalign.maps import FloatingMeasureMap
+>>> score = ContinuousLogicalTimeline(length=8, uid="score")
+>>> _ = score.add_measure_map(
+...     MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}, {"count": 2}])
+... )
+>>> score.add_conversion_map(FloatingMeasureMap(score.measure_map, uid="bars"))
+>>> measures = score.create_virtual_timeline("bars", id="measures")
+>>> measures.length, measures.fold(2.5, score)
+(Coordinate(3.0, floating_measures), Coordinate(Fraction(6, 1), quarters))
+```
 
 ### derive { #timetoalign.timelines.Timeline.derive }
 
@@ -3898,7 +3927,8 @@ provenance (see :mod:`~timetoalign.timelines.statements`). Its measure map is a
 ``LinearMap`` to quarters on an axis in whole notes or ticks) naming
 an entry of the manifest's ``measure_maps``, which also holds every
 measure map a measure view names; equal measure maps share one entry.
-The metric hierarchy has no manifest form and is not written. Every
+The metric map is written at the manifest's top level, in
+``metric_maps``. Every
 conversion map is written as one of the format's map types (see
 :meth:`ConversionMap.to_dict <timetoalign.maps.ConversionMap.to_dict>`).
 The library's class is not written: the unit decides it. A value on
@@ -3909,8 +3939,9 @@ written bare, represented as the axis's number type selects (``8``,
 ``"events"`` and ``"external_references"`` are written only on
 request. The FlowMaps naming the timeline and the virtual timelines
 that come from its tree are written at the manifest's top level
-(``flow_maps``, ``virtual_timelines``), each list sorted by id and
-left out when empty.
+(``flow_maps``, ``virtual_timelines``), and so is the metric map of
+every timeline of the tree (``metric_maps``), each list sorted by id
+and left out when empty.
 
 By default every key at its default value is left out, except
 ``length`` (the minimal form); with ``minimal=False`` every optional

@@ -6,8 +6,8 @@
   "how01_graphical_timelines.py": "e4d6eb997cd7122239a546e1388fd4f88198329db13bedb8cc0327e0a672f09f",
   "how01_loading_data.py": "fbf8bf91bcf559faa2c669d43378a0f5174abb3a389c2f965b924feed0157356",
   "how01_tabular_loaders.py": "a548c566bc87736b47294ac8c86137c840909007cff6334c6c8ab27d96738773",
-  "how01_beat_grids.py": "d2f65aa77d082cb248e3d34e029047657e16f0ff18be0e6c01293846c993e321",
-  "how02_supra_piano_roll.py": "12d35cf2da261d39b9484ba181450fa46f79771f0793ff3b57eff17a15de49eb",
+  "how01_beat_grids.py": "7e59fc5ce9f0891e064e84ae371c1221726c1d447fa2034833eee54e83bebe79",
+  "how02_supra_piano_roll.py": "c00c0cc856847dfabd408d951163ab6743730def8807309fb2c1b3d18d7f524b",
   "how03_beethoven_multimodal.py": "2623365e4afd1234b274d245ab6fa97e6c5090f28dfbe6b864d38b15b0cef215",
   "how03_loading_vienna_corpus.py": "f20fee3284626550767cb151c644f40015d810eecaea51cf765bd46421100421",
   "how03_create_note_alignment.py": "2ff717236058c8eb11bb755424e4b6a22c2aeb38629d8217bc015ca3d9a9101b",
@@ -19,8 +19,8 @@
   "how03_mpm_toolbox.py": "19de8ce8e210000b2e9ba91890a020f03accb8cb698f03c61c60bd53292d4f75",
   "how03_listen_here.py": "f120bdbf7d868cbeeb0f02a5d6af0b65c3c06e44d37b959098ab929955e9e78c",
   "how03_parangonada.py": "838f7fd85dc87cf619d6f637254f6a053c70191de858cdf0af35c1147127fcce",
-  "how03_performance_precision.py": "a68852ec100ecbedd88f478959b899dd9489292f3a0e3fefd6cf795744e7af35",
-  "how04_loading_csv.py": "231ff877e64204288344ffee9681b5fc15736f6b85480e39ba23c60b50df35fb",
+  "how03_performance_precision.py": "ce7ea2946e3585b6f7704f990f07c33fdad407711c00936b2b61e2add15f9458",
+  "how04_loading_csv.py": "ed18e8ee1e8906f52ec1d7bc0a50a57b08e5190f61e9b879a1db09453b86c40d",
   "how03_ieee1599.py": "da4ddb2ecd9cb7b6140ff1c39ab371c0a0a9fd9b9f8eb382d4cf75832ea63549",
   "tut00_quickstart.py": "d4db1f099d90c29a325106529e44f64b92a762220ff26b88a126a438aff13585",
   "tut01_timelines_and_coordinates.py": "3a68eb5da9861b5f7d911b5a010bab5e76407555138d315fdbff10a26a0e6680",
@@ -29,7 +29,7 @@
   "tut04_loading_data.py": "8dd556aecce93bfebdc0dedc8922f8c08c9618a49f054eea9922482472306e51",
   "tut05_timeline_groups.py": "27cbaf3c0bbd400dba40b09981f1ab30d8f11474e57ae54e886ae7cefba24b41",
   "tut06_alignment_bundles.py": "eadc12cf3723055aa518a1bfe7c10be83186be3a051a5ac51c38f36591faf1f1",
-  "tut07_flow_and_grids.py": "2654779e9a40a4bb1c8c6f94a9cf0bd51361ced3368389e5075f3ec02daface0",
+  "tut07_flow_and_grids.py": "62b2b017158f7101ff7563bbc50a7b6df70d1148761701b5333181be5157a29c",
   "tut08_data_model.py": "8faff22931435cb61c183c1465d208f2f131deffd8c7bbeff5816a1e717bbfbe",
   "tut09_pitch_and_harmony.py": "735ee42223b8b83cb15679598ae1fbd7657350c4c388be82ffaf41817d53159b",
   "how04_load_anything.py": "0497e771df7aebdf327d0c86721f7022b530af84c607423dbeabbb3d3bd71194",
@@ -41,5 +41,6 @@
   "how01_flow_control.py": "bb175ec51642794f075d2a2e9fe4aa89c33bccf849b583c07dd06d59cfcd8ced",
   "how03_mtd_themes.py": "1e5f731870271235706c288149c4ec962b648c875d2f3a6669f5dcb28f7d6c3b",
   "how03_registry_and_packages.py": "3d4bf63b319056465cba23606843d81a27494a1f8e4cf0667dc9faed031619cf",
-  "how01_audiveris_books.py": "3b4ad9dbed71e3c50cf0f4fed723c983af3a3baac666dc5bfe63932813c9ed3f"
+  "how01_audiveris_books.py": "3b4ad9dbed71e3c50cf0f4fed723c983af3a3baac666dc5bfe63932813c9ed3f",
+  "how01_metric_maps.py": "18c939bb226919c032cbddd986485ae527b4ffca94007b71775c466d8cbd79e8"
 }

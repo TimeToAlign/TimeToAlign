@@ -1,0 +1,143 @@
+# RekordboxLoader { #timetoalign.loader.RekordboxLoader }
+
+```python
+loader.RekordboxLoader(seed=None)
+```
+
+Parse the collection tracks in a Rekordbox XML export.
+
+## Attributes
+
+| Name | Description |
+| --- | --- |
+| [tracks](#timetoalign.loader.RekordboxLoader.tracks) | Return collection tracks in XML order. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [clear](#timetoalign.loader.RekordboxLoader.clear) | Clear parsed tracks, their metric maps and shared source state. |
+| [create_bundle](#timetoalign.loader.RekordboxLoader.create_bundle) | Create an alignment bundle containing every collection track. |
+| [create_measure_map](#timetoalign.loader.RekordboxLoader.create_measure_map) | Create the only loaded track's measure map. |
+| [create_measure_maps](#timetoalign.loader.RekordboxLoader.create_measure_maps) | Create one measure map per collection track, in XML order. |
+| [create_metric_map](#timetoalign.loader.RekordboxLoader.create_metric_map) | Create the only loaded track's metric map (see :meth:`create_metric_maps`). |
+| [create_metric_maps](#timetoalign.loader.RekordboxLoader.create_metric_maps) | Create one metric map per collection track, in XML order. |
+| [create_timeline](#timetoalign.loader.RekordboxLoader.create_timeline) | Create the only loaded track, rejecting ambiguous collections. |
+| [create_timelines](#timetoalign.loader.RekordboxLoader.create_timelines) | Create and structure one seconds timeline per collection track. |
+
+### clear { #timetoalign.loader.RekordboxLoader.clear }
+
+```python
+loader.RekordboxLoader.clear()
+```
+
+Clear parsed tracks, their metric maps and shared source state.
+
+### create_bundle { #timetoalign.loader.RekordboxLoader.create_bundle }
+
+```python
+loader.RekordboxLoader.create_bundle()
+```
+
+Create an alignment bundle containing every collection track.
+
+### create_measure_map { #timetoalign.loader.RekordboxLoader.create_measure_map }
+
+```python
+loader.RekordboxLoader.create_measure_map()
+```
+
+Create the only loaded track's measure map.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                        |
+|--------|----------------------------|----------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the track's grid sounds no beat before its end. |
+
+### create_measure_maps { #timetoalign.loader.RekordboxLoader.create_measure_maps }
+
+```python
+loader.RekordboxLoader.create_measure_maps()
+```
+
+Create one measure map per collection track, in XML order.
+
+The measures are those of the track's metric map, rendered at its
+beat layer and numbered across its oscillators: each measure holds
+the beats it counts, each of its note value, and the last measure
+runs from its downbeat to the track's ``TotalTime`` at the last
+tempo. A track whose grid opens off the downbeat starts with the
+partial measure 0. The measures are anchored in quarter notes, which
+a seconds timeline cannot carry, so the map is returned here instead
+of being attached to the track's timeline.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                      |
+|--------|----------------------------|--------------------------------------------------|
+|        | [ValueError](`ValueError`) | If a track's grid sounds no beat before its end. |
+
+### create_metric_map { #timetoalign.loader.RekordboxLoader.create_metric_map }
+
+```python
+loader.RekordboxLoader.create_metric_map()
+```
+
+Create the only loaded track's metric map (see :meth:`create_metric_maps`).
+
+### create_metric_maps { #timetoalign.loader.RekordboxLoader.create_metric_maps }
+
+```python
+loader.RekordboxLoader.create_metric_maps()
+```
+
+Create one metric map per collection track, in XML order.
+
+Each map states the track's beat grid (see the module): one meter per
+``Metro``, one reading whose first oscillator starts at the first
+``Inizio`` on ``Battito``, and a ``steady`` tempo map, on a float
+seconds axis. The map names the timeline :meth:`create_timelines`
+creates for the track, which holds it. Its IDs and the timeline's
+are minted from the loader's minter once per track, the timeline's
+first, whichever of the two methods is called first, so every call
+returns an equal map.
+
+#### Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.testdata import ensure_data
+>>> from timetoalign.timelines.metric import MetricAddress
+>>> loader = RekordboxLoader.from_file(
+...     ensure_data("audio") / "moriero_dj_set" / "rekordbox.xml"
+... )
+>>> index = [track.name for track in loader.tracks].index("See Me Coming")
+>>> metric_map = loader.create_metric_maps()[index]
+>>> oscillator = metric_map.readings[0].oscillators[0]
+>>> oscillator.meter.to_dict()
+{'use': '4/4', 'start_beat': 3}
+>>> reading = metric_map.resolve()
+>>> reading.get_coordinate_for(MetricAddress.of({"measure": 1}, oscillator.id))
+Coordinate(0.832, seconds)
+>>> loader.create_timelines()[index].metric_map == metric_map
+True
+```
+
+### create_timeline { #timetoalign.loader.RekordboxLoader.create_timeline }
+
+```python
+loader.RekordboxLoader.create_timeline()
+```
+
+Create the only loaded track, rejecting ambiguous collections.
+
+### create_timelines { #timetoalign.loader.RekordboxLoader.create_timelines }
+
+```python
+loader.RekordboxLoader.create_timelines()
+```
+
+Create and structure one seconds timeline per collection track.
+
+Each timeline holds its track's metric map (:meth:`create_metric_maps`)
+as :attr:`~timetoalign.timelines.base.Timeline.metric_map`.

@@ -1,0 +1,48 @@
+# Reading { #timetoalign.timelines.Reading }
+
+```python
+timelines.Reading()
+```
+
+One interpreter's array of oscillators.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name        | Type                                                                                    | Description                                                                                                                                                                  |
+|-------------|-----------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id          | [str](`str`)                                                                            | The reading's ID; minted (prefix ``reading``) when none is given.                                                                                                            |
+| name        | [str](`str`) \| None                                                                    | A free name.                                                                                                                                                                 |
+| provenance  | [tuple](`tuple`)\[[Provenance](`timetoalign.core.provenance.Provenance`), ...\] \| None | Who states the whole reading: its provenance entries, as for :class:`Oscillator`.                                                                                            |
+| varies      | [str](`str`) \| None                                                                    | The ID of a reading this one varies: its oscillators are added to that reading's, whose meters or hypermeters a reference marked ``overrides`` switches off for its stretch. |
+| oscillators | [tuple](`tuple`)\[[Oscillator](`timetoalign.timelines.metric.Oscillator`), ...\]        | The oscillators, the one beginning the reading first.                                                                                                                        |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.Reading.from_dict) | Read a reading from its JSON object. |
+| [to_dict](#timetoalign.timelines.Reading.to_dict) | Return the reading's JSON object, absent keys left out. |
+
+### from_dict { #timetoalign.timelines.Reading.from_dict }
+
+```python
+timelines.Reading.from_dict(data, *, unit, number_type)
+```
+
+Read a reading from its JSON object.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                                      | Description                                         | Default    |
+|-------------|---------------------------------------------------------------------------|-----------------------------------------------------|------------|
+| data        | [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\] | The reading object.                                 | _required_ |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                   | The unit of the timeline the metric map belongs to. | _required_ |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                               | The number type of that timeline.                   | _required_ |
+
+### to_dict { #timetoalign.timelines.Reading.to_dict }
+
+```python
+timelines.Reading.to_dict()
+```
+
+Return the reading's JSON object, absent keys left out.

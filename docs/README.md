@@ -58,7 +58,8 @@ the manuscript (not Chorissimo from Figure 5).
 | `how01_loading_data` | Loading Data | Format-agnostic ingestion with Loaders |
 | `how01_tabular_loaders` | Loading Tabular Data | CoordinateField, ComputedField |
 | `how01_graphical_timelines` | Graphical Timelines | TimeAxisPath, PiecewisePath, image timelines, pixel-to-time conversion |
-| `how01_beat_grids` | Building Beat Grids | BeatGrid, tempo segments, beat tables, annotation-tool export |
+| `how01_metric_maps` | Describing Meter and Hypermeter with Metric Maps | MetricMap, meters and hypermeters, readings, addresses, tempo maps, the default reading of a MeasureMap and the MeasureMap check |
+| `how01_beat_grids` | Building Beat Grids | Beat grids as metric maps, tempo changes, Rekordbox, annotation-file export |
 | `how01_flow_control` | Encoding and Playing Flow Control | Jump, JumpTarget, Break, SectionBreak, Barline, findings, repair, atomic sections, FlowMaps, virtual timelines |
 | **`how01_thoresen_annotation_transfer`** | **Transferring Annotations Between Graphical Analyses** | **SegmentLine, ConstantMap, MatchClaim, y-coordinate transfer (manuscript Section 3.3)** |
 | `how01_graphical_boxes` | Representing Areas of Page Images as Boxes | BoundingBox, Quadrilateral, Box events, time paths from boxes, pages of accolades, DmosLoader, MeiFacsimileLoader, IIIF volumes along given paths, boxes.parquet |

@@ -62,15 +62,27 @@ Timeline classes for all six domain/modality combinations.
 | [MeasureMap](MeasureMap.qmd#timetoalign.timelines.MeasureMap) | An immutable sequence of measures in printed order. |
 | [UnknownLengthError](UnknownLengthError.qmd#timetoalign.timelines.UnknownLengthError) | An operation needs the end of a timeline whose length is unknown. |
 
-## Beat Grids
+## Metric Maps
 
-Tempo segments that generate a labelled lattice of beats on a seconds axis.
+A timeline's meters, hypermeters, readings and tempo maps, the queries on a resolved reading, and the comparison of a reading with the timeline's MeasureMap.
 
 | | |
 | --- | --- |
-| [BeatGrid](BeatGrid.qmd#timetoalign.timelines.BeatGrid) | A sequence of tempo segments and the beats they generate. |
-| [BeatGridSegment](BeatGridSegment.qmd#timetoalign.timelines.BeatGridSegment) | One tempo segment of a beat grid: an anchor beat and how it repeats. |
-| [GridBeat](GridBeat.qmd#timetoalign.timelines.GridBeat) | One beat of a grid, labelled in both numbering schemes. |
+| [MetricMap](MetricMap.qmd#timetoalign.timelines.MetricMap) | One timeline's meters, hypermeters, readings and tempo maps. |
+| [MetricDefinition](MetricDefinition.qmd#timetoalign.timelines.MetricDefinition) | A meter or a hypermeter: a list of layers, bottom-up. |
+| [MetricLayer](MetricLayer.qmd#timetoalign.timelines.MetricLayer) | One layer of a meter or hypermeter. |
+| [DefinitionReference](DefinitionReference.qmd#timetoalign.timelines.DefinitionReference) | A use of a named definition with changes for one oscillator. |
+| [Reading](Reading.qmd#timetoalign.timelines.Reading) | One interpreter's array of oscillators. |
+| [Oscillator](Oscillator.qmd#timetoalign.timelines.Oscillator) | One use of a meter, a hypermeter or both over a stretch of the timeline. |
+| [MetricAddress](MetricAddress.qmd#timetoalign.timelines.MetricAddress) | A place named by counts on an oscillator's layers ("measure 177, beat 3"). |
+| [TempoMap](TempoMap.qmd#timetoalign.timelines.TempoMap) | A clock on one layer: it places a reading's positions in seconds. |
+| [TempoEntry](TempoEntry.qmd#timetoalign.timelines.TempoEntry) | One statement of a tempo map: a tempo from a place on. |
+| [ResolvedReading](ResolvedReading.qmd#timetoalign.timelines.ResolvedReading) | The queries on one reading of a metric map, its oscillators placed. |
+| [compare_with_measure_map](compare_with_measure_map.qmd#timetoalign.timelines.compare_with_measure_map) | Compare the measure layer of a reading with a MeasureMap. |
+| [MeasureMapCheck](MeasureMapCheck.qmd#timetoalign.timelines.MeasureMapCheck) | The comparison of a reading's measure layer with a MeasureMap. |
+| [CheckedMeasure](CheckedMeasure.qmd#timetoalign.timelines.CheckedMeasure) | One measure of the MeasureMap set against the reading's measure paired with it. |
+| [UncheckedMeasure](UncheckedMeasure.qmd#timetoalign.timelines.UncheckedMeasure) | A measure of the MeasureMap that the comparison leaves out, and why. |
+| [metric_map_from_beats](metric_map_from_beats.qmd#timetoalign.timelines.metric_map_from_beats) | Read a list of beats, each a time and its label in its measure, as a metric map. |
 | [BeatPolicy](BeatPolicy.qmd#timetoalign.core.BeatPolicy) | How a bar is counted in beats: a grouping cycle over one division. |
 
 ## Flow Control
@@ -191,6 +203,8 @@ Data ingestion from various file formats.
 | | |
 | --- | --- |
 | [Loader](Loader.qmd#timetoalign.loader.Loader) | Shared lifecycle for all loader families. |
+| [SourceLike](SourceLike.qmd#timetoalign.loader.SourceLike) | What a loader reads: a filesystem path, as a ``Path`` or a ``str``, or a |
+| [materialize](materialize.qmd#timetoalign.loader.materialize) | Return a filesystem path holding *source*, for a parser that needs one. |
 | [EventData](EventData.qmd#timetoalign.EventData) | PyArrow-based storage for timeline events. |
 | [EventStore](EventStore.qmd#timetoalign.EventStore) | Abstract base class for collections of EventData. |
 | [SingleStore](SingleStore.qmd#timetoalign.SingleStore) | Store wrapper for a single EventData. |
@@ -200,6 +214,7 @@ Data ingestion from various file formats.
 | [EventLoader](EventLoader.qmd#timetoalign.loader.EventLoader) | Abstract base class for event-producing loaders. |
 | [AudioLoader](AudioLoader.qmd#timetoalign.loader.AudioLoader) | Load audio file metadata for creating physical timelines. |
 | [AudioInfo](AudioInfo.qmd#timetoalign.loader.AudioInfo) | Metadata for an audio file. |
+| [RekordboxLoader](RekordboxLoader.qmd#timetoalign.loader.RekordboxLoader) | Parse the collection tracks in a Rekordbox XML export. |
 | [RepoVizzLoader](RepoVizzLoader.qmd#timetoalign.loader.RepoVizzLoader) | Load RepoVizz XML manifests or single CSV files for creating physical timelines. |
 | [RepoVizzInfo](RepoVizzInfo.qmd#timetoalign.loader.RepoVizzInfo) | Parsed metadata from a RepoVizz CSV file (legacy mode). |
 | [EepNotesLoader](EepNotesLoader.qmd#timetoalign.loader.EepNotesLoader) | Loader for EEP ``.notes`` alignment files. |
@@ -207,6 +222,8 @@ Data ingestion from various file formats.
 | [TsvLoader](TsvLoader.qmd#timetoalign.loader.tabular.TsvLoader) | Loader for TSV (tab-separated values) files. |
 | [LabLoader](LabLoader.qmd#timetoalign.loader.tabular.LabLoader) | Loader for Audacity/Praat label files (.lab, .txt). |
 | [SoloLoader](SoloLoader.qmd#timetoalign.loader.tabular.SoloLoader) | Loader for ``.solo`` performance-precision specimen files. |
+| [BeatTableLoader](BeatTableLoader.qmd#timetoalign.loader.tabular.BeatTableLoader) | Loader for a table of beats: per row a time and the beat's label in its measure. |
+| [RwcBeatLoader](RwcBeatLoader.qmd#timetoalign.loader.tabular.RwcBeatLoader) | Loader for the beat files of the RWC annotations: ``t;beat`` per line. |
 | [TabularLoader](TabularLoader.qmd#timetoalign.loader.tabular.TabularLoader) | Vectorized base class for loading tabular data with column/field specs. |
 | [JsonLoader](JsonLoader.qmd#timetoalign.loader.format.JsonLoader) | Configurable JSON normaliser producing flat ``pa.Table`` objects. |
 | [XmlLoader](XmlLoader.qmd#timetoalign.loader.format.XmlLoader) | Configurable XML normaliser producing flat ``pa.Table`` objects. |

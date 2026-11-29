@@ -1,0 +1,64 @@
+# TempoMap { #timetoalign.timelines.TempoMap }
+
+```python
+timelines.TempoMap()
+```
+
+A clock on one layer: it places a reading's positions in seconds.
+
+The kinds: ``steady`` (a DJ's or a sequencer's grid: a constant rate from
+each entry on), ``observed`` (annotated beats: one time per tick of the
+layer ``per`` names, linear between ticks), ``modelled`` (a performance
+model with ramps, stored and written back, not converted yet) and
+``tempo_indication`` (a score's marking, turned into seconds only when
+asked for).
+
+A tempo map belongs to the metric map. It clocks the reading it is asked
+for (:meth:`MetricMap.resolve`): an entry's address resolves on that
+reading's oscillators, and ``per`` of an observed map names a layer of
+that reading's first oscillator, whose ticks from the oscillator's start
+on are the times in order. A coordinate ``at`` is a time on a recording's
+axis; metric position 0 sounds at the first oscillator's ``from`` (0
+where it states none), and before the first entry the first entry's rate
+holds.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name    | Type                                                                             | Description                                                               |
+|---------|----------------------------------------------------------------------------------|---------------------------------------------------------------------------|
+| id      | [str](`str`)                                                                     | The tempo map's ID; minted (prefix ``tempo_map``) when none is given.     |
+| kind    | [TempoKind](`timetoalign.timelines.metric.TempoKind`)                            | The kind, see above.                                                      |
+| entries | [tuple](`tuple`)\[[TempoEntry](`timetoalign.timelines.metric.TempoEntry`), ...\] | The statements of a ``steady``, ``modelled`` or ``tempo_indication`` map. |
+| per     | [str](`str`) \| None                                                             | The layer an ``observed`` map times (``pulse``, a role or a name).        |
+| times   | [tuple](`tuple`)\[[Coordinate](`timetoalign.core.Coordinate`), ...\]             | The times of an ``observed`` map, on the timeline's axis.                 |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.TempoMap.from_dict) | Read a tempo map from its JSON object. |
+| [to_dict](#timetoalign.timelines.TempoMap.to_dict) | Return the tempo map's JSON object. |
+
+### from_dict { #timetoalign.timelines.TempoMap.from_dict }
+
+```python
+timelines.TempoMap.from_dict(data, *, unit, number_type)
+```
+
+Read a tempo map from its JSON object.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                                      | Description                                         | Default    |
+|-------------|---------------------------------------------------------------------------|-----------------------------------------------------|------------|
+| data        | [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\] | The tempo map object.                               | _required_ |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                   | The unit of the timeline the metric map belongs to. | _required_ |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                               | The number type of that timeline.                   | _required_ |
+
+### to_dict { #timetoalign.timelines.TempoMap.to_dict }
+
+```python
+timelines.TempoMap.to_dict()
+```
+
+Return the tempo map's JSON object.

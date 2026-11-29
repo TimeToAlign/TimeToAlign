@@ -114,7 +114,11 @@ measure_at = MeasureRecordMap(measure_map)
 # %% [markdown]
 # The score timeline below carries a `MeasureBeatMap` over this measure map,
 # so each of its timestamps also shows the measure number and the beat (counted
-# in quarters from 1 at the downbeat) of its position.
+# in quarters from 1 at the downbeat) of its position. The measures' time
+# signatures (12/8, 3/4, 2/4 and 12/8 again, after a one-eighth pickup) also
+# give a default metric reading, which
+# [How to Describe Meter and Hypermeter with Metric Maps](how01_metric_maps.ipynb)
+# generates from the measures of the same timemap and checks against them.
 
 # %% [markdown]
 # ---

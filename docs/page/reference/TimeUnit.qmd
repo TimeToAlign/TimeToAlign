@@ -16,6 +16,7 @@ Aliases are provided for common abbreviations.
 | [allowed_number_types](#timetoalign.TimeUnit.allowed_number_types) | The numeric representations this unit accepts. |
 | [centimeters](#timetoalign.TimeUnit.centimeters) | centimeters |
 | [cm](#timetoalign.TimeUnit.cm) | centimeters |
+| [css_pixels](#timetoalign.TimeUnit.css_pixels) | CSS pixels (1/96 in), the unit of an SVG's outermost viewport and of |
 | [default_number_type](#timetoalign.TimeUnit.default_number_type) | The numeric representation this unit uses unless told otherwise. |
 | [divs](#timetoalign.TimeUnit.divs) | ticks (MIDI's time unit) |
 | [domain](#timetoalign.TimeUnit.domain) | Return the domain this unit belongs to. |
@@ -30,6 +31,7 @@ Aliases are provided for common abbreviations.
 | [minutes](#timetoalign.TimeUnit.minutes) | minutes |
 | [mm](#timetoalign.TimeUnit.mm) | millimeters |
 | [ms](#timetoalign.TimeUnit.ms) | milliseconds |
+| [ordinals](#timetoalign.TimeUnit.ordinals) | ordinal positions in a printed layout: an item (a page) has length 1, |
 | [pixels](#timetoalign.TimeUnit.pixels) | pixels |
 | [points](#timetoalign.TimeUnit.points) | points |
 | [pt](#timetoalign.TimeUnit.pt) | points |
@@ -41,8 +43,10 @@ Aliases are provided for common abbreviations.
 | [samples](#timetoalign.TimeUnit.samples) | samples |
 | [seconds](#timetoalign.TimeUnit.seconds) | seconds |
 | [ticks](#timetoalign.TimeUnit.ticks) | ticks (MIDI's time unit) |
+| [user_units](#timetoalign.TimeUnit.user_units) | a document's own coordinate system, such as an SVG viewBox; its size |
+| [uu](#timetoalign.TimeUnit.uu) | a document's own coordinate system, such as an SVG viewBox |
 | [w](#timetoalign.TimeUnit.w) | whole notes |
-| [whole_note](#timetoalign.TimeUnit.whole_note) | whole notes |
+| [whole_notes](#timetoalign.TimeUnit.whole_notes) | whole notes |
 
 ## Methods
 

@@ -1,0 +1,42 @@
+# TempoEntry { #timetoalign.timelines.TempoEntry }
+
+```python
+timelines.TempoEntry()
+```
+
+One statement of a tempo map: a tempo from a place on.
+
+A rate the format writes as a float (``bpm: 123.4``) is held as the exact
+decimal it writes (617/5) and written back as the same float; an exact
+rate is written back exact, as an integer where it is one (``[160, 1]``
+as ``160``), else as a pair.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name   | Type                                                                                                         | Description                                                                                                                                                                                         |
+|--------|--------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| at     | [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| [Coordinate](`timetoalign.core.Coordinate`) | Where the tempo holds from: an address, or a coordinate on the timeline's axis.                                                                                                                     |
+| tempo  | [Tempo](`timetoalign.core.Tempo`)                                                                            | The rate (:class:`~timetoalign.core.Tempo`): ``bpm``, its ``beat`` (written ``per``, the note value the rate is stated for, a ``[n, d]`` pair), ``to_bpm`` and ``mean_at`` of a ramp, and ``text``. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.TempoEntry.from_dict) | Read an entry: ``{at, bpm, per, to_bpm?, mean_at?, text?}``. |
+| [to_dict](#timetoalign.timelines.TempoEntry.to_dict) | Return the entry's JSON object, absent keys left out. |
+
+### from_dict { #timetoalign.timelines.TempoEntry.from_dict }
+
+```python
+timelines.TempoEntry.from_dict(data, *, owner, unit, number_type)
+```
+
+Read an entry: ``{at, bpm, per, to_bpm?, mean_at?, text?}``.
+
+### to_dict { #timetoalign.timelines.TempoEntry.to_dict }
+
+```python
+timelines.TempoEntry.to_dict()
+```
+
+Return the entry's JSON object, absent keys left out.

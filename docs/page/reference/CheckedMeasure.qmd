@@ -1,0 +1,30 @@
+# CheckedMeasure { #timetoalign.timelines.CheckedMeasure }
+
+```python
+timelines.CheckedMeasure(
+    measure,
+    address,
+    expected_start,
+    found_start,
+    expected_length,
+    found_length,
+)
+```
+
+One measure of the MeasureMap set against the reading's measure paired with it.
+
+The expected values are the MeasureMap's, the found ones the reading's;
+positions and lengths are on the timeline's axis, exact. Where one side
+has no measure in the pair (the two count differently), its values are
+``None``.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name            | Type                                                                  | Description                                                                                                          |
+|-----------------|-----------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| measure         | [Measure](`timetoalign.core.Measure`) \| None                         | The MeasureMap's measure (its ``count`` and ``number`` name it), or ``None``.                                        |
+| address         | [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| None | The reading's measure, as its address on the oscillator it belongs to (``{oscillator: {measure: n}}``), or ``None``. |
+| expected_start  | [Coordinate](`timetoalign.core.Coordinate`) \| None                   | Where the MeasureMap's measure starts.                                                                               |
+| found_start     | [Coordinate](`timetoalign.core.Coordinate`) \| None                   | Where the reading's measure starts.                                                                                  |
+| expected_length | [Duration](`timetoalign.core.Duration`) \| None                       | The MeasureMap's actual length of the measure.                                                                       |
+| found_length    | [Duration](`timetoalign.core.Duration`) \| None                       | The length of the reading's measure.                                                                                 |

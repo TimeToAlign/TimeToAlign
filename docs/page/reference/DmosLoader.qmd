@@ -25,7 +25,8 @@ accolade, holding the measure's quadrilateral in the page image's
 pixels: ``start`` is the measure's least x minus the system's least x
 and ``duration`` the measure's x extent, so the accolade's
 ``meta["box"]`` and the Box's shape, both in image space, agree with the
-interval.
+interval. A Box's ``locator`` is its measure's JSON Pointer in the file,
+``/pages/<i>/systems/<k>/measures/<j>`` (each index from 0).
 
 Known limits: measures have no id and no number in DMOS, so their Boxes
 are minted ``box_…`` unless ``box_ids`` names them; DMOS
@@ -143,9 +144,10 @@ measures through the score. Left out, timelines are minted ``dgt_…``
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                                               | Description                                                            |
-|--------|----------------------------------------------------|------------------------------------------------------------------------|
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The volume, a ``SegmentLine[SegmentLine[DiscreteGraphicalTimeline]]``. |
+| Name   | Type                                               | Description                                                     |
+|--------|----------------------------------------------------|-----------------------------------------------------------------|
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` of the |
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | pages, each a segment line of its accolades.                    |
 
 #### Raises {.doc-section .doc-section-raises}
 

@@ -40,6 +40,7 @@ row: two maps are equal when their measures are.
 | [from_expanded_rows](#timetoalign.timelines.MeasureMap.from_expanded_rows) | Build measures from full rows whose ``next`` holds row counts. |
 | [from_measure_data](#timetoalign.timelines.MeasureMap.from_measure_data) | Build the canonical measure structure described by loaded rows. |
 | [from_rows](#timetoalign.timelines.MeasureMap.from_rows) | Build a measure map from Measure Map authoring rows. |
+| [from_verovio_timemap](#timetoalign.timelines.MeasureMap.from_verovio_timemap) | Build the measures of a Verovio timemap JSON file. |
 | [get_slice](#timetoalign.timelines.MeasureMap.get_slice) | Return the measures holding ``[start, end)``, re-based to *start*. |
 | [to_dict](#timetoalign.timelines.MeasureMap.to_dict) | Return this map as its ``measure_maps`` entry. |
 | [to_rows](#timetoalign.timelines.MeasureMap.to_rows) | Return Measure Map rows, omitting entries equal to their default successor. |
@@ -89,10 +90,10 @@ unset, ``next`` is the following row, none for the last row).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name              | Type                                                                                                                | Description                                                                                                                                                    | Default    |
-|-------------------|---------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|
-| rows              | [Iterable](`collections.abc.Iterable`)\[[Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] | Compressed or full rows in Measure Map order, optionally carrying the in-memory ``tempo`` extension.                                                           | _required_ |
-| keep_unknown_keys | [bool](`bool`)                                                                                                      | Keep every key outside the row form, ``tempo`` included, on its expanded row under ``"unknown_keys"`` instead of refusing it: the document form of a manifest. | `False`    |
+| Name              | Type                                                                                                                | Description                                                                                                                               | Default    |
+|-------------------|---------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|------------|
+| rows              | [Iterable](`collections.abc.Iterable`)\[[Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] | Compressed or full rows in Measure Map order.                                                                                             | _required_ |
+| keep_unknown_keys | [bool](`bool`)                                                                                                      | Keep every key outside the row form on its expanded row under ``"unknown_keys"`` instead of refusing it: the document form of a manifest. | `False`    |
 
 #### Returns {.doc-section .doc-section-returns}
 
@@ -125,8 +126,7 @@ The entry holds the map's ``id``, an optional ``name`` and ``meta``
 and its ``rows``: a non-empty list of compressed Measure Map rows,
 each carrying ``count`` or ``ID``, with a non-negative ``qstamp`` and
 a strictly positive ``actual_length`` and ``nominal_length`` where it
-states them. A row's keys outside the row form (a ``tempo`` among
-them, which a document cannot hold as a :class:`Tempo`) are kept and
+states them. A row's keys outside the row form are kept and
 written back in that measure's row, and the entry's own unknown keys
 with the entry.
 
@@ -151,7 +151,7 @@ with the entry.
 ### from_expanded_rows { #timetoalign.timelines.MeasureMap.from_expanded_rows }
 
 ```python
-timelines.MeasureMap.from_expanded_rows(rows, *, id=None, seed=None)
+timelines.MeasureMap.from_expanded_rows(rows, *, id=None, name=None, seed=None)
 ```
 
 Build measures from full rows whose ``next`` holds row counts.
@@ -168,6 +168,7 @@ for that measure's row.
 |--------|---------------------------------------------------------------------------------------------------------------------|------------------------------------------------------|------------|
 | rows   | [Iterable](`collections.abc.Iterable`)\[[Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] | Full rows with the keys :meth:`expand_rows` returns. | _required_ |
 | id     | [str](`str`) \| None                                                                                                | The map's id, as the constructor takes it.           | `None`     |
+| name   | [str](`str`) \| None                                                                                                | The map's display name, as the constructor takes it. | `None`     |
 | seed   | [int](`int`) \| None                                                                                                | The seed of the minter of the id when *id* is None.  | `None`     |
 
 #### Returns {.doc-section .doc-section-returns}
@@ -189,6 +190,16 @@ timelines.MeasureMap.from_measure_data(data)
 ```
 
 Build the canonical measure structure described by loaded rows.
+
+A measure's ``number`` is the row's ``mn_int`` and its ``name`` the
+row's ``mn``; a row stating neither builds an unnumbered measure
+(``number`` and ``name`` ``None``), as a measure its source leaves
+unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
+by its count. A row's ``mc_offset`` is its offset in whole notes; a
+short first row that states none is an anacrusis, whatever its
+number, at offset ``nominal_length - actual_length`` within bar 0 (an
+upbeat of an eighth in 2/2 lies at 7/2 quarters, as a DCML measures
+table states it).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -216,6 +227,7 @@ timelines.MeasureMap.from_rows(
     *,
     keep_unknown_keys=False,
     id=None,
+    name=None,
     seed=None,
 )
 ```
@@ -226,9 +238,10 @@ Build a measure map from Measure Map authoring rows.
 
 | Name              | Type                                                                                                                | Description                                                                                              | Default    |
 |-------------------|---------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|------------|
-| rows              | [Iterable](`collections.abc.Iterable`)\[[Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] | Compressed or full rows in their document form, without tempo extensions.                                | _required_ |
+| rows              | [Iterable](`collections.abc.Iterable`)\[[Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] | Compressed or full rows in their document form.                                                          | _required_ |
 | keep_unknown_keys | [bool](`bool`)                                                                                                      | Keep each row's keys outside the row form, written back in that measure's row, instead of refusing them. | `False`    |
 | id                | [str](`str`) \| None                                                                                                | The map's id, as the constructor takes it.                                                               | `None`     |
+| name              | [str](`str`) \| None                                                                                                | The map's display name, as the constructor takes it.                                                     | `None`     |
 | seed              | [int](`int`) \| None                                                                                                | The seed of the minter of the id when *id* is None.                                                      | `None`     |
 
 #### Returns {.doc-section .doc-section-returns}
@@ -239,9 +252,61 @@ Build a measure map from Measure Map authoring rows.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                       |
-|--------|----------------------------|---------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If rows are invalid or contain tempo extensions, which require :meth:`MetricHierarchy.from_rows`. |
+| Name   | Type                       | Description                                                                                                                        |
+|--------|----------------------------|------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If rows are invalid (see :meth:`expand_rows`); a tempo is no key of a row: it belongs to a tempo map of the timeline's metric map. |
+
+### from_verovio_timemap { #timetoalign.timelines.MeasureMap.from_verovio_timemap }
+
+```python
+timelines.MeasureMap.from_verovio_timemap(
+    path,
+    *,
+    id=None,
+    name=None,
+    seed=None,
+)
+```
+
+Build the measures of a Verovio timemap JSON file.
+
+A Verovio timemap is a JSON list of entries, each carrying a
+``qstamp`` (absolute position in quarter notes). An entry that
+begins a measure also carries ``measureOn`` (the bar's xml:id) and
+a ``meterSig`` of the form ``"<measure number> <signature>"``
+(``"1 12/8"``). Each such entry gives one measure, in file order:
+its ``qstamp`` the entry's, its ``number`` the integer of the
+first token and its ``name`` that token verbatim, its
+``actual_length`` the distance to the next measure's ``qstamp``,
+the last measure's to the ``qstamp`` of the final entry. A
+``qstamp`` is read from its decimal text, so ``0.5`` is exactly
+``1/2``. Its ``time_signature`` is the second token of ``meterSig``
+as the timemap spells it, and its ``nominal_length`` the length that
+signature gives, so a first measure shorter than its signature (a
+pickup) is a measure of irregular length. An entry whose
+``meterSig`` states no signature leaves the measure the signature of
+the one before it.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                      | Description                                          | Default    |
+|--------|-----------------------------------------------------------|------------------------------------------------------|------------|
+| path   | [str](`str`) \| [PathLike](`os.PathLike`)\[[str](`str`)\] | The timemap JSON file.                               | _required_ |
+| id     | [str](`str`) \| None                                      | The map's id, as the constructor takes it.           | `None`     |
+| name   | [str](`str`) \| None                                      | The map's display name, as the constructor takes it. | `None`     |
+| seed   | [int](`int`) \| None                                      | The seed of the minter of the id when *id* is None.  | `None`     |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                       | Description                                |
+|--------|------------------------------------------------------------|--------------------------------------------|
+|        | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | The measure map of the timemap's measures. |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                  |
+|--------|----------------------------|----------------------------------------------|
+|        | [ValueError](`ValueError`) | If the timemap holds no ``measureOn`` entry. |
 
 ### get_slice { #timetoalign.timelines.MeasureMap.get_slice }
 

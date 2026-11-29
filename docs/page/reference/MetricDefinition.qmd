@@ -1,0 +1,111 @@
+# MetricDefinition { #timetoalign.timelines.MetricDefinition }
+
+```python
+timelines.MetricDefinition()
+```
+
+A meter or a hypermeter: a list of layers, bottom-up.
+
+The first layer is the pulse, every further one a grouping of the layer
+below. A meter and a hypermeter are built in exactly the same way and
+differ in the roles their layers may have (:data:`METER_ROLES`,
+:data:`HYPERMETER_ROLES`), which the container checks.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name        | Type                                                                               | Description                                                                                                                                                            |
+|-------------|------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| layers      | [tuple](`tuple`)\[[MetricLayer](`timetoalign.timelines.metric.MetricLayer`), ...\] | The layers, the pulse first.                                                                                                                                           |
+| start_beat  | [int](`int`) \| [Fraction](`fractions.Fraction`) \| None                           | The beat label the oscillator begins on when it does not begin at a cycle start; a fraction is a share of the beat (``Fraction(5, 3)``: two thirds through beat 1).    |
+| cycle_shift | [int](`int`) \| [Fraction](`fractions.Fraction`) \| None                           | Moves every tick of the list later against the cycle start, a Fraction in whole notes (an anacrusis when positive); under an unknown pulse an integer count of pulses. |
+
+## Examples {.doc-section .doc-section-examples}
+
+A definition is built up layer by layer:
+
+```python
+>>> meter = MetricDefinition(layers=(MetricLayer(pulse=Fraction(1, 4), role="beat"),))
+>>> meter = meter.with_layer(MetricLayer(grouping=4, role="measure"))
+>>> print(meter.plot(2))
+measure  x . . . x . . .
+   beat  x x x x x x x x
+  beats |1 2 3 4|1 2 3 4
+ weight  2 1 1 1 2 1 1 1
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [check_roles](#timetoalign.timelines.MetricDefinition.check_roles) | Refuse a role that a definition of *kind* may not have. |
+| [from_dict](#timetoalign.timelines.MetricDefinition.from_dict) | Read a definition from its JSON object. |
+| [plot](#timetoalign.timelines.MetricDefinition.plot) | Plot the definition alone, placed with its downbeat at 0. |
+| [to_dict](#timetoalign.timelines.MetricDefinition.to_dict) | Return the definition's JSON object, defaults left out. |
+| [with_layer](#timetoalign.timelines.MetricDefinition.with_layer) | Return a copy with *layer* added on top. |
+
+### check_roles { #timetoalign.timelines.MetricDefinition.check_roles }
+
+```python
+timelines.MetricDefinition.check_roles(kind, what)
+```
+
+Refuse a role that a definition of *kind* may not have.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                 |
+|--------|----------------------------|-----------------------------|
+|        | [ValueError](`ValueError`) | Naming the role and *what*. |
+
+### from_dict { #timetoalign.timelines.MetricDefinition.from_dict }
+
+```python
+timelines.MetricDefinition.from_dict(data)
+```
+
+Read a definition from its JSON object.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                                                                  |
+|--------|----------------------------|------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the object is malformed: no layer list, a list whose first layer is no pulse or with a pulse later, or a malformed layer. |
+
+### plot { #timetoalign.timelines.MetricDefinition.plot }
+
+```python
+timelines.MetricDefinition.plot(length, *, by='pulse', start=0)
+```
+
+Plot the definition alone, placed with its downbeat at 0.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                    | Description                                                                  | Default    |
+|--------|---------------------------------------------------------|------------------------------------------------------------------------------|------------|
+| length | [ExactValue](`timetoalign.timelines.metric.ExactValue`) | The length of the stretch, in whole notes (pulses under an unknown pulse).   | _required_ |
+| by     | [str](`str`)                                            | The layer whose ticks give the columns: ``pulse``, a role or a layer's name. | `'pulse'`  |
+| start  | [ExactValue](`timetoalign.timelines.metric.ExactValue`) | Where the stretch begins, in whole notes from the downbeat.                  | `0`        |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type         | Description                                                       |
+|--------|--------------|-------------------------------------------------------------------|
+|        | [str](`str`) | The text plot: a row per layer (the top first), the counting rows |
+|        | [str](`str`) | with ``\|`` at every cycle start, and the weights.                |
+
+### to_dict { #timetoalign.timelines.MetricDefinition.to_dict }
+
+```python
+timelines.MetricDefinition.to_dict()
+```
+
+Return the definition's JSON object, defaults left out.
+
+### with_layer { #timetoalign.timelines.MetricDefinition.with_layer }
+
+```python
+timelines.MetricDefinition.with_layer(layer)
+```
+
+Return a copy with *layer* added on top.

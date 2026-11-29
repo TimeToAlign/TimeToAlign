@@ -104,11 +104,10 @@ id states nothing). This property is provisional: it may change.
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                                               | Description                                                    |
-|--------|----------------------------------------------------|----------------------------------------------------------------|
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The locked volume: ``SegmentLine[SegmentLine[DiscreteGraphical |
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | Timeline]]`` where the pages are built of accolades, else      |
-|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | ``SegmentLine[DiscreteGraphicalTimeline]``.                    |
+| Name   | Type                                               | Description                                                     |
+|--------|----------------------------------------------------|-----------------------------------------------------------------|
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | The locked volume, a ``SegmentLine[DiscreteGraphicalTimeline]`` |
+|        | [SegmentLine](`timetoalign.timelines.SegmentLine`) | of the pages, each a segment line of its accolades or one line. |
 
 #### Raises {.doc-section .doc-section-raises}
 
@@ -196,12 +195,12 @@ x <= width``, ``0 <= y0`` and ``y1 <= height``).
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                           | Description                                                                                               |
-|--------|--------------------------------|-----------------------------------------------------------------------------------------------------------|
-|        | [RuntimeError](`RuntimeError`) | If no manifest has been loaded.                                                                           |
-|        | [TypeError](`TypeError`)       | As :meth:`create_timeline`.                                                                               |
-|        | [KeyError](`KeyError`)         | As :meth:`create_timeline`.                                                                               |
-|        | [ValueError](`ValueError`)     | As :meth:`create_timeline`, except that no canvas need be selected and the pages need not be of one kind. |
+| Name   | Type                           | Description                                                         |
+|--------|--------------------------------|---------------------------------------------------------------------|
+|        | [RuntimeError](`RuntimeError`) | If no manifest has been loaded.                                     |
+|        | [TypeError](`TypeError`)       | As :meth:`create_timeline`.                                         |
+|        | [KeyError](`KeyError`)         | As :meth:`create_timeline`.                                         |
+|        | [ValueError](`ValueError`)     | As :meth:`create_timeline`, except that no canvas need be selected. |
 
 #### Examples {.doc-section .doc-section-examples}
 

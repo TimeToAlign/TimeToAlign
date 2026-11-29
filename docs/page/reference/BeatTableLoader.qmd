@@ -1,0 +1,102 @@
+# BeatTableLoader { #timetoalign.loader.tabular.BeatTableLoader }
+
+```python
+loader.tabular.BeatTableLoader(*args, **kwargs)
+```
+
+Loader for a table of beats: per row a time and the beat's label in its measure.
+
+Configured for the beat tables of the techno corpus (comma-separated,
+the time in ``time``, the label in ``beat_in_measure``); a subclass names
+other columns and delimiters (:class:`RwcBeatLoader`). Every other column
+is kept as a property of the row's ``Beat`` event. Times are read as the
+floats their decimal strings name, never rounded.
+
+The loader reads one table. :meth:`create_timeline` builds the timeline of
+the beats, which holds the metric map of the same rows, and
+:meth:`create_metric_map` returns that map, which names the timeline.
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.testdata import ensure_data
+>>> path = ensure_data("metric") / "techno_corpus" / "01. See Me Coming.beats.csv"
+>>> loader = BeatTableLoader.from_file(path)
+>>> timeline = loader.create_timeline()
+>>> timeline.n_events
+683
+>>> metric_map = loader.create_metric_map()
+>>> metric_map.readings[0].oscillators[0].meter.to_dict()
+{'use': 'four_beats', 'start_beat': 3}
+>>> timeline.metric_map == metric_map
+True
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [clear](#timetoalign.loader.tabular.BeatTableLoader.clear) | Clear the loaded table, the ID of its timeline and its metric map. |
+| [create_metric_map](#timetoalign.loader.tabular.BeatTableLoader.create_metric_map) | Create the metric map of the beats, naming the timeline of :meth:`create_timeline`. |
+| [create_timeline](#timetoalign.loader.tabular.BeatTableLoader.create_timeline) | Create the timeline of the beats, one ``Beat`` event per row. |
+
+### clear { #timetoalign.loader.tabular.BeatTableLoader.clear }
+
+```python
+loader.tabular.BeatTableLoader.clear()
+```
+
+Clear the loaded table, the ID of its timeline and its metric map.
+
+### create_metric_map { #timetoalign.loader.tabular.BeatTableLoader.create_metric_map }
+
+```python
+loader.tabular.BeatTableLoader.create_metric_map()
+```
+
+Create the metric map of the beats, naming the timeline of :meth:`create_timeline`.
+
+Meters of an unknown pulse, one per number of beats per measure the
+labels show, one oscillator per run of measures with that number,
+the first label as the start beat where it is not 1, and an observed
+tempo map of every time as written. The map is built once, its IDs
+minted from the loader's minter, so every call and the timeline take
+the same map.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                           | Description                                                                                                                                       |
+|--------|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [RuntimeError](`RuntimeError`) | If no table is loaded.                                                                                                                            |
+|        | [ValueError](`ValueError`)     | If the labels break the rules of :func:`~timetoalign.timelines.metric_beats.metric_map_from_beats` (naming the row) or the times do not increase. |
+
+### create_timeline { #timetoalign.loader.tabular.BeatTableLoader.create_timeline }
+
+```python
+loader.tabular.BeatTableLoader.create_timeline(
+    uid=None,
+    store_filters=None,
+    include_stores=None,
+    exclude_stores=None,
+    flatten=False,
+)
+```
+
+Create the timeline of the beats, one ``Beat`` event per row.
+
+The timeline holds the metric map of the rows
+(:meth:`create_metric_map`) as
+:attr:`~timetoalign.timelines.base.Timeline.metric_map`. Rows whose
+labels have no reading as a metric map are still the timeline's
+events: the timeline then holds no map, and a warning gives the
+reason :meth:`create_metric_map` raises.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name           | Type                                                                                        | Description                                                                                                                                           | Default   |
+|----------------|---------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
+| uid            | [str](`str`) \| None                                                                        | The timeline's ID; left out, the ID the metric map of :meth:`create_metric_map` names. A timeline given another ID holds a copy of the map naming it. | `None`    |
+| store_filters  | [dict](`dict`)\[[str](`str`), [dict](`dict`)\[[str](`str`), [Any](`typing.Any`)\]\] \| None | As for every event loader.                                                                                                                            | `None`    |
+| include_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | As for every event loader.                                                                                                                            | `None`    |
+| exclude_stores | [list](`list`)\[[str](`str`)\] \| None                                                      | As for every event loader.                                                                                                                            | `None`    |
+| flatten        | [bool](`bool`)                                                                              | As for every event loader.                                                                                                                            | `False`   |

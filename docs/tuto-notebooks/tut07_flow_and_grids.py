@@ -42,11 +42,17 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from timetoalign import ContinuousLogicalTimeline, Ms3Loader, NumberType, TimeUnit
+from timetoalign import (
+    ContinuousLogicalTimeline,
+    MetricAddress,
+    MetricMap,
+    Ms3Loader,
+    NumberType,
+    TimeUnit,
+)
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines import FlowMap
 from timetoalign.timelines.flow import measure_ranges
-from timetoalign.timelines.metric import MetricAddress, MetricMap
 
 score_data = ensure_data("score")
 
@@ -516,3 +522,4 @@ change_report
 #
 # - [Flow control](../howto/how01_flow_control.ipynb)
 # - [Beat grids](../howto/how01_beat_grids.ipynb)
+# - [Meter and hypermeter with metric maps](../howto/how01_metric_maps.ipynb)

@@ -686,6 +686,10 @@ print(f"  Score diff: {abs(via_score - test_coord)} pixels")
 # %% [markdown]
 # ## Next Steps
 #
-# - **how01_beat_grids.ipynb**: Build a BeatGrid from tempo statements and
-#   export its beats for an annotation program
+# - [How to Describe Meter and Hypermeter with Metric Maps](how01_metric_maps.ipynb):
+#   state how the score is counted, as meters, hypermeters and readings, and
+#   check a reading against the score's measures
+# - [How to Build Beat Grids](how01_beat_grids.ipynb): render a recording's
+#   beats from a meter and a tempo map and export them for an annotation
+#   program
 # - **Advanced**: Implement WarpMap for non-linear alignment (expressive timing)

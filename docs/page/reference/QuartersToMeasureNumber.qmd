@@ -37,11 +37,6 @@ for split bars, or "0" for anacrusis).
 '2'
 ```
 
-```python
->>> # From MetricMap
->>> cmap = QuartersToMeasureNumber.from_metric_map(meter)
-```
-
 ## Attributes
 
 | Name | Description |
@@ -53,7 +48,6 @@ for split bars, or "0" for anacrusis).
 | Name | Description |
 | --- | --- |
 | [from_measure_data](#timetoalign.QuartersToMeasureNumber.from_measure_data) | Create from MeasureData (loaded from TSV/JSON). |
-| [from_metric_map](#timetoalign.QuartersToMeasureNumber.from_metric_map) | Create from a MetricMap. |
 
 ### from_measure_data { #timetoalign.QuartersToMeasureNumber.from_measure_data }
 
@@ -69,27 +63,6 @@ Create from MeasureData (loaded from TSV/JSON).
 |----------|-----------------------------------------------------------------------|-----------------------------------------------------|------------|
 | measures | [MeasureData](`timetoalign.loader.score.stores.measures.MeasureData`) | MeasureData with measure events.                    | _required_ |
 | seed     | [int](`int`) \| None                                                  | The seed of the minter of the map's id; not stored. | `None`     |
-
-#### Returns {.doc-section .doc-section-returns}
-
-| Name   | Type                                                                           | Description                  |
-|--------|--------------------------------------------------------------------------------|------------------------------|
-|        | [QuartersToMeasureNumber](`timetoalign.maps.interval.QuartersToMeasureNumber`) | QuartersToMeasureNumber map. |
-
-### from_metric_map { #timetoalign.QuartersToMeasureNumber.from_metric_map }
-
-```python
-QuartersToMeasureNumber.from_metric_map(meter, *, seed=None)
-```
-
-Create from a MetricMap.
-
-#### Parameters {.doc-section .doc-section-parameters}
-
-| Name   | Type                                            | Description                                         | Default    |
-|--------|-------------------------------------------------|-----------------------------------------------------|------------|
-| meter  | [MetricMap](`timetoalign.maps.meter.MetricMap`) | MetricMap with measure boundary information.        | _required_ |
-| seed   | [int](`int`) \| None                            | The seed of the minter of the map's id; not stored. | `None`     |
 
 #### Returns {.doc-section .doc-section-returns}
 

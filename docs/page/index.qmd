@@ -65,6 +65,7 @@ This documentation follows the
     [How to Work with Graphical Timelines](howto/how01_graphical_timelines.ipynb) ·
     [How to Transfer Annotations Between Graphical Analyses](howto/how01_thoresen_annotation_transfer.ipynb) ·
     [How to Represent Areas of Page Images as Boxes](howto/how01_graphical_boxes.ipynb) ·
+    [How to Describe Meter and Hypermeter with Metric Maps](howto/how01_metric_maps.ipynb) ·
     [How to Build Beat Grids](howto/how01_beat_grids.ipynb)
 
     *TimelineGroups* ---

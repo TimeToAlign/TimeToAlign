@@ -1,0 +1,48 @@
+# materialize { #timetoalign.loader.materialize }
+
+```python
+loader.materialize(source)
+```
+
+Return a filesystem path holding *source*, for a parser that needs one.
+
+A filesystem path is returned unchanged. A file member of a ZIP archive
+is copied once into the cache and the copy's path returned; a directory
+member is copied with everything below it. A later call for the same
+member of the same archive copies nothing; the copy is reused only while
+the archive keeps its absolute path, size and modification time and the
+member its CRC-32 and size, so a changed archive or member gets a fresh
+copy. Copies are written atomically, so parallel processes never see
+half of one.
+
+The cache lives in the folder the environment variable ``TTA_CACHE_DIR``
+names, else in ``~/.cache/timetoalign``, below
+``archives/<archive stem>-<key>/<member path>``. It is never pruned:
+copies of archives that changed or are gone stay until the folder is
+deleted by hand.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                   | Description                                     | Default    |
+|--------|--------------------------------------------------------|-------------------------------------------------|------------|
+| source | [SourceLike](`timetoalign.loader._sources.SourceLike`) | A filesystem path or a member of a ZIP archive. | _required_ |
+
+## Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                   | Description                                        |
+|--------|------------------------|----------------------------------------------------|
+|        | [Path](`pathlib.Path`) | The path itself, or the path of the member's copy. |
+
+## Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                                     | Description                                                                                        |
+|--------|------------------------------------------|----------------------------------------------------------------------------------------------------|
+|        | [FileNotFoundError](`FileNotFoundError`) | If *source* is a member its archive does not hold.                                                 |
+|        | [ValueError](`ValueError`)               | If *source*'s archive was opened from a file object, or a member names a path outside its archive. |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from zipfile import Path as ZipPath
+>>> score = materialize(ZipPath("corpus.zip", at="scores/piece.mei"))
+```

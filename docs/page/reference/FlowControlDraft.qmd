@@ -1,7 +1,7 @@
 # FlowControlDraft { #timetoalign.timelines.flow.FlowControlDraft }
 
 ```python
-timelines.flow.FlowControlDraft(minter=None)
+timelines.flow.FlowControlDraft(minter=None, *, unit=TimeUnit.quarters)
 ```
 
 Flow control being written from a score, before it joins a registry.
@@ -11,9 +11,15 @@ one Jump there, and every element gets an ID of its own, minted in the
 order written by the draft's minter (a loader's; without one, the
 content minter of ``"flow_control"``), so that the elements can name
 one another before a registry admits them together. Coordinates are
-quarters, exact.
-:func:`flow_control_from_measures` and the score loaders write through
-it.
+exact, in the draft's unit: quarters unless another is given (the
+``ordinals`` of an edition's skeleton, whose measures' ``qstamp`` and
+``actual_length`` are then positions and lengths on that axis).
+:func:`flow_control_from_measures`, the score loaders and
+:class:`~timetoalign.timelines.skeleton.SkeletonTable` write through it:
+a measure map's repeats and brackets with :meth:`add_measures`, a D.C.
+or D.S. with :meth:`add_leap`, a Fine with :meth:`add_fine` and a To
+Coda with :meth:`add_to_coda`, so that one sign has one representation
+whoever writes it.
 
 ## Examples {.doc-section .doc-section-examples}
 
@@ -36,7 +42,10 @@ it.
 | --- | --- |
 | [add](#timetoalign.timelines.flow.FlowControlDraft.add) | Write a jump target, a break, a section break or a barline at *at*. |
 | [add_destination](#timetoalign.timelines.flow.FlowControlDraft.add_destination) | Write *destination* on the Jump at *at*; return that Jump's ID. |
+| [add_fine](#timetoalign.timelines.flow.FlowControlDraft.add_fine) | Write a Fine at *at*: a :class:`Break` that ends the flow. |
+| [add_leap](#timetoalign.timelines.flow.FlowControlDraft.add_leap) | Write a D.C. or D.S. (al Fine, al Coda) on the Jump at *at*. |
 | [add_measures](#timetoalign.timelines.flow.FlowControlDraft.add_measures) | Write what the rows of *measures* state: repeats and brackets. |
+| [add_to_coda](#timetoalign.timelines.flow.FlowControlDraft.add_to_coda) | Write a To Coda at *at*: a destination ``to`` its coda, ``after`` its leap. |
 | [destinations_at](#timetoalign.timelines.flow.FlowControlDraft.destinations_at) | Return the destinations written so far for the Jump at *at*. |
 | [elements](#timetoalign.timelines.flow.FlowControlDraft.elements) | Return everything written, by coordinate and then by ID. |
 | [jump_at](#timetoalign.timelines.flow.FlowControlDraft.jump_at) | Return the ID of the Jump at *at*, minted when first asked for. |
@@ -57,6 +66,60 @@ timelines.flow.FlowControlDraft.add_destination(at, destination)
 
 Write *destination* on the Jump at *at*; return that Jump's ID.
 
+### add_fine { #timetoalign.timelines.flow.FlowControlDraft.add_fine }
+
+```python
+timelines.flow.FlowControlDraft.add_fine(
+    at,
+    *,
+    after=None,
+    name=None,
+    manifestation=FlowManifestation.fine,
+)
+```
+
+Write a Fine at *at*: a :class:`Break` that ends the flow.
+
+It ends the flow after the leap *after* (a D.C. or D.S. al Fine
+written with :meth:`add_leap`); without one, from its second arrival
+on (``ends: {passes: {from: 2}}``): no leap says when it ends, so the
+count of arrivals stands in for it.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name          | Type                                                                                     | Description                                                         | Default                  |
+|---------------|------------------------------------------------------------------------------------------|---------------------------------------------------------------------|--------------------------|
+| at            | [Fraction](`fractions.Fraction`)                                                         | Where the sign lies: the end of its measure.                        | _required_               |
+| after         | [DestinationReference](`timetoalign.timelines.flowcontrol.DestinationReference`) \| None | The leap after which it ends the flow.                              | `None`                   |
+| name          | [str](`str`) \| None                                                                     | The break's name.                                                   | `None`                   |
+| manifestation | [FlowManifestation](`timetoalign.core.enums.FlowManifestation`) \| None                  | What the break looks like; None for an end that is no printed Fine. | `FlowManifestation.fine` |
+
+### add_leap { #timetoalign.timelines.flow.FlowControlDraft.add_leap }
+
+```python
+timelines.flow.FlowControlDraft.add_leap(at, manifestation, *, to)
+```
+
+Write a D.C. or D.S. (al Fine, al Coda) on the Jump at *at*.
+
+The leap is a destination ``{to, repeat_count: 1, reset: false}``:
+taken once, it leaves the passes counted before it standing.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name          | Type                                                            | Description                                                                                                               | Default    |
+|---------------|-----------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|------------|
+| at            | [Fraction](`fractions.Fraction`)                                | Where the sign lies: the end of its measure.                                                                              | _required_ |
+| manifestation | [FlowManifestation](`timetoalign.core.enums.FlowManifestation`) | What the sign looks like (``da_capo``, ``dal_segno_al_fine``, ...).                                                       | _required_ |
+| to            | [str](`str`) \| None                                            | Where the leap goes on: a D.S.'s segno, a D.C.'s start (the writer's choice: a region, a timeline, or None for no place). | _required_ |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                             | Description                                                  |
+|--------|----------------------------------------------------------------------------------|--------------------------------------------------------------|
+|        | [DestinationReference](`timetoalign.timelines.flowcontrol.DestinationReference`) | The reference naming the leap, for the signs acting after it |
+|        | [DestinationReference](`timetoalign.timelines.flowcontrol.DestinationReference`) | (:meth:`add_fine`, :meth:`add_to_coda`).                     |
+
 ### add_measures { #timetoalign.timelines.flow.FlowControlDraft.add_measures }
 
 ```python
@@ -64,6 +127,41 @@ timelines.flow.FlowControlDraft.add_measures(measures)
 ```
 
 Write what the rows of *measures* state: repeats and brackets.
+
+### add_to_coda { #timetoalign.timelines.flow.FlowControlDraft.add_to_coda }
+
+```python
+timelines.flow.FlowControlDraft.add_to_coda(
+    at,
+    to,
+    *,
+    after,
+    manifestation=FlowManifestation.to_coda,
+    label=None,
+)
+```
+
+Write a To Coda at *at*: a destination ``to`` its coda, ``after`` its leap.
+
+Nothing is written where the sign could not be told from another
+sign of its barline: *at* is where its leap lies, or another
+destination of the Jump at *at* goes on at *to*.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name          | Type                                                                             | Description                                                                   | Default                     |
+|---------------|----------------------------------------------------------------------------------|-------------------------------------------------------------------------------|-----------------------------|
+| at            | [Fraction](`fractions.Fraction`)                                                 | Where the sign lies: the end of its measure.                                  | _required_                  |
+| to            | [str](`str`)                                                                     | The coda's jump target.                                                       | _required_                  |
+| after         | [DestinationReference](`timetoalign.timelines.flowcontrol.DestinationReference`) | The D.C. or D.S. al Coda (:meth:`add_leap`) after which it is taken.          | _required_                  |
+| manifestation | [FlowManifestation](`timetoalign.core.enums.FlowManifestation`) \| None          | What the sign looks like; None for a jump forward that is no printed To Coda. | `FlowManifestation.to_coda` |
+| label         | [str](`str`) \| None                                                             | The destination's label.                                                      | `None`                      |
+
+#### Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                 | Description                                                 |
+|--------|----------------------|-------------------------------------------------------------|
+|        | [str](`str`) \| None | The ID of the Jump at *at*, or None if nothing was written. |
 
 ### destinations_at { #timetoalign.timelines.flow.FlowControlDraft.destinations_at }
 

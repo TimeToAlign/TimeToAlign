@@ -1,0 +1,58 @@
+# Oscillator { #timetoalign.timelines.Oscillator }
+
+```python
+timelines.Oscillator()
+```
+
+One use of a meter, a hypermeter or both over a stretch of the timeline.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name       | Type                                                                                                                 | Description                                                                                                                                                                                               |
+|------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id         | [str](`str`)                                                                                                         | The oscillator's ID, unique in the manifest; minted from the content (prefix ``oscillator``) when none is given.                                                                                          |
+| meter      | [DefinitionUse](`timetoalign.timelines.metric.DefinitionUse`) \| None                                                | The meter: a definition's name, or a reference with changes (:class:`DefinitionReference`).                                                                                                               |
+| hypermeter | [DefinitionUse](`timetoalign.timelines.metric.DefinitionUse`) \| None                                                | The hypermeter, stated alike. At least one of the two.                                                                                                                                                    |
+| from_      | [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| [Coordinate](`timetoalign.core.Coordinate`) \| None | Where it starts (written ``from``): an address on an earlier oscillator; on the first oscillator of a reading absent (where the timeline starts) or a coordinate on the timeline's axis.                  |
+| until      | [MetricAddress](`timetoalign.timelines.metric.MetricAddress`) \| None                                                | Where it stops, an address; absent, it runs on.                                                                                                                                                           |
+| provenance | [tuple](`tuple`)\[[Provenance](`timetoalign.core.provenance.Provenance`), ...\] \| None                              | Who states it and on what basis: its provenance entries (:class:`~timetoalign.core.provenance.Provenance`), written as the format's provenance array; one entry given is held as the tuple of that entry. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.Oscillator.from_dict) | Read an oscillator from its JSON object. |
+| [to_dict](#timetoalign.timelines.Oscillator.to_dict) | Return the oscillator's JSON object, absent keys left out. |
+| [uses](#timetoalign.timelines.Oscillator.uses) | The meter or the hypermeter, by *kind*. |
+
+### from_dict { #timetoalign.timelines.Oscillator.from_dict }
+
+```python
+timelines.Oscillator.from_dict(data, *, unit, number_type)
+```
+
+Read an oscillator from its JSON object.
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                                      | Description                                         | Default    |
+|-------------|---------------------------------------------------------------------------|-----------------------------------------------------|------------|
+| data        | [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\] | The oscillator object.                              | _required_ |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                   | The unit of the timeline the metric map belongs to. | _required_ |
+| number_type | [NumberType](`timetoalign.core.NumberType`)                               | The number type of that timeline.                   | _required_ |
+
+### to_dict { #timetoalign.timelines.Oscillator.to_dict }
+
+```python
+timelines.Oscillator.to_dict()
+```
+
+Return the oscillator's JSON object, absent keys left out.
+
+### uses { #timetoalign.timelines.Oscillator.uses }
+
+```python
+timelines.Oscillator.uses(kind)
+```
+
+The meter or the hypermeter, by *kind*.

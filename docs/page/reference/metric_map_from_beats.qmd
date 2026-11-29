@@ -1,0 +1,58 @@
+# metric_map_from_beats { #timetoalign.timelines.metric_map_from_beats }
+
+```python
+timelines.metric_map_from_beats(
+    times,
+    labels,
+    *,
+    timeline,
+    unit=TimeUnit.seconds,
+    number_type=None,
+    provenance=None,
+)
+```
+
+Read a list of beats, each a time and its label in its measure, as a metric map.
+
+The rules are those of the module. The map holds one reading.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                                                                                                                                                                                                                                                                                         | Description                                                                                                                                                                                                                                | Default            |
+|-------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
+| times       | [Sequence](`collections.abc.Sequence`)\[[int](`int`) \| [float](`float`) \| [Fraction](`fractions.Fraction`) \| [Coordinate](`timetoalign.core.Coordinate`)\]                                                                                                                                                                | The beats' times on the timeline's axis, in order: raw values or coordinates in *unit*. They are kept as given, never rounded.                                                                                                             | _required_         |
+| labels      | [Sequence](`collections.abc.Sequence`)\[[int](`int`)\]                                                                                                                                                                                                                                                                       | Each beat's label within its measure, from 1.                                                                                                                                                                                              | _required_         |
+| timeline    | [str](`str`)                                                                                                                                                                                                                                                                                                                 | The ID of the timeline the map belongs to.                                                                                                                                                                                                 | _required_         |
+| unit        | [TimeUnit](`timetoalign.core.TimeUnit`)                                                                                                                                                                                                                                                                                      | The unit of that timeline.                                                                                                                                                                                                                 | `TimeUnit.seconds` |
+| number_type | [NumberType](`timetoalign.core.NumberType`) \| None                                                                                                                                                                                                                                                                          | Its number type; left out, the one *unit* uses.                                                                                                                                                                                            | `None`             |
+| provenance  | [Provenance](`timetoalign.core.provenance.Provenance`) \| [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\] \| [Sequence](`collections.abc.Sequence`)\[[Provenance](`timetoalign.core.provenance.Provenance`) \| [Mapping](`collections.abc.Mapping`)\[[str](`str`), [Any](`typing.Any`)\]\] \| None | Who states the reading and on what basis: its provenance entries, or one entry, each a :class:`~timetoalign.core.provenance.Provenance` or its dictionary (``{"method": "imported", "basis": ["beats.csv"], "note": "the beat labels"}``). | `None`             |
+
+## Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                  | Description     |
+|--------|-------------------------------------------------------|-----------------|
+|        | [MetricMap](`timetoalign.timelines.metric.MetricMap`) | The metric map. |
+
+## Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                                                                                                                                   |
+|--------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If there are no beats, times and labels differ in number, a label is no integer from 1 or does not count up by one inside its measure (naming the row, from 0), or the times do not increase. |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> metric_map = metric_map_from_beats(
+...     [0.59, 1.78, 2.87, 4.01, 5.17], [2, 3, 4, 1, 2], timeline="cpt_1"
+... )
+>>> metric_map.meters["four_beats"].to_dict()
+{'layers': [{'pulse': 'unknown', 'role': 'beat'}, {'grouping': 4, 'role': 'measure'}]}
+>>> oscillator = metric_map.readings[0].oscillators[0]
+>>> oscillator.meter.to_dict(), oscillator.from_.value
+({'use': 'four_beats', 'start_beat': 2}, 0.59)
+>>> [
+...     (time.value, address.to_dict()[oscillator.id])
+...     for time, address in metric_map.resolve().get_addressed_ticks("beat")
+... ][2:4]
+[(2.87, {'measure': 0, 'beat': 4}), (4.01, {'measure': 1, 'beat': 1})]
+```

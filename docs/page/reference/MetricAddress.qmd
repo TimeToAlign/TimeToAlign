@@ -1,0 +1,79 @@
+# MetricAddress { #timetoalign.timelines.MetricAddress }
+
+```python
+timelines.MetricAddress()
+```
+
+A place named by counts on an oscillator's layers ("measure 177, beat 3").
+
+An address names an oscillator by its ID and counts on its layers, by role
+or by name (``pulse`` names its first layer). The first count names a
+unit of its layer, from one cycle start (``|``) to the next: 1 the unit
+beginning at the first cycle start within the oscillator, 0 what lies
+before it. Each further count is the label of a tick of its layer, counted
+from 1 at the last tick of the layer named before it, as the plots count:
+in a 4/4 entered on beat 4, measure 0 is ``{measure: 0, beat: 4}``. A
+count may run past the oscillator's own ``until``. Without an oscillator,
+an address counts on the oscillator it is written in (allowed for
+``until``).
+
+An address is distinct from a coordinate, a number on the timeline's axis.
+It is not one of the :class:`~timetoalign.core.events.Address` positions,
+which name a measure by its printed label and resolve through a measure
+map: this one counts units of a reading's layers and resolves through the
+reading, and has no text spelling.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name       | Type                                                                    | Description                                       |
+|------------|-------------------------------------------------------------------------|---------------------------------------------------|
+| oscillator | [str](`str`) \| None                                                    | The ID of the oscillator counted on, or ``None``. |
+| counts     | [tuple](`tuple`)\[[tuple](`tuple`)\[[str](`str`), [int](`int`)\], ...\] | ``(layer, count)`` pairs, the unit first.         |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> address = MetricAddress.of({"measure": 177, "beat": 3}, "oscillator_1")
+>>> address.to_dict()
+{'oscillator_1': {'measure': 177, 'beat': 3}}
+>>> MetricAddress.from_dict({"measure": 3}).oscillator is None
+True
+```
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.MetricAddress.from_dict) | Read an address: ``{oscillator: {layer: count, …}}`` or ``{layer: count, …}``. |
+| [of](#timetoalign.timelines.MetricAddress.of) | Build an address from a mapping of layers to counts, in order. |
+| [to_dict](#timetoalign.timelines.MetricAddress.to_dict) | Return the address's JSON object. |
+
+### from_dict { #timetoalign.timelines.MetricAddress.from_dict }
+
+```python
+timelines.MetricAddress.from_dict(data)
+```
+
+Read an address: ``{oscillator: {layer: count, …}}`` or ``{layer: count, …}``.
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                    |
+|--------|----------------------------|--------------------------------|
+|        | [ValueError](`ValueError`) | If the object is neither form. |
+
+### of { #timetoalign.timelines.MetricAddress.of }
+
+```python
+timelines.MetricAddress.of(counts, oscillator=None)
+```
+
+Build an address from a mapping of layers to counts, in order.
+
+### to_dict { #timetoalign.timelines.MetricAddress.to_dict }
+
+```python
+timelines.MetricAddress.to_dict()
+```
+
+Return the address's JSON object.

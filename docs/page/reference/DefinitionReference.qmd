@@ -1,0 +1,39 @@
+# DefinitionReference { #timetoalign.timelines.DefinitionReference }
+
+```python
+timelines.DefinitionReference()
+```
+
+A use of a named definition with changes for one oscillator.
+
+## Attributes {.doc-section .doc-section-attributes}
+
+| Name        | Type                                                     | Description                                                                                                                                                                                                           |
+|-------------|----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| use         | [str](`str`)                                             | The name of the definition.                                                                                                                                                                                           |
+| start_beat  | [int](`int`) \| [Fraction](`fractions.Fraction`) \| None | Replaces the definition's ``start_beat``.                                                                                                                                                                             |
+| cycle_shift | [int](`int`) \| [Fraction](`fractions.Fraction`) \| None | Replaces the definition's ``cycle_shift``.                                                                                                                                                                            |
+| overrides   | [bool](`bool`) \| [str](`str`)                           | In a reading that varies another: ``True`` switches off, for the oscillator's stretch, every meter (or hypermeter) of the varied reading; a definition's name only those of its oscillators that use that definition. |
+
+## Methods
+
+| Name | Description |
+| --- | --- |
+| [from_dict](#timetoalign.timelines.DefinitionReference.from_dict) | Read a reference from its JSON object (``{use: name, …}``). |
+| [to_dict](#timetoalign.timelines.DefinitionReference.to_dict) | Return the reference's JSON object, defaults left out. |
+
+### from_dict { #timetoalign.timelines.DefinitionReference.from_dict }
+
+```python
+timelines.DefinitionReference.from_dict(data)
+```
+
+Read a reference from its JSON object (``{use: name, …}``).
+
+### to_dict { #timetoalign.timelines.DefinitionReference.to_dict }
+
+```python
+timelines.DefinitionReference.to_dict()
+```
+
+Return the reference's JSON object, defaults left out.

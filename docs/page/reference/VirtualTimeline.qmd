@@ -18,16 +18,20 @@ The statement that a map was applied to a timeline, giving a timeline.
 
 A virtual timeline exists only by applying the map: it has an ID, a
 unit, a number type and a length of its own, and nothing else of it is
-written. It holds no events, no children and no flow control. Its
-positions and those of the timeline it comes from convert through the
-map, in both directions (:meth:`unfold`, :meth:`fold`). It may be a
-member of a group (:meth:`as_member`).
+written in ``virtual_timelines``. Its positions and those of the
+timeline it comes from convert through the map, in both directions
+(:meth:`unfold`, :meth:`fold`): through the played order of a FlowMap,
+or through a conversion map of the timeline and its inverse. Its one
+object (:meth:`as_member`) is an axis of its own: it may be a member of
+a group, a side of MatchClaims and hold events of any type, which a
+package's registry holds under its ID; it holds no children, no flow
+control and no conversion maps.
 
 ## Attributes {.doc-section .doc-section-attributes}
 
 | Name     | Type                                        | Description                                                                                                                                                                                                                                                                                                         |
 |----------|---------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| map      | [str](`str`)                                | The ID of the map applied: a FlowMap, or a conversion map.                                                                                                                                                                                                                                                          |
+| map      | [str](`str`)                                | The ID of the map applied: a FlowMap, or a conversion map ``timeline`` holds.                                                                                                                                                                                                                                       |
 | timeline | [str](`str`)                                | The ID of the timeline the map is applied to, or of another virtual timeline.                                                                                                                                                                                                                                       |
 | length   | [Coordinate](`timetoalign.core.Coordinate`) | The end of the virtual timeline on its own axis, which states its unit and number type too.                                                                                                                                                                                                                         |
 | through  | [str](`str`) \| None                        | The ID of the group that carries the map to ``timeline``: the FlowMap is one of a member of the group, ``timeline`` another member or a timeline inside one, and a position goes from one to the other by the group's conversion between its members. The ID of a conversion map is kept as read and not evaluated. |
@@ -51,14 +55,34 @@ member of a group (:meth:`as_member`).
 Coordinate(Fraction(4, 1), quarters)
 ```
 
+A conversion map applied: the score read in seconds.
+
+```python
+>>> from timetoalign.core import TimeUnit
+>>> from timetoalign.maps import LinearMap
+>>> tempo = LinearMap(
+...     scalar=0.5,
+...     source_unit=TimeUnit.quarters,
+...     target_unit=TimeUnit.seconds,
+...     uid="tempo",
+... )
+>>> score.add_conversion_map(tempo)
+>>> in_seconds = score.create_virtual_timeline(tempo, id="in_seconds")
+>>> in_seconds.length, str(in_seconds.number_type)
+(Coordinate(12.0, seconds), 'float')
+>>> in_seconds.unfold(5, score), in_seconds.fold(3.0, score)
+([Coordinate(2.5, seconds)], Coordinate(Fraction(6, 1), quarters))
+```
+
 ## Methods
 
 | Name | Description |
 | --- | --- |
-| [as_member](#timetoalign.timelines.VirtualTimeline.as_member) | Return this virtual timeline as a member of a group. |
+| [as_member](#timetoalign.timelines.VirtualTimeline.as_member) | Return this virtual timeline's one object: an axis holding its events. |
 | [fold](#timetoalign.timelines.VirtualTimeline.fold) | Return the position on ``timeline`` played at a position of this virtual timeline. |
 | [from_dict](#timetoalign.timelines.VirtualTimeline.from_dict) | Restore a virtual timeline from its object in ``virtual_timelines``. |
-| [from_flow_map](#timetoalign.timelines.VirtualTimeline.from_flow_map) | State that *flow_map* was applied to its root timeline. |
+| [from_map](#timetoalign.timelines.VirtualTimeline.from_map) | State that *applied* was applied to *timeline*. |
+| [get_chunk_at](#timetoalign.timelines.VirtualTimeline.get_chunk_at) | Return the placed chunk a position of this virtual timeline lies in. |
 | [resolve](#timetoalign.timelines.VirtualTimeline.resolve) | Return the played order this virtual timeline is the axis of. |
 | [unfold](#timetoalign.timelines.VirtualTimeline.unfold) | Return every position of this virtual timeline a position is played at. |
 
@@ -68,16 +92,20 @@ Coordinate(Fraction(4, 1), quarters)
 timelines.VirtualTimeline.as_member(timeline)
 ```
 
-Return this virtual timeline as a member of a group.
+Return this virtual timeline's one object: an axis holding its events.
 
 The member answers for the virtual timeline's axis, from 0 to its
-length in its unit and number type, and for nothing else: a group
-holding it reaches it with its timestamps, tabulates it and keeps it
-in its display order, a bundle holding the group admits MatchClaims
-naming it. Its ID stays the virtual timeline's, held in the manifest
-of the tree it comes from; written, the group names it among its
-``members``, and the virtual timeline stays one entry of
-``virtual_timelines``. One virtual timeline gives one member object.
+length in its unit and number type, and for the events it holds
+there: a group holding it reaches it with its timestamps, tabulates
+it and keeps it in its display order; a bundle holding its tree
+gives it for its ID (:meth:`AlignmentBundle.get_timeline
+<timetoalign.alignment.AlignmentBundle.get_timeline>`) and admits
+MatchClaims naming it. Its ID stays the virtual timeline's, held in
+the manifest of the tree it comes from; written, a group names it
+among its ``members``, a registry's event rows by their
+``timeline_id``, and the virtual timeline stays one entry of
+``virtual_timelines``. One virtual timeline of a root gives one
+member object, which the root holds.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -87,9 +115,9 @@ of the tree it comes from; written, the group names it among its
 
 #### Returns {.doc-section .doc-section-returns}
 
-| Name   | Type                                                                | Description                    |
-|--------|---------------------------------------------------------------------|--------------------------------|
-|        | [VirtualMember](`timetoalign.timelines.flow.virtual.VirtualMember`) | The member, to add to a group. |
+| Name   | Type                                                                | Description                                    |
+|--------|---------------------------------------------------------------------|------------------------------------------------|
+|        | [VirtualMember](`timetoalign.timelines.flow.virtual.VirtualMember`) | The member: to add to a group, to hold events. |
 
 #### Raises {.doc-section .doc-section-raises}
 
@@ -128,10 +156,15 @@ timelines.VirtualTimeline.fold(coordinate, root)
 
 Return the position on ``timeline`` played at a position of this virtual timeline.
 
-``timeline`` is *root* without ``through``. With ``through`` a group,
-the position the FlowMap gives on its own root is carried to
-``timeline`` by the group's conversion between its members, in
-``timeline``'s number type. See :meth:`ResolvedFlowMap.fold`.
+``timeline`` is *root* without ``through`` when the map is a
+FlowMap. With ``through`` a group, the position the FlowMap gives on
+its own root is carried to ``timeline`` by the group's conversion
+between its members, in ``timeline``'s number type. See
+:meth:`ResolvedFlowMap.fold`. A conversion map's inverse gives the
+position, written in ``timeline``'s number type, as the timeline
+reads a position in the map's target unit
+(:meth:`Timeline.get_coordinate_at
+<timetoalign.timelines.Timeline.get_coordinate_at>`).
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -148,9 +181,9 @@ the position the FlowMap gives on its own root is carried to
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                        |
-|--------|----------------------------|----------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | As :meth:`resolve` and :meth:`ResolvedFlowMap.fold`, or if an IdCoordinate names another timeline. |
+| Name   | Type                       | Description                                                                                                                                                                                                                                                                                            |
+|--------|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | As :meth:`resolve` and :meth:`ResolvedFlowMap.fold`, if an IdCoordinate names another timeline, or, applying a conversion map, if the position lies outside the virtual axis (``[0, length]``), the map has no inverse, or the virtual timeline states another unit or number type than the map gives. |
 
 ### from_dict { #timetoalign.timelines.VirtualTimeline.from_dict }
 
@@ -161,8 +194,10 @@ timelines.VirtualTimeline.from_dict(data)
 Restore a virtual timeline from its object in ``virtual_timelines``.
 
 IDs are bare. ``length`` is a bare value read as ``number_type``
-decides; ``through`` and ``name`` may be left out. Keys the library
-does not know are kept and written back.
+decides; ``through`` and ``name`` may be left out. ``events`` holds
+the rows of the events on the virtual timeline, which its member
+holds: the manifest's reader puts them there. Every other key the
+library does not know is kept and written back.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -176,31 +211,69 @@ does not know are kept and written back.
 |--------|----------------------------|-------------------------------------------------------------------------------------------------|
 |        | [ValueError](`ValueError`) | If the object is malformed or its length is represented otherwise than its number type selects. |
 
-### from_flow_map { #timetoalign.timelines.VirtualTimeline.from_flow_map }
+### from_map { #timetoalign.timelines.VirtualTimeline.from_map }
 
 ```python
-timelines.VirtualTimeline.from_flow_map(flow_map, root, *, id=None, name=None)
+timelines.VirtualTimeline.from_map(
+    applied,
+    timeline,
+    *,
+    id=None,
+    name=None,
+    seed=None,
+)
 ```
 
-State that *flow_map* was applied to its root timeline.
+State that *applied* was applied to *timeline*.
 
-The length is the FlowMap's virtual length, the unit and number type
-are the root's.
+A FlowMap is applied to its root: the length is the FlowMap's
+virtual length, the unit and number type are the root's. A
+conversion map *timeline* holds gives the unit it targets, the
+number type it writes and the image of *timeline*'s length through
+the map.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
-| Name     | Type                                                    | Description                                  | Default    |
-|----------|---------------------------------------------------------|----------------------------------------------|------------|
-| flow_map | [FlowMap](`timetoalign.timelines.flow.flowmap.FlowMap`) | The FlowMap applied.                         | _required_ |
-| root     | [Timeline](`timetoalign.timelines.base.Timeline`)       | The root timeline it names.                  | _required_ |
-| id       | [str](`str`) \| None                                    | The virtual timeline's ID; minted when None. | `None`     |
-| name     | [str](`str`) \| None                                    | Optional display name.                       | `None`     |
+| Name     | Type                                                                                                                                | Description                                                                      | Default    |
+|----------|-------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|------------|
+| applied  | [FlowMap](`timetoalign.timelines.flow.flowmap.FlowMap`) \| [ConversionMap](`timetoalign.maps.ConversionMap`)\[[Any](`typing.Any`)\] | The FlowMap or conversion map applied.                                           | _required_ |
+| timeline | [Timeline](`timetoalign.timelines.base.Timeline`)                                                                                   | The root timeline the FlowMap names, or the timeline holding the conversion map. | _required_ |
+| id       | [str](`str`) \| None                                                                                                                | The virtual timeline's ID; minted when None, with the prefix of its unit.        | `None`     |
+| name     | [str](`str`) \| None                                                                                                                | Optional display name.                                                           | `None`     |
+| seed     | [int](`int`) \| None                                                                                                                | The seed of the minter of the ID when *id* is None; not stored.                  | `None`     |
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                             |
-|--------|----------------------------|-------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If the FlowMap cannot be read against *root* (:meth:`FlowMap.resolve`). |
+| Name   | Type                       | Description                                                                                                                                                                                            |
+|--------|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the FlowMap cannot be read against *timeline* (:meth:`FlowMap.resolve`), or the conversion map gives no axis there: it targets no unit or writes no number type, or *timeline*'s length is unknown. |
+
+### get_chunk_at { #timetoalign.timelines.VirtualTimeline.get_chunk_at }
+
+```python
+timelines.VirtualTimeline.get_chunk_at(at, root)
+```
+
+Return the placed chunk a position of this virtual timeline lies in.
+
+A virtual timeline applying a FlowMap is read as a segment line of
+its chunks: see :meth:`ResolvedFlowMap.get_chunk_at`. The chunk's
+``source`` lies on the FlowMap's own root, which with ``through`` is
+a member of the group, not ``timeline``. One applying a conversion
+map has no chunks and is refused (:meth:`resolve`).
+
+#### Parameters {.doc-section .doc-section-parameters}
+
+| Name   | Type                                                                    | Description                                                                                                              | Default    |
+|--------|-------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|------------|
+| at     | [CoordinateInput](`timetoalign.timelines.flow.flowmap.CoordinateInput`) | A position on this virtual timeline's axis: a bare value, a Coordinate, or an IdCoordinate naming this virtual timeline. | _required_ |
+| root   | [Timeline](`timetoalign.timelines.base.Timeline`)                       | The root timeline holding the virtual timeline.                                                                          | _required_ |
+
+#### Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                                                |
+|--------|----------------------------|------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | As :meth:`resolve` and :meth:`ResolvedFlowMap.get_chunk_at`, or if an IdCoordinate names another timeline. |
 
 ### resolve { #timetoalign.timelines.VirtualTimeline.resolve }
 
@@ -222,9 +295,9 @@ group, the root among the group's members whose FlowMap it applies.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-|--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | If the virtual timeline applies another map (a conversion map), applies a FlowMap of *root* to another timeline than *root* without ``through``, or goes ``through`` a group that holds no timeline of *root*'s tree, holds no FlowMap of that ID among its members' trees, or has neither the FlowMap's root nor ``timeline`` among its members or inside one. Such a statement is kept and written back, but its positions are not converted. |
+| Name   | Type                       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+|--------|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | If the virtual timeline applies a conversion map, which plays no order (:meth:`unfold` and :meth:`fold` convert through it), a map that is neither a FlowMap of *root* nor a conversion map of ``timeline``, a FlowMap of *root* to another timeline than *root* without ``through``, or goes ``through`` a group that holds no timeline of *root*'s tree, holds no FlowMap of that ID among its members' trees, or has neither the FlowMap's root nor ``timeline`` among its members or inside one. Such a statement is kept and written back, but its positions are not converted. |
 
 ### unfold { #timetoalign.timelines.VirtualTimeline.unfold }
 
@@ -235,10 +308,11 @@ timelines.VirtualTimeline.unfold(coordinate, root)
 Return every position of this virtual timeline a position is played at.
 
 The position lies on ``timeline``, which is *root* without
-``through``. With ``through`` a group, the position is first carried
-to the FlowMap's root by the group's conversion between its members
-(the group's own conversion between its members), in the
-root's number type. See :meth:`ResolvedFlowMap.unfold`.
+``through`` when the map is a FlowMap. With ``through`` a group, the
+position is first carried to the FlowMap's root by the group's
+conversion between its members, in the root's number type. See
+:meth:`ResolvedFlowMap.unfold`. A conversion map gives one position:
+its image, in the virtual timeline's unit and number type.
 
 #### Parameters {.doc-section .doc-section-parameters}
 
@@ -249,9 +323,9 @@ root's number type. See :meth:`ResolvedFlowMap.unfold`.
 
 #### Raises {.doc-section .doc-section-raises}
 
-| Name   | Type                       | Description                                                                                                       |
-|--------|----------------------------|-------------------------------------------------------------------------------------------------------------------|
-|        | [ValueError](`ValueError`) | As :meth:`resolve` and :meth:`ResolvedFlowMap.unfold`, or if the position lies outside ``timeline`` in its group. |
+| Name   | Type                       | Description                                                                                                                                                                                                 |
+|--------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [ValueError](`ValueError`) | As :meth:`resolve` and :meth:`ResolvedFlowMap.unfold`, if the position lies outside ``timeline`` in its group, or if the virtual timeline states another unit or number type than its conversion map gives. |
 
 #### Examples {.doc-section .doc-section-examples}
 

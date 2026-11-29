@@ -1,0 +1,56 @@
+# compare_with_measure_map { #timetoalign.timelines.compare_with_measure_map }
+
+```python
+timelines.compare_with_measure_map(metric_map, measure_map, *, reading=None)
+```
+
+Compare the measure layer of a reading with a MeasureMap.
+
+See the module for what is compared, how measures are paired and which
+measures are not checked. Neither object is changed.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name        | Type                                                       | Description                                               | Default    |
+|-------------|------------------------------------------------------------|-----------------------------------------------------------|------------|
+| metric_map  | [MetricMap](`timetoalign.timelines.metric.MetricMap`)      | The timeline's metric map.                                | _required_ |
+| measure_map | [MeasureMap](`timetoalign.timelines.structure.MeasureMap`) | The timeline's MeasureMap.                                | _required_ |
+| reading     | [str](`str`) \| None                                       | The reading's ID; may be left out when the map holds one. | `None`     |
+
+## Returns {.doc-section .doc-section-returns}
+
+| Name   | Type                                                                    | Description                                                     |
+|--------|-------------------------------------------------------------------------|-----------------------------------------------------------------|
+|        | [MeasureMapCheck](`timetoalign.timelines.metric_check.MeasureMapCheck`) | The report: matches, differences, the measures not checked, and |
+|        | [MeasureMapCheck](`timetoalign.timelines.metric_check.MeasureMapCheck`) | whether the whole is consistent.                                |
+
+## Raises {.doc-section .doc-section-raises}
+
+| Name   | Type                       | Description                                                                                                                                                                       |
+|--------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|        | [KeyError](`KeyError`)     | If the reading is none of the map's, or the map holds several readings and none is named.                                                                                         |
+|        | [ValueError](`ValueError`) | If the timeline's axis is not a score's (quarters or whole notes), the MeasureMap states no position or length for a measure, or an oscillator of the chain has no measure layer. |
+
+## Examples {.doc-section .doc-section-examples}
+
+```python
+>>> from timetoalign.core import NumberType
+>>> metric_map = MetricMap.from_dict(
+...     {
+...         "id": "metric_map_1",
+...         "timeline": "clt_1",
+...         "meters": {"three_four": {"layers": [
+...             {"pulse": [1, 4], "role": "beat"}, {"grouping": 3, "role": "measure"}
+...         ]}},
+...         "readings": [{"id": "reading_1", "oscillators": [
+...             {"id": "oscillator_1", "meter": "three_four"}
+...         ]}],
+...     },
+...     unit=TimeUnit.quarters,
+...     number_type=NumberType.fraction,
+... )
+>>> bars = MeasureMap.from_rows([{"count": 1, "time_signature": "3/4"}, {"count": 4}])
+>>> check = compare_with_measure_map(metric_map, bars)
+>>> check.is_consistent, len(check.matches)
+(True, 4)
+```

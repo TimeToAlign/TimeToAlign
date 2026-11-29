@@ -56,9 +56,15 @@ documentation:
   AudiverisLoader and AudiverisLayoutLoader: measures by their nominal
   lengths, spelled notes with their noteheads on the page, and the page
   layout of sheets, systems and measures as Boxes.
+- [How to Describe Meter and Hypermeter with Metric Maps](howto/how01_metric_maps.ipynb) ---
+  Meters and hypermeters as lists of layers with their text plots, where
+  a cycle starts, addresses, succession and overlap, readings that vary
+  others, tempo maps, the default reading of a score's MeasureMap and the
+  check against it, beat grids from sources, and the manifest.
 - [How to Build Beat Grids](howto/how01_beat_grids.ipynb) ---
-  BeatGrid, tempo segments, beat tables, measure/beat queries, and
-  annotation-tool export.
+  A recording's beat grid as a meter, a start beat and a tempo map: beat
+  tables, addresses in both directions, tempo changes, Rekordbox
+  collections, and annotation-file export.
 - [How to Encode and Play Flow Control](howto/how01_flow_control.ipynb) ---
   Jumps, jump targets, breaks, section breaks and barlines; playing flow
   control and its findings; repairing it; atomic sections, FlowMaps and
@@ -83,7 +89,7 @@ documentation:
 - [How to Load the Vienna 4x22 Corpus](howto/how03_loading_vienna_corpus.ipynb) ---
   MatchfileLoader, 22 performances, AlignmentBundle.
 - [How to Load an Audio-to-Score Alignment Corpus and Compare Performances](howto/how03_performance_precision.ipynb) ---
-  PerformancePrecisionLoader, MetricMap from a Verovio timemap,
+  PerformancePrecisionLoader, the MeasureMap of a Verovio timemap,
   granularity-tagged MatchClaims, cross-performer tempo comparison.
 - [How to Load a parangonada Note Alignment Across Several Performances](howto/how03_parangonada.ipynb) ---
   ParangonadaLoader, one multimodal AlignmentBundle across five performances,

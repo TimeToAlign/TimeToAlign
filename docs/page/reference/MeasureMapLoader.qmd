@@ -15,12 +15,20 @@ The loader handles:
 - Validation of structure (MC unique, qstamp monotonic, next valid)
 - The standard's anacrusis convention: a first row numbered 0 that is
   shorter than its nominal length is the closing part of nominal bar 0,
-  at offset ``nominal_length - actual_length`` within it (see
-  :meth:`_apply_anacrusis_convention`)
+  at offset ``nominal_length - actual_length`` within it, unless the
+  row states an offset of its own; a short first row numbered 1 is
+  left as stated (:meth:`MeasureMap.from_measure_data` reads a score's
+  short first measure as an anacrusis whatever its number)
 - ``-1`` in ``next``, the measure-table spelling of the end of the piece:
   the rows are read without it (it names no row) and the measure map
   leaves it out, while ``expanded_data`` and the measure table keep it
   where the file states it
+
+Every measure names the file's parse and, as its ``locator``, its
+place in the expanded map, ``measure:<count>``, followed by
+``key:<ID>`` where the file states the measure's ``ID``
+(``measure:3 key:m3``); a measure a compressed file leaves out states
+none.
 
 Known limitation: a ``.mm.json`` file states no offset for the parts of
 an inner split bar, so they load as ``IrregularMeasure``s, whereas an

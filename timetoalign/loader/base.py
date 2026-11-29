@@ -1194,7 +1194,8 @@ class EventLoader(Loader[LoadSourceResult]):
         Args:
             uid: Unique ID for the parent timeline. Auto-generated if None.
             store_filters: Per-data filter kwargs to apply before timeline
-                creation. Example: {"notes": {"event_type": "Note"}}.
+                creation. Example: {"notes": {"event_type": "Note"}}, the
+                notes of every type (``ScoreNote``, ``MidiNote``).
             include_stores: Only include these data (default: all non-empty).
             exclude_stores: Exclude these data from the timeline.
             flatten: If True, merge all events into a single parent timeline.

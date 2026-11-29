@@ -1800,7 +1800,7 @@ class ChildrenMixin(_Host):
         Examples:
             >>> source = ContinuousLogicalTimeline(length=100)
             >>> source.add_events([
-            ...     {"event_type": "Note", "start": 10, "end": 30},
+            ...     {"event_type": "ScoreNote", "start": 10, "end": 30},
             ...     {"event_type": "Beat", "instant": 25},
             ... ])
             >>> sliced = source.get_slice(20, 40)

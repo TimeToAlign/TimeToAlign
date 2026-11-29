@@ -392,6 +392,19 @@ returns `None`, and `get_field(MatchClaim)` follows the selector pattern: both
 field, anything else raises `TypeError`, and calling it before `load()` raises
 `RuntimeError`.
 
+### Note types
+
+The LOS of an IEEE 1599 document spells each notehead (`step`, `octave`, `actual_accidental`) on
+a staff and in a voice: its note rows are `ScoreNote`, never the abstract `Note`. The event
+census counts `ScoreNote`, `Rest` and `Syllable` rows exactly (469, 88, 0 for the Gymnopédie;
+36, 2, 0 for Khomus) and the table holds no row of any other type, so a notehead typed `Note`
+leaves the census short.
+
+The MTD reads its MIDI files with `ScoreMidiLoader(parser="mido")`, whose note rows are
+`MidiNote`; the reader takes them by `filter(event_type="Note")`, the notes of every subtype.
+The ten notes of MTD0807 are `["MidiNote"] * 10` and their minted IDs take the type's prefix
+(`midinote_…`), seeded as before.
+
 ## `MapsLoader` validation logic
 
 No corpus: the tests write a two-measure MEI score and the MAPS JSON for it

@@ -1491,9 +1491,8 @@ class MtdLoader(AlignmentLoader):
 
 
 def _notes(midi: ScoreMidiLoader) -> pa.Table:
-    """The Note rows of the events a MIDI loader read, in its order."""
-    table = midi.events.table
-    return table.filter(pc.equal(table.column("event_type"), pa.scalar("Note")))
+    """The note rows of the events a MIDI loader read, in its order."""
+    return midi.events.filter(event_type="Note").table
 
 
 def _quarters_map(midi: ScoreMidiLoader) -> TicksToQuarters:

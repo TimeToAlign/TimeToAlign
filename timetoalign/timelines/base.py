@@ -586,7 +586,7 @@ class Timeline(
             rows: List of event dictionaries with keys:
                 - id: unique identifier
                 - temporal_type: "instant" or "interval"
-                - event_type: class name (e.g., "Note", "Beat")
+                - event_type: class name (e.g., "ScoreNote", "Beat")
                 - instant: coordinate (for instant events)
                 - start, end: coordinates (for interval events)
             unit: The time unit. Defaults to class default.

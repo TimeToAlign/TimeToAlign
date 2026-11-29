@@ -93,7 +93,8 @@ class EepNotesLoader(CsvLoader):
     id_column: ClassVar[str | None] = None  # Auto-generate
     name_column: ClassVar[str | None] = "pitch"
     event_type_column: ClassVar[str | None] = None
-    default_event_type: ClassVar[str] = "Note"
+    # A .notes row spells its pitch (a note name), states no MIDI pitch.
+    default_event_type: ClassVar[str] = "ScoreNote"
 
     # Coordinate configuration -- the representation follows the unit.
     _default_unit: ClassVar[TimeUnit] = TimeUnit.seconds

@@ -33,6 +33,8 @@ from timetoalign.core import (
     Event,
     Measure,
     MeasureField,
+    MidiNote,
+    MidiNoteField,
     Note,
     NoteField,
     NumberType,
@@ -121,9 +123,13 @@ def _note() -> tuple[dict[str, Any], Note]:
 
 
 def _score_note() -> tuple[dict[str, Any], ScoreNote]:
-    return {**NOTE_ROW, "staff": 1, "voice": 2}, ScoreNote(
-        **NOTE_MEMBERS, voice=2, staff=1
-    )
+    row = {**NOTE_ROW, "event_type": "ScoreNote", "staff": 1, "voice": 2}
+    return row, ScoreNote(**NOTE_MEMBERS, voice=2, staff=1)
+
+
+def _midi_note() -> tuple[dict[str, Any], MidiNote]:
+    row = {**NOTE_ROW, "event_type": "MidiNote", "channel": 9, "track": 1}
+    return row, MidiNote(**NOTE_MEMBERS, channel=9, track=1)
 
 
 #: Every event type, each with how to make the event added (an event or its
@@ -133,6 +139,7 @@ EVENT_TYPES = [
     pytest.param(Projection, ProjectionField, _projection, id="Projection"),
     pytest.param(Note, NoteField, _note, id="Note"),
     pytest.param(ScoreNote, ScoreNoteField, _score_note, id="ScoreNote"),
+    pytest.param(MidiNote, MidiNoteField, _midi_note, id="MidiNote"),
 ]
 
 
@@ -656,6 +663,7 @@ class TestTypesNotHeld:
     ) -> None:
         events = getattr(self, load)().get_events(event_type="Note")
         assert len(events) == rows
+        assert set(events.column_values("event_type")) == {"ScoreNote"}
         assert not {"specific_pitch", "midi"} & set(events.schema.names)
         if load == "_eep_notes":
             assert events.schema.field("pitch").type == pa.string()

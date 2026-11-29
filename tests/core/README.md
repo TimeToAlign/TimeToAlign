@@ -1718,6 +1718,70 @@ gives `(1, 1)`.
 
 ---
 
+### `test_midi_note.py` - `MidiNote`: a note given by its MIDI pitch
+
+**Purpose:** `Note` holds what every note has and no source states a bare
+`Note`: a table names the type of what its source states. A MIDI source
+states a pitch number, a velocity, the channel a note-on is sent on and the
+track it sits in, and no spelling. `MidiNote(Note)` is that note, paired with
+`MidiNoteField(NoteField)`; `ScoreNote` is the spelled sibling. What proves
+the type, and that the hierarchy (not a list of names) carries it:
+
+- **A Note with a channel and a track.** `issubclass(MidiNote, Note)`, not a
+  `ScoreNote`; `MidiNote.model_fields` is exactly Note's list followed by
+  `channel, track`. `MidiNoteField.pa_schema` is `NoteField.pa_schema`
+  followed by `channel`, `track`, both `int64`, every Note member's field
+  identical to NoteField's (pitch stays outside the struct). A MidiNote
+  satisfies `MidiNoteLike` and `NoteLike`, not `ScoreNoteLike`; a ScoreNote
+  does not satisfy `MidiNoteLike`. `semantic_type` is `"MidiNote"`.
+- **Its pitch is a MIDI pitch, never a spelling.** An `EnharmonicPitch`, a
+  `MidiPitch` (a subtype of it) and the dict `{"midi_number": 60}` are
+  accepted, each stored as the pitch given (a dict as
+  `EnharmonicPitch(midi_number=60)`); `None` is a rest. A `SpecificPitch`
+  (`C4` read by `SpecificPitch.from_string`) and a `SpecificPitchClass` are
+  refused with one pydantic error of type `value_error` at `("pitch",)`
+  whose message is compared as a whole string, so a spelling is never
+  stored on a MIDI note nor dropped silently. A plain `Note` keeps
+  accepting a `SpecificPitch` (what would show the refusal leaking upward).
+- **One field hierarchy.** `issubclass(MidiNoteField, NoteField)`,
+  `scalar_cls is MidiNote`, `field_type() == "MidiNoteField"`, `is_rest` is
+  NoteField's own member (the same function object); `MidiNoteField` is
+  the field `get_field(MidiNote)` resolves through the scalar-to-field
+  registry, and the field-type map knows it under its name.
+- **Rows read alike.** `to_dict` is Note's dictionary plus `channel` and
+  `track`; `MidiNote.from_row(note.to_dict() + {"pitch": {"midi_number":
+  59}})` equals the note exactly (exact Fractions kept). A row holding a
+  `specific_pitch` struct beside the bare `midi` 59 reads the MIDI pitch,
+  and a row holding only `specific_pitch` reads as a rest: a MidiNote never
+  reads a spelling column (a `Note` reads the spelled pitch from the same
+  row, which shows the two readers differ only there).
+- **Through the table lane.** A `seconds`/`float` `EventData` of three rows
+  (`from_dicts`): a `MidiNote` at 0.5 lasting 0.25, pitch `{midi_number:
+  60}`, velocity 80, channel 0, track 1; a `Rest` at 0.75; a `MidiNote` at
+  1.0 lasting 0.5, pitch 62, velocity 70, channel 9, track 2. Its
+  `event_type` column is `["MidiNote", "Rest", "MidiNote"]` (the name
+  `MidiNote.semantic_type` gives). `get_field(MidiNote)` is a
+  `MidiNoteField` on `seconds`/`float` whose items are the two MidiNotes,
+  equal member by member (positions as floats in seconds, channel and track
+  as written), and `None` on the rest; the same table written to parquet
+  (`to_parquet`, `from_parquet`, `tmp_path`) gives the same items.
+  `get_field(Note)` on the table reads the two MidiNote rows as `Note`s
+  (a type's field takes its subtypes' rows: no row is typed `Note`, so a
+  reader of the literal name would give no field). `get_field(ScoreNote)`
+  on the same rows given integer `staff` and `voice` columns raises the
+  `KeyError` of a field the table cannot give: a sibling's rows are never a
+  ScoreNote's. `filter(event_type="Note")` on a table of a `ScoreNote`, a
+  `MidiNote` and a `Rest` keeps the first two, `filter(event_type="MidiNote")`
+  the MidiNote alone, `filter(event_type="Rest")` the rest alone (a name no
+  event type bears keeps its own rows).
+
+The loaders that write MidiNote rows, with their exact counts, are tested
+in `tests/loader/midi`, `tests/loader/tabular`, `tests/loader/physical`,
+`tests/loader/alignment` and the alignment-loader files of `tests/loader`
+(each README's section on note types).
+
+---
+
 ### `test_score_scalars.py`, `test_translator_extensions.py` - A volta is one pass or several, as stated
 
 A volta bracket stands for one pass (`2`) or for several (printed "1, 3"),

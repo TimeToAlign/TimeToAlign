@@ -532,7 +532,8 @@ def create_timeline(
             .store attribute holding an EventStore).
         uid: Unique ID for the timeline. Auto-generated if None.
         store_filters: Per-data filter kwargs to apply before adding.
-            Example: {"notes": {"event_type": "Note"}} to exclude rests.
+            Example: {"notes": {"event_type": "Note"}}, the notes of every
+            type (``ScoreNote``, ``MidiNote``), to exclude rests.
         include_stores: Only include these data (default: all non-empty).
         exclude_stores: Exclude these data from the timeline.
         flatten: If True, merge all events into a single timeline (no children).
@@ -565,7 +566,7 @@ def create_timeline(
         >>> children = {timeline.get_child(i).name: i for i in timeline.list_children()}
         >>> notes_tl = timeline.get_child(children["notes"])
 
-        >>> # With filters (only Notes, exclude annotations)
+        >>> # With filters (only notes, of every type; exclude annotations)
         >>> timeline = create_timeline(
         ...     loader,
         ...     store_filters={"notes": {"event_type": "Note"}},

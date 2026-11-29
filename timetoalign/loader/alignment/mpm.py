@@ -391,7 +391,7 @@ class MpmLoader(AlignmentLoader):
         *,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Build a score-timeline Note row from a parsed MSM note.
+        """Build a score-timeline MidiNote row from a parsed MSM note.
 
         Pitch is afforded faithfully and *only* faithfully.  The MSM
         carries a bare ``midi.pitch`` plus a ``pitchname`` / ``accidentals``
@@ -424,7 +424,9 @@ class MpmLoader(AlignmentLoader):
         row: dict[str, Any] = {
             "id": note["xml_id"],
             "start": start,
-            "event_type": "Note",
+            # The MSM states a MIDI pitch; its spelling has no reliable
+            # octave, so no specific pitch is stated (see above).
+            "event_type": "MidiNote",
             # Default semantic pitch field: EnharmonicPitch over the bare
             # MIDI pitch (the most-expressive faithful type here).
             "pitch": {"midi_number": note["pitch"]},
@@ -818,9 +820,9 @@ class MpmLoader(AlignmentLoader):
     ) -> None:
         """Build the two shared logical score timelines.
 
-        ``score:dlt_…`` (ticks) holds the Note events *and* every MPM markup
+        ``score:dlt_…`` (ticks) holds the MidiNote events *and* every MPM markup
         event, plus a ticks→quarters :class:`TicksToQuarters` map.
-        ``score:clt_…`` (quarters) holds the Note events plus the modelled
+        ``score:clt_…`` (quarters) holds the MidiNote events plus the modelled
         quarters→seconds :class:`TableMap`.
         """
         ppq = self._ppq
@@ -857,7 +859,7 @@ class MpmLoader(AlignmentLoader):
         )
         # Markup events carry a heterogeneous schema (tempo / dynamics /
         # articulation / asynchrony / …); add_events with allow_expansion
-        # null-fills the columns absent from the Note batch.
+        # null-fills the columns absent from the MidiNote batch.
         if markup_events:
             give_event_ids(markup_events, self._id_minter)
             score_dlt.add_events(
@@ -956,7 +958,7 @@ class MpmLoader(AlignmentLoader):
     ) -> None:
         """Build the two physical performance timelines from the onsets.
 
-        ``perf:cpt_…`` (seconds) holds one Note event per observed onset
+        ``perf:cpt_…`` (seconds) holds one MidiNote event per observed onset
         (``milliseconds.date / 1000``); ``perf:dpt_…`` (samples) holds the
         same onsets scaled by the sample rate, with a
         :class:`SamplesToSeconds` map.
@@ -976,7 +978,7 @@ class MpmLoader(AlignmentLoader):
                 {
                     "id": note["ref"],
                     "start": note["milliseconds_date"] / 1000.0,
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     **self._stamp(self._sources[0], note[LOCATOR]),
                     # Observed onsets carry a bare MIDI pitch: afford
                     # EnharmonicPitch via its {midi_number} struct.
@@ -1001,7 +1003,7 @@ class MpmLoader(AlignmentLoader):
                     "start": int(
                         round(note["milliseconds_date"] / 1000.0 * sample_rate)
                     ),
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     **self._stamp(self._sources[0], note[LOCATOR]),
                     "pitch": {"midi_number": note["pitch"]},
                     "velocity": note["velocity"],

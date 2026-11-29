@@ -57,7 +57,7 @@ def message_locators(path: Path) -> dict[str, str]:
     for i, track in enumerate(mido.MidiFile(path).tracks):
         for j, message in enumerate(track):
             if message.type == "note_on" and message.velocity > 0:
-                found[f"Note {message.note}"] = f"track:{i} message:{j}"
+                found[f"MidiNote {message.note}"] = f"track:{i} message:{j}"
             elif message.type == "program_change":
                 found["ProgramChange"] = f"track:{i} message:{j}"
     return found
@@ -547,7 +547,7 @@ class TestUpdate:
         PerformanceMidiLoader.from_registry(timeline.registry).update(timeline.registry)
         after = rows_by_locator(timeline)
         (added,) = set(after) - set(before)
-        assert added == message_locators(path)["Note 72"]
+        assert added == message_locators(path)["MidiNote 72"]
         assert after[added]["id"] not in {row["id"] for row in before.values()}
         assert all(after[locator]["id"] == row["id"] for locator, row in before.items())
 

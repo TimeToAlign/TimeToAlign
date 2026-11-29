@@ -30,6 +30,7 @@ Policy.  Validation logic is documented in ``tests/loader/README.md``.
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
@@ -178,6 +179,18 @@ def test_score_dlt_event_count(loader: ParangonadaLoader) -> None:
     assert score.unit == TimeUnit.ticks
 
 
+def _event_type_counts(timeline: Timeline) -> Counter[str]:
+    """A timeline's own events counted by event type."""
+    return Counter(timeline.events.table.column("event_type").to_pylist())
+
+
+@pytest.mark.parametrize("prefix", ["score:clt", "score:dlt"])
+def test_score_notes_are_midi_notes(loader: ParangonadaLoader, prefix: str) -> None:
+    """part.csv states a MIDI pitch and a voice, no spelling: MidiNotes."""
+    score = _find(loader.create_timelines(), prefix)
+    assert _event_type_counts(score) == {"MidiNote": 251}
+
+
 def test_score_clt_carries_pitch_and_voice(loader: ParangonadaLoader) -> None:
     """The first part.csv note (id 'nwqgcz5') carries MIDI pitch 63, voice 3.
 
@@ -235,10 +248,10 @@ def test_divs_to_quarters_cmap_reproduces_all_onsets(
 def test_performance_timeline_event_counts(
     loader: ParangonadaLoader, performer_key: str
 ) -> None:
-    """The seconds and samples timelines each hold one *Note* event per ppart.csv row.
+    """The seconds and samples timelines each hold one MidiNote per ppart.csv row.
 
     The seconds timeline additionally holds Beat/Dynamics feature events, so
-    the Note count is filtered explicitly; the samples one carries notes only.
+    the note count is filtered explicitly; the samples one carries notes only.
     """
     expected = PERFORMER_COUNTS[performer_key]["ppart"]
     cpt = _find(loader.create_timelines(), "perf:cpt", performer_key)
@@ -246,7 +259,14 @@ def test_performance_timeline_event_counts(
     assert cpt.unit == TimeUnit.seconds
     assert dpt.unit == TimeUnit.samples
     assert len(cpt.events.filter(event_type="Note")) == expected
+    assert len(cpt.events.filter(event_type="MidiNote")) == expected
     assert len(dpt.events) == expected
+    assert _event_type_counts(cpt) == {
+        "MidiNote": expected,
+        "Beat": FEATURE_ROW_COUNT,
+        "Dynamics": FEATURE_ROW_COUNT,
+    }
+    assert _event_type_counts(dpt) == {"MidiNote": expected}
 
 
 @pytest.mark.parametrize("performer_key", PERFORMER_KEYS)

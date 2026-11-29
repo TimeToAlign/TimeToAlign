@@ -3620,14 +3620,15 @@ axis is the field: `get_field(<event type>)` is now composed from the
 columns (`tests/storage/README.md`, "An event type's field").
 
 **What proves "the same calls"** (`TestTheSameCalls`, parametrised over
-`Box`, `Projection`, `Note` and `ScoreNote`; each case adds one event on a
+`Box`, `Projection`, `Note`, `ScoreNote` and `MidiNote`; each case adds one event on a
 child at offset 866 of a `pixels` page, `seg_2` of the Thoresen example
 (`meta["box"]` x 7), and one Beat `b1` to the page itself): every
 assertion is written once and run for every type. The Note is the row
 `{event_type: Note, id: n_378, start: 378, duration: 4, pitch:
-{midi_number: 60}}`, the ScoreNote the same row with `staff` 1 and `voice`
-2 (rows keep `event_type` `Note`; the ScoreNote is read on them because the
-table states its `staff` and `voice`); each comes back as the Note built
+{midi_number: 60}}`, the ScoreNote the same row typed `ScoreNote` with
+`staff` 1 and `voice` 2, the MidiNote the same row typed `MidiNote` with
+`channel` 9 and `track` 1 (each subtype is read on rows of its own name,
+never on a row typed `Note`); each comes back as the note of its type built
 from those numbers on `pixels`.
 
 - `seg_2.get_events(event_type=T).get_field(T)` is `[added]`: the event
@@ -3718,10 +3719,12 @@ data as absent, so these are the cases that would show it broken:
   table"` (`'ScoreNoteField'` for the ScoreNote), `has_field(NoteField)`
   `False`. *EEP*, `score`, `beethoven_op18-4iv_multimodal/
   StringQuartetEEP_I_Normal/StringQuartetEEP_I_Normal_align_vln1.notes`
-  (`EepNotesLoader`): 1,266 Note rows, `pitch` a string column (the first
+  (`EepNotesLoader`): 1,266 rows, every one a `ScoreNote` (the source
+  spells its pitches), `pitch` a string column (the first
   row's value read from the file's first note line); *IEEE 1599*,
   `ieee1599/bach_artefuga_01.xml` (`Ieee1599Loader`), the timeline named
-  "Logically organised symbols": 1,038 Note rows, no `pitch`, `specific_pitch` or `midi`
+  "Logically organised symbols": 1,038 rows, every one a `ScoreNote`, read by
+  `get_events(event_type="Note")` (the notes of every type), no `pitch`, `specific_pitch` or `midi`
   column, the spelling in the raw `step`, `octave` and
   `actual_accidental` columns. What would show it broken: a field of
   1,266 or 1,038 notes, every one a rest.

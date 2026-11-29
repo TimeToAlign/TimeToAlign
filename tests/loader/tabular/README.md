@@ -400,6 +400,12 @@ event per line) produced by a performance-analysis tool.  Six columns:
    reconcile measure-number into flat-quarter coordinates against a
    `MeasureMap` separately.
 
+### Note type
+
+A `.solo` row states a MIDI pitch, a velocity and a channel, no spelling: every row is a
+`MidiNote`. `count_events_by_type()` is exactly `{"MidiNote": 2494}`, and
+`get_field(MidiNote)` reads the channel of row 0 as the file states it (90).
+
 ### Composite-part naming convention
 
 When the iterable form of `CompositeFieldParser(parts=[...])` is given

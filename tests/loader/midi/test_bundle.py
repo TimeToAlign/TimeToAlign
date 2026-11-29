@@ -41,7 +41,7 @@ class TestMidiStoreFromData:
                 {
                     "id": "n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                     "pitch": 60,
@@ -51,7 +51,7 @@ class TestMidiStoreFromData:
                 {
                     "id": "n2",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 480,
                     "end": 960,
                     "pitch": 62,
@@ -80,7 +80,7 @@ class TestMidiStoreFromData:
         )
 
     def test_from_store_splits_notes(self, mixed_midi_data: MidiEventData):
-        """from_store separates Note events into notes data."""
+        """from_store separates the MidiNote events into notes data."""
         store = MidiStore.from_data(mixed_midi_data)
 
         # Exact count: 2 notes
@@ -94,11 +94,11 @@ class TestMidiStoreFromData:
         assert len(store.controls) == 2
 
     def test_notes_have_correct_event_type(self, mixed_midi_data: MidiEventData):
-        """All events in notes data have event_type='Note'."""
+        """All events in notes data have event_type 'MidiNote'."""
         store = MidiStore.from_data(mixed_midi_data)
 
         for event in store.notes:
-            assert event["event_type"] == "Note"
+            assert event["event_type"] == "MidiNote"
 
     def test_controls_have_control_event_types(self, mixed_midi_data: MidiEventData):
         """All events in controls data have control event types."""
@@ -160,7 +160,7 @@ class TestMidiStoreExtend:
                 {
                     "id": "a_n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                     "pitch": 60,
@@ -168,7 +168,7 @@ class TestMidiStoreExtend:
                 {
                     "id": "a_n2",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 480,
                     "end": 960,
                     "pitch": 62,
@@ -186,7 +186,7 @@ class TestMidiStoreExtend:
                 {
                     "id": "b_n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                     "pitch": 64,
@@ -235,7 +235,7 @@ class TestMidiStoreProtocol:
                 {
                     "id": "n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                     "pitch": 60,
@@ -303,14 +303,14 @@ class TestMidiStoreSummary:
                 {
                     "id": "n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                 },
                 {
                     "id": "n2",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 480,
                     "end": 960,
                 },
@@ -343,7 +343,7 @@ class TestMidiStoreToTimeline:
                 {
                     "id": "n1",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
                     "pitch": 60,
@@ -351,7 +351,7 @@ class TestMidiStoreToTimeline:
                 {
                     "id": "n2",
                     "temporal_type": "interval",
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 480,
                     "end": 960,
                     "pitch": 62,

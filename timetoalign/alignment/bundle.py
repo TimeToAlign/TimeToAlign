@@ -1272,13 +1272,13 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             >>> score = ContinuousLogicalTimeline(length=16, uid="score")
             >>> score.add_events(
             ...     [
-            ...         {"id": "n10", "event_type": "Note", "instant": 4},
-            ...         {"id": "n99", "event_type": "Note", "instant": 8},
+            ...         {"id": "n10", "event_type": "ScoreNote", "instant": 4},
+            ...         {"id": "n99", "event_type": "ScoreNote", "instant": 8},
             ...     ]
             ... )
             ['n10', 'n99']
             >>> audio = ContinuousPhysicalTimeline(length=60.0, uid="audio")
-            >>> audio.add_events([{"id": "o42", "event_type": "Note", "instant": 50.5}])
+            >>> audio.add_events([{"id": "o42", "event_type": "MidiNote", "instant": 50.5}])
             ['o42']
             >>> bundle = AlignmentBundle()
             >>> _ = bundle.add_timeline(score, as_group="score")
@@ -2403,7 +2403,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             ...     ContinuousPhysicalTimeline,
             ... )
             >>> score = ContinuousLogicalTimeline(length=16, uid="score:clt_1")
-            >>> _ = score.add_events([{"id": "n1", "event_type": "Note", "instant": 4}])
+            >>> _ = score.add_events([{"id": "n1", "event_type": "ScoreNote", "instant": 4}])
             >>> bundle = AlignmentBundle()
             >>> _ = bundle.add_timeline(score, as_group="score")
             >>> _ = bundle.add_timeline(

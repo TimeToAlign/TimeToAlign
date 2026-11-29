@@ -538,7 +538,7 @@ class EventsMixin(_Host):
         Args:
             rows: Event dictionaries or events (one or a list).
                 Required keys of a dictionary:
-                - event_type: class name (e.g. ``"Beat"``, ``"Note"``,
+                - event_type: class name (e.g. ``"Beat"``, ``"ScoreNote"``,
                   ``"Projection"``)
                 - instant: coordinate (for instant events), **or**
                 - start, end: coordinates (for interval events)
@@ -569,7 +569,7 @@ class EventsMixin(_Host):
             >>> tl = ContinuousPhysicalTimeline(length=10.0)
             >>> tl.add_events([
             ...     {"event_type": "Beat", "instant": 0.0},
-            ...     {"event_type": "Note", "start": 0.0, "end": 0.5},
+            ...     {"event_type": "ScoreNote", "start": 0.0, "end": 0.5},
             ... ], seed=0)
             ['beat_1be6k8ij6dzad', 'note_3cccv6pc7fclm']
         """
@@ -1107,7 +1107,7 @@ class EventsMixin(_Host):
         Examples:
             >>> from timetoalign import Timeline, TimeUnit
             >>> timeline = Timeline(length=4, unit=TimeUnit.quarters)
-            >>> timeline.add_events([{"id": "n1", "event_type": "Note", "start": 0, "end": 1}])
+            >>> timeline.add_events([{"id": "n1", "event_type": "ScoreNote", "start": 0, "end": 1}])
             ['n1']
             >>> timeline.get_event("n1")["id"]
             'n1'
@@ -1167,7 +1167,9 @@ class EventsMixin(_Host):
 
         Args:
             temporal_type: Filter by "instant" or "interval".
-            event_type: Filter by event type name.
+            event_type: Filter by event type name; an abstract event type's
+                rows are its subtypes' too (``"Note"`` keeps ``ScoreNote`` and
+                ``MidiNote`` rows).
             include_children: If True (default), include events from all
                 children with root-relative coordinates.
             min_coord: Minimum coordinate (inclusive). Can be a number in
@@ -1423,7 +1425,7 @@ class EventsMixin(_Host):
         Examples:
             >>> events = score.get_events_at(50.0)
             >>> events["score:1"]  # Events in root at coord 50
-            [{"id": "n1", "event_type": "Note", ...}]
+            [{"id": "n1", "event_type": "ScoreNote", ...}]
             >>> events["measure_5"]  # Events in measure 5
             [...]
         """

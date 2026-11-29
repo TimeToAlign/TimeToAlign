@@ -102,7 +102,7 @@ from timetoalign.core.time import (
     struct_to_rational,
 )
 
-from .mixins import SemanticFieldAccessMixin
+from .mixins import SemanticFieldAccessMixin, _event_type_names
 from .schema import (
     extend_schema,
     get_base_field_names,
@@ -170,11 +170,11 @@ def mint_event_ids(
     """Mint one event ID per event type.
 
     The prefix of an event's ID is its event type in lower case, ``event``
-    for a missing or empty type: ``note_…``, ``projection_…``, ``event_…``.
+    for a missing or empty type: ``midinote_…``, ``projection_…``, ``event_…``.
     The IDs are drawn from *minter* by
     :meth:`~timetoalign.core.ids.IdMinter.mint_many`, one batch per prefix:
     the prefixes in the order of their first row, the rows of each prefix
-    in row order. ``["Note", "Projection", "Note"]`` therefore takes the
+    in row order. ``["MidiNote", "Projection", "MidiNote"]`` therefore takes the
     minter's first two IDs for the two notes and its third for the
     Projection. Without a minter, the IDs come from the content minter of
     the event types (:func:`~timetoalign.core.ids.content_minter` of
@@ -188,11 +188,12 @@ def mint_event_ids(
         A string array of the minted IDs, in the order of *event_types*.
 
     Examples:
-        >>> ids = mint_event_ids(["Note", "Projection", "Note", None], IdMinter(0))
+        >>> types = ["MidiNote", "Projection", "MidiNote", None]
+        >>> ids = mint_event_ids(types, IdMinter(0))
         >>> ids.to_pylist()[:2]
-        ['note_1be6k8ij6dzad', 'projection_0gloaudxbozjk']
+        ['midinote_1be6k8ij6dzad', 'projection_0gloaudxbozjk']
         >>> ids.to_pylist()[2:]
-        ['note_3cccv6pc7fclm', 'event_2sjbpc8k7u4gk']
+        ['midinote_3cccv6pc7fclm', 'event_2sjbpc8k7u4gk']
     """
     if isinstance(event_types, pa.ChunkedArray):
         event_types = event_types.combine_chunks()
@@ -1419,7 +1420,7 @@ class EventData(SemanticFieldAccessMixin):
         >>> data = EventData.from_dicts([
         ...     {"id": "e1", "temporal_type": "instant", "event_type": "Beat",
         ...      "instant": 0.0},
-        ...     {"id": "e2", "temporal_type": "interval", "event_type": "Note",
+        ...     {"id": "e2", "temporal_type": "interval", "event_type": "ScoreNote",
         ...      "start": 0.0, "end": 1.0},
         ... ], unit=TimeUnit.seconds)
         >>> len(data)
@@ -1935,7 +1936,7 @@ class EventData(SemanticFieldAccessMixin):
         Examples:
             >>> data = EventData.from_dicts([
             ...     {"event_type": "Beat", "instant": 0},
-            ...     {"event_type": "Note", "start": 0, "end": 0.5},
+            ...     {"event_type": "ScoreNote", "start": 0, "end": 0.5},
             ... ], unit=TimeUnit.seconds)
         """
         given = given_minter(seed, minter)
@@ -2821,7 +2822,10 @@ class EventData(SemanticFieldAccessMixin):
 
         Args:
             temporal_type: Filter by "instant" or "interval".
-            event_type: Filter by event type name.
+            event_type: Filter by event type name. An abstract event type's
+                rows are its subtypes' too: ``"Note"`` keeps the
+                ``ScoreNote`` and ``MidiNote`` rows. Any other name keeps the
+                rows of that name.
             min_coord: Minimum coordinate (inclusive), optionally with a unit.
             max_coord: Maximum coordinate (exclusive), optionally with a unit.
             include_number_types: Keep the rows read in one of these number
@@ -2876,7 +2880,7 @@ class EventData(SemanticFieldAccessMixin):
             mask = expr if mask is None else (mask & expr)
 
         if event_type is not None:
-            expr = pc.equal(pc.field("event_type"), pa.scalar(event_type))
+            expr = pc.field("event_type").isin(_event_type_names(event_type))
             mask = expr if mask is None else (mask & expr)
 
         bounds = []
@@ -3112,7 +3116,8 @@ class EventData(SemanticFieldAccessMixin):
         Args:
             uid: Unique ID for the timeline. Auto-generated if None.
             filters: Filter kwargs to apply before timeline creation.
-                Example: {"event_type": "Note"} to exclude rests.
+                Example: {"event_type": "Note"} keeps the notes of every
+                type (``ScoreNote``, ``MidiNote``) and excludes rests.
 
         Returns:
             A Timeline containing the (filtered) events.
@@ -3282,7 +3287,7 @@ class ArrayValidator:
         >>> fields = {
         ...     "id": np.array(["e1", "e2"]),
         ...     "temporal_type": np.array(["instant", "interval"]),
-        ...     "event_type": np.array(["Beat", "Note"]),
+        ...     "event_type": np.array(["Beat", "MidiNote"]),
         ...     "start": pa.array([...]),  # StructArray
         ...     "end": pa.array([None, ...]),  # StructArray with nulls
         ... }

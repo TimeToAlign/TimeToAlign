@@ -162,17 +162,17 @@ def _events_by_id(timeline: Any) -> dict[str, dict[str, Any]]:
 
 def test_load_adds_no_projection(loader: PerformancePrecisionLoader) -> None:
     """``load`` resolves the rows; the Projections come with ``create_bundle``."""
-    assert _event_type_counts(loader.create_timeline("score")) == {"Note": 2494}
+    assert _event_type_counts(loader.create_timeline("score")) == {"MidiNote": 2494}
     for performer_key in PERFORMERS:
         assert _event_type_counts(loader.create_timeline(performer_key)) == {
-            "Note": 480
+            "MidiNote": 480
         }
 
 
 def test_score_timeline_basics(loader: PerformancePrecisionLoader, bundle) -> None:
-    """2494 notes; Projections: 3360 of a performer's Note, 79 dangling positions."""
+    """2494 notes; Projections: 3360 of a performer's MidiNote, 79 dangling positions."""
     score = loader.create_timeline("score")
-    assert _event_type_counts(score) == {"Note": 2494, "Projection": 3439}
+    assert _event_type_counts(score) == {"MidiNote": 2494, "Projection": 3439}
     assert len(score.events) == 5933
     projections = score.events.filter(event_type="Projection").table
     of_no_event = projections.column("projection_of").null_count
@@ -295,10 +295,10 @@ def test_per_performer_counts(bundle, performer_key: str) -> None:
 def test_performer_physical_timeline(
     loader: PerformancePrecisionLoader, bundle
 ) -> None:
-    """One Note per aligned note row (480); the bar and beat sides are CHUNK."""
+    """One MidiNote per aligned note row (480); the bar and beat sides are CHUNK."""
     perf = loader.create_timeline("Chopin_Ashkenazy")
     assert perf.unit == TimeUnit.seconds
-    assert _event_type_counts(perf) == {"Note": 480}
+    assert _event_type_counts(perf) == {"MidiNote": 480}
     assert perf.length == Coordinate(209.142, TimeUnit.seconds)
 
 
@@ -343,7 +343,7 @@ def test_every_claim_names_its_events(loader, bundle, performer_key: str) -> Non
             assert claim.start_anchor.coordinate_b.value == float(
                 _stored_start(performed)
             )
-            assert performed["event_type"] == "Note"
+            assert performed["event_type"] == "MidiNote"
             assert projection["projection_of"] == {
                 "timeline_id": perf_tl.id,
                 "event_id": claim.event_b_id,

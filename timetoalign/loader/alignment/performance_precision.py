@@ -33,7 +33,7 @@ with:
   claims for the dangling (``"N"``) score positions.  A row states a score
   position, not a score note.  A note row's claim names a
   :class:`~timetoalign.core.Projection` on the score timeline there,
-  standing for the performer's Note event the claim joins it to.  A bar or
+  standing for the performer's MidiNote event the claim joins it to.  A bar or
   beat row states two positions where neither timeline holds an event, so
   its claim is CHUNK on both sides (:data:`~timetoalign.core.ids.CHUNK`):
   its anchor holds the two positions, and no Projection stands there.  A
@@ -417,7 +417,8 @@ class PerformancePrecisionLoader(AlignmentLoader):
             rows.append(
                 {
                     "start": q,
-                    "event_type": "Note",
+                    # The .solo states a MIDI pitch and velocity, no spelling.
+                    "event_type": "MidiNote",
                     "pitch": pitches[i],
                     "velocity": velocities[i],
                     "note_id": note_ids[i],
@@ -463,7 +464,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
     ) -> None:
         """Build a single performer's timeline and resolve its rows.
 
-        The physical timeline holds one Note event per *aligned* note-level
+        The physical timeline holds one MidiNote event per *aligned* note-level
         row (dangling ``"N"`` rows have no audio coordinate). The rows of
         all three granularities are resolved to their two sides
         (:meth:`_resolve_rows`), stated as claims by :meth:`create_bundle`.
@@ -493,7 +494,8 @@ class PerformancePrecisionLoader(AlignmentLoader):
         perf_events = [
             {
                 "start": float(time_str),
-                "event_type": "Note",
+                # A performed note: its onset, its pitch unstated.
+                "event_type": "MidiNote",
                 **self._stamp(note_file, f"row:{i}", label),
             }
             for i, (_m, _off, time_str, label) in enumerate(granularity_rows["note"])
@@ -521,14 +523,14 @@ class PerformancePrecisionLoader(AlignmentLoader):
         """Resolve one performer's rows to the two sides of their claims.
 
         Each row's score side is its LABEL's position in quarters; its
-        performance side the performed Note (an aligned note-level row), the
+        performance side the performed MidiNote (an aligned note-level row), the
         position of its TIME (an aligned bar- or beat-level row), or the
         NOMATCH sentinel (a dangling row).
 
         Args:
             granularity_rows: The rows of each granularity, in file order.
             perf_tl: The performer's timeline.
-            perf_note_ids: The ids of its Note events, one per aligned
+            perf_note_ids: The ids of its MidiNote events, one per aligned
                 note-level row, in row order.
             starts: Measure-start quarter positions.
             m0_downbeat: Virtual downbeat of LABEL measure 0.
@@ -592,7 +594,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
         one call per performer and granularity, in file order:
 
         * an aligned note-level row: a Projection on the score at its
-          LABEL's position stands for the performed Note event
+          LABEL's position stands for the performed MidiNote event
           (``projection_of`` naming it), and the claim joins the two;
         * an aligned bar- or beat-level row: both sides are positions where
           neither timeline holds an event, so the claim is CHUNK on both

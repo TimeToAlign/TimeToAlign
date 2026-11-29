@@ -103,7 +103,8 @@ class SoloLoader(CsvLoader):
     end_column = None
     duration_column: ClassVar[str | None] = "duration"
     event_type_column: ClassVar[str | None] = None
-    default_event_type: ClassVar[str] = "Note"
+    # A .solo row states a MIDI pitch, velocity and channel, no spelling.
+    default_event_type: ClassVar[str] = "MidiNote"
 
     # Quarter notes as fractions.
     _default_unit: ClassVar[TimeUnit] = TimeUnit.quarters

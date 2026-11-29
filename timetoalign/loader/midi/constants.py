@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from timetoalign.core.events import MidiNote
+
 # Control Change number to human-readable purpose
 CC_PURPOSE: dict[int, str] = {
     0: "Bank Select (MSB)",
@@ -136,9 +138,14 @@ CC_PURPOSE: dict[int, str] = {
 
 
 class MidiEventType:
-    """String constants for MIDI event types."""
+    """String constants for MIDI event types.
 
-    NOTE = "Note"
+    A note of a MIDI file is a :class:`~timetoalign.core.events.MidiNote`:
+    a MIDI file states its notes by their MIDI pitch, a MIDI file of a score
+    included.
+    """
+
+    NOTE = MidiNote.__name__
     CONTROL_CHANGE = "ControlChange"
     PROGRAM_CHANGE = "ProgramChange"
     TEMPO_CHANGE = "TempoChange"

@@ -183,7 +183,8 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
 def _notes_loaded(loader: ScoreMidiLoader) -> Counter:
     """The loader's notes as ``(start, pitch, duration, velocity)``, ticks exact."""
     rows = loader.events.table.to_pylist()
-    assert {row["event_type"] for row in rows} == {MidiEventType.NOTE}
+    assert MidiEventType.NOTE == "MidiNote"
+    assert {row["event_type"] for row in rows} == {"MidiNote"}
     for row in rows:
         assert row["start"]["denominator"] == 1
         assert row["duration"]["denominator"] == 1
@@ -285,7 +286,7 @@ class TestScoreMidiVelocities:
         # Partitura's note n0 is the first row: rows keep Partitura's order,
         # and their IDs are minted, never Partitura's numbering.
         first = rows[0]
-        assert all(shape(row["id"]) == "note" for row in rows)
+        assert all(shape(row["id"]) == "midinote" for row in rows)
         assert (
             first["start"]["numerator"],
             first["pitch"],
@@ -312,6 +313,8 @@ class TestScoreMidiLoader:
         loader.load(beethoven_score_path)
 
         assert len(loader) == 3751  # beethoven_op18.mid has 3751 events
+        # A MIDI file of a score states its notes by their MIDI pitch.
+        assert loader.count_events_by_type() == {"MidiNote": 3751}
         assert loader.ticks_per_beat == 480  # the file header's division
 
         # Check metadata

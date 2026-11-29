@@ -847,7 +847,7 @@ class TestNotes:
         ]
         assert table.column("pitch").to_pylist() == PITCHES_0807
         assert table.column("velocity").to_pylist() == [60] * 10
-        assert table.column("event_type").to_pylist() == ["Note"] * 10
+        assert table.column("event_type").to_pylist() == ["MidiNote"] * 10
         rows = claims_of(loader)
         assert [row["event_a_id"] for row in rows] == table.column("id").to_pylist()
         assert exact(
@@ -1265,7 +1265,7 @@ class TestIds:
         found = by_label(timelines)
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI"):
             below_mtd = MEMBERS_0807[label].removeprefix("MTD/")
-            notes = minted(seed_from(0, below_mtd), *["note"] * 10)
+            notes = minted(seed_from(0, below_mtd), *["midinote"] * 10)
             timeline = found[label]
             assert timeline.get_events().table.column("id").to_pylist() == notes, label
         midi_labels = ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI")

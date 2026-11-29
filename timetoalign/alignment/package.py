@@ -1559,7 +1559,7 @@ class Package:
         >>> from timetoalign.timelines import ContinuousLogicalTimeline
         >>> score = ContinuousLogicalTimeline(length=Fraction(4), uid="score")
         >>> _ = score.add_events(
-        ...     [{"id": "n1", "event_type": "Note", "start": 0, "name": "C4"}]
+        ...     [{"id": "n1", "event_type": "ScoreNote", "start": 0, "name": "C4"}]
         ... )
         >>> bundle = AlignmentBundle(id="piece")
         >>> _ = bundle.add_timeline(score)
@@ -1569,7 +1569,7 @@ class Package:
         >>> package.manifests
         ['piece.tts.yaml']
         >>> [(table["type"], table["url"]) for table in package.tables]
-        [('Registry', 'registry.parquet'), ('Parse', 'tables/parses.parquet'), ('Note', 'tables/Note/')]
+        [('Registry', 'registry.parquet'), ('Parse', 'tables/parses.parquet'), ('ScoreNote', 'tables/ScoreNote/')]
         >>> read = Package.from_file(path).bundle("piece.tts.yaml")
         >>> read.get_timeline("score").events.table.column("id").to_pylist()
         ['n1']

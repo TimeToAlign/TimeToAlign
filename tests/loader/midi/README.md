@@ -23,6 +23,27 @@ its registry rows (`tests/loader/README.md`, "Parses and locators").
 | `test_bundle.py` | `MidiStore` splitting, empty stores, extension, mapping protocol, summaries, and timelines. |
 | `conftest.py` | Downloaded MIDI specimen paths and synthetic shared event data. |
 
+## Note type
+
+A MIDI file states its notes by their MIDI pitch, a velocity, the channel of the note-on and its
+track, and no spelling: every MIDI loader names its note rows `MidiNote`
+(`MidiEventType.NOTE == "MidiNote"`, asserted as the literal, so the constant cannot drift back
+to the abstract `Note`), a MIDI file of a score included. What proves it:
+
+- `supra_raw.mid` read by `PerformanceMidiLoader` counts exactly `{"MidiNote": 30092,
+  "ControlChange": 4}` by event type (the whole dictionary compared, so no row is left typed
+  `Note`).
+- The Beethoven score file read by `ScoreMidiLoader` (Partitura) counts exactly
+  `{"MidiNote": 3751}`; the rows of the velocity tests, both parsers, are all `MidiNote`, and
+  their minted IDs take the type's prefix (`midinote_…`).
+- A synthetic file of two tracks (track 0: C4 on channel 0; track 1: E4 on channel 9) read by
+  `PerformanceMidiLoader` is read back by `get_events().get_field(MidiNote)` as the two
+  `MidiNote`s with `(pitch, velocity, channel, track)` `(60, 100, 0, 0)` and `(64, 90, 9, 1)`, in
+  ticks: the channel and the track the file states are the note's members, read from the raw
+  columns.
+- `MidiStore.from_data` puts the `MidiNote` rows into `notes` (the store fixtures are typed
+  `MidiNote`, as the loaders write them).
+
 ## Performance loader
 
 `test_performance.py` also pins unique raw-performance-file behavior that score parsing cannot

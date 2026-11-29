@@ -37,7 +37,7 @@ rest are ``..._measure``):
 These are *measured* per-beat features (variable tempo and dynamics
 extracted from the recording), not a synthesised tempo curve; they are
 added as ``Beat`` and ``Dynamics`` events to the performance's seconds
-timeline (``perf:cpt_…``, named ``<key>``), alongside its ``Note`` events.  The
+timeline (``perf:cpt_…``, named ``<key>``), alongside its ``MidiNote`` events.  The
 ``.dyn`` rows have no onset of their own, so each is joined to the
 ``.beats`` row sharing its ``(measure_number, beat)`` key (the two
 files are 1:1 on that key) to recover its ``onset_sec``.
@@ -83,8 +83,6 @@ import logging
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 
-import pyarrow as pa
-import pyarrow.compute as pc
 from typing_extensions import Self
 
 from timetoalign.alignment.claims import MatchClaim
@@ -336,7 +334,8 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": Fraction(str(row["onset_quarter"])),
-                    "event_type": "Note",
+                    # part.csv states a MIDI pitch and a voice, no spelling.
+                    "event_type": "MidiNote",
                     # Number-only source: the most-expressive faithful pitch
                     # type is EnharmonicPitch, carried as its {midi_number}
                     # struct so the timeline affords the EP semantic field.
@@ -360,7 +359,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": int(row["onset_div"]),
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "voice": int(row["voice"]),
                     **self._stamp(part, f"row:{i}", row["id"]),
@@ -431,7 +430,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": float(row["onset_sec"]),
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, f"row:{i}", row["id"]),
@@ -458,7 +457,7 @@ class ParangonadaLoader(AlignmentLoader):
                 {
                     "id": row["id"],
                     "start": int(round(float(row["onset_sec"]) * sample_rate)),
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "pitch": {"midi_number": int(row["pitch"])},
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, f"row:{i}", row["id"]),
@@ -503,7 +502,7 @@ class ParangonadaLoader(AlignmentLoader):
                 stem prefix).
             features_dir: The dataset's ``features/`` directory.
             perf_cpt: The performer's seconds (``cpt``) timeline, already
-                holding its ``Note`` events; feature events are appended in
+                holding its ``MidiNote`` events; feature events are appended in
                 place via ``add_events(..., allow_expansion=True)``.
         """
         beats_path = self._glob_feature_file(features_dir, performer_key, "beats")
@@ -648,13 +647,13 @@ class ParangonadaLoader(AlignmentLoader):
 
     @staticmethod
     def _note_events(timeline: Timeline) -> dict[str, dict[str, Any]]:
-        """Return each Note event of *timeline* as ``{id, start}``, by id.
+        """Return each note of *timeline* as ``{id, start}``, by id.
 
+        The notes are the rows of every type of note (``MidiNote`` here).
         The starts are the stored cells, read column-wise, so a claim names
         each note at its own coordinate on the timeline's axis.
         """
-        table = timeline.get_events(include_children=False).table
-        notes = table.filter(pc.equal(table.column("event_type"), pa.scalar("Note")))
+        notes = timeline.get_events(event_type="Note", include_children=False).table
         return {
             event_id: {"id": event_id, "start": start}
             for event_id, start in zip(

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from timetoalign.core.enums import ExtrapolationPolicy, InterpolationKind, TimeUnit
 from timetoalign.core.ids import CMAP_PREFIX, IdMinter
 from timetoalign.core.time import number_to_json
+from timetoalign.loader.midi.constants import MidiEventType
 from timetoalign.loader.midi.events import MidiEventData
 from timetoalign.storage.store import EventStore
 
@@ -33,8 +34,8 @@ _SMF_DEFAULT_TEMPO = 500_000
 #: The time signature of a Standard MIDI File before its first ``time_signature``.
 _SMF_DEFAULT_TIME_SIGNATURE = "4/4"
 
-# Event types that belong to "notes" category
-NOTE_EVENT_TYPES: frozenset[str] = frozenset({"Note"})
+# Event types that belong to "notes" category: a MIDI file's notes are MidiNotes
+NOTE_EVENT_TYPES: frozenset[str] = frozenset({MidiEventType.NOTE})
 
 # Event types that belong to "controls" category
 CONTROL_EVENT_TYPES: frozenset[str] = frozenset(
@@ -58,7 +59,7 @@ class MidiStore(EventStore):
     uniform timeline creation across all loader types.
 
     Attributes:
-        notes: MidiEventData containing Note events.
+        notes: MidiEventData containing the MidiNote events.
         controls: MidiEventData containing ControlChange, ProgramChange,
             PitchBend, and other control events.
         metadata: Source metadata (ticks_per_beat, format, etc.).
@@ -102,7 +103,7 @@ class MidiStore(EventStore):
     ) -> MidiStore:
         """Create a MidiStore by splitting a single MidiEventData.
 
-        Separates Note events from control events (ControlChange,
+        Separates the MidiNote events from control events (ControlChange,
         ProgramChange, PitchBend) into separate data.
 
         Args:
@@ -117,8 +118,8 @@ class MidiStore(EventStore):
             >>> loader.load("piece.mid")
             >>> store = MidiStore.from_data(loader.events)
         """
-        # Filter notes
-        notes = data.filter(event_type="Note")
+        # Filter notes (a filter keeps the rows of a subtype of MidiNote too)
+        notes = data.filter(event_type=MidiEventType.NOTE)
 
         # Filter controls: accumulate all control event types.  Use the
         # incoming data's concrete class so the wider score-MIDI schema

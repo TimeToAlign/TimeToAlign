@@ -334,8 +334,9 @@ class EventStore(ABC):
         Args:
             uid: Unique ID for the parent timeline. Auto-generated if None.
             store_filters: Per-data filter kwargs to apply before timeline
-                creation. Example: {"notes": {"event_type": "Note"}} excludes
-                rests from the notes data.
+                creation. Example: {"notes": {"event_type": "Note"}} keeps
+                the notes of every type (``ScoreNote``, ``MidiNote``) and
+                excludes rests from the notes data.
             include_stores: Only include these data (default: all non-empty).
             exclude_stores: Exclude these data from the timeline.
             flatten: If True, merge all events into a single parent timeline
@@ -355,7 +356,7 @@ class EventStore(ABC):
             >>> children = {timeline.get_child(i).name: i for i in timeline.list_children()}
             >>> notes = timeline.get_child(children["notes"])
 
-            >>> # Filtered: only Note events, exclude annotations
+            >>> # Filtered: only notes (of every type), exclude annotations
             >>> timeline = store.create_timeline(
             ...     store_filters={"notes": {"event_type": "Note"}},
             ...     exclude_stores=["annotations"],

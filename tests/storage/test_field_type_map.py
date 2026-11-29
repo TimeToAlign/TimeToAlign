@@ -41,6 +41,7 @@ _FIELD_TYPE_MAP = [
     "BoundingBoxField timetoalign.core.events.BoundingBoxField",
     "QuadrilateralField timetoalign.core.events.QuadrilateralField",
     "ScoreNoteField timetoalign.core.events.ScoreNoteField",
+    "MidiNoteField timetoalign.core.events.MidiNoteField",
     "RegularMeasureField timetoalign.core.events.RegularMeasureField",
     "IrregularMeasureField timetoalign.core.events.IrregularMeasureField",
     "SplitRegularMeasureField timetoalign.core.events.SplitRegularMeasureField",

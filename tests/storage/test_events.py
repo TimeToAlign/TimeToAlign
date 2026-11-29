@@ -27,6 +27,7 @@ from timetoalign.core import (
     Event,
     EventReference,
     IntervalPolicy,
+    MidiNoteField,
     Note,
     NoteField,
     NumberType,
@@ -1315,7 +1316,7 @@ NO_SCORE_NOTE = "No field matching 'ScoreNoteField' found in table."
 
 
 class TestANoteField:
-    """A Note's pitch from its own column; a ScoreNote on the rows of a Note."""
+    """A Note's pitch from its own column; a Note on its subtypes' rows."""
 
     @staticmethod
     def _seconds(value: float) -> Coordinate:
@@ -1361,9 +1362,9 @@ class TestANoteField:
         assert notes.get_raw().field.type.names == [*NoteField.pa_schema.names, "pitch"]
 
     @staticmethod
-    def _score(**columns: Any) -> EventData:
+    def _score(event_type: str = "ScoreNote", **columns: Any) -> EventData:
         row = {
-            "event_type": "Note",
+            "event_type": event_type,
             "start": Fraction(0),
             "duration": Fraction(1, 2),
             "pitch": {"midi_number": 60},
@@ -1372,7 +1373,7 @@ class TestANoteField:
             [{**row, **columns}], TimeUnit.quarters, NumberType.fraction
         )
 
-    def test_a_score_note_on_the_rows_of_a_note(self) -> None:
+    def test_a_score_note_on_its_rows_a_note_on_the_same(self) -> None:
         data = self._score(staff=1, voice=2)
         members = {
             "start": Coordinate(Fraction(0), "quarters"),
@@ -1387,16 +1388,21 @@ class TestANoteField:
         assert type(plain) is Note
         assert plain == Note(**members)
 
-    @pytest.mark.parametrize(
-        "columns",
-        [
-            pytest.param({"staff": 1}, id="staff alone"),
-            pytest.param({"staff": "P1_staff1", "voice": "P1_voice1"}, id="text ids"),
-            pytest.param({"staff": None, "voice": None}, id="null"),
-        ],
-    )
-    def test_what_is_no_score_note(self, columns: dict[str, Any]) -> None:
-        data = self._score(**columns)
+    def test_a_note_row_is_no_subtypes(self) -> None:
+        data = self._score("Note", staff=1, voice=2, channel=0, track=1)
+        for field_class in (ScoreNoteField, MidiNoteField):
+            assert not data.has_field(field_class)
+            with pytest.raises(KeyError) as refused:
+                data.get_field(field_class.scalar_cls)
+            assert refused.value.args[0].startswith(
+                f"No field matching '{field_class.__name__}' found in table."
+            )
+        (note,) = data.get_field(Note)
+        assert type(note) is Note
+        assert note.pitch == EnharmonicPitch(midi_number=60)
+
+    def test_text_ids_are_no_score_notes_numbers(self) -> None:
+        data = self._score(staff="P1_staff1", voice="P1_voice1")
         assert not data.has_field(ScoreNoteField)
         with pytest.raises(KeyError) as refused:
             data.get_field(ScoreNote)

@@ -458,7 +458,7 @@ class TabularExportMixin(_Host):
             >>> parent = Timeline(length=20, unit=TimeUnit.seconds, uid="cpt_1")
             >>> child = Timeline(length=10, unit=TimeUnit.seconds, uid="cpt_2")
             >>> parent.add_child(child, offset=5)
-            >>> parent.add_events([{"id": "n1", "event_type": "Note", "instant": 5.0}])
+            >>> parent.add_events([{"id": "n1", "event_type": "MidiNote", "instant": 5.0}])
             ['n1']
             >>> child.add_events(
             ...     [{"id": "c1", "event_type": "Chord", "start": 0.0, "end": 2.5}]

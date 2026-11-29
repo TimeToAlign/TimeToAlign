@@ -154,7 +154,7 @@ def make_base_schema(
     - id: unique identifier (required)
     - name: human-readable label (optional)
     - temporal_type: "instant" or "interval"
-    - event_type: class name (e.g., "Note", "Beat")
+    - event_type: class name (e.g., "ScoreNote", "Beat")
     - instant: coordinate for InstantEvents (nullable)
     - start: start coordinate for IntervalEvents (nullable)
     - end: end coordinate for IntervalEvents (nullable)

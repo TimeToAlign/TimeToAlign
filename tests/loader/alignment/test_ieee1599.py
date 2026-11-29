@@ -370,17 +370,23 @@ class TestLosLayer:
             event_type: table.filter(
                 pc.equal(table.column("event_type"), event_type)
             ).num_rows
-            for event_type in ("Note", "Rest", "Syllable")
+            for event_type in ("ScoreNote", "Rest", "Syllable")
         }
 
-        assert census == {"Note": n_notes, "Rest": n_rests, "Syllable": n_syllables}
+        assert census == {
+            "ScoreNote": n_notes,
+            "Rest": n_rests,
+            "Syllable": n_syllables,
+        }
         assert table.num_rows == n_notes + n_rests + n_syllables
 
     def test_gymnopedie_first_note(self, ieee1599_loader) -> None:
         """A chord's notehead lands at the VTU of the spine event it names."""
         los = ieee1599_loader("gymnopedie").create_timeline("los:dlt_.*")
         note = _rows(
-            los.events.table, event_ref="part_1_voice0_measure5_ev1", event_type="Note"
+            los.events.table,
+            event_ref="part_1_voice0_measure5_ev1",
+            event_type="ScoreNote",
         )
 
         assert len(note) == 1
@@ -394,7 +400,7 @@ class TestLosLayer:
     def test_chords_are_recoverable_from_notehead_index(self, ieee1599_loader) -> None:
         """469 noteheads come from 288 chords; grouping recovers them."""
         table = ieee1599_loader("gymnopedie").store["los"].table
-        notes = table.filter(pc.equal(table.column("event_type"), "Note"))
+        notes = table.filter(pc.equal(table.column("event_type"), "ScoreNote"))
         chords = set(notes.column("event_ref").to_pylist())
 
         assert notes.num_rows == 469

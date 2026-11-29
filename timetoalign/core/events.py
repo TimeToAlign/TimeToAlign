@@ -14,8 +14,8 @@ Sections (in file order):
 * Pitch scalars + paired Fields (7 pairs)
 * Harmony scalars + paired Fields (5 pairs) — plus the DCML import
   schemas (``DcmlStorageSchema`` etc.) and the ``Inversion`` enum.
-* Event scalars + paired Fields (Note and its ``ScoreNote`` subclass,
-  Measure, MeasureNumber, Id, EventReference, and the ``Event`` base of
+* Event scalars + paired Fields (Note and its ``ScoreNote`` and
+  ``MidiNote`` subclasses, Measure, MeasureNumber, Id, EventReference, and the ``Event`` base of
   Projection and Box)
 * MIDI event scalars + paired Fields (``MidiEvent`` base +
   ``ScoreMidiEvent`` subclass).
@@ -3600,13 +3600,16 @@ class DcmlHarmonyField(SemanticField[DcmlHarmony]):
 # ═══════════════════════════════════════════════════════════════════════════
 
 
-class Note(ScalarVocabulary, BaseModel):
-    """A single note or rest event.
+class Note(ScalarVocabulary, BaseModel, frozen=True):
+    """A single note or rest event: what every note has.
 
     A note holds what every note has, whether a score writes it or a
-    performance plays it.  The staff and the voice a score writes a note
-    on and in belong to :class:`ScoreNote`; a keyword this model does not
-    declare is refused rather than dropped.
+    performance plays it.  No source states a bare ``Note``: an event
+    table names the type of what its source states, :class:`ScoreNote`
+    (a spelled note, written on a staff, in a voice) or :class:`MidiNote`
+    (a note given by its MIDI pitch), and ``Note`` is the type reading
+    either (``get_field(Note)`` takes the rows of every subtype).  A
+    keyword this model does not declare is refused rather than dropped.
 
     ``Note.pitch`` is annotated ``EnharmonicPitch | SpecificPitch | None``
     for materialised scalars — both are legitimate pitch representations
@@ -3622,7 +3625,13 @@ class Note(ScalarVocabulary, BaseModel):
     (union-of-BaseModels rejected; columnar separation).
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+    # ``frozen`` is a class keyword (here and on every subtype) so that type
+    # checkers read the members as read-only: a subtype narrows ``pitch``.
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    #: An abstract event type: no loader types a row by its name, and its rows
+    #: are those of every subtype (read off this class itself, never inherited).
+    _abstract_event_type: ClassVar[bool] = True
 
     start: Coordinate
     end: Coordinate | None = None
@@ -3648,7 +3657,7 @@ class Note(ScalarVocabulary, BaseModel):
 
     @property
     def semantic_type(self) -> str:
-        """The name of the concrete class, such as ``"Note"`` or ``"ScoreNote"``."""
+        """The name of the concrete class, such as ``"ScoreNote"`` or ``"MidiNote"``."""
         return type(self).__name__
 
     def metadata_dict(self) -> dict[str, str]:
@@ -3741,37 +3750,52 @@ class Note(ScalarVocabulary, BaseModel):
             return None
         end = _position(row.get("end"), Coordinate)
         duration = _position(row.get("duration"), Duration)
-
-        # Represent-once resolution.  A spelled source stores the full
-        # ``specific_pitch`` (the most-expressive faithful type); prefer
-        # it.  Otherwise fall back to the bare MIDI pitch a number-only
-        # source carries — either the non-default raw ``midi`` int on a
-        # spelled NoteEventData, or a ``pitch`` value that arrives as an
-        # ``EnharmonicPitch`` ``{midi_number}`` struct dict (or a plain
-        # int) from a number-only timeline.  Pitch is never stored twice,
-        # so at most one of these is populated.
-        pitch: EnharmonicPitch | SpecificPitch | None = None
-        sp_raw = row.get("specific_pitch")
-        if _is_dict(sp_raw):
-            pitch = SpecificPitch.from_row(sp_raw)
-        if pitch is None:
-            midi_raw = row.get("midi")
-            pitch_raw = row.get("pitch")
-            if isinstance(midi_raw, (int, float)):
-                pitch = EnharmonicPitch(midi_number=int(midi_raw))
-            elif _is_dict(pitch_raw):
-                pitch = EnharmonicPitch.from_row(pitch_raw)
-            elif isinstance(pitch_raw, (int, float)):
-                pitch = EnharmonicPitch(midi_number=int(pitch_raw))
-
         return {
             "start": start,
             "end": end,
             "duration": duration,
-            "pitch": pitch,
+            "pitch": cls._pitch_from_row(row),
             "velocity": row.get("velocity"),
             "instrument": row.get("instrument"),
         }
+
+    @classmethod
+    def _pitch_from_row(
+        cls, row: dict[str, Any]
+    ) -> EnharmonicPitch | SpecificPitch | None:
+        """Return the pitch *row* represents, ``None`` for a rest.
+
+        Represent-once resolution.  A spelled source stores the full
+        ``specific_pitch`` (the most-expressive faithful type); prefer it.
+        Otherwise fall back to the bare MIDI pitch a number-only source
+        carries (:meth:`_midi_pitch_from_row`).  Pitch is never stored
+        twice, so at most one of these is populated.
+        """
+        sp_raw = row.get("specific_pitch")
+        if _is_dict(sp_raw):
+            spelled = SpecificPitch.from_row(sp_raw)
+            if spelled is not None:
+                return spelled
+        return cls._midi_pitch_from_row(row)
+
+    @staticmethod
+    def _midi_pitch_from_row(row: dict[str, Any]) -> EnharmonicPitch | None:
+        """Return the MIDI pitch *row* carries, ``None`` where it carries none.
+
+        Either the non-default raw ``midi`` int of a spelled NoteEventData,
+        or a ``pitch`` value that arrives as an ``EnharmonicPitch``
+        ``{midi_number}`` struct dict (or a plain int) from a number-only
+        timeline.
+        """
+        midi_raw = row.get("midi")
+        pitch_raw = row.get("pitch")
+        if isinstance(midi_raw, (int, float)):
+            return EnharmonicPitch(midi_number=int(midi_raw))
+        if _is_dict(pitch_raw):
+            return EnharmonicPitch.from_row(pitch_raw)
+        if isinstance(pitch_raw, (int, float)):
+            return EnharmonicPitch(midi_number=int(pitch_raw))
+        return None
 
     def __repr__(self) -> str:
         pitch_str = repr(self.pitch) if self.pitch is not None else "rest"
@@ -3832,7 +3856,7 @@ class NoteField(SharedAxisField[Note]):
         )
 
 
-class ScoreNote(Note):
+class ScoreNote(Note, frozen=True):
     """A note or rest of a score: a :class:`Note` written on a staff, in a voice.
 
     ``voice`` and ``staff`` are the source's numbers (an MEI ``<layer>`` and
@@ -3867,6 +3891,66 @@ class ScoreNoteField(NoteField):
     """
 
     scalar_cls = ScoreNote
+
+
+class MidiNote(Note, frozen=True):
+    """A note given by its MIDI pitch: a :class:`Note` as a MIDI source states it.
+
+    A MIDI note-on states a pitch number, a velocity and the channel it is
+    sent on, in a track of the file; it states no spelling.  Its ``pitch``
+    is therefore an :class:`EnharmonicPitch` (or ``None`` where the source
+    states none), and a :class:`SpecificPitch` is refused: a spelling is
+    never inferred from a MIDI pitch.  A MIDI file of a score gives
+    ``MidiNote`` too, since that is all it states.
+
+    ``channel`` and ``track`` are the source's numbers (a MIDI channel,
+    0–15, and the index of the file's track, from 0), ``None`` where the
+    source states none.  Every other member, and the represent-once storage
+    of the pitch, is the Note's.
+    """
+
+    pitch: EnharmonicPitch | None = None
+    channel: int | None = None
+    track: int | None = None
+
+    @field_validator("pitch", mode="before")
+    @classmethod
+    def _refuse_spelling(cls, v: object) -> object:
+        if isinstance(v, (SpecificPitch, SpecificPitchClass)):
+            raise ValueError(
+                f"A MidiNote states its pitch as a MIDI pitch, never a spelling: "
+                f"got the {type(v).__name__} {v}. Give an EnharmonicPitch (its "
+                f"midi_number), or write the note as a ScoreNote."
+            )
+        return v
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the Note's JSON-safe dictionary with ``channel`` and ``track``."""
+        return {**super().to_dict(), "channel": self.channel, "track": self.track}
+
+    @classmethod
+    def _values_from_row(
+        cls, row: dict[str, Any], unit: TimeUnit, number_type: NumberType
+    ) -> dict[str, Any] | None:
+        values = super()._values_from_row(row, unit, number_type)
+        if values is None:
+            return None
+        return {**values, "channel": row.get("channel"), "track": row.get("track")}
+
+    @classmethod
+    def _pitch_from_row(cls, row: dict[str, Any]) -> EnharmonicPitch | None:
+        """Return the MIDI pitch *row* carries; a spelling column is not read."""
+        return cls._midi_pitch_from_row(row)
+
+
+class MidiNoteField(NoteField):
+    """Paired Field for :class:`MidiNote`.
+
+    A ``NoteField`` whose struct adds ``channel`` and ``track``; the
+    vectorized members are NoteField's own.
+    """
+
+    scalar_cls = MidiNote
 
 
 # ---------------------------------------------------------------------------

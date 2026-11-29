@@ -17,7 +17,11 @@ def test_names_are_respelled_at_load(tmp_path):
     path = tmp_path / "Piece_align_vln1.notes"
     path.write_text(NOTES, encoding="utf-8")
 
-    frame = EepNotesLoader.from_file(path).events.to_dataframe()
+    loader = EepNotesLoader.from_file(path)
+    frame = loader.events.to_dataframe()
+
+    # A .notes row spells its pitch and states no MIDI pitch.
+    assert loader.count_events_by_type() == {"ScoreNote": 5}
 
     expected = ["E♭5", "rest", "G3,D4,B♭4,F♯5", "C♯4", "F♭3"]
     assert frame["pitch"].tolist() == expected
@@ -37,6 +41,7 @@ def test_the_recordings_names_hold_only_sharp_and_flat_signs():
     pitch = loader.events.to_dataframe()["pitch"]
 
     assert len(pitch) == 4026
+    assert loader.count_events_by_type() == {"ScoreNote": 4026}
     assert int(pitch.str.count("♭").sum()) == 837
     assert int(pitch.str.count("♯").sum()) == 118
     assert int(pitch.str.count("#").sum()) == 0

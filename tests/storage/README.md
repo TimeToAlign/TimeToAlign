@@ -409,7 +409,7 @@ where the table holds the type's data"); nothing in it names a type.
 - **A type keeping a property outside its struct is composed too**: the
   next section.
 
-### `test_events.py` - A Note's field: the pitch from its own column, a ScoreNote on a Note's rows
+### `test_events.py` - A Note's field: the pitch from its own column, a Note on its subtypes' rows
 
 **Purpose:** A Note is read back by the call that reads every event type,
 `get_field(Note)`, though its pitch is represented once, in a column of its
@@ -427,9 +427,14 @@ needs a representing column whether the scalar requires it or not: a table
 of Notes without one states its pitches in a form the scalar cannot read
 (a pitch name string, a spelling split over raw columns) or not at all,
 and gives no field, as before the composition existed; read as Notes, every
-one of its notes would come back a rest. A subtype is read on the rows
-of its base's name (`ScoreNote` on rows typed `Note`) when the table
-states every property it adds, read as the field's types; nothing in the
+one of its notes would come back a rest. `Note` is an abstract event
+type: no loader types a row by its name, every loader names the concrete
+type its source states (`ScoreNote`, `MidiNote`), and `get_field(Note)`
+takes the rows of every subtype, found through the class hierarchy. A row
+typed by the abstract name is never read as one of its subtypes (no
+`ScoreNote` or `MidiNote` on a row typed `Note`); a concrete base's rows
+are read as a subtype's when the table states every property the subtype
+adds, read as the field's types; nothing in the
 rule names a type.
 
 **What proves it** (`TestANoteField`):
@@ -462,21 +467,25 @@ rule names a type.
   column counts where it is a number. The corpus tables these shapes come
   from are read in `tests/timelines/README.md`, "A field only where the
   table holds the type's data".
-- **A ScoreNote on the rows of a Note.** A `quarters`/`fraction` table of
-  one Note row (start 0, duration 1/2, pitch `{midi_number: 60}`, `staff`
-  1, `voice` 2): `get_field(ScoreNote)` is a `ScoreNoteField` holding
-  `ScoreNote(..., voice=2, staff=1)`; `get_field(Note)` on the same table
-  the plain `Note` (staff and voice not read, as `from_row` ignores the
-  columns a type does not declare).
-- **What is no ScoreNote.** Each answers as `get_field` answers for any
-  field the table cannot give (`KeyError` `No field matching
-  'ScoreNoteField' found in table. ...`, `has_field` `False`), while
-  `get_field(Note)` reads the notes: a table holding `staff` alone (the
-  shape of a performance whose `staff` numbers an instrument, EEP, RepoVizz:
-  no `voice`); a table whose `staff` and `voice` are text identifiers
-  (`"P1_staff1"`, as IEEE 1599 writes them: they do not cast to the
-  integer members); a table whose `staff` and `voice` columns are null on
-  every Note row.
+- **A ScoreNote on its rows, a Note on the same.** A `quarters`/`fraction`
+  table of one ScoreNote row (start 0, duration 1/2, pitch `{midi_number:
+  60}`, `staff` 1, `voice` 2): `get_field(ScoreNote)` is a `ScoreNoteField`
+  holding `ScoreNote(..., voice=2, staff=1)`; `get_field(Note)` on the same
+  table the plain `Note` (staff and voice not read, as `from_row` ignores
+  the columns a type does not declare): a reader of the literal name `Note`
+  would give no field.
+- **A row typed `Note` is no subtype's.** The same row typed `Note`, given
+  `staff` 1, `voice` 2, `channel` 0 and `track` 1 (every member both
+  subtypes add): `get_field(ScoreNote)` and `get_field(MidiNote)` answer as
+  `get_field` answers for any field the table cannot give (`KeyError` `No
+  field matching 'ScoreNoteField' found in table. ...`, the same for
+  `'MidiNoteField'`, `has_field` `False`), while `get_field(Note)` reads the
+  note: no row written before the concrete types is read as one of them.
+- **Text identifiers are no ScoreNote's numbers.** A ScoreNote row whose
+  `staff` and `voice` are text identifiers (`"P1_staff1"`, as IEEE 1599
+  writes them: they do not cast to the integer members) gives no
+  `ScoreNoteField` (the same `KeyError`), while `get_field(Note)` reads the
+  note.
 - **A base type's row is no subtype's event.** A table holding one
   `Event` row (`Event(id="e", start=0, duration=1)`, its shape columns
   null): `get_field(Box)` raises the `KeyError`; a Box adds a shape, which
@@ -1074,14 +1083,14 @@ test has always imported every subpackage already, so each check runs a fresh
 interpreter (`sys.executable -c`) and prints each map as lines in iteration
 order: `name module.Class` for the field-type map, `module.Scalar
 module.Field` for the scalar map. Both are pinned. The scalar map is the
-field-type map's 43 classes, in the same order, each keyed by its scalar;
+field-type map's 44 classes, in the same order, each keyed by its scalar;
 every scalar has exactly one paired field.
 
-- After `import timetoalign` and nothing else: both maps hold the 42 pinned
+- After `import timetoalign` and nothing else: both maps hold the 43 pinned
   entries without `MatchClaim` / `MatchClaimField` (the child first asserts
   that `timetoalign.alignment` is not loaded, otherwise the check would prove
   nothing). After then importing `timetoalign.alignment`, the same lookups
-  yield all 43, `MatchClaim` / `MatchClaimField` last, and
+  yield all 44, `MatchClaim` / `MatchClaimField` last, and
   `_get_field_class_for_scalar(MatchClaim)` answers `MatchClaimField`. This
   is the sequence that raised `KeyError` while the scalar map was kept from
   its first call.
@@ -1092,7 +1101,7 @@ every scalar has exactly one paired field.
   after that import, once without that early read. Then every subpackage of
   `timetoalign` is imported (in reverse order, so the first import is not
   always the same one again) and both maps are read again. The late read
-  gives exactly the pinned 43 entries of each map, in the pinned order, every
+  gives exactly the pinned 44 entries of each map, in the pinned order, every
   time; where there was an early read, the late field-type map is the same
   dictionary object, and the early read gave the pinned entries without
   `MatchClaim` / `MatchClaimField` exactly where `timetoalign.alignment` was

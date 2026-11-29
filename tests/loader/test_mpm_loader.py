@@ -181,7 +181,7 @@ def test_score_clt_holds_only_notes(specimen: dict[str, Any]) -> None:
     clt = _timeline(loader, SCORE_CLT)
     counts = _event_type_counts(clt)
     assert clt.events._table.num_rows == specimen["msm_notes"]
-    assert dict(counts) == {"Note": specimen["msm_notes"]}
+    assert dict(counts) == {"MidiNote": specimen["msm_notes"]}
 
 
 def test_score_dlt_markup_counts(specimen: dict[str, Any]) -> None:
@@ -190,7 +190,7 @@ def test_score_dlt_markup_counts(specimen: dict[str, Any]) -> None:
     dlt = _timeline(loader, SCORE_DLT)
     counts = _event_type_counts(dlt)
 
-    expected = {"Note": specimen["msm_notes"], **specimen["markup"]}
+    expected = {"MidiNote": specimen["msm_notes"], **specimen["markup"]}
     assert dict(counts) == expected
     assert dlt.events._table.num_rows == specimen["dlt_total"]
     # Asynchrony is absent from both default performances.
@@ -257,8 +257,8 @@ def test_perf_timeline_event_counts(specimen: dict[str, Any]) -> None:
     dpt = _timeline(loader, PERF_DPT)
     assert cpt.events._table.num_rows == specimen["alignment_notes"]
     assert dpt.events._table.num_rows == specimen["alignment_notes"]
-    assert dict(_event_type_counts(cpt)) == {"Note": specimen["alignment_notes"]}
-    assert dict(_event_type_counts(dpt)) == {"Note": specimen["alignment_notes"]}
+    assert dict(_event_type_counts(cpt)) == {"MidiNote": specimen["alignment_notes"]}
+    assert dict(_event_type_counts(dpt)) == {"MidiNote": specimen["alignment_notes"]}
 
 
 def test_samples_to_seconds_cmap(specimen: dict[str, Any]) -> None:

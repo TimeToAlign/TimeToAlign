@@ -25,6 +25,8 @@ from timetoalign.core import (
     EnharmonicPitchField,
     Id,
     IdField,
+    MidiNote,
+    MidiNoteField,
 )
 from timetoalign.loader.tabular import SoloLoader
 from timetoalign.testdata import ensure_data
@@ -52,6 +54,13 @@ class TestSoloLoaderCounts:
 
     def test_event_count_is_exact(self, loader: SoloLoader) -> None:
         assert loader.events.count == 2494
+
+    def test_every_row_is_a_midi_note(self, loader: SoloLoader) -> None:
+        """A row states a MIDI pitch, a velocity and a channel, no spelling."""
+        assert loader.count_events_by_type() == {"MidiNote": 2494}
+        notes = loader.events.get_field(MidiNote)
+        assert type(notes) is MidiNoteField
+        assert notes[0].channel == 90
 
     def test_the_locators(self, loader: SoloLoader) -> None:
         locators = loader.events.table.column("locator").to_pylist()

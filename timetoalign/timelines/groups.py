@@ -1772,7 +1772,7 @@ class TimelineGroup(_IdScope, ManifestFileMixin, _OpenObject):
             >>> from timetoalign.timelines import TimelineGroup
             >>> from timetoalign.timelines.types import ContinuousPhysicalTimeline
             >>> audio = ContinuousPhysicalTimeline(length=150.0, unit="seconds", uid="audio")
-            >>> audio.add_events([{"id": "n1", "event_type": "Note", "instant": 45.5}])
+            >>> audio.add_events([{"id": "n1", "event_type": "MidiNote", "instant": 45.5}])
             ['n1']
             >>> group = TimelineGroup(id="my_group", timelines=[audio])
 

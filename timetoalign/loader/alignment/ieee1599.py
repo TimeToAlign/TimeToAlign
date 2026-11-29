@@ -799,7 +799,7 @@ class Ieee1599Loader(XmlLoader):
                 # not the same as there being none.
                 row["printed_accidental"] = ";".join(child.tag for child in printed)
             row["tie"] = notehead.find("tie") is not None
-            self._los_rows.append(self._los_row(row, "Note"))
+            self._los_rows.append(self._los_row(row, "ScoreNote"))
 
     def _read_syllable(self, syllable: ET.Element, context: dict[str, Any]) -> None:
         """Turn one lyric ``<syllable>`` into a LOS event row."""

@@ -12,7 +12,8 @@ Hierarchy Overview::
     │   ├── InstantEventLike              Single-instant events
     │   └── IntervalEventLike             Interval [start, end) events
     │       ├── NoteLike                  Notes/rests
-    │       │   └── ScoreNoteLike         + staff, voice (notes of a score)
+    │       │   ├── ScoreNoteLike         + staff, voice (notes of a score)
+    │       │   └── MidiNoteLike          + channel, track (notes of MIDI)
     │       └── MeasureLike               Measures
     ├── HarmonyLabelLike                   Harmonic content (no temporal binding)
     │   └── PitchBasedHarmonyLike          (modelled after OHR)
@@ -349,6 +350,29 @@ class ScoreNoteLike(NoteLike, Protocol):
     @property
     def staff(self) -> int | None:
         """Staff number, or ``None``."""
+        ...
+
+
+@runtime_checkable
+class MidiNoteLike(NoteLike, Protocol):
+    """Protocol for the notes of a MIDI source.
+
+    A note as MIDI states it: by its MIDI pitch, sent on a channel, in a
+    track of the file.
+
+    Attributes:
+        channel: MIDI channel number, or ``None``.
+        track: Index of the file's track, or ``None``.
+    """
+
+    @property
+    def channel(self) -> int | None:
+        """MIDI channel number, or ``None``."""
+        ...
+
+    @property
+    def track(self) -> int | None:
+        """Index of the file's track, or ``None``."""
         ...
 
 

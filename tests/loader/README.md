@@ -478,6 +478,28 @@ container layouts.  See ``tests/data/README.md`` for the binding contract.
 package's top level (``test_matchfile_loader.py``), so they read the corpus
 wherever ``TTA_TESTDATA_DIR`` places it, a worktree included.
 
+## Note types the alignment loaders name
+
+No loader writes the abstract event type `Note`: each side names the concrete type of what its
+source states, `ScoreNote` (a spelled pitch) or `MidiNote` (a MIDI pitch, no spelling). What
+proves it is the whole count of every timeline's rows by event type, compared as one dictionary,
+so a row left typed `Note`, or typed by the other side's type, fails the comparison:
+
+| Loader | Side | What the source states | Exact counts by type |
+|---|---|---|---|
+| `PerformancePrecisionLoader` | score (`.solo`) | MIDI pitch, velocity, channel | `{"MidiNote": 2494}` before claims, `{"MidiNote": 2494, "Projection": 3439}` in the bundle |
+| `PerformancePrecisionLoader` | performance (alignment CSV) | an onset, no pitch | `{"MidiNote": 480}` (Ashkenazy) |
+| `ParangonadaLoader` | score (`part.csv`, both timelines) | MIDI pitch, voice | `{"MidiNote": 251}` |
+| `ParangonadaLoader` | performance (`ppart.csv`) | MIDI pitch, velocity | seconds: `{"MidiNote": <ppart rows>, "Beat": 63, "Dynamics": 63}`; samples: `{"MidiNote": <ppart rows>}` |
+| `MpmLoader` | score (MSM) | MIDI pitch; a spelling without a reliable octave | quarters: `{"MidiNote": <MSM notes>}`, 251 (Beethoven), 92 (Reger); ticks: the same plus the markup counts |
+| `MpmLoader` | performance (alignment) | MIDI pitch, velocity | `{"MidiNote": <alignment notes>}` on both timelines |
+
+A reader filtering the notes of a timeline filters `event_type="Note"`, which keeps the rows of
+every subtype of `Note` (`tests/core/README.md`, `test_midi_note.py`): the Parangonada
+performance count reads 0 when a filter compares the literal name and the rows are typed
+`MidiNote`, so `filter(event_type="Note")` and `filter(event_type="MidiNote")` must both give the
+ppart row count.
+
 ## `PerformancePrecisionLoader` validation logic
 
 Corpus: ``performance_precision`` (CAAMP export of Chopin Nocturne Op. 9

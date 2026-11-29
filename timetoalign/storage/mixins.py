@@ -202,6 +202,43 @@ def _get_scalar_to_field_map() -> dict[type[BaseModel], type[SemanticField[Any]]
     return mapping
 
 
+def _event_type_names(event_type: str | type[BaseModel]) -> list[str]:
+    """The event types whose rows are rows of *event_type*.
+
+    An event type is named by its scalar's class name. An abstract event
+    type (one whose class declares ``_abstract_event_type``, as ``Note``
+    does) is the type of every subtype's rows besides any typed by its own
+    name, the subtypes found through the class hierarchy when called: a
+    ``ScoreNote`` row and a ``MidiNote`` row are both rows of a ``Note``,
+    and so is a row of a subtype declared later. Every other event type
+    names its own rows alone. *event_type* is a scalar class or the name of one with a paired
+    field; any other name (``"Beat"``, ``"Rest"``) stands for itself alone.
+
+    Returns:
+        The names: the type first, then each subtype after its base in
+        declaration order, each name once.
+    """
+    if isinstance(event_type, str):
+        scalar = next(
+            (cls for cls in _get_scalar_to_field_map() if cls.__name__ == event_type),
+            None,
+        )
+        if scalar is None:
+            return [event_type]
+    else:
+        scalar = event_type
+    if not vars(scalar).get("_abstract_event_type", False):
+        return [scalar.__name__]
+    names: list[str] = []
+    pending: list[type] = [scalar]
+    while pending:
+        kind = pending.pop(0)
+        if kind.__name__ not in names:
+            names.append(kind.__name__)
+        pending[:0] = kind.__subclasses__()
+    return names
+
+
 def _scalar_satisfies_protocol(scalar_cls: type[BaseModel], protocol: type) -> bool:
     """Return True iff *scalar_cls* satisfies the runtime-checkable *protocol*.
 
@@ -933,14 +970,17 @@ class SemanticFieldAccessMixin:
     ) -> pa.Array | None:
         """The rows of the event type *scalar_cls*, as a boolean mask.
 
-        The rows whose ``event_type`` is the scalar's class name. Where no
-        row is, the rows of its nearest base type that holds one, provided
-        the table states every property the type adds to that base (a
-        value of each in *members*, the properties read as the field's
-        types, on one of those rows): a score note is a ``ScoreNote`` on a
-        row typed ``Note`` where the table holds its ``staff`` and
-        ``voice``, read as integers. A column that cannot be read as the
-        property's type has stopped the field before (:func:`_property_column`).
+        The rows whose ``event_type`` names the scalar's class, or, for an
+        abstract event type, one of its subtypes (:func:`_event_type_names`):
+        a ``MidiNote`` row and a ``ScoreNote`` row are both a ``Note``'s.
+        Where no row is, the rows typed by the name of its nearest base type
+        holding one (that base's own rows, never another subtype's; an
+        abstract base names no rows, so a row typed ``Note`` is never read as
+        a ``ScoreNote`` or a ``MidiNote``), provided the table states every
+        property the type adds to that base (a value of each in *members*,
+        the properties read as the field's types, on one of those rows). A
+        column that cannot be read as the property's type has stopped the
+        field before (:func:`_property_column`).
 
         Returns:
             The mask, or ``None`` where the type has no row.
@@ -949,7 +989,13 @@ class SemanticFieldAccessMixin:
         for kind in scalar_cls.__mro__:
             if not issubclass(kind, BaseModel) or kind is BaseModel:
                 continue
-            rows = _filled(pc.equal(types, pa.scalar(kind.__name__)), pa.scalar(False))
+            if kind is not scalar_cls and vars(kind).get("_abstract_event_type", False):
+                continue
+            names = _event_type_names(kind) if kind is scalar_cls else [kind.__name__]
+            rows = _filled(
+                pc.is_in(types, value_set=pa.array(names, pa.string())),
+                pa.scalar(False),
+            )
             if not pc.any(rows).as_py():
                 continue
             if kind is scalar_cls:

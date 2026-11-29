@@ -247,6 +247,10 @@ the same files through this loader.
   loaded `pitch` column holds exactly 837 `♭` and 118 `♯`, and no `#` and no `b` after a step
   letter.
 
+* **Note type.** A `.notes` row spells its pitch by name and states no MIDI pitch: every row is
+  a `ScoreNote` (rests and chords included, as the file writes them). The synthetic file counts
+  exactly `{"ScoreNote": 5}` by event type, the recording `{"ScoreNote": 4026}`.
+
 ### `test_repovizz_loader.py` (28 tests)
 
 Tests for `RepoVizzLoader`, a manifest-style loader for RepoVizz XML manifests

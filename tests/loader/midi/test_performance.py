@@ -6,6 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from timetoalign.core import (
+    Coordinate,
+    EnharmonicPitch,
+    MidiNote,
+    MidiNoteField,
+    TimeUnit,
+)
 from timetoalign.loader.midi import (
     MidiEventData,
     MidiEventType,
@@ -29,8 +36,8 @@ class TestPerformanceMidiLoader:
 
         event_counts = loader.count_events_by_type()
         assert len(loader) == 30096
-        assert event_counts[MidiEventType.NOTE] == 30092
-        assert event_counts[MidiEventType.CONTROL_CHANGE] == 4
+        assert event_counts == {"MidiNote": 30092, "ControlChange": 4}
+        assert MidiEventType.NOTE == "MidiNote"
 
     @pytest.mark.slow
     def test_supra_raw_extent_creates_timeline_group(
@@ -74,6 +81,46 @@ class TestPerformanceMidiLoader:
         assert event["event_type"] == MidiEventType.NOTE
         assert event["pitch"] == 60
         assert event["duration"] == 480
+
+    def test_notes_are_midi_notes_with_channel_and_track(self, tmp_path: Path) -> None:
+        """A note's channel and track, as the file states them, read back."""
+        import mido
+
+        mid = mido.MidiFile(type=1)
+        for channel, note, velocity in ((0, 60, 100), (9, 64, 90)):
+            track = mido.MidiTrack()
+            mid.tracks.append(track)
+            track.append(
+                mido.Message(
+                    "note_on", channel=channel, note=note, velocity=velocity, time=0
+                )
+            )
+            track.append(
+                mido.Message(
+                    "note_off", channel=channel, note=note, velocity=0, time=480
+                )
+            )
+        midi_path = tmp_path / "two_tracks.mid"
+        mid.save(midi_path)
+
+        loader = PerformanceMidiLoader()
+        loader.load(midi_path)
+        notes = loader.create_timeline().get_events().get_field(MidiNote)
+
+        assert type(notes) is MidiNoteField
+        assert [
+            (n.pitch, n.velocity, n.channel, n.track, n.start, n.end) for n in notes
+        ] == [
+            (
+                EnharmonicPitch(midi_number=pitch),
+                velocity,
+                channel,
+                track,
+                Coordinate(0, TimeUnit.ticks),
+                Coordinate(480, TimeUnit.ticks),
+            )
+            for pitch, velocity, channel, track in ((60, 100, 0, 0), (64, 90, 9, 1))
+        ]
 
     def test_performance_emits_narrow_schema(self, tmp_path: Path) -> None:
         """Performance MIDI emits the narrower 7-extra-column schema.

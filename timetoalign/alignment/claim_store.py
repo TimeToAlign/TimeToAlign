@@ -26,7 +26,6 @@ from timetoalign.core.ids import (
     IdMinter,
     content_minter,
     quote_id,
-    table_seed_part,
 )
 from timetoalign.core.provenance import Belief, BeliefValue
 from timetoalign.timelines.statements import _day
@@ -89,7 +88,7 @@ def _minted_claim_ids(
         rows = pa.Table.from_batches(
             [pa.RecordBatch.from_struct_array(struct_array)]
         ).drop_columns(["id"])
-        minter = content_minter(CLAIM_PREFIX, table_seed_part(rows))
+        minter = content_minter(CLAIM_PREFIX, rows)
     filled = pc.replace_with_mask(
         ids, pc.is_null(ids), minter.mint_many(CLAIM_PREFIX, count)
     )

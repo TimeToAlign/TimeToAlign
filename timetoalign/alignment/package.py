@@ -61,7 +61,6 @@ from timetoalign.core.ids import (
     _refuse_held_ids,
     quote_id,
     seed_from,
-    table_seed_part,
 )
 from timetoalign.storage.registry import Parse, parse_table
 from timetoalign.timelines import TimelineGroup
@@ -2071,7 +2070,7 @@ def _file_name(kind: str, table: pa.Table, folder: Path, taken: set[str]) -> str
     every run; drawn again where it is the registry's first part's
     (:data:`_FIRST_PART`), a part of that name lies there, is being written
     there (``.<name>``) or is *taken* by another part this write names."""
-    minter = IdMinter(seed_from(_PART_PREFIX, kind, table_seed_part(table)))
+    minter = IdMinter(seed_from(_PART_PREFIX, kind, table))
     while True:
         name = f"{minter.mint(_PART_PREFIX)}.parquet"
         if (

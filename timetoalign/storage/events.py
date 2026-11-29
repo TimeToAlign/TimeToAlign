@@ -83,7 +83,6 @@ from timetoalign.core.ids import (
     content_minter,
     given_minter,
     quote_id,
-    table_seed_part,
 )
 from timetoalign.core.time import (
     NUMBER_TYPE_CODES,
@@ -207,9 +206,7 @@ def mint_event_ids(
     if len(types) == 0:
         return pa.array([], pa.string())
     if minter is None:
-        minter = content_minter(
-            EVENT_PREFIX, table_seed_part(pa.table({"event_type": types}))
-        )
+        minter = content_minter(EVENT_PREFIX, pa.table({"event_type": types}))
     empty = pa.scalar("")
     prefixes = pc.utf8_lower(
         pc.if_else(pc.equal(pc.fill_null(types, empty), empty), EVENT_PREFIX, types)
@@ -239,7 +236,7 @@ def _ids_minted_where_missing(
     if not ids.null_count:
         return ids
     if minter is None:
-        minter = content_minter(EVENT_PREFIX, table_seed_part(columns))
+        minter = content_minter(EVENT_PREFIX, columns)
     types = (
         columns.column("event_type").filter(missing)
         if "event_type" in columns.column_names

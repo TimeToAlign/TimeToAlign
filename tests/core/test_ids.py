@@ -1,5 +1,6 @@
 """Tests for core/ids.py."""
 
+import gc
 import hashlib
 from typing import Any, cast
 
@@ -8,7 +9,8 @@ import pyarrow as pa
 import pytest
 
 import timetoalign.core.ids as ids_module
-from timetoalign.core import TimeUnit
+from timetoalign.alignment import AlignmentAnchor, MatchClaim
+from timetoalign.core import Coordinate, TimeUnit
 from timetoalign.core.ids import (
     IdMinter,
     _mix64,
@@ -232,6 +234,47 @@ class TestContentMinter:
     def test_length_is_part_of_the_key(self) -> None:
         assert content_minter("region", length=7) is not content_minter("region")
         assert content_minter("region", length=7).length == 7
+
+    def test_no_minter_stays_alive(self) -> None:
+        gc.collect()
+        before = _live_minters()
+        for k in range(1000):
+            content_minter("region", k).mint("region")
+        gc.collect()
+        assert _live_minters() == before
+
+    def test_a_collected_minter_goes_on_counting(self) -> None:
+        first = content_minter("region", 0, 4).mint("region")
+        gc.collect()
+        second = content_minter("region", 0, 4).mint("region")
+        assert [first, second] == _rule_ids("region", seed_from("region", 0, 4), 13, 2)
+
+    def test_a_claim_minting_its_id_leaves_no_minter(self) -> None:
+        gc.collect()
+        before = _live_minters()
+        ids = {
+            MatchClaim(
+                timeline_a_id="a",
+                timeline_b_id="b",
+                event_a_id=f"a{k}",
+                event_b_id=f"b{k}",
+                start_anchor=AlignmentAnchor(
+                    timeline_a_id="a",
+                    coordinate_a=Coordinate(k, TimeUnit.ticks),
+                    timeline_b_id="b",
+                    coordinate_b=Coordinate(k, TimeUnit.ticks),
+                ),
+            ).id
+            for k in range(1000)
+        }
+        gc.collect()
+        assert len(ids) == 1000
+        assert _live_minters() == before
+
+
+def _live_minters() -> int:
+    """The number of :class:`IdMinter` objects alive in the process."""
+    return sum(isinstance(item, IdMinter) for item in gc.get_objects())
 
 
 def test_fresh_minters_differ() -> None:

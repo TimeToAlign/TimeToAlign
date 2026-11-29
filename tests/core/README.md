@@ -2197,7 +2197,15 @@ given id obeys, and the resolution of an id pattern.
    minter, so the two ids it mints differ; after `reset_content_minters()`
    the same content mints the same sequence again. A different length is a
    different minter. The `tests/conftest.py` fixture resets the minters
-   before every test, which the test relies on for its first id.
+   before every test, which the test relies on for its first id. The
+   process keeps a counter per seed, not the minter: a content minter
+   nobody holds is collected (no `IdMinter` more alive after 1,000
+   distinct contents have minted, counted over `gc.get_objects()` before
+   and after), and the same content asked for after its minter was
+   collected goes on counting (its second id is the rule's second id).
+   A MatchClaim minting its id from its content leaves no minter alive
+   either (1,000 claims built, the count of live `IdMinter` objects
+   unchanged).
 
 7. **Fresh minters differ** — two `IdMinter()` without a seed draw
    different seeds and mint different first ids (two 64-bit draws are

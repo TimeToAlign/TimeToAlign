@@ -23,7 +23,6 @@ from timetoalign.core import Domain, NumberType, TimeUnit
 from timetoalign.core.ids import (
     IdMinter,
     content_minter,
-    table_seed_part,
     timeline_id_prefix,
 )
 from timetoalign.storage import EventData, EventStore, SingleStore
@@ -79,7 +78,7 @@ def _content_minter_of(
     return content_minter(
         prefix,
         unit.value,
-        *(part for name, table in tables for part in (name, table_seed_part(table))),
+        *(part for name, table in tables for part in (name, table)),
     )
 
 

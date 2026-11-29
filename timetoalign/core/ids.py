@@ -8,7 +8,7 @@ Includes:
   of base-36 characters drawn from a seeded counter (``note_3kq9x0m2ztb7a``).
 - seed_from: The seed of a minter, computed from content.
 - content_minter: The process's minter of a content seed;
-  ``reset_content_minters`` forgets them all.
+  ``reset_content_minters`` forgets their counts.
 - validate_id: The rule every given id obeys.
 - NOMATCH, CHUNK: The two sentinels a MatchClaim names on a side without an
   event, strings no element may take as its id.
@@ -19,18 +19,20 @@ Includes:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import operator
 import re
 import secrets
 import threading
+import weakref
 from collections.abc import Callable, Container, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -39,6 +41,7 @@ import timetoshare
 from .enums import TimeUnit
 
 if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
     from pyarrow.lib import StringType
 
 
@@ -355,13 +358,16 @@ def seed_from(*parts: object) -> int:
 
     The seed is the first 8 bytes, big-endian, of the SHA-256 digest over
     the parts, each part preceded by its length in 8 big-endian bytes and
-    encoded first: bytes as they are, a ``str`` as UTF-8, anything else as
-    JSON with sorted keys and no spaces. The length prefix keeps
-    ``("ab", "c")`` and ``("a", "bc")`` apart.
+    encoded first: bytes as they are, a ``str`` as UTF-8, a
+    :class:`pyarrow.Table` as its Arrow IPC stream bytes, written in one
+    batch (so two tables of equal schema and values give equal bytes however
+    they are chunked; the bytes are hashed as they are written, never held
+    whole), anything else as JSON with sorted keys and no spaces. The
+    length prefix keeps ``("ab", "c")`` and ``("a", "bc")`` apart.
 
     Args:
-        *parts: The content (a loader's bytes, a class prefix and the
-            values an object is built from).
+        *parts: The content (a loader's bytes, a class prefix, the values
+            an object is built from, a table of them).
 
     Returns:
         An integer from 0 to 2^64 - 1.
@@ -378,13 +384,108 @@ def seed_from(*parts: object) -> int:
     """
     digest = hashlib.sha256()
     for part in parts:
+        if isinstance(part, pa.Table):
+            _hash_table(digest, part)
+            continue
         data = _encode_seed_part(part)
         digest.update(len(data).to_bytes(8, "big"))
         digest.update(data)
     return int.from_bytes(digest.digest()[:8], "big")
 
 
-_CONTENT_MINTERS: dict[tuple[int, int], IdMinter] = {}
+class _Digest(Protocol):
+    """What :class:`_HashSink` feeds: a hash object of :mod:`hashlib`."""
+
+    def update(self, data: memoryview, /) -> None: ...
+
+
+class _HashSink(io.RawIOBase):
+    """A file the IPC writer writes into: the bytes are counted, and fed to
+    *digest* where one is given, never kept."""
+
+    def __init__(self, digest: _Digest | None = None) -> None:
+        super().__init__()
+        self.digest = digest
+        self.size = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: ReadableBuffer, /) -> int:
+        view = memoryview(data)
+        self.size += view.nbytes
+        if self.digest is not None:
+            self.digest.update(view)
+        return view.nbytes
+
+
+def _stream_into(sink: _HashSink, table: pa.Table) -> None:
+    """Write *table*, of one chunk per column, into *sink* as an Arrow IPC
+    stream of one batch."""
+    with pa.ipc.new_stream(pa.PythonFile(sink, mode="w"), table.schema) as writer:
+        writer.write_table(table)
+
+
+def _hash_table(digest: _Digest, table: pa.Table) -> None:
+    """Feed *table* to *digest* as :func:`seed_from` hashes a table part:
+    the length of its Arrow IPC stream bytes, then the bytes, the stream
+    written twice (counted, then hashed) rather than held."""
+    table = table.combine_chunks()
+    counted = _HashSink()
+    _stream_into(counted, table)
+    digest.update(memoryview(counted.size.to_bytes(8, "big")))
+    _stream_into(_HashSink(digest), table)
+
+
+class _ContentMinter(IdMinter):
+    """A minter of a content seed, its counter held by the process.
+
+    The process keeps one counter per seed and length
+    (:data:`_CONTENT_COUNTERS`), not the minter: a minter nobody holds is
+    collected, and the next one of its seed goes on counting. A minter held
+    across :func:`reset_content_minters` keeps its own counter from then
+    on, as the minters minted after the reset start theirs again.
+    """
+
+    def __init__(self, seed: int, length: int) -> None:
+        self._seed, self._length = seed, length
+        self._start = _mix64(seed)
+        self._key = _content_key(seed, length)
+        self._counter: int | None = None
+
+    def detach(self, counter: int) -> None:
+        """Count on from *counter* alone, apart from the process's counter
+        of the seed (which a reset forgets)."""
+        if self._counter is None:
+            self._counter = counter
+
+    def _draw(self, count: int) -> int:
+        """Reserve the next *count* steps of the seed's counter (its own,
+        once reset away from the process's); return the first."""
+        with _CONTENT_MINTERS_LOCK:
+            if self._counter is None:
+                first = _CONTENT_COUNTERS.get(self._key, 0) + 1
+                _CONTENT_COUNTERS[self._key] = first - 1 + count
+            else:
+                first = self._counter + 1
+                self._counter += count
+        return first
+
+
+def _content_key(seed: int, length: int) -> int:
+    """The one integer keying a content seed and length (4 bits hold a
+    length up to 13)."""
+    return seed << 4 | length
+
+
+#: The steps each content seed and length (:func:`_content_key`) has drawn
+#: in the process.
+_CONTENT_COUNTERS: dict[int, int] = {}
+#: The content minters alive, by seed and length, so that callers holding
+#: one at once hold the same minter.
+_CONTENT_MINTERS: weakref.WeakValueDictionary[int, _ContentMinter] = (
+    weakref.WeakValueDictionary()
+)
 _CONTENT_MINTERS_LOCK = threading.Lock()
 _CALL_MINTER: ContextVar[Callable[[], IdMinter] | None] = ContextVar(
     "_CALL_MINTER", default=None
@@ -395,9 +496,11 @@ def content_minter(*parts: object, length: int = ID_LENGTH) -> IdMinter:
     """Return the process's minter of a content seed.
 
     The seed is :func:`seed_from` of *parts*, the class's prefix first. The
-    process keeps one minter per seed and length, so objects of equal
+    process counts the ids minted per seed and length, so objects of equal
     content built one after another get distinct ids, in construction order,
-    and a script gives the same ids on every run. A caller given a seed
+    and a script gives the same ids on every run. It keeps the count, not
+    the minter: a minter nobody holds any more is collected, and the next
+    minter of its seed goes on counting. A caller given a seed
     mints with a fresh ``IdMinter(seed)`` instead, which gives the same ids
     whatever ran before it; inside :func:`minting_from`, every content
     minter is that call's minter.
@@ -408,7 +511,8 @@ def content_minter(*parts: object, length: int = ID_LENGTH) -> IdMinter:
         length: The number of suffix characters, 1 to 13.
 
     Returns:
-        The minter, shared by every caller of the same content and length.
+        The minter, the same object for every caller of the same content and
+        length while one holds it, its counter shared by all.
 
     Examples:
         >>> reset_content_minters()
@@ -424,21 +528,30 @@ def content_minter(*parts: object, length: int = ID_LENGTH) -> IdMinter:
         call_minter = call()
         if call_minter.length == length:
             return call_minter
-    key = (seed_from(*parts), length)
+    length = operator.index(length)
+    if not 1 <= length <= ID_LENGTH:
+        raise ValueError(
+            f"An id length is an integer from 1 to {ID_LENGTH}, not {length!r}"
+        )
+    seed = seed_from(*parts)
+    key = _content_key(seed, length)
     with _CONTENT_MINTERS_LOCK:
         minter = _CONTENT_MINTERS.get(key)
         if minter is None:
-            minter = _CONTENT_MINTERS[key] = IdMinter(key[0], length=length)
+            minter = _CONTENT_MINTERS[key] = _ContentMinter(seed, length)
     return minter
 
 
 def reset_content_minters() -> None:
-    """Forget every minter :func:`content_minter` holds.
+    """Forget every count :func:`content_minter` holds.
 
     The next content minter of a seed starts its counter again, so a run
     after the reset mints the ids a fresh process would.
     """
     with _CONTENT_MINTERS_LOCK:
+        for key, minter in list(_CONTENT_MINTERS.items()):
+            minter.detach(_CONTENT_COUNTERS.get(key, 0))
+        _CONTENT_COUNTERS.clear()
         _CONTENT_MINTERS.clear()
 
 
@@ -511,25 +624,6 @@ def given_minter(seed: int | None, minter: IdMinter | None) -> IdMinter | None:
     if seed is not None and minter is not None:
         raise TypeError("Give seed or minter, not both.")
     return IdMinter(seed) if seed is not None else minter
-
-
-def table_seed_part(table: pa.Table) -> bytes:
-    """A table as a content seed holds it: its Arrow IPC stream bytes.
-
-    The table is written in one batch, so two tables of equal schema and
-    values give equal bytes however they are chunked.
-
-    Args:
-        table: The table, its schema included in the bytes.
-
-    Returns:
-        The bytes, a part for :func:`seed_from`.
-    """
-    table = table.combine_chunks()
-    sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, table.schema) as writer:
-        writer.write_table(table)
-    return sink.getvalue().to_pybytes()
 
 
 def array_seed_part(values: np.ndarray[Any, Any]) -> bytes | None:

@@ -500,10 +500,10 @@ measure). In the measure map, measures are numbered across the reading's
 oscillators; an address counts on one oscillator, from 0 before its first
 downbeat. The map's form is compared key for key; its rendered times are
 compared written with ten significant digits, more than any exact time here
-has: on the float axis a time computed from float anchors can lie a few units
-in the last place beside its decimal (the beat at ``5.3`` below renders as
-``5.300000000000001``, grid 3's anchor in the first study as
-``20.310000000000002``).
+has. The anchors are read as the decimals the collection writes and the times
+computed exactly from them, so every rendered time is the float of its exact
+decimal (the beat at ``5.3`` below renders as ``5.3``, grid 3's anchor in the
+first study as ``20.31``) and its written form reads back as that float.
 
 ### Phantom suppression on both sides of the threshold
 
@@ -782,16 +782,17 @@ each rendered downbeat, written with three decimals, is that knot's seconds.
 On the mix this is 3518 downbeats and 3519 records (the pickup).
 
 **Exactness on the float axis.** The map's coordinates are floats, as the
-track's timeline declares, and a float holds the exact binary value nearest
-the decimal the source writes; the rendering computes exactly from those
-values. Where the binary value of an anchor moves a later beat across a
-rounding boundary, the rendered float is one unit in the last place off the
-float of the decimal: *People Stomping*'s second beat, ``0.089 + 0.375``,
-renders as ``0.46399999999999997``, not ``0.464``. The measure map and the fm
-anchors are computed from the decimals the export writes, exactly, so their
-knots are the floats of the exact values; this is why the agreement above is
-stated in three decimals, the source's resolution. On *See Me Coming* every
-rendered beat is the float of its exact decimal.
+track's timeline declares. A float anchor is read as the decimal the export
+writes (its shortest round-trip form), the rendering computes exactly from
+those decimals, and only the result leaves as a float: every rendered beat is
+the float of its exact decimal. *People Stomping*'s first three beats, from
+``Inizio="0.089"`` at 160 BPM, render as ``0.089, 0.464, 0.839``, the floats of
+``0.089 + k × 0.375``. The test also pins what the decimal reading prevents:
+computed from the float of ``0.089`` (its binary value), the second beat would
+be ``0.46399999999999997``. The measure map and the fm anchors are computed
+from the same decimals; the agreement above is stated in three decimals, the
+source's resolution. On *See Me Coming* every rendered beat is the float of
+its exact decimal.
 
 ### Round trip
 

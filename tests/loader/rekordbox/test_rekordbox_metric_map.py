@@ -370,7 +370,7 @@ def test_the_downbeats_are_the_measure_map_and_the_fm_knots(
             assert len(measure_map.measures) == 3519
 
 
-def test_a_float_anchor_can_move_a_beat_by_one_unit_in_the_last_place(
+def test_a_float_anchor_gives_the_times_of_its_decimal(
     specimen_maps: tuple[RekordboxLoader, list[MetricMap]],
 ) -> None:
     loader, maps = specimen_maps
@@ -381,8 +381,10 @@ def test_a_float_anchor_can_move_a_beat_by_one_unit_in_the_last_place(
         .get_addressed_ticks("beat", end=Coordinate(1.0, TimeUnit.seconds))
     )
 
-    assert [time.value for time, _ in rendered] == [0.089, 0.46399999999999997, 0.839]
-    assert float(Fraction("0.089") + Fraction(3, 8)) == 0.464
+    times = [time.value for time, _ in rendered]
+    assert times == [0.089, 0.464, 0.839]
+    assert times == [float(Fraction("0.089") + k * Fraction(3, 8)) for k in range(3)]
+    # Read from the float of 0.089 instead, the second beat would differ.
     assert float(Fraction(0.089) + Fraction(3, 8)) == 0.46399999999999997
 
 
@@ -400,8 +402,8 @@ def _study(tmp_path: Path, tempos: str, total_time: str) -> MetricMap:
 def _written(value: float) -> str:
     """A rendered time with ten significant digits, the README's comparison.
 
-    The synthetic grids' exact times have at most seven; a float computed from
-    float anchors lies within a few units in the last place of its decimal.
+    The synthetic grids' exact times have at most seven, and every rendered
+    float is the float of its decimal, so the string reads back as that float.
     """
     return f"{value:.10g}"
 

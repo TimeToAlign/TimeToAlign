@@ -2,9 +2,7 @@
 
 The test strategy is in this folder's README, section 8 (and the cases 1, 2
 and 3 it refers to). Expected values are facts of the source files, read
-here with the standard library, or copied from the README. The region *The
-timeline of the beats holds their map* states its own strategy above its
-tests.
+here with the standard library, or copied from the README.
 """
 
 from __future__ import annotations
@@ -386,22 +384,7 @@ def test_the_beats_of_a_tilia_timeline_stay_its_events() -> None:
 # endregion
 
 
-# region The timeline of the beats holds their map
-#
-# Strategy. One source, one timeline ID: the map a beat table or a TiLiA beat
-# timeline states names the timeline created for it, and that timeline holds
-# it (``Timeline.add_metric_map`` refuses a map naming another timeline, so a
-# loader that minted two IDs could not attach its map). Two loaders of one file
-# with one ``seed=`` are called in the two orders (timeline first, map first):
-# both timelines have one ID, both maps name it and are equal, IDs included,
-# and each timeline holds its loader's map. The timeline then reaches a
-# manifest: ``to_dict()`` passes ``timetoshare.validate`` (the provenance basis
-# is the file name as a reference, a space written ``%20``), lists exactly one
-# metric map naming the timeline, and reads back through ``Timeline.from_dict``
-# as a timeline holding an equal map that writes the same dictionary. A beat
-# table given its timeline's ID holds a copy of the map naming that ID; rows
-# that have no reading as a metric map are refused by ``create_metric_map``
-# and leave the timeline without one, with a warning (section 8, above).
+# region The timeline of the beats holds their map (section 8)
 
 BEAT_TABLES = [
     pytest.param(BeatTableLoader, TECHNO, id="techno"),
@@ -506,14 +489,14 @@ def test_the_steady_grid_of_the_hand_written_reading_gives_the_files_beats() -> 
     )
     times = [time.value for time, _ in grid]
     assert len(times) == 613
-    # The tempo map reads the written 0.061 as its exact binary value.
-    assert times == [float(Fraction(0.061) + k * Fraction(3, 8)) for k in range(613)]
+    # The tempo map reads the written 0.061 as the decimal it writes.
+    assert times == [float(Fraction("0.061") + k * Fraction(3, 8)) for k in range(613)]
     assert [f"{time:.3f}" for time in times] == [
         f"{time:.3f}" for time in BASS_KICK_TIMES
     ]
-    # As floats, one beat lies one unit in the last place beside the file's.
-    assert [k for k in range(613) if times[k] != BASS_KICK_TIMES[k]] == [2]
-    assert (times[2], BASS_KICK_TIMES[2]) == (0.8109999999999999, 0.811)
+    # As floats, every beat is the file's.
+    assert [k for k in range(613) if times[k] != BASS_KICK_TIMES[k]] == []
+    assert times[:4] == [0.061, 0.436, 0.811, 1.186]
     downbeats = [address for _, address in grid if dict(address.counts)["beat"] == 1]
     assert [dict(address.counts)["measure"] for address in downbeats] == BASS_KICK[
         "measure_numbers"

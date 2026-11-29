@@ -540,16 +540,32 @@ measure three beats and the reading labels it 3.
 
 **Bass Kick's hand-written reading against its beat timeline** (case 3).
 The steady tempo map reads the written `from: 0.061` and `at: 0.061` as the
-exact value of that float, so the beat *k* lies at the float of
-`Fraction(0.061) + k · 3/8`. Written with three decimals, all 613 equal the
-file's beat times; as floats, 612 do and one lies one unit in the last place
-beside it: beat 3, 0.8109999999999999 against the file's 0.811 (the float of
-the decimal `0.061 + 2 · 0.375`). The test pins that difference. The
+decimal they write, so the beat *k* lies at the float of the exact
+`Fraction("0.061") + k · 3/8`. All 613 equal the file's beat times, as
+floats and written with three decimals as strings; the first four are 0.061,
+0.436, 0.811 and 1.186 (the third, read from the float of 0.061 rather than
+from its decimal, would be 0.8109999999999999). The
 boundaries (25.561 s and 31.561 s) and the downbeats of the table are equal
 as floats as well as strings.
 The map names the timeline the same loader builds for the beats, and the
 beats stay that timeline's events (one per row, in order). A round trip of
 every created map through its dictionary form gives the same dictionary.
+
+**The timeline of the beats holds their map.** One source, one timeline ID:
+the map a beat table or a TiLiA beat timeline states names the timeline
+created for it, and that timeline holds it (`Timeline.add_metric_map`
+refuses a map naming another timeline, so a loader that minted two IDs could
+not attach its map). Two loaders of one file with one `seed=` are called in
+the two orders (timeline first, map first): both timelines have one ID, both
+maps name it and are equal, IDs included, and each timeline holds its
+loader's map. The timeline then reaches a manifest: `to_dict()` passes
+`timetoshare.validate` (the provenance basis is the file name as an IRI
+reference, a space written `%20`), lists exactly one metric map naming the
+timeline, and reads back through `Timeline.from_dict` as a timeline holding
+an equal map that writes the same dictionary. A beat table given its
+timeline's ID holds a copy of the map naming that ID. Rows that have no
+reading as a metric map are refused by `create_metric_map` (rule 6) and
+leave the timeline without one, with a warning.
 
 **Changes of meter** occur in no source of this corpus; synthetic tables of
 whole-number times prove the rules 2 and 4: `1 2 3 4 1 2 3 4 1 2 3 1 2 3`

@@ -1,0 +1,336 @@
+# The worked examples of the metric map format, as a manifest file writes them
+# (IDs with a leading #). Copied literally; the one change is the kind of the
+# Beethoven tempo map, which the library spells tempo_indication.
+
+cases:
+  - name: "1. 4/4 with five layers"
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter:
+              layers:
+                - {pulse: [1, 16]}
+                - {grouping: 2, name: eighth}
+                - {grouping: 2, role: beat, name: quarter}
+                - {grouping: 2, name: half}
+                - {grouping: 2, role: measure}
+    plot: {show: 1}
+  - name: "2. four bars of 4/4 with a hypermeter"
+    meters: &defs
+      four_four: {layers: [{pulse: [1, 4], role: beat}, {grouping: 2, name: half}, {grouping: 2, role: measure}]}
+      three_four: {layers: [{pulse: [1, 4], role: beat}, {grouping: 3, role: measure}]}
+      three_two: {layers: [{pulse: [1, 4]}, {grouping: 2, role: beat, name: half}, {grouping: 3, role: measure, name: 3/2 measure}]}
+    hypermeters: &hdefs
+      four_bars: {layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2, name: two bars}, {grouping: 2, role: hypermeasure}]}
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: four_four
+            hypermeter: four_bars
+    plot: {show: 4}
+  - name: "3. cycle_shift 1/4"
+    meters: *defs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: {use: four_four, cycle_shift: [1, 4]}
+    plot: {show: [9, 4]}
+  - name: "4. start_beat 4"
+    meters: *defs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: {use: four_four, start_beat: 4}
+    plot: {show: [9, 4]}
+  - name: "5. cycle_shift 1/4 and start_beat 2"
+    meters: *defs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: {use: four_four, cycle_shift: [1, 4], start_beat: 2}
+    plot: {show: [9, 4]}
+  - name: "6. phase_shift on one level: heavy weights on 2 and 4"
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter:
+              layers:
+                - {pulse: [1, 4], role: beat}
+                - {grouping: 2, name: backbeat, phase_shift: [1, 4], weight: 2}
+                - {grouping: 2, role: measure}
+    plot: {show: 2}
+  - name: "7. the same keys in a hypermeter: cycle_shift of one bar"
+    meters: *defs
+    hypermeters: *hdefs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: four_four
+            hypermeter: {use: four_bars, cycle_shift: [1, 1]}
+    plot: {show: 10, by: measure}
+  - name: "8. a second meter comes in and overlaps: 3/2 over bars 2 and 3 of a 3/4"
+    meters: *defs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: three_four
+          - id: "#oscillator_1c8v5n0r4hd2e"
+            meter: three_two
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 2}}
+            until: {measure: 2}
+    plot: {show: 3}
+  - name: "9. a change of meter: 4/4 for two bars, then 3/4 from its bar 3"
+    meters: *defs
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: four_four
+            until: {measure: 3}
+          - id: "#oscillator_1c8v5n0r4hd2e"
+            meter: three_four
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 3}}
+    plot: {show: [7, 2]}
+  - name: "10. a fractional grouping: quarters and dotted quarters in one stack"
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter:
+              layers:
+                - {pulse: [1, 8]}
+                - {grouping: 2, name: quarter}
+                - {grouping: [[3, 2]], role: beat, name: dotted quarter}
+                - {grouping: 2, role: measure}
+    plot: {show: [3, 2]}
+  - name: "11. Gotham's ((2,2),(2,3))"
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter:
+              layers: [{pulse: [1, 8]}, {grouping: [2, 2, 2, 3], role: beat}, {grouping: 2, name: half}, {grouping: 2, role: measure}]
+    plot: {show: [9, 4]}
+  - name: "12. fast 3/8 entered on beat 1 2/3 (an eighth pickup)"
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter:
+              start_beat: [5, 3]
+              layers: [{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]
+    plot: {show: [7, 8]}
+
+metric_maps:
+  beethoven_9_ii:
+    id: "#metric_map_0e1r5t8y2ui4o"
+    timeline: "#clt_0g4k1m9p2qz7c"
+    meters:
+      one_in_a_bar:
+        layers:
+          - {pulse: [1, 4]}
+          - {grouping: 3, role: [beat, measure]}
+    hypermeters:
+      ritmo_di_tre_battute:
+        layers:
+          - {pulse: [3, 4], role: hyperbeat}                 # a dotted half: here, one bar
+          - {grouping: 3, role: hypermeasure, name: ritmo di tre battute}
+      ritmo_di_quattro_battute:
+        layers:
+          - {pulse: [3, 4], role: hyperbeat}
+          - {grouping: 2}
+          - {grouping: 2, role: hypermeasure, name: ritmo di quattro battute}
+    readings:
+      - id: "#reading_1p7j3e9y5wb0d"
+        name: the edition's markings
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"                              # begins the reading; no until: it runs on
+            meter: one_in_a_bar
+            provenance: {method: inferred, basis: "tempo indication, dotted half = 116"}
+          - id: "#oscillator_1c8v5n0r4hd2e"
+            hypermeter: ritmo_di_tre_battute
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}
+            until: {"#oscillator_0k3f9a2m7xq1b": {measure: 234}}
+            provenance: {method: imported, basis: "'Ritmo di tre battute', as this edition prints it"}
+          - id: "#oscillator_2m6t1z9w3yp7s"
+            hypermeter: ritmo_di_quattro_battute
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 234}}
+            provenance: {method: imported, basis: "'Ritmo di quattro battute', as this edition prints it"}
+      - id: "#reading_2u4h6c1o8zg3r"
+        name: Jo
+        varies: "#reading_1p7j3e9y5wb0d"
+        oscillators:
+          - id: "#oscillator_3h0b7g5k2uj8x"
+            hypermeter: ritmo_di_quattro_battute
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 9}}
+            until: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}
+            provenance: {method: manual, actor: Jo, note: "implied; no marking in the edition"}
+      - id: "#reading_3f5n0q7i2lk9a"
+        name: hypothetical analyst (bar numbers invented for the example)
+        varies: "#reading_2u4h6c1o8zg3r"
+        oscillators:
+          - id: "#oscillator_4q9d3f6l1ci5n"
+            hypermeter: {use: ritmo_di_quattro_battute, cycle_shift: [3, 4], overrides: true}   # one bar of anacrusis
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 56}}
+            until: {"#oscillator_0k3f9a2m7xq1b": {measure: 76}}
+            provenance: {method: manual, actor: analyst}
+    tempo_maps:
+      - id: "#tempo_map_0a9s3d7f1gh5j"
+        kind: tempo_indication
+        entries:
+          - {at: {"#oscillator_0k3f9a2m7xq1b": {measure: 1}}, bpm: 116, per: [3, 4]}
+
+  bass_kick:
+    id: "#metric_map_0e1r5t8y2ui4o"
+    timeline: "#cpt_0w6b2n8v4xj3l"
+    meters:
+      four_four:
+        layers:
+          - {pulse: [1, 4], role: beat}
+          - {grouping: 2}
+          - {grouping: 2, role: measure}
+    hypermeters:                              # a whole-note pulse, built up in twos
+      sixteen_bars:
+        layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}, {grouping: 2}, {grouping: 2}]
+      four_bars:
+        layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}]
+      thirty_two_bars:
+        layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}, {grouping: 2}, {grouping: 2}, {grouping: 2}]
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        name: form hierarchy read as hypermeter
+        provenance: {method: inferred, basis: "bass_kick.tla, nested units of the form hierarchy, built up in twos"}
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: four_four
+            from: 0.061                       # the first oscillator may state where on the timeline it starts
+          - id: "#oscillator_1c8v5n0r4hd2e"
+            hypermeter: {use: sixteen_bars, start_beat: 16}     # m. 1 is the last bar of a cycle
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 1}}
+            until: {"#oscillator_0k3f9a2m7xq1b": {measure: 18}}
+          - id: "#oscillator_2m6t1z9w3yp7s"
+            hypermeter: four_bars
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 18}}
+            until: {"#oscillator_0k3f9a2m7xq1b": {measure: 22}}
+          - id: "#oscillator_3h0b7g5k2uj8x"
+            hypermeter: thirty_two_bars
+            from: {"#oscillator_0k3f9a2m7xq1b": {measure: 22}}
+    tempo_maps:
+      - id: "#tempo_map_0a9s3d7f1gh5j"
+        kind: steady
+        entries:
+          - {at: 0.061, bpm: 160, per: [1, 4]}
+
+  see_me_coming:                              # Rekordbox: <TEMPO Inizio="0.082" Bpm="160.00" Metro="4/4" Battito="3"/>
+    id: "#metric_map_0e1r5t8y2ui4o"
+    timeline: "#cpt_0w6b2n8v4xj3l"
+    meters:
+      four_four:
+        layers:
+          - {pulse: [1, 4], role: beat}       # Metro="4/4"
+          - {grouping: 4, role: measure}
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: {use: four_four, start_beat: 3}             # Battito="3"
+            from: 0.082
+    tempo_maps:
+      - id: "#tempo_map_0a9s3d7f1gh5j"
+        kind: steady
+        entries:
+          - {at: 0.082, bpm: 160, per: [1, 4]}
+
+  rwc_c025b:                                  # RWC_C025B.csv: 0.590;2  1.780;3  2.870;4  4.010;1 ...
+    id: "#metric_map_0e1r5t8y2ui4o"
+    timeline: "#cpt_0w6b2n8v4xj3l"
+    meters:
+      four_beats:
+        layers:
+          - {pulse: unknown, role: beat}      # the file counts beats and states no note value
+          - {grouping: 4, role: measure}
+    readings:
+      - id: "#reading_0v2x8s4a6mt1k"
+        provenance: {method: imported, basis: "RWC_C025B.csv, beat labels"}
+        oscillators:
+          - id: "#oscillator_0k3f9a2m7xq1b"
+            meter: {use: four_beats, start_beat: 2}            # the first label
+            from: 0.590
+    tempo_maps:
+      - id: "#tempo_map_0a9s3d7f1gh5j"
+        kind: observed
+        per: pulse
+        times: [0.590, 1.780, 2.870, 4.010, 5.170]             # the first five of 108, as written
+
+# Parts of a metric map, each read and written back on its own.
+definitions:
+  common_time:
+    layers:
+      - {pulse: [1, 16]}
+      - {grouping: 2, name: eighth}
+      - {grouping: 2, role: beat, name: quarter}
+      - {grouping: 2, name: half}
+      - {grouping: 2, role: measure}
+  beats_only:       {layers: [{pulse: [1, 4], role: beat}, {grouping: 4, role: measure}]}                         # 2 1 1 1
+  with_half_bar:    {layers: [{pulse: [1, 4], role: beat}, {grouping: 2}, {grouping: 2, role: measure}]}          # 3 1 2 1
+  alla_breve:       {layers: [{pulse: [1, 4]}, {grouping: 2, role: beat}, {grouping: 2, role: measure}]}          # 3 1 2 1, two beats
+  tresillo:         {layers: [{pulse: [1, 8]}, {grouping: [3, 3, 2], role: beat}, {grouping: 3, role: measure}]}  # 3 1 1 2 1 1 2 1
+  five_eight:       {layers: [{pulse: [1, 8]}, {grouping: [3, 2], role: beat}, {grouping: 2, role: measure}]}     # 3 1 1 2 1
+  fast_three_eight: {layers: [{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]}                             # 2 1 1, one beat
+  slow_three_eight: {layers: [{pulse: [1, 8], role: beat}, {grouping: 3, role: measure}]}                         # 2 1 1, three beats
+  tempus_perfectum_prolatio_maior:
+    layers:
+      - {pulse: [1, 2], name: minim}
+      - {grouping: 3, role: beat, name: semibreve (prolatio maior)}
+      - {grouping: 3, role: measure, name: breve (tempus perfectum)}                                              # 3 1 1 2 1 1 2 1 1
+  four_four: {layers: [{pulse: [1, 4], role: beat}, {grouping: 2, name: half}, {grouping: 2, role: measure}]}
+  four_bars: {layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2, name: two bars}, {grouping: 2, role: hypermeasure}]}
+
+readings:
+  - id: "#reading_1p7j3e9y5wb0d"
+    name: the edition's markings
+    provenance: {…}            # optional, for the whole reading
+    varies: "#reading_…"       # optional
+    oscillators:
+      - id: "#oscillator_0k3f9a2m7xq1b"
+        meter: one_in_a_bar
+        provenance: {…}
+      - id: "#oscillator_1c8v5n0r4hd2e"
+        hypermeter: ritmo_di_tre_battute
+        from: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}
+        until: {"#oscillator_0k3f9a2m7xq1b": {measure: 234}}
+  - id: "#reading_0v2x8s4a6mt1k"
+    oscillators:
+      - id: "#oscillator_0k3f9a2m7xq1b"
+        meter: four_four
+        until: {measure: 3}
+      - id: "#oscillator_1c8v5n0r4hd2e"
+        meter: three_four
+        from: {"#oscillator_0k3f9a2m7xq1b": {measure: 3}}
+
+tempo_maps:
+  - id: "#tempo_map_…"
+    kind: tempo_indication                # a score's marking; turned into seconds only on request
+    entries:
+      - {at: {"#oscillator_0k3f9a2m7xq1b": {measure: 1}}, bpm: 116, per: [3, 4]}
+  - id: "#tempo_map_…"
+    kind: steady                          # a DJ's or a sequencer's grid
+    entries:
+      - {at: 0.082, bpm: 160, per: [1, 4]}
+  - id: "#tempo_map_…"
+    kind: observed                        # annotated beats: one time per tick of a layer
+    per: pulse
+    times: [0.590, 1.780, 2.870]
+  - id: "#tempo_map_…"
+    kind: modelled                        # a performance model with ramps (MPM)
+    entries:
+      - {at: {"#oscillator_0k3f9a2m7xq1b": {measure: 12}}, bpm: 60, to_bpm: 63, mean_at: [17, 32], per: [1, 16]}

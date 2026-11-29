@@ -13,9 +13,20 @@ musical work:
 
 Each alignment CSV has a ``LABEL,TIME,FRAME`` header.  ``LABEL`` is a
 score position written ``"<measure>+<offset>"`` (the same convention as
-the ``.solo`` file's first column); ``TIME`` is the onset in seconds (or
+the ``.solo`` file's first column); ``TIME`` is a time in seconds (or
 the literal ``"N"`` for a score position the aligner could not locate in
 the recording); ``FRAME`` is the audio sample index (ignored here).
+
+What the files state, at all three granularities, is a pair of positions,
+never an event of the recording.  A bar or beat row pairs a downbeat or a
+beat with its time.  A note-level row holds one score *position*, not
+one note: the notes of a chord share one row (the nocturne's ``.solo``
+file names 560 positions, and its note-level files hold one row for each
+but the last, where the final notes end: 559 rows).  Its ``TIME`` is
+auxiliary data the aligner derived (the mean onset of the audio events it
+matched to that position), so no performed note stands behind it.
+Every located row is therefore an alignment anchor: the score position
+paired with the time.
 
 ``PerformancePrecisionLoader`` ingests the whole directory in one call::
 
@@ -27,19 +38,18 @@ with:
 * one logical score timeline in quarters (absolute positions resolved
   against a :class:`~timetoalign.timelines.MeasureMap` built from the
   Verovio timemap), holding all ``.solo`` notes;
-* one physical performance timeline per recording, in seconds; and
+* one physical performance timeline per recording, in seconds, holding
+  no event (the files state none); and
 * a :class:`~timetoalign.alignment.claims.MatchClaim` per alignment row
-  per granularity — synchronous claims for located onsets and NOMATCH
-  claims for the dangling (``"N"``) score positions.  A row states a score
-  position, not a score note.  A note row's claim names a
-  :class:`~timetoalign.core.Projection` on the score timeline there,
-  standing for the performer's MidiNote event the claim joins it to.  A bar or
-  beat row states two positions where neither timeline holds an event, so
-  its claim is CHUNK on both sides (:data:`~timetoalign.core.ids.CHUNK`):
-  its anchor holds the two positions, and no Projection stands there.  A
-  dangling row's NOMATCH claim names a score Projection standing for no
-  event, which the dangling rows of every performer naming one score
-  position share.
+  per granularity, every granularity on one code path.  A located row
+  states two positions where neither timeline holds an event, so its
+  claim is synchronous and CHUNK on both sides
+  (:data:`~timetoalign.core.ids.CHUNK`): its anchor holds the score
+  position and the time, and no Projection stands there.  A dangling
+  (``"N"``) row's NOMATCH claim names a
+  :class:`~timetoalign.core.Projection` on the score timeline at its
+  position, standing for no event, which the dangling rows of every
+  performer naming one score position share.
 
 The Projections are added by ``create_bundle``, once the timelines are in
 the bundle: a Projection's ID is unique among all Projections of the
@@ -130,11 +140,11 @@ class PerformancePrecisionLoader(AlignmentLoader):
     **Usage follows the standard loader two-phase pattern:**
 
     1. ``loader.load(specimen_dir)`` — ingests the whole directory: the
-       score and performance timelines with their notes, and every
-       alignment row resolved to its two sides.
+       score timeline with its notes, the (eventless) performance
+       timelines, and every alignment row resolved to its two sides.
     2. ``loader.create_bundle()`` — assembles the AlignmentBundle and states
-       every row as a MatchClaim in it, adding the Projections the note
-       and dangling rows' claims stand on.
+       every row as a MatchClaim in it, adding the Projections the
+       dangling rows' claims stand on.
     3. ``loader.create_timeline(uid)`` / ``create_timelines()`` — retrieve
        individual timelines (the score holding its Projections once
        ``create_bundle`` has stated the claims).
@@ -148,10 +158,8 @@ class PerformancePrecisionLoader(AlignmentLoader):
 
     Every score note names the ``.solo`` file's parse and its data
     row there with its ``note_id``, the steps ``row`` and ``key``
-    (:class:`SoloLoader`'s rule); every performed note the parse of its
-    performer's note-level alignment CSV and its data row there, counted
-    from 0 below the header line, with the row's LABEL
-    (``row=<i>, key=<LABEL>``).
+    (:class:`SoloLoader`'s rule). The alignment CSVs state no event, so
+    no event names them.
     """
 
     _enum_parameters = {"score_unit": TimeUnit, "media_unit": TimeUnit}
@@ -465,15 +473,15 @@ class PerformancePrecisionLoader(AlignmentLoader):
     ) -> None:
         """Build a single performer's timeline and resolve its rows.
 
-        The physical timeline holds one MidiNote event per *aligned* note-level
-        row (dangling ``"N"`` rows have no audio coordinate). The rows of
-        all three granularities are resolved to their two sides
+        The physical timeline holds no event: the alignment files state
+        positions, never a performed event. The rows of all three
+        granularities are resolved to their two sides
         (:meth:`_resolve_rows`), stated as claims by :meth:`create_bundle`.
         """
         stem = note_file.stem
 
         # Read all three granularity files up front.
-        granularity_rows: dict[str, list[tuple[int, Fraction, str, str]]] = {}
+        granularity_rows: dict[str, list[tuple[int, Fraction, str]]] = {}
         for gran, suffix in _GRANULARITIES.items():
             path = sibling_source(note_file, f"{stem}{suffix}.csv")
             granularity_rows[gran] = self._read_alignment_csv(path)
@@ -481,7 +489,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
         # Physical timeline length = max aligned TIME of the note level.
         aligned_times = [
             float(time_str)
-            for _m, _off, time_str, _label in granularity_rows["note"]
+            for _m, _off, time_str in granularity_rows["note"]
             if time_str != _DANGLING
         ]
         perf_length = max(aligned_times) if aligned_times else 0.0
@@ -492,76 +500,49 @@ class PerformancePrecisionLoader(AlignmentLoader):
             uid=mint_timeline_id(self._media_unit, self._id_minter, role="perf"),
             name=performer_key,
         )
-        perf_events = [
-            {
-                "start": float(time_str),
-                # A performed note: its onset, its pitch unstated.
-                "event_type": MidiNote.__name__,
-                **self._stamp(note_file, [("row", i)], label),
-            }
-            for i, (_m, _off, time_str, label) in enumerate(granularity_rows["note"])
-            if time_str != _DANGLING
-        ]
-        give_event_ids(perf_events, self._id_minter)
-        perf_note_ids = perf_tl.add_events(perf_events, parses=self.parses)
         self._performance_timelines[performer_key] = perf_tl
-        self._resolve_rows(
-            granularity_rows,
-            perf_tl,
-            perf_note_ids,
-            starts,
-            m0_downbeat,
-        )
+        self._resolve_rows(granularity_rows, perf_tl, starts, m0_downbeat)
 
     def _resolve_rows(
         self,
-        granularity_rows: dict[str, list[tuple[int, Fraction, str, str]]],
+        granularity_rows: dict[str, list[tuple[int, Fraction, str]]],
         perf_tl: ContinuousPhysicalTimeline,
-        perf_note_ids: list[str],
         starts: list[Fraction],
         m0_downbeat: Fraction,
     ) -> None:
         """Resolve one performer's rows to the two sides of their claims.
 
-        Each row's score side is its LABEL's position in quarters; its
-        performance side the performed MidiNote (an aligned note-level row), the
-        position of its TIME (an aligned bar- or beat-level row), or the
+        One rule for every granularity: a row's score side is its LABEL's
+        position in quarters; its performance side the position of its
+        TIME (a located row: the pair is an alignment anchor), or the
         NOMATCH sentinel (a dangling row).
 
         Args:
             granularity_rows: The rows of each granularity, in file order.
             perf_tl: The performer's timeline.
-            perf_note_ids: The ids of its MidiNote events, one per aligned
-                note-level row, in row order.
             starts: Measure-start quarter positions.
             m0_downbeat: Virtual downbeat of LABEL measure 0.
         """
-        notes = iter(perf_note_ids)
         for gran, rows in granularity_rows.items():
             sides: list[tuple[Fraction, ClaimSide]] = []
-            for measure, offset_wn, time_str, _label in rows:
+            for measure, offset_wn, time_str in rows:
                 quarters = self._resolve_label(measure, offset_wn, starts, m0_downbeat)
-                performed: ClaimSide
-                if time_str == _DANGLING:
-                    performed = NOMATCH
-                elif gran == "note":
-                    performed = next(notes)
-                else:
-                    performed = {"start": float(time_str)}
+                performed: ClaimSide = (
+                    NOMATCH if time_str == _DANGLING else {"start": float(time_str)}
+                )
                 sides.append((quarters, performed))
             self._rows.append((gran, perf_tl, sides))
 
     @staticmethod
-    def _read_alignment_csv(path: Source) -> list[tuple[int, Fraction, str, str]]:
+    def _read_alignment_csv(path: Source) -> list[tuple[int, Fraction, str]]:
         """Read a ``LABEL,TIME,FRAME`` alignment CSV.
 
         Returns:
-            A list of ``(measure, offset_in_whole_notes, time_str, label)``
-            tuples, one per data row.  ``time_str`` is kept as a string so the
-            dangling ``"N"`` sentinel survives; ``label`` is the row's LABEL
-            verbatim.
+            A list of ``(measure, offset_in_whole_notes, time_str)`` tuples,
+            one per data row.  ``time_str`` is kept as a string so the
+            dangling ``"N"`` sentinel survives.
         """
-        rows: list[tuple[int, Fraction, str, str]] = []
+        rows: list[tuple[int, Fraction, str]] = []
         with path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.reader(handle)
             next(reader, None)  # header
@@ -576,7 +557,6 @@ class PerformancePrecisionLoader(AlignmentLoader):
                         int(measure_str),
                         Fraction(int(numerator), int(denominator)),
                         time_str,
-                        label,
                     )
                 )
         return rows
@@ -589,18 +569,18 @@ class PerformancePrecisionLoader(AlignmentLoader):
         """Assemble an AlignmentBundle from the loaded specimen.
 
         The timelines join the bundle first; then every row is stated as a
-        MatchClaim between events
+        MatchClaim
         (:meth:`AlignmentBundle.create_match_claims
         <timetoalign.alignment.bundle.AlignmentBundle.create_match_claims>`),
-        one call per performer and granularity, in file order:
+        one call per performer and granularity, in file order, the same
+        rule for the note, bar and beat files:
 
-        * an aligned note-level row: a Projection on the score at its
-          LABEL's position stands for the performed MidiNote event
-          (``projection_of`` naming it), and the claim joins the two;
-        * an aligned bar- or beat-level row: both sides are positions where
-          neither timeline holds an event, so the claim is CHUNK on both
-          sides (:data:`~timetoalign.core.ids.CHUNK`), its anchor holding
-          the two positions, and no Projection is added;
+        * a located row: both sides are positions where neither timeline
+          holds an event (a note-level row states an onset position and
+          the aligner's time for it, not a note), so the claim is CHUNK on
+          both sides (:data:`~timetoalign.core.ids.CHUNK`), its anchor
+          holding the score position and the time, and no Projection is
+          added;
         * a dangling row: a NOMATCH claim from a score Projection standing
           for no event.
 

@@ -396,7 +396,7 @@ is `float`, so an explicit choice is stated as given.
 | `test_error_handling.py` | Faulty-input behaviour across loaders |
 | `test_interval_policy.py` | Half-open interval semantics on event ingestion, per `IntervalPolicy`, on the row path (`_normalize_intervals_row`, `from_dicts`) and the column path (`_normalize_intervals_vectorized`, `from_arrays`), which select the same rows to complete. Both take the table's number type and complete in it: on a fraction axis the duration recomputed under `warn` from `start = 1/3`, `end = 3` (or `end = 3.0`) is exactly `8/3`; on a float axis the result is the float operation. All values are asserted with exact `==` (zero tolerance). The arithmetic itself is pinned in `tests/storage/README.md` (Interval completion). |
 | `test_matchfile_loader.py` | `MatchfileLoader` parity against gold standard, including quarters-to-seconds claim units while preserving all match values and counts; `id_pattern` includes both matching and no-match filters |
-| `test_performance_precision_loader.py` | `PerformancePrecisionLoader` against the CAAMP Chopin Nocturne specimen — composes `SoloLoader` for the `.solo` score (2494 notes), builds the score timeline by resolving every `"<measure>+<offset>"` label to absolute quarters via the `MeasureMap` built from the Verovio timemap, and emits one physical timeline + three granularities of `MatchClaim` per performer. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
+| `test_performance_precision_loader.py` | `PerformancePrecisionLoader` against the CAAMP Chopin Nocturne specimen — composes `SoloLoader` for the `.solo` score (2494 notes), builds the score timeline by resolving every `"<measure>+<offset>"` label to absolute quarters via the `MeasureMap` built from the Verovio timemap, and emits one eventless physical timeline + three granularities of `MatchClaim` (alignment anchors, NOMATCH for unlocated rows) per performer. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
 | `test_parangonada_loader.py` | `ParangonadaLoader` against the parangonada CSV export of the `Beethoven_Eroica_op35-cpjku` dataset (5 performers). Builds one shared multimodal `AlignmentBundle` (1 score group + 5 performer groups) from `part.csv` / `ppart.csv` / `align.csv`, plus measured `Beat` / `Dynamics` feature events (`.beats` / `.dyn`) on each performance's seconds timeline. `id_pattern` includes both matching and no-match filters. Zero-tolerance counts (see "Validation logic" below). |
 | `test_listen_here_loader.py` | `ListenHereLoader` against an inline synthetic Listen Here! alignment JSON (built in `tmp_path`). Parses many recordings of one work warped onto a shared equidistant reference grid into one audio-to-audio `AlignmentBundle`: one seconds timeline per recording (float, without events or C-Map, each its own group) and complete-topology pairwise synchronous claims, CHUNK on both sides, held columnar in a `MatchClaimField`. Tests assert that both sides of every bulk-produced anchor materialise as the file's seconds, exactly, and that `id_pattern` returns an exact empty list for a no-match pattern. Zero-tolerance counts (see "Validation logic" below). |
 | `test_parsing.py` | Format-agnostic parsing helpers |
@@ -539,8 +539,8 @@ so a row left typed `Note`, or typed by the other side's type, fails the compari
 
 | Loader | Side | What the source states | Exact counts by type |
 |---|---|---|---|
-| `PerformancePrecisionLoader` | score (`.solo`) | MIDI pitch, velocity, channel | `{"MidiNote": 2494}` before claims, `{"MidiNote": 2494, "Projection": 3439}` in the bundle |
-| `PerformancePrecisionLoader` | performance (alignment CSV) | an onset, no pitch | `{"MidiNote": 480}` (Ashkenazy) |
+| `PerformancePrecisionLoader` | score (`.solo`) | MIDI pitch, velocity, channel | `{"MidiNote": 2494}` before claims, `{"MidiNote": 2494, "Projection": 79}` in the bundle |
+| `PerformancePrecisionLoader` | performance (alignment CSV) | score positions paired with times, no event | `{}` (every performer, before and after claims) |
 | `ParangonadaLoader` | score (`part.csv`, both timelines) | MIDI pitch, voice | `{"MidiNote": 251}` |
 | `ParangonadaLoader` | performance (`ppart.csv`) | MIDI pitch, velocity | seconds: `{"MidiNote": <ppart rows>, "Beat": 63, "Dynamics": 63}`; samples: `{"MidiNote": <ppart rows>}` |
 | `MpmLoader` | score (MSM) | MIDI pitch; a spelling without a reliable octave | quarters: `{"MidiNote": <MSM notes>}`, 251 (Beethoven), 92 (Reger); ticks: the same plus the markup counts |
@@ -612,79 +612,81 @@ true data-row counts; raw `wc -l` figures (560/33/377) include the
 NOMATCH.  The bundle holds 8 timelines (1 score group + 7 standalone
 performers).
 
-**Every side names an event or a sentinel.** A row's ``LABEL`` is a score
-*position*, not a score note (a chord holds several notes at one
-position). A note row's score side is a `Projection` added to the score
-timeline at the resolved quarter, standing for the performer's Note event
-the loader built from that row (the performance side); a dangling note
-row's is a `Projection` standing for no event, beside the NOMATCH
-sentinel. An aligned bar or beat row states two positions where neither
-timeline holds an event: its claim is CHUNK on both sides
-(`CHUNK_SENTINEL`, the anchor holding the quarter and the time) and no
-Projection is added for it. `load` builds the timelines and their Notes
-and resolves the rows; `create_bundle` joins the timelines into the bundle
-first and only then states the claims, so every Projection is added inside
-the bundle. Before `create_bundle` the score holds its 2494 Note events and
-no Projection, a performer its 480 Notes and no Projection: a loader
-projecting in `load` would show Projections there. What proves it, counted
-from the files alone (after `create_bundle`):
+**A located row is an alignment anchor, at every granularity.** A row's
+``LABEL`` is a score *position*, not a score note: the note-level file
+holds one row per position of the `.solo` file (559 of its 560 distinct
+first-column values, all but the last, `37+3/2`, where the final notes
+end), the notes of a chord sharing one row, and its ``TIME`` is the
+aligner's derived time for the position, not a performed note. So a
+located note row is what a located bar or beat row is: two positions where
+neither timeline holds an event, a synchronous claim CHUNK on both sides
+(`CHUNK_SENTINEL`, the anchor holding the quarter and the time), no
+Projection added for it, and no event on the performance timeline. A
+dangling row (`TIME` `N`) of any granularity is a NOMATCH claim from a
+score `Projection` standing for no event (in this specimen only the note
+files hold dangling rows: 79 each, none in a bar or beat file). `load`
+builds the timelines and resolves the rows; `create_bundle` joins the
+timelines into the bundle first and only then states the claims, so every
+Projection is added inside the bundle. Before `create_bundle` the score
+holds its 2494 MidiNote events and no Projection, a performer no event at
+all: a loader projecting in `load` would show Projections there. What
+proves it, counted from the files alone (after `create_bundle`):
 
 - a timeline holds one Projection per position and event it stands for
   (the library's one projection operation reuses a Projection it holds),
   so the counts follow from the files' distinct values, never from their
   row counts:
-  - the score timeline holds 2494 Note events and 3439 Projections, 5933
-    events: 3360 standing for a performer's Note (`7 × 480` aligned note
-    rows, each its own Note) and 79 standing for no event, one per
-    distinct ``LABEL`` among the dangling note rows of all seven
-    performers (each performer's note file has 79 dangling rows at 79
-    distinct ``LABEL``s, the same 79 in every file; a ``LABEL`` resolves
-    to one quarter, and no two ``LABEL`` strings to the same one, so
-    distinct strings are distinct positions);
-  - each performer timeline holds its 480 Note events and no Projection
-    (the bar and beat sides are CHUNK); its length stays the latest aligned
-    note time (Ashkenazy `209.142` seconds), which no bar or beat time
-    passes in any of the seven performers' files;
-- for every note claim, `event_a_id` is an event id of the score timeline
-  and `event_b_id` one of its performer timeline (or `NOMATCH_SENTINEL` on
-  a NOMATCH claim), checked against the stored id columns, and each anchor
-  coordinate equals the stored start of the event it names: the claim
-  states the events' own positions; every bar and beat claim's
-  `chunk_sides` is its two timelines;
-- a note-level score Projection's `projection_of` names the performer's
-  Note event the claim joins it to; a dangling row's score Projection
-  stands for no event (null).
+  - the score timeline holds 2494 MidiNote events and 79 Projections,
+    2573 events, every Projection standing for no event
+    (`projection_of` null), one per distinct ``LABEL`` among the dangling
+    note rows of all seven performers (each performer's note file has 79
+    dangling rows at 79 distinct ``LABEL``s, the same 79 in every file; a
+    ``LABEL`` resolves to one quarter, and no two ``LABEL`` strings to the
+    same one, so distinct strings are distinct positions). A loader still
+    projecting the located note rows would add `7 × 480 = 3360` more;
+  - each performer timeline holds no event at all, no MidiNote and no
+    Projection, its event table and its registry empty; its length stays
+    the latest located note-level time (Ashkenazy `209.142` seconds),
+    which no bar or beat time passes in any of the seven performers'
+    files;
+- for every located claim of every granularity, `event_a_id` and
+  `event_b_id` are `CHUNK_SENTINEL` and `chunk_sides` is its two
+  timelines; its anchor is the row's LABEL resolved to quarters and its
+  TIME in seconds, compared row for row with the CSV read by the test
+  (`csv.reader`, the resolver of "Validated resolver anchors"), so a
+  claim that took its position from anywhere but its own row fails;
+- for every dangling claim, `event_b_id` is `NOMATCH_SENTINEL` and
+  `event_a_id` a score Projection whose `projection_of` is null, at the
+  row's resolved quarter.
 
 **The bundle's package is written and read back** (`tmp_path`). A
 Projection's ID is unique among all Projections of a package, and the
 loader adds every Projection while its timeline is in the bundle, so each
-is minted by the bundle: the package's registry holds 3439 rows of kind
-`Projection`, all on the score, their 3439 IDs all distinct and each a
+is minted by the bundle: the package's registry holds 79 rows of kind
+`Projection`, all on the score, their 79 IDs all distinct and each a
 minted `projection_…` (checked by its shape). A Projection lives in the
 registry alone: the package holds no pre-parsed Projection table (no
 `projections.parquet`), every Projection row's `location` is null, and its
 `projection_of` is the one the score timeline's event holds in memory, row
-for row. Ashkenazy's first note-level claim (the first claim stated)
+for row (null for all 79). Ashkenazy's first dangling note-level claim
 names one of them. The written MatchClaim table names `CHUNK_SENTINEL` on
-both sides in `7 × (32 + 376) = 2856` rows and `NOMATCH_SENTINEL` as
-`event_b_id` in `7 × 79 = 553`. `AlignmentBundle.from_file` reads the
-package back with the same 6769 claims.
+both sides in `7 × (480 + 32 + 376) = 6216` rows, every synchronous claim,
+and `NOMATCH_SENTINEL` as `event_b_id` in `7 × 79 = 553`.
+`AlignmentBundle.from_file` reads the package back with the same 6769
+claims.
 
-**Locators.** A performed note's locator is its data row of the
-note-level alignment CSV, counted from 0 below the header, and the row's
-LABEL: Ashkenazy's aligned rows give `row=<i>, key=<LABEL>` in file order,
-read off `Alignments/Chopin_Ashkenazy.csv` by the test with `csv.reader`
-(the first `row=0, key=0+11/8`, the steps `{name: row, value: "0"}` and
-`{name: key, value: "0+11/8"}`), a dangling row (`TIME` `N`) no note. A
-score note's is the `.solo` row and its `note_id` (`SoloLoader`'s rule,
-`tabular/README.md`).
+**Locators.** A score note's locator is the `.solo` row and its `note_id`
+(`SoloLoader`'s rule, `tabular/README.md`). The alignment CSVs state no
+event, so no locator names them: the loader holds one parse, the `.solo`
+file's.
 
-**Coordinate spot-check:** Ashkenazy's bar-level claim for LABEL `1+0/1`
-is CHUNK on both sides, its anchor at `Fraction(1, 2)` (0.5 quarters) on
-the score and `10.272` seconds on the performance; its first aligned note-level
-claim joins the score Projection at quarter `0` (the pickup, `0+11/8`) to
-the performer's first Note event (its ID minted from the loader's
-minter, read from the timeline).
+**Coordinate spot-check:** Ashkenazy's first three note-level claims
+(rows `0+11/8,9.472`, `1+0/1,10.272`, `1+1/8,11.072` of
+`Chopin_Ashkenazy.csv`) are CHUNK on both sides with the anchors
+(`Fraction(0)` quarters, `9.472` seconds), (`Fraction(1, 2)`, `10.272`),
+(`Fraction(1)`, `11.072`), quarters on the score and seconds on the
+performance; its bar-level claim for LABEL `1+0/1` is CHUNK on both sides
+at the same (`Fraction(1, 2)`, `10.272`).
 
 **Provenance:** every claim records `Provenance(method="imported",
 note="performance_precision <granularity>")` with granularity `note`,

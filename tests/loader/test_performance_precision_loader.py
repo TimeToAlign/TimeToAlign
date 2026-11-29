@@ -15,10 +15,10 @@ It verifies:
 - the score timeline (2494 notes, quarters, pickup note at 0),
 - per-performer MatchClaim counts (559 note = 480 sync + 79 NOMATCH;
   32 bar; 376 beat) and the bundle totals (8 timelines, 6769 claims),
-- the events every claim names: a score Projection standing for the
-  performer's Note (note rows) or for no event (dangling rows), CHUNK on
-  both sides of a bar or beat claim (two positions, no Projection), one
-  Projection per position and event stood for.
+- every located row, at every granularity, an alignment anchor: CHUNK on
+  both sides, its anchor the row's resolved LABEL and its TIME, no event
+  on any performance timeline; every dangling row a NOMATCH claim from a
+  score Projection standing for no event, one per position.
 
 All counts and coordinates are exact per the Zero Tolerance Validation
 Policy.  Validation logic is documented in ``tests/loader/README.md``.
@@ -35,7 +35,6 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
-from tests.helpers import steps
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment.bundle import AlignmentBundle
 from timetoalign.alignment.claims import MatchClaim
@@ -165,19 +164,16 @@ def test_load_adds_no_projection(loader: PerformancePrecisionLoader) -> None:
     """``load`` resolves the rows; the Projections come with ``create_bundle``."""
     assert _event_type_counts(loader.create_timeline("score")) == {"MidiNote": 2494}
     for performer_key in PERFORMERS:
-        assert _event_type_counts(loader.create_timeline(performer_key)) == {
-            "MidiNote": 480
-        }
+        assert _event_type_counts(loader.create_timeline(performer_key)) == {}
 
 
 def test_score_timeline_basics(loader: PerformancePrecisionLoader, bundle) -> None:
-    """2494 notes; Projections: 3360 of a performer's MidiNote, 79 dangling positions."""
+    """2494 notes; 79 Projections, one per dangling position, standing for no event."""
     score = loader.create_timeline("score")
-    assert _event_type_counts(score) == {"MidiNote": 2494, "Projection": 3439}
-    assert len(score.events) == 5933
+    assert _event_type_counts(score) == {"MidiNote": 2494, "Projection": 79}
+    assert len(score.events) == 2573
     projections = score.events.filter(event_type="Projection").table
-    of_no_event = projections.column("projection_of").null_count
-    assert (of_no_event, projections.num_rows - of_no_event) == (79, 3360)
+    assert projections.column("projection_of").null_count == 79
     assert score.unit == TimeUnit.quarters
     assert score.length.value == 212.5
 
@@ -249,21 +245,16 @@ def _performer_id(bundle, performer_key: str) -> str:
     return found
 
 
-def test_the_performed_notes_are_located_by_row_and_label(bundle) -> None:
-    """An aligned row's note: ``row=<i>, key=<LABEL>``, read off the CSV."""
-    with open(SPECIMEN_DIR / "Alignments" / "Chopin_Ashkenazy.csv", newline="") as f:
-        rows = list(csv.reader(f))[1:]
-    expected = [
-        steps(f"row={i}, key={label}")
-        for i, (label, time, _frame) in enumerate(rows)
-        if time != "N"
-    ]
-    assert expected[0] == [
-        {"name": "row", "value": "0"},
-        {"name": "key", "value": "0+11/8"},
-    ]
-    performed = bundle.timelines[_performer_id(bundle, "Chopin_Ashkenazy")]
-    assert performed.registry.table.column("locator").to_pylist() == expected
+@pytest.mark.parametrize("performer_key", PERFORMERS)
+def test_the_performance_timelines_hold_no_event(
+    loader: PerformancePrecisionLoader, bundle, performer_key: str
+) -> None:
+    """The alignment files state positions, never a performed event."""
+    performed = bundle.timelines[_performer_id(bundle, performer_key)]
+    assert len(performed.events) == 0
+    assert performed.registry.table.num_rows == 0
+    # No event names an alignment CSV: the one parse is the .solo file's.
+    assert [Path(str(parse.source)).name for parse in loader.parses] == [SOLO_PATH.name]
 
 
 def _performer_claims(bundle, performer_key: str) -> list[MatchClaim]:
@@ -299,10 +290,10 @@ def test_per_performer_counts(bundle, performer_key: str) -> None:
 def test_performer_physical_timeline(
     loader: PerformancePrecisionLoader, bundle
 ) -> None:
-    """One MidiNote per aligned note row (480); the bar and beat sides are CHUNK."""
+    """No event; the length is the latest located note-level time."""
     perf = loader.create_timeline("Chopin_Ashkenazy")
     assert perf.unit == TimeUnit.seconds
-    assert _event_type_counts(perf) == {"MidiNote": 480}
+    assert _event_type_counts(perf) == {}
     assert perf.length == Coordinate(209.142, TimeUnit.seconds)
 
 
@@ -320,65 +311,108 @@ def _stored_start(row: dict[str, Any]) -> Fraction:
     return struct_to_rational(row["start"])
 
 
-@pytest.mark.parametrize("performer_key", PERFORMERS)
-def test_every_claim_names_its_events(loader, bundle, performer_key: str) -> None:
-    """A note claim names events of its two timelines, at their own starts.
+def _csv_rows(
+    loader: PerformancePrecisionLoader, performer_key: str, granularity: str
+) -> list[tuple[Fraction, str]]:
+    """Each data row of one alignment CSV: its LABEL in quarters and its TIME."""
+    suffix = {"note": "", "bar": "_bar", "beats": "_beats"}[granularity]
+    path = SPECIMEN_DIR / "Alignments" / f"{performer_key}{suffix}.csv"
+    timemap = SPECIMEN_DIR / "Chopin Nocturne Op. 9 No. 2.json"
+    starts, m0 = loader._build_measure_lookup(
+        loader.metric_map, loader._first_meter_quarters(timemap)
+    )
+    with open(path, newline="") as handle:
+        records = list(csv.reader(handle))[1:]
+    rows = []
+    for label, time, _frame in records:
+        measure, offset = label.split("+")
+        numerator, denominator = offset.split("/")
+        quarters = loader._resolve_label(
+            int(measure), Fraction(int(numerator), int(denominator)), starts, m0
+        )
+        rows.append((quarters, time))
+    return rows
 
-    A bar or beat claim is CHUNK on both sides: two positions, no event.
+
+@pytest.mark.parametrize("performer_key", PERFORMERS)
+def test_every_claim_is_its_row(loader, bundle, performer_key: str) -> None:
+    """A located row of any granularity is an anchor, CHUNK on both sides.
+
+    A dangling row is a NOMATCH claim from a score Projection standing for
+    no event, at the row's position.
     """
     score = _events_by_id(loader.create_timeline("score"))
-    perf_tl = loader.create_timeline(performer_key)
-    performance = _events_by_id(perf_tl)
+    claims = _performer_claims(bundle, performer_key)
     for granularity in ("note", "bar", "beats"):
-        for claim in _by_granularity(
-            _performer_claims(bundle, performer_key), granularity
-        ):
-            if granularity != "note":
-                assert claim.chunk_sides == (claim.timeline_a_id, claim.timeline_b_id)
-                continue
-            projection = score[claim.event_a_id]
-            assert projection["event_type"] == "Projection"
-            if claim.is_nomatch:
+        rows = _csv_rows(loader, performer_key, granularity)
+        stated = _by_granularity(claims, granularity)
+        assert len(stated) == len(rows)
+        for claim, (quarters, time) in zip(stated, rows, strict=True):
+            if time == "N":
                 assert claim.event_b_id == NOMATCH
+                projection = score[claim.event_a_id]
+                assert projection["event_type"] == "Projection"
                 assert projection["projection_of"] is None
+                assert _stored_start(projection) == quarters
                 continue
-            performed = performance[claim.event_b_id]
-            assert claim.start_anchor.coordinate_a.value == _stored_start(projection)
-            assert claim.start_anchor.coordinate_b.value == float(
-                _stored_start(performed)
-            )
-            assert performed["event_type"] == "MidiNote"
-            assert projection["projection_of"] == {
-                "timeline_id": perf_tl.id,
-                "event_id": claim.event_b_id,
-            }
+            assert (claim.event_a_id, claim.event_b_id) == (CHUNK, CHUNK)
+            assert claim.chunk_sides == (claim.timeline_a_id, claim.timeline_b_id)
+            assert claim.start_anchor.coordinate_a.value == quarters
+            assert claim.start_anchor.coordinate_b.value == float(time)
 
 
-def test_ashkenazy_first_note_claim(bundle, loader) -> None:
-    """The pickup (LABEL 0+11/8, 9.472 s) joins quarter 0 to the first Note."""
+def test_ashkenazy_first_note_claims(bundle) -> None:
+    """The first three note rows: anchors at their LABEL in quarters and TIME."""
     note_claims = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
-    first = note_claims[0]
-    performer = loader.create_timeline("Chopin_Ashkenazy")
-    assert first.event_b_id == performer.events.table.column("id")[0].as_py()
-    assert first.start_anchor.coordinate_a.value == Fraction(0)
-    assert first.start_anchor.coordinate_b.value == 9.472
-    score = _events_by_id(loader.create_timeline("score"))
-    assert score[first.event_a_id]["projection_of"] == {
-        "timeline_id": performer.id,
-        "event_id": first.event_b_id,
-    }
+    assert [
+        (
+            claim.event_a_id,
+            claim.event_b_id,
+            claim.start_anchor.coordinate_a,
+            claim.start_anchor.coordinate_b,
+        )
+        for claim in note_claims[:3]
+    ] == [
+        (
+            CHUNK,
+            CHUNK,
+            Coordinate(Fraction(0), TimeUnit.quarters),
+            Coordinate(9.472, TimeUnit.seconds),
+        ),
+        (
+            CHUNK,
+            CHUNK,
+            Coordinate(Fraction(1, 2), TimeUnit.quarters),
+            Coordinate(10.272, TimeUnit.seconds),
+        ),
+        (
+            CHUNK,
+            CHUNK,
+            Coordinate(Fraction(1), TimeUnit.quarters),
+            Coordinate(11.072, TimeUnit.seconds),
+        ),
+    ]
+    assert all(
+        type(claim.start_anchor.coordinate_a.value) is Fraction
+        for claim in note_claims[:3]
+    )
+    assert all(
+        type(claim.start_anchor.coordinate_b.value) is float
+        for claim in note_claims[:3]
+    )
 
 
 def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -> None:
     """Every Projection is minted in the bundle: one ID each, all distinct."""
-    first = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")[0]
+    note = _by_granularity(_performer_claims(bundle, "Chopin_Ashkenazy"), "note")
+    first = next(claim for claim in note if claim.is_nomatch)
     assert shape(first.event_a_id) == "projection"
 
     bundle.to_file(tmp_path / "package.yaml")
     registry = pq.read_table(tmp_path / "registry.parquet")
     table = registry.filter(pc.equal(registry.column("kind"), "Projection"))
     ids = table.column("id").to_pylist()
-    assert len(set(ids)) == len(ids) == 3439
+    assert len(set(ids)) == len(ids) == 79
     assert set(shapes(ids)) == {"projection"}
     assert first.event_a_id in ids
     counts = pc.value_counts(table.column("timeline_id")).to_pylist()
@@ -387,7 +421,7 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
         for timeline_id in bundle.timelines
         if shape(timeline_id) == "score:clt"
     ]
-    assert {row["values"]: row["counts"] for row in counts} == {score_id: 3439}
+    assert {row["values"]: row["counts"] for row in counts} == {score_id: 79}
     # A Projection lives in the registry alone: no pre-parsed table holds it,
     # and its registry row states what it stands for, as the event in memory.
     assert not (tmp_path / "projections.parquet").exists()
@@ -404,7 +438,7 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
             strict=True,
         )
     )
-    assert sides.count((CHUNK, CHUNK)) == 2856
+    assert sides.count((CHUNK, CHUNK)) == 6216
     assert sum(1 for _, b in sides if b == NOMATCH) == 553
     read = AlignmentBundle.from_file(tmp_path / "package.yaml")
     assert read.match_claim_table == bundle.match_claim_table

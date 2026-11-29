@@ -509,7 +509,9 @@ class VerovioLoader(ScoreLoader):
     that table as its ``MeasureMap`` and what it states as its flow control
     (a ``dbl`` and an ``end`` barline as barlines). With an expansion the
     timeline is already unfolded: its ``MeasureMap`` lists the rendered
-    measures (row id = rendered id, name = ``@n``) without flow control. The
+    measures (row id = rendered id, name = ``@n``) without flow control. A
+    ``<measure>`` without ``@n`` is an unnumbered measure in either, with no
+    number and no name. The
     order in which the expansion plays the printed measures is a FlowMap of
     the printed score: :meth:`create_stated_flow_map` writes it onto the
     timeline that a loader of the same file with ``expandNever`` creates.

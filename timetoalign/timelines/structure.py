@@ -160,6 +160,12 @@ class MeasureMap(_OpenObject):
     def from_measure_data(cls, data: MeasureData) -> MeasureMap:
         """Build the canonical measure structure described by loaded rows.
 
+        A measure's ``number`` is the row's ``mn_int`` and its ``name`` the
+        row's ``mn``; a row stating neither builds an unnumbered measure
+        (``number`` and ``name`` ``None``), as a measure its source leaves
+        unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
+        by its count.
+
         Args:
             data: Normalized measure-event rows from a score loader.
 
@@ -193,8 +199,8 @@ class MeasureMap(_OpenObject):
                         if row.get("start") is not None
                         else None
                     ),
-                    "number": int(number) if number is not None else count,
-                    "name": str(row["mn"]) if row.get("mn") is not None else str(count),
+                    "number": int(number) if number is not None else None,
+                    "name": str(row["mn"]) if row.get("mn") is not None else None,
                     "time_signature": signature,
                     "nominal_length": (
                         actual

@@ -906,13 +906,25 @@ class Ms3Loader(ScoreLoader):
             if not self._has_value(row.get("mc")):
                 raise ValueError(f"{table} states no mc in row {position}")
             mc = int(row["mc"])
-            mn = str(row.get("mn", mc)) if pd.notna(row.get("mn")) else str(mc)
+            # A row without mn states no measure number: none is made up from mc.
+            # An empty cell makes pandas read the column as floats (1.0 for 1).
+            mn_cell = row.get("mn")
+            if not self._has_value(mn_cell):
+                mn = None
+            elif isinstance(mn_cell, float) and mn_cell.is_integer():
+                mn = str(int(mn_cell))
+            else:
+                mn = str(mn_cell)
 
             # Parse MN as integer (strip suffix if present)
             try:
-                mn_int = int("".join(c for c in mn if c.isdigit() or c == "-"))
+                mn_int = (
+                    None
+                    if mn is None
+                    else int("".join(c for c in mn if c.isdigit() or c == "-"))
+                )
             except ValueError:
-                mn_int = mc
+                mn_int = None
 
             # ===== Temporal (with quarterbeats_all_endings fallback) =====
             qb = self._resolve_quarterbeats(row)
@@ -1034,7 +1046,7 @@ class Ms3Loader(ScoreLoader):
             # ===== Build row =====
             measure_rows.append(
                 {
-                    "name": f"M{mn}",
+                    "name": None if mn is None else f"M{mn}",
                     "temporal_type": "interval",
                     "event_type": "Measure",
                     # Core fields

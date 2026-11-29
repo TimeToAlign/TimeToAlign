@@ -22,9 +22,11 @@ from timetoalign.core.events import Note, ScoreNote  # noqa: E402
 from timetoalign.core.time import struct_to_rational  # noqa: E402
 from timetoalign.loader._xml import XML_ID  # noqa: E402
 from timetoalign.loader.score import Music21Loader, VerovioLoader  # noqa: E402
+from timetoalign.maps import FloatingMeasureMap, MeasureNumberMap  # noqa: E402
 from timetoalign.timelines import (  # noqa: E402
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
+    MeasureMap,
 )
 from timetoalign.timelines.flow import measure_ranges  # noqa: E402
 from timetoalign.timelines.flow.engine import play  # noqa: E402
@@ -370,8 +372,31 @@ DUPLICATE_DYNAM = REPEAT.replace(
 )
 DUPLICATE_NOTE = REPEAT.replace('<note xml:id="m2n"', '<note xml:id="m1n"')
 
+
+def _unnumbered_bar(xml_id: str, pname: str, dur: int) -> str:
+    """One 2/4 measure without ``@n``, holding one note ``{xml_id}n``."""
+    return (
+        f'<measure xml:id="{xml_id}"><staff xml:id="{xml_id}s" n="1"><layer '
+        f'xml:id="{xml_id}l" n="1"><note xml:id="{xml_id}n" pname="{pname}" oct="4" '
+        f'dur="{dur}"/></layer></staff></measure>'
+    )
+
+
+UNNUMBERED = (
+    _HEAD
+    + _score(
+        "2/4",
+        _unnumbered_bar("u0", "c", 4)
+        + _bar("m1", 1, "d", 'right="dbl"')
+        + _unnumbered_bar("ux", "e", 2)
+        + _bar("m2", 2, "f"),
+    )
+    + _TAIL
+)
+
 FIXTURES = {
     "basic": BASIC,
+    "unnumbered": UNNUMBERED,
     "grace": GRACE,
     "repeat": REPEAT,
     "repeat_endings": REPEAT_ENDINGS,
@@ -525,6 +550,43 @@ class TestMeasuresAreStructure:
             0,
         )
         assert timeline.list_flow_maps() == []
+
+
+class TestUnnumberedMeasures:
+    """A measure without ``@n`` stays unnumbered (README: ``unnumbered.mei``)."""
+
+    @pytest.fixture(scope="class")
+    def measure_map(self, mei: dict[str, Path]) -> MeasureMap:
+        return VerovioLoader.from_file(mei["unnumbered"]).create_timeline().measure_map
+
+    def test_numbers_and_names_as_stated(self, measure_map: MeasureMap) -> None:
+        assert [
+            (m.id, m.count, m.number, m.name, m.qstamp, m.actual_length)
+            for m in measure_map
+        ] == [
+            ("u0", 1, None, None, Fraction(0), Fraction(1)),
+            ("m1", 2, 1, "1", Fraction(1), Fraction(2)),
+            ("ux", 3, None, None, Fraction(3), Fraction(2)),
+            ("m2", 4, 2, "2", Fraction(5), Fraction(2)),
+        ]
+
+    def test_floating_measures_count_through(self, measure_map: MeasureMap) -> None:
+        floating = FloatingMeasureMap(measure_map)
+        positions = [0, Fraction(1, 2), 1, 3, 5, 7]
+        assert [floating(x) for x in positions] == [1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+
+    def test_number_view_reads_the_count(self, measure_map: MeasureMap) -> None:
+        numbers = MeasureNumberMap(measure_map)
+        assert [numbers(x) for x in (0, 1, 3, 5)] == [1, 1, 3, 2]
+
+    def test_known_issue_rows_number_by_count(self, measure_map: MeasureMap) -> None:
+        rows = measure_map.to_rows()
+        assert [(r["ID"], r["number"], r["name"]) for r in rows] == [
+            ("u0", 1, "1"),
+            ("m1", 1, "1"),
+            ("ux", 3, "3"),
+            ("m2", 2, "2"),
+        ]
 
 
 class TestIdsAndOnsets:

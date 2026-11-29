@@ -261,6 +261,18 @@ def test_duration_qb_alone_states_the_length(tmp_path):
     assert type(measures[1][1]) is Fraction
 
 
+def test_a_row_without_mn_is_unnumbered(tmp_path):
+    text = MEASURES.replace("2\t2\t4\t1\t4/4\n", "2\t\t4\t1\t4/4\n")
+
+    timeline = _load(_measures(tmp_path, text)).create_timeline()
+
+    assert [(m.number, m.name) for m in timeline.measure_map] == [
+        (1, "1"),
+        (None, None),
+        (3, "3"),
+    ]
+
+
 def test_a_row_without_mc_is_refused(tmp_path):
     text = MEASURES.replace("2\t2\t4\t1\t4/4\n", "\t2\t4\t1\t4/4\n")
 

@@ -418,6 +418,11 @@ so the refusals are not passed by refusing every table. A row giving `duration_q
 loads: with `act_dur` empty and `duration_qb` `3.0` its measure is `Fraction(3)` long, the
 length the source states.
 
+A row whose `mn` cell is empty states no measure number, and the measure is unnumbered:
+with the second row's `mn` removed, the `MeasureMap` numbers read 1, `None`, 3 and the names
+`"1"`, `None`, `"3"` (the loader used to number it by its `mc`, 2, which the table does not
+state).
+
 The last case states a length the loader cannot read: the cell holds a value, so the row is
 not "without a length", but no number can be read from it. Reading it as anything (`0`, the
 nominal length, the next row's position) would invent the length again, so it is refused
@@ -933,6 +938,34 @@ is 2/4, one half note `{measure}n` per measure, so measure `mK` starts at `2(K-1
   under `set`. `Var. 1` holds `m1n`, `m2n` (0, 2); `Variationen` holds `m3n` (at 4 in it, from the
   unnamed `v2` within the unnamed `group`); the root holds `m4n` (at 6, from the unnamed `coda`
   under the unnamed `work`). On the root the four notes are at 0, 2, 4, 6.
+
+**`unnumbered.mei`** (2/4, one staff, one note per measure): `u0` without `@n` (an upbeat, `u0n`
+C4 quarter), `m1` `n="1"` (`m1n` D4 half, `right="dbl"`), `ux` without `@n` (`uxn` E4 half, the
+measure after the double barline), `m2` `n="2"` (`m2n` F4 half). A measure the source leaves
+unnumbered is unnumbered in the `MeasureMap`: the loader used to give it its count as number and
+name, so the upbeat read "1", the number of the measure after it, and `ux` read "3". What proves
+the measures are read as stated and not numbered by position:
+
+- **Numbers and names.** The `MeasureMap` holds `u0`, `m1`, `ux`, `m2` with counts 1–4, numbers
+  `None`, 1, `None`, 2 and names `None`, `"1"`, `None`, `"2"`, at 0, 1, 3, 5 with actual lengths
+  1, 2, 2, 2 (Verovio times the upbeat by its quarter note). A count standing in for a missing
+  number would give 1 and 3, and the upbeat's 1 would equal `m1`'s.
+- **Floating measures.** No two adjacent measures carry one number, so each measure is its own
+  floating measure and the ordinals count through, the unnumbered ones included: knots at 0, 1,
+  3, 5 and the end 7 carry 1, 2, 3, 4, 5, so the readings at 0, 1/2, 1, 3, 5, 7 are 1.0, 1.5,
+  2.0, 3.0, 4.0, 5.0. Under the invented numbers `u0` (1) and `m1` (1) joined into one floating
+  measure spread over 3 quarters, which these values exclude (1/2 would read 1.166, 1 read
+  1.333 and 3 read 2.0). The upbeat states no offset, so it is no anacrusis of the format (the
+  first ordinal is 1, not 0).
+- **Measure-number view.** `MeasureNumberMap` answers the row's count where a measure states no
+  number, as the format defines it: at 0, 1, 3, 5 it gives 1, 1, 3, 2.
+- **Known issue: rows.** The format lets a row state no `number`, but the library's row
+  reader numbers such a row by the Measure Map convention (the first row, shorter than its
+  meter, as 0, any other by its count), so a row without a number would not read back
+  unnumbered. Until that is decided, `to_rows()` keeps writing the count as the number and
+  name of an unnumbered measure, and the test pins it as a known issue: the rows of `u0`,
+  `m1`, `ux`, `m2` state number and name 1 / `"1"`, 1 / `"1"`, 3 / `"3"`, 2 / `"2"`. A map read
+  back from them is numbered, so it is not equal to the loaded one.
 
 **`fast.mei`**: three 256th notes at `midi.bpm="2000"`, 1/64 quarter apart, then rests to the end
 of the 2/4 measure; Verovio rounds the first four entries to the milliseconds 0, 0, 1, 1.

@@ -273,3 +273,12 @@ signature. What proves it:
 - **The form is the format's.** Every generated map is written with
   `to_dict`, read back with `from_dict` and written again: the two
   dictionaries are equal.
+
+### 9. The public names (`test_metric_exports.py`)
+
+The functions and classes a user reaches for beside the metric map (the
+comparison with a MeasureMap and its result classes, the metric map of a
+list of beats, the two beat-table loaders) are named in the `__all__` of
+their package's facade and of the root package, and each facade answers with
+the very object its module defines: a name listed but bound to another
+object, or reachable from one facade only, fails.

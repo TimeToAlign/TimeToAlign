@@ -42,6 +42,11 @@ Metric maps (a timeline's meters, hypermeters, readings and tempo maps):
 - TempoMap: A clock on one layer, placing a reading's positions in seconds
 - TempoEntry: One statement of a tempo map, a tempo from a place on
 - ResolvedReading: A reading placed on the timeline, answering its queries
+- metric_map_from_beats: The metric map of a list of beats, each a time and
+  its label in its measure
+- compare_with_measure_map: The comparison of a reading's measures with the
+  timeline's MeasureMap, a MeasureMapCheck of CheckedMeasure and
+  UncheckedMeasure entries
 
 Flow:
 - FlowMap: One order in which stretches of a root timeline are played
@@ -124,6 +129,13 @@ from .metric import (
     TempoEntry,
     TempoMap,
 )
+from .metric_beats import metric_map_from_beats
+from .metric_check import (
+    CheckedMeasure,
+    MeasureMapCheck,
+    UncheckedMeasure,
+    compare_with_measure_map,
+)
 from .metric_reading import ResolvedReading
 from .regions import Region
 from .skeleton import DEFAULT_LEVELS, SkeletonLevel, SkeletonTable
@@ -188,6 +200,11 @@ __all__ = [
     "TempoMap",
     "TempoEntry",
     "ResolvedReading",
+    "metric_map_from_beats",
+    "compare_with_measure_map",
+    "MeasureMapCheck",
+    "CheckedMeasure",
+    "UncheckedMeasure",
     # Flow
     "FlowMap",
     "ResolvedFlowMap",

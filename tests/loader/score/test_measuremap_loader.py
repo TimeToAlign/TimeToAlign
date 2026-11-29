@@ -562,6 +562,7 @@ class TestOffsetsAsStated:
             ],
         )
         assert type(measure_map[0]) is IrregularMeasure
+        assert measure_map.stated_offset("1") is None
         assert "offset_within_measure" not in measure_map.to_rows()[0]
         assert self._readings(measure_map, (0, 1, 5)) == [0.75, 1.0, 2.0]
         standard = measure_map.with_anacrusis_offsets()

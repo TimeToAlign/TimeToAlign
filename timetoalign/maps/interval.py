@@ -627,24 +627,27 @@ def _fills_split_bar(run: Sequence[Measure], record: Measure) -> bool:
     return end < nominal and _offset(record) == end and _makes_up(record, nominal, end)
 
 
-def _anacrusis_of(compounds: Sequence[Sequence[Measure]]) -> Measure | None:
+def _anacrusis_of(
+    compounds: Sequence[Sequence[Measure]], measure_map: MeasureMap
+) -> Measure | None:
     """The first record as the floating-measure anacrusis convention reads it.
 
     Floating measures number an anacrustic opening 0 and a thetic one 1. The
-    first compound measure is anacrustic by this convention, whatever its
-    label, when it is a single record (a first bar split into records that
-    adjacency joins is none), states no offset (an ``offset_within_measure``
-    of 0, the Measure Map form of an absent one) and is shorter than its
-    nominal length: its content is the closing part of nominal bar 0, at
-    offset ``nominal_length - actual_length``. The measure map keeps what its
-    source states; this is the lattice's reading of it.
+    first compound measure of *measure_map* (*compounds*, its records
+    grouped) is anacrustic by this convention, whatever its label, when it
+    is a single record (a first bar split into records that adjacency joins
+    is none), states no offset (``measure_map.stated_offset`` answers
+    ``None``; a stated 0 says that it begins where its bar begins) and is
+    shorter than its nominal length: its content is the closing part of
+    nominal bar 0, at offset ``nominal_length - actual_length``. The measure
+    map keeps what its source states; this is the lattice's reading of it.
 
     Returns:
         A copy of the first record at that offset (a
         :class:`~timetoalign.core.events.MeasureConstituent`), or ``None``
-        where the convention infers none: a stated offset, which the lattice
-        reads as stated, a first record that fills its bar or has no nominal
-        length, or a first compound of several records.
+        where the convention infers none: a stated offset, 0 included, which
+        the lattice reads as stated, a first record that fills its bar or has
+        no nominal length, or a first compound of several records.
     """
     from timetoalign.core.events import Measure
 
@@ -653,7 +656,13 @@ def _anacrusis_of(compounds: Sequence[Sequence[Measure]]) -> Measure | None:
         return None
     head = first[0]
     nominal, actual = head.nominal_length, head.actual_length
-    if _offset(head) or nominal is None or actual is None or actual >= nominal:
+    if (
+        head.id is None
+        or measure_map.stated_offset(head.id) is not None
+        or nominal is None
+        or actual is None
+        or actual >= nominal
+    ):
         return None
     values = {name: getattr(head, name) for name in type(head).model_fields}
     return Measure.from_values(**values, offset_within_measure=nominal - actual)
@@ -942,8 +951,7 @@ class QuartersToFloatingMeasures(TableMap):
 
         Building the lattice emits one ``UserWarning`` per measure map
         listing, by measure ID and number, the places where the measures do
-        not add up to their bars: an *anacrusis without offset* (see below);
-        an *offset mismatch* (a record inside a
+        not add up to their bars: an *offset mismatch* (a record inside a
         compound states an offset other than where the records before it
         end; such a compound is reported for that alone); a *doubtful
         split* (two incomplete records numbered apart, of one nominal
@@ -958,7 +966,12 @@ class QuartersToFloatingMeasures(TableMap):
         both back and on, so each pass must add up.  The warning is
         attributed to the first caller outside the package.  A measure map
         without a lattice raises instead, and its error lists the same
-        places.
+        places, preceded by an inferred anacrusis offset where there is one.
+        :attr:`FloatingMeasureMap.doubts
+        <timetoalign.maps.measures.FloatingMeasureMap.doubts>` lists them on
+        request, preceded by an *anacrusis without offset* (see below),
+        which is never warned: an upbeat stating no offset is the ordinary
+        form of a score's upbeat.
 
         One knot per compound measure, placed at its first record's
         **virtual nominal downbeat** — its sounding start minus the
@@ -976,14 +989,17 @@ class QuartersToFloatingMeasures(TableMap):
         bar and its first record's content is offset: by the offset it
         states, or, where it states none, by the floating measures' own
         convention. That convention reads a first compound of one record,
-        shorter than its nominal length and stating no offset, as the
-        closing part of nominal bar 0, at offset ``nominal_length -
-        actual_length``, whatever its number: an upbeat of a quarter in 4/4
-        reads 0.75 and the bar after it 1.0. A first bar split into records
-        that adjacency joins is no anacrusis, and a first record filling its
-        bar is thetic and reads 1.0. The measure map is not changed: it
-        keeps what its source states, the warning lists the inferred offset
-        as an *anacrusis without offset*, and
+        shorter than its nominal length and stating no offset
+        (:meth:`MeasureMap.stated_offset
+        <timetoalign.timelines.structure.MeasureMap.stated_offset>` answers
+        ``None``), as the closing part of nominal bar 0, at offset
+        ``nominal_length - actual_length``, whatever its number: an upbeat of
+        a quarter in 4/4 reads 0.75 and the bar after it 1.0. A first bar
+        split into records that adjacency joins is no anacrusis, a first
+        record stating the offset 0 begins where its bar begins, and a first
+        record filling its bar is thetic; both read 1.0. The measure map is
+        not changed: it keeps what its source states, the doubts list the
+        inferred offset as an *anacrusis without offset*, and
         :meth:`MeasureMap.with_anacrusis_offsets
         <timetoalign.timelines.structure.MeasureMap.with_anacrusis_offsets>`
         returns the map that states it.
@@ -1008,8 +1024,8 @@ class QuartersToFloatingMeasures(TableMap):
 
         Warns:
             UserWarning: Once, for a lattice that is built, listing every
-                anacrusis without offset, offset mismatch, doubtful split,
-                overlength and short compound measure, where there is any.
+                offset mismatch, doubtful split, overlength and short
+                compound measure, where there is any.
         """
         from timetoalign.maps.measures import FloatingMeasureMap
 
@@ -1049,7 +1065,27 @@ class QuartersToFloatingMeasures(TableMap):
             A copy of the map's first measure at that offset, or ``None``
             where the convention infers none (see :meth:`from_measure_map`).
         """
-        return _anacrusis_of(QuartersToFloatingMeasures._compound_measures(measure_map))
+        return _anacrusis_of(
+            QuartersToFloatingMeasures._compound_measures(measure_map), measure_map
+        )
+
+    @staticmethod
+    def _read_compounds(
+        measure_map: MeasureMap,
+    ) -> tuple[list[list[Measure]], list[str], list[str]]:
+        """Return the compound measures as the lattice reads them, and its doubts.
+
+        Returns:
+            The compounds, the first at the offset the anacrusis convention
+            infers; the line naming that offset (none where it infers none);
+            and the places that do not add up to their bars.
+        """
+        compounds = QuartersToFloatingMeasures._compound_measures(measure_map)
+        inferred = _anacrusis_of(compounds, measure_map)
+        if inferred is not None:
+            compounds[0] = [inferred]
+        notes = [] if inferred is None else [_anacrusis_note(inferred)]
+        return compounds, notes, _lattice_doubts(compounds)
 
     @staticmethod
     def _lattice(
@@ -1081,11 +1117,9 @@ class QuartersToFloatingMeasures(TableMap):
             assert record.qstamp is not None
             return record.qstamp - _offset(record)
 
-        compounds = QuartersToFloatingMeasures._compound_measures(measure_map)
-        inferred = _anacrusis_of(compounds)
-        if inferred is not None:
-            compounds[0] = [inferred]
-        notes = [] if inferred is None else [_anacrusis_note(inferred)]
+        compounds, notes, doubts = QuartersToFloatingMeasures._read_compounds(
+            measure_map
+        )
         head = compounds[0][0]
         extent = sum(
             (record.actual_length or Fraction(0) for record in compounds[0]),
@@ -1107,7 +1141,7 @@ class QuartersToFloatingMeasures(TableMap):
         labels = [repr(compound[0].id) for compound in compounds] + ["the end"]
         for index, (previous, current) in enumerate(zip(x_values, x_values[1:])):
             if current <= previous:
-                doubts = notes + _lattice_doubts(compounds)
+                listed = notes + doubts
                 raise ValueError(
                     f"The floating measures starting with measures {labels[index]} and "
                     f"{labels[index + 1]} have nominal downbeats {previous} and {current}, "
@@ -1115,13 +1149,11 @@ class QuartersToFloatingMeasures(TableMap):
                     "only when they share a number or the second completes the bar the "
                     "first leaves incomplete, and endings under different volta "
                     "brackets count through as separate floating measures"
-                    + (f". {_doubts_text(doubts)}" if doubts else "")
+                    + (f". {_doubts_text(listed)}" if listed else "")
                 )
 
-        if warn:
-            doubts = notes + _lattice_doubts(compounds)
-            if doubts:
-                _warn_at_caller(_doubts_text(doubts))
+        if warn and doubts:
+            _warn_at_caller(_doubts_text(doubts))
         return x_values, y_values
 
     def _convert_scalar(self, value: CoordinateValue, **kwargs: Any) -> float:

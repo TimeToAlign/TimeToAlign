@@ -395,6 +395,110 @@ def test_anacrusis_clips_the_nominal_grid() -> None:
     assert hierarchy.pulse_at(F(3243, 2)) == D(F(3), "quarters")
 
 
+def _upbeat_rows() -> list[dict[str, object]]:
+    """The Beethoven rows, the opening eighth in 2/2 stating no offset."""
+    rows = _rows(anacrusis=True)
+    rows[0] = {
+        key: value for key, value in rows[0].items() if key != "offset_within_measure"
+    }
+    return rows
+
+
+def _first_bar(hierarchy: MetricHierarchy) -> MetricNode:
+    """The default forest's root at quarter 0."""
+    return next(node for node in hierarchy.forest if node.span.start.value == 0)
+
+
+def test_an_upbeat_without_offset_is_clipped_as_floating_measures_read_it() -> None:
+    """The hierarchy places the upbeat by the lattice's anacrusis convention."""
+    hierarchy = MetricHierarchy.from_rows(_upbeat_rows())
+
+    first = hierarchy.measure_map[0]
+    assert type(first) is IrregularMeasure
+    assert hierarchy.measure_map.stated_offset(first.id) is None
+    assert hierarchy == MetricHierarchy.from_rows(_rows(anacrusis=True))
+    bar = _first_bar(hierarchy)
+    assert (bar.level, bar.span.start.value, bar.span.end.value) == (1, 0, F(1, 2))
+    assert [
+        (child.level, child.span.start.value, child.span.end.value)
+        for expansion in bar.expansions
+        for child in expansion.children
+    ] == [(0, 0, F(1, 2))]
+    assert hierarchy.pulse_at(0) == D(F(1, 2), "quarters")
+
+
+def test_an_upbeat_stating_offset_0_is_no_anacrusis() -> None:
+    """A stated 0 says the bar begins with it: an irregular bar, unpartitioned."""
+    rows = MetricHierarchy.from_rows(_upbeat_rows())
+    hierarchy = MetricHierarchy(
+        measure_map=MeasureMap(rows.measure_map, zero_offsets={"1"}),
+        tempo_maps=rows.tempo_maps,
+    )
+
+    bar = _first_bar(hierarchy)
+    assert (bar.level, bar.span.start.value, bar.span.end.value) == (1, 0, F(1, 2))
+    assert bar.expansions == ()
+    assert hierarchy != rows
+
+
+class TestStatedOffsets:
+    """A map tells a stated offset of 0 from an absent one."""
+
+    @staticmethod
+    def _measures() -> MeasureMap:
+        return MeasureMap.from_rows(
+            [
+                {"count": 1, "time_signature": "4/4", "actual_length": 1},
+                {"count": 2},
+                {"count": 3},
+            ]
+        )
+
+    def test_stated_and_absent_offsets(self) -> None:
+        absent = self._measures()
+        stated = MeasureMap(absent, zero_offsets={"1"})
+
+        assert [absent.stated_offset(i) for i in ("1", "2")] == [None, None]
+        assert [stated.stated_offset(i) for i in ("1", "2")] == [F(0), None]
+        assert "offset_within_measure" not in stated.to_rows()[0]
+        restored = MeasureMap.from_rows(json.loads(json.dumps(stated.to_rows())))
+        assert restored == stated
+        assert restored.stated_offset("1") is None
+
+    def test_slices_and_standardisation_keep_the_statement(self) -> None:
+        stated = MeasureMap(self._measures(), zero_offsets={"1"})
+
+        assert stated.get_slice(0, 5).stated_offset("1") == 0
+        cut = stated.get_slice(F(1, 2), 5)
+        assert type(cut[0]) is MeasureConstituent
+        assert cut.stated_offset("1") == F(1, 2)
+        assert stated.with_anacrusis_offsets() is stated
+
+    @pytest.mark.parametrize(
+        ("measure_id", "message"),
+        [
+            (
+                "9",
+                "Measure '9' is stated at offset 0, but no measure of the map has "
+                "that ID",
+            ),
+            (
+                "1",
+                "Measure '1' is stated at offset 0, but it is a MeasureConstituent, "
+                "whose offset is above 0",
+            ),
+        ],
+        ids=["unknown-id", "constituent"],
+    )
+    def test_a_statement_naming_no_plain_measure_is_refused(
+        self, measure_id: str, message: str
+    ) -> None:
+        measures = self._measures().with_anacrusis_offsets()
+        with pytest.raises(ValueError) as raised:
+            MeasureMap(measures, zero_offsets={measure_id})
+        assert str(raised.value) == message
+
+
 def test_forest_equality_includes_only_structural_beat_effects() -> None:
     base = MetricHierarchy.from_rows(_rows())
     assert base == MetricHierarchy.from_rows(_rows())
@@ -1118,13 +1222,15 @@ def test_simultaneous_tempo_indications_with_different_beats_are_refused() -> No
 
 
 def test_irregular_bar_without_window_is_unpartitioned() -> None:
+    """The bar states offset 0: it opens its bar, so no upbeat window is read."""
     hierarchy = MetricHierarchy(
         measure_map=MeasureMap(
             [
                 IrregularMeasure(
                     time_signature="4/4", nominal_length=F(4), actual_length=F(3)
                 )
-            ]
+            ],
+            zero_offsets={"1"},
         )
     )
     assert len(hierarchy.forest) == 1

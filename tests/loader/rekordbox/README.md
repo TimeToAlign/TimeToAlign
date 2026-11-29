@@ -66,6 +66,27 @@ the specimen and building its bundle, measure maps and beat grids therefore
 records no `UserWarning` at all; a loader that built its `fm` anchors through
 the public, warning lattice constructor lists those bars and fails.
 
+**A grid's first bar starts on its downbeat.** Floating measures read a short
+first measure that states no offset as an anacrusis (the lattice's own
+convention). A beat grid states where its bars begin: a bar from one
+downbeat to the next starts at offset 0 of its bar, so every such measure
+states the offset 0 (`stated_offset` answers `0`), and only the pickup a
+grid opening on `Battito` above 1 begins states its own offset. Beat-grid
+rounding can leave the first bar a hair short; it must still read 1.0 at its
+downbeat. What proves it: grids `(0, 60, 4/4, 1)` and `(3.99, 60, 4/4, 1)`,
+`TotalTime 11.99`. At 60 BPM a quarter is a second, so the bars are `[0,
+3.99)`, `[3.99, 7.99)` and `[7.99, 11.99)`: 399/100, 4 and 4 quarters, the
+first `0.01` quarters short of its 4/4 bar. The map's three measures answer
+`stated_offset` 0 each, `with_anacrusis_offsets()` returns the map itself,
+the timeline's `fm` anchors are `0 → 1.0`, `3.99 → 2.0`, `7.99 → 3.0`,
+`11.99 → 4.0`, and the lattice built from `create_measure_map()` with
+`QuartersToFloatingMeasures.from_measure_map` has the knots `0, 3.99, 7.99,
+11.99` under the ordinals `1, 2, 3, 4`, warns nothing and lists no doubt.
+Read as an anacrusis, the first bar would sit at offset `0.01` in a bar 0:
+the lattice would count from 0, read the first downbeat `0.002` and every
+later bar one lower, and the anchor at the end of the track would fall back
+onto the last downbeat's.
+
 ## Ground-truth data files
 
 **`rekordbox.xml`** — a Rekordbox library export.

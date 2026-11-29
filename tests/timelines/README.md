@@ -23,8 +23,37 @@ the suite satisfies both ``MeasureMap.from_rows(m.to_rows()) == m`` under strict
 equality (same concrete class and every field equal, ``offset_within_measure``
 included) and the row fixpoint
 ``MeasureMap.from_rows(m.to_rows()).to_rows() == m.to_rows()``. Equality has no
-exclusions, so a codec that dropped an offset or reclassified a measure fails
-the first assertion even when the rows happen to be a fixpoint.
+exclusions among the measures, so a codec that dropped an offset or
+reclassified a measure fails the first assertion even when the rows happen to
+be a fixpoint.
+
+**A stated offset of 0 is held beside the measures.** A measure map tells a
+measure whose source states its offset to be 0 (a measures table's
+`mc_offset` 0, a beat-grid bar starting on its downbeat) from one whose source
+states none (an upbeat of a Humdrum, MEI or MusicXML file, a document row
+without `offset_within_measure`): `MeasureMap.stated_offset(id)` answers `0`
+for the first and `None` for the second, and a `MeasureConstituent`'s offset
+for a measure stating one above 0. The measure classes cannot carry the
+difference (only a `MeasureConstituent` has an offset, and a stated 0 must not
+turn every bar of a DCML table into one), so the map holds the ids of its
+measures stating 0, given to the constructor as `zero_offsets`. The row form
+cannot write them: a row at offset 0 omits `offset_within_measure`, and a row
+stating 0 is refused. They therefore take no part in equality, as the keys a
+row form does not define take none, and a map read back from its rows states
+no offset there. What proves it (`TestStatedOffsets` in `test_structure.py`):
+a 4/4 map of a quarter-long first measure `'1'`, then two bars, built with
+`zero_offsets={"1"}`, answers `stated_offset("1") == 0` and
+`stated_offset("2") is None`, where the same measures built without it answer
+`None` for both; its first row carries no `offset_within_measure`, and the map
+read back from its rows equals it and answers `None` for `'1'`. A slice
+`[0, 5)` keeps the statement (`'1'` uncut answers 0), a slice `[1/2, 5)`,
+which cuts `'1'` into a `MeasureConstituent` at offset 1/2, answers 1/2, and
+`with_anacrusis_offsets()` returns the map itself (the source states the
+offset). An id naming no measure of the map, and the id of a
+`MeasureConstituent` (whose offset is above 0), are refused with a
+`ValueError` naming the id. The loader lane is pinned with the measures
+table (`tests/loader/score/README.md`, "A short first measure keeps the offset
+its table states"): `mc_offset` 0 answers 0, an empty cell `None`.
 
 The reference implementation independently determines which rows carry new
 information. For the same specimens, tests expand the library rows, convert the
@@ -1947,9 +1976,23 @@ The hierarchy specimens prove that every metrical claim is anchored to the
 exact quarter-note extents of one measure map. A default reading is reconstructed
 from signatures rather than serialized: regular bars cover their beats and
 compound beats cover their divisions, while irregular bars without a stated
-window remain unpartitioned. Constituent bars clip that same nominal grid, so
+window remain unpartitioned (`test_irregular_bar_without_window_is_unpartitioned`:
+a lone 4/4 bar of 3 quarters stating offset 0, so that the anacrusis convention
+below gives it no window). Constituent bars clip that same nominal grid, so
 an anacrusis pulse means the represented fragment and never an invented full
-beat. Missing levels, positions, gaps, overlaps, and children at or above their
+beat. An upbeat that states no offset is read where the floating measures read
+it, by the one anacrusis convention of the lattice (a first measure of one
+record, shorter than its bar and stating no offset, at `nominal_length -
+actual_length`): the Beethoven rows with the opening eighth in 2/2 stating no
+offset build a hierarchy equal to the one whose row states the offset 7/2, its
+first bar `[0, 1/2)` holding one level-0 beat `[0, 1/2)`, the represented end
+of the bar's second half-note beat, and `pulse_at(0)` an eighth; its measure
+map still holds the `IrregularMeasure` as the rows state it. The same opening
+stating offset 0 (`zero_offsets`) is no anacrusis: its bar `[0, 1/2)` has no
+beat, as for any irregular bar without a stated window. A hierarchy reading
+the upbeat as an unpartitioned irregular bar would lose the beat the floating
+measures place there; one reading a stated 0 by the convention would invent a
+window the source denies. Missing levels, positions, gaps, overlaps, and children at or above their
 parent's level all fail validation.
 
 The Beethoven rows exercise compressed-row expansion across four number

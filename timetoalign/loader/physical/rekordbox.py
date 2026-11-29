@@ -166,6 +166,10 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         grid these are millisecond rounding, not notation. To see them,
         build the lattice from a returned map yourself, which warns as for
         any score: ``QuartersToFloatingMeasures.from_measure_map(map)``.
+        Every bar from one downbeat to the next states the offset 0 (the
+        grid says where it begins), so a first bar a hair short of its
+        nominal length is never read as an anacrusis; only the pickup of a
+        grid opening on a later beat states an offset above 0.
 
         Raises:
             ValueError: If a track's grids reach no downbeat.
@@ -217,6 +221,7 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         The measure map takes *measure_map_id* (the loader mints one for a
         map it hands out); without one it mints its own.
         """
+        from timetoalign.core import MeasureConstituent
         from timetoalign.timelines import MeasureMap
 
         grid = cls._beat_grid(track)
@@ -225,7 +230,19 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
             for beat in grid.iter_beats()
             if beat.is_downbeat
         ]
-        measure_map = MeasureMap(cls._measure_map(grid, downbeats), id=measure_map_id)
+        measures = cls._measure_map(grid, downbeats)
+        # A bar from one downbeat to the next starts where its bar starts: the
+        # grid states its offset 0, so beat-grid rounding that leaves the
+        # first bar short never reads as an anacrusis.
+        measure_map = MeasureMap(
+            measures,
+            id=measure_map_id,
+            zero_offsets=[
+                str(count)
+                for count, measure in enumerate(measures, start=1)
+                if not isinstance(measure, MeasureConstituent)
+            ],
+        )
         return grid, measure_map, downbeats
 
     def _create_track_timeline(self, track: RekordboxTrack) -> Any:

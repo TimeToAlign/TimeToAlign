@@ -333,6 +333,45 @@ def test_a_grid_reanchoring_mid_measure_continues_the_measure_count(
     }
 
 
+def test_a_first_bar_a_hair_short_is_no_anacrusis(tmp_path: Path) -> None:
+    """Grid 2 re-anchors 0.01 s early, leaving bar 1 0.01 quarters short.
+
+    At 60 BPM a quarter is a second. A bar from one downbeat to the next
+    states the offset 0, so the floating measures never read the short
+    first bar as an upbeat in a bar 0.
+    """
+    tempos = """
+      <TEMPO Inizio="0" Bpm="60" Metro="4/4" Battito="1" />
+      <TEMPO Inizio="3.99" Bpm="60" Metro="4/4" Battito="1" />
+    """
+    path = _write_collection(
+        tmp_path,
+        _track_xml("1", "Short Study", total_time="11.99", tempos=tempos),
+    )
+
+    loader = RekordboxLoader.from_file(path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        timeline = loader.create_timeline()
+        measure_map = loader.create_measure_map()
+        lattice = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+    assert [measure.actual_length for measure in measure_map] == [
+        Fraction(399, 100),
+        Fraction(4),
+        Fraction(4),
+    ]
+    assert [measure_map.stated_offset(m.id) for m in measure_map] == [0, 0, 0]
+    assert measure_map.with_anacrusis_offsets() is measure_map
+    floating_measures = timeline.get_conversion_map(TimeUnit.floating_measures)
+    assert floating_measures is not None
+    assert floating_measures.x_values.tolist() == [0.0, 3.99, 7.99, 11.99]
+    assert floating_measures.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
+    assert lattice.x_values.tolist() == [0.0, 3.99, 7.99, 11.99]
+    assert lattice.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
+    assert lattice.doubts == ()
+
+
 def test_grids_that_state_no_downbeat_are_refused(tmp_path: Path) -> None:
     """A track whose grids never reach a downbeat states no measures.
 

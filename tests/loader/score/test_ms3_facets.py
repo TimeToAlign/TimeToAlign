@@ -19,6 +19,7 @@ from timetoalign.core import (
     MeasureConstituent,
     RegularMeasure,
     SpecificPitch,
+    TimeUnit,
 )
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.maps import FloatingMeasureMap
@@ -294,11 +295,11 @@ def _upbeat_table(first_row: str) -> str:
 @pytest.mark.parametrize(
     ("first_row", "kind", "number", "name", "offset", "readings"),
     [
-        ("1\t0\t0\t1/4\t\t4/4\n", IrregularMeasure, 0, "0", 0, [0.75, 1, 2, 3]),
-        ("1\t\t0\t1/4\t\t4/4\n", IrregularMeasure, None, None, 0, [0.75, 1, 2, 3]),
+        ("1\t0\t0\t1/4\t\t4/4\n", IrregularMeasure, 0, "0", None, [0.75, 1, 2, 3]),
+        ("1\t\t0\t1/4\t\t4/4\n", IrregularMeasure, None, None, None, [0.75, 1, 2, 3]),
         ("1\t0\t0\t1/4\t1/2\t4/4\n", MeasureConstituent, 0, "0", 2, [0.666, 1, 2, 3]),
-        ("1\t1\t0\t1/4\t\t4/4\n", IrregularMeasure, 1, "1", 0, [0.75, 1, 2, 3]),
-        ("1\t0\t0\t1/4\t0\t4/4\n", IrregularMeasure, 0, "0", 0, [0.75, 1, 2, 3]),
+        ("1\t1\t0\t1/4\t\t4/4\n", IrregularMeasure, 1, "1", None, [0.75, 1, 2, 3]),
+        ("1\t0\t0\t1/4\t0\t4/4\n", IrregularMeasure, 0, "0", 0, [1, 2, 3, 4]),
     ],
     ids=["numbered-0", "unnumbered", "stated-offset", "numbered-1", "stated-offset-0"],
 )
@@ -307,13 +308,17 @@ def test_a_short_first_measure_keeps_the_offset_its_table_states(
 ):
     path = _measures(tmp_path, _upbeat_table(first_row))
 
-    measure_map = _load(path).create_timeline().measure_map
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        timeline = _load(path).create_timeline()
 
+    measure_map = timeline.measure_map
     first = measure_map[0]
     assert (type(first), first.number, first.name) == (kind, number, name)
-    assert getattr(first, "offset_within_measure", Fraction(0)) == offset
-    floating = FloatingMeasureMap(measure_map)
+    assert measure_map.stated_offset("1") == offset
+    floating = timeline.get_conversion_map(TimeUnit.floating_measures)
     assert [floating(x) for x in (0, 1, 5, 9)] == readings
+    assert len(floating.doubts) == (1 if offset is None else 0)
 
 
 @pytest.mark.parametrize("first_offset", ["0", ""], ids=["stated-0", "absent"])

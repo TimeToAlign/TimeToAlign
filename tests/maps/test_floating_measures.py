@@ -505,22 +505,42 @@ ANACRUSIS_NOTE = (
 class TestAnacrusisConvention:
     """The lattice reads a short opening without offset as an anacrusis.
 
-    The measure map keeps what its rows state; ``with_anacrusis_offsets``
-    is the explicit step that writes the inferred offset into a new map.
+    The measure map keeps what its rows state, a stated 0 apart from an
+    absent offset; ``with_anacrusis_offsets`` is the explicit step that
+    writes the inferred offset into a new map. The inferred offset is listed
+    in ``doubts``, never warned.
     """
 
     @pytest.mark.parametrize("number", [0, 1], ids=["numbered-0", "numbered-1"])
     def test_a_short_opening_without_offset_is_in_measure_0(self, number: int) -> None:
         measure_map = _opening({"number": number, "actual_length": 1})
 
-        with _warns_exactly(ANACRUSIS_NOTE.format(number=number)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
 
         first = measure_map[0]
         assert (type(first), first.number) == (IrregularMeasure, number)
-        assert getattr(first, "offset_within_measure", Fraction(0)) == 0
+        assert measure_map.stated_offset("1") is None
         assert cmap.x_values.tolist() == [-3.0, 1.0, 5.0, 9.0]
         assert [cmap(q) for q in (0, 1, 5)] == [0.75, 1.0, 2.0]
+        assert cmap.doubts == (ANACRUSIS_NOTE.format(number=number),)
+
+    def test_a_stated_offset_of_0_is_read_as_stated(self) -> None:
+        """The opening says it begins where its bar begins: no anacrusis."""
+        rows = _opening({"number": 0, "actual_length": 1})
+        measure_map = MeasureMap(rows, zero_offsets={"1"})
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert type(measure_map[0]) is IrregularMeasure
+        assert measure_map.stated_offset("1") == 0
+        assert cmap.x_values.tolist() == [0.0, 1.0, 5.0, 9.0]
+        assert [cmap(q) for q in (0, 1, 5)] == [1.0, 2.0, 3.0]
+        assert cmap.doubts == ()
+        assert measure_map.with_anacrusis_offsets() is measure_map
 
     def test_a_stated_offset_is_read_as_stated(self) -> None:
         measure_map = _opening(
@@ -532,8 +552,10 @@ class TestAnacrusisConvention:
             cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
 
         assert type(measure_map[0]) is MeasureConstituent
+        assert measure_map.stated_offset("1") == 2
         assert cmap.x_values.tolist() == [-2.0, 1.0, 5.0, 9.0]
         assert [cmap(q) for q in (0, 1, 5)] == [0.666, 1.0, 2.0]
+        assert cmap.doubts == ()
 
     def test_a_thetic_opening_starts_at_one(self) -> None:
         measure_map = MeasureMap.from_rows(
@@ -547,6 +569,7 @@ class TestAnacrusisConvention:
         assert type(measure_map[0]) is RegularMeasure
         assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
         assert [cmap(q) for q in (0, 4)] == [1.0, 2.0]
+        assert cmap.doubts == ()
 
     def test_a_split_first_bar_is_no_anacrusis(self) -> None:
         measure_map = MeasureMap.from_rows(
@@ -567,8 +590,10 @@ class TestAnacrusisConvention:
             cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
 
         assert type(measure_map[0]) is IrregularMeasure
+        assert measure_map.stated_offset("1") is None
         assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
         assert [cmap(q) for q in (0, 2, 4)] == [1.0, 1.5, 2.0]
+        assert cmap.doubts == ()
 
     def test_with_anacrusis_offsets_states_the_inferred_offset(self) -> None:
         measure_map = _opening({"number": 0, "actual_length": 1})
@@ -584,11 +609,27 @@ class TestAnacrusisConvention:
             "- actual_length 1"
         ]
         assert standard.measures[1:] == measure_map.measures[1:]
-        assert getattr(measure_map[0], "offset_within_measure", Fraction(0)) == 0
+        assert measure_map.stated_offset("1") is None
+        assert standard.stated_offset("1") == 3
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             cmap = QuartersToFloatingMeasures.from_measure_map(standard)
         assert [cmap(q) for q in (0, 1, 5)] == [0.75, 1.0, 2.0]
+        assert cmap.doubts == ()
+
+    def test_with_anacrusis_offsets_records_after_earlier_changes(self) -> None:
+        """``meta["changes"]`` keeps what is recorded and adds the new line."""
+        opening = _opening({"number": 0, "actual_length": 1})
+        measure_map = MeasureMap(opening, meta={"changes": ["renumbered"]})
+
+        standard = measure_map.with_anacrusis_offsets()
+
+        assert standard.meta["changes"] == [
+            "renumbered",
+            "measure '1': offset_within_measure 3 inferred as nominal_length 4 "
+            "- actual_length 1",
+        ]
+        assert measure_map.meta["changes"] == ["renumbered"]
 
     @pytest.mark.parametrize(
         "rows",
@@ -1165,6 +1206,7 @@ class TestMeasuresThatDoNotAddUp:
             cmap = QuartersToFloatingMeasures.from_measure_map(_op106_iv_opening())
 
         assert cmap.x_values.tolist() == [0.0, 8.75, 18.75, 22.75]
+        assert cmap.doubts == OP106_IV_DOUBTS
 
     def test_a_short_bar_in_the_middle_warns(self) -> None:
         """m3 sounds 3 of 4 quarters and m4 starts a bar: short, warned."""

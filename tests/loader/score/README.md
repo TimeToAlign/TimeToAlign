@@ -434,17 +434,18 @@ state).
 ## A short first measure keeps the offset its table states
 
 A measure map holds what its rows state: a first measure shorter than its time signature keeps
-the `mc_offset` its table states, and one stating none lies at offset 0, the Measure Map form of
-an absent offset (the standard omits an offset of 0, so a stated 0 and an absent one are the same
-in the map). No loader infers an offset: `MeasureMap.from_measure_data` builds every score's map
+the `mc_offset` its table states, 0 included, and one stating none states no offset
+(`MeasureMap.stated_offset` answers the stated offset, `0` for a stated 0, `None` for an empty
+cell). No loader infers an offset: `MeasureMap.from_measure_data` builds every score's map
 alike (Verovio's Humdrum and MEI upbeats and the MusicXML upbeats of Partitura and music21 among
 them, and the `.mm.json` loader, see `TestOffsetsAsStated` in `test_measuremap_loader.py`).
 Floating measures read such an opening by their own convention, whatever its number: a first
 measure shorter than its bar, stating no offset and not the first part of a split bar, is the
 closing part of bar 0 at offset `nominal_length - actual_length` (see "The anacrusis convention
 is the floating measures' own" in `tests/maps/README.md`), so the upbeat reads inside measure 0
-and the bar after it at 1, the reading DCML states with `mc_offset`; the lattice warns that it
-inferred the offset, and `MeasureMap.with_anacrusis_offsets()` returns the map that states it.
+and the bar after it at 1, the reading DCML states with `mc_offset`; the lattice lists the
+inferred offset among its `doubts` without warning, and `MeasureMap.with_anacrusis_offsets()`
+returns the map that states it.
 What proves it: a measures TSV in `tmp_path` of an upbeat of one quarter in 4/4 (`act_dur` 1/4,
 `quarterbeats` 0) and two whole 4/4 bars (at 1 and 5, numbered on from the upbeat: 1 and 2 after
 an `mn` 0 or empty, 2 and 3 after an `mn` 1), the first row varied:
@@ -455,7 +456,7 @@ an `mn` 0 or empty, 2 and 3 after an `mn` 1), the first row varied:
 | `mn` empty, no `mc_offset` | `IrregularMeasure`, number and name `None`, offset 0 | 0.75, 1.0, 2.0, 3.0 |
 | `mn` 0, `mc_offset` 1/2 | `MeasureConstituent`, offset 2, the stated one | 0.666, 1.0, 2.0, 3.0 |
 | `mn` 1, no `mc_offset` | `IrregularMeasure`, number 1 and name `"1"` kept, offset 0 | 0.75, 1.0, 2.0, 3.0 |
-| `mn` 0, `mc_offset` 0 | `IrregularMeasure`, number 0, offset 0, the stated one | 0.75, 1.0, 2.0, 3.0 |
+| `mn` 0, `mc_offset` 0 | `IrregularMeasure`, number 0, offset 0, the stated one | 1.0, 2.0, 3.0, 4.0 |
 
 A map carrying an offset its table does not state (3 in four of the rows) would pass a reading
 for a statement, and no reader could tell the two apart. The convention makes the knot of
@@ -464,8 +465,13 @@ it exactly 1.0; read without it, the upbeat was a floating measure of its own, a
 every later bar read one higher (2.0 at 1). A stated offset is read as stated: its knot lies at
 -2, so the upbeat reads 2/3 of the way to 1, truncated to 0.666 (3 would read 0.75). The number is
 never changed: the upbeat numbered 1 keeps its label and the bar after it its 2, while floating
-measures read 1.0 there. A stated `mc_offset` of 0 cannot be told from an absent one in the map,
-so floating measures read it by the convention too. Only the first
+measures read 1.0 there. A stated `mc_offset` of 0 is a stated offset, not an absent one: the
+table says the measure begins where its bar begins, so the convention infers nothing and the
+short measure is a floating measure of its own, a quarter long (1.0 at 0, the bar after it 2.0);
+read as absent, the statement would turn into an invented 3. The four rows stating no offset or
+a non-zero one read as the convention says; each builds its timeline without a warning (an
+upbeat without offset is no fault), and the rows stating none list one `anacrusis without
+offset` line in the timeline's `FloatingMeasureMap.doubts`, the other two none. Only the first
 measure is so read: in a table of a whole bar `mn` 1 and a second, last row with `mn` empty and
 `act_dur` 1/4, the second measure is an `IrregularMeasure` without offset.
 
@@ -504,9 +510,15 @@ same music as two parts of one staff each. For both loaders and both layouts:
 
 and the end of the piece, 8, reads 4.0. Each value comes from the file: the numbers are its
 `number` attributes, the signatures its two `<time>` elements carried forward, the lengths and
-positions the sums of its note durations; the file states no offset, so the upbeat lies at 0 in
-the map, floating measures read it at its place in its 3/4 bar, and `with_anacrusis_offsets()`
-gives it the offset 2 (see "A short first measure keeps the offset its table states"). A loader
+positions the sums of its note durations; the file states no offset, so the upbeat states none
+in the map (`stated_offset("1")` is `None`), floating measures read it at its place in its 3/4
+bar, and `with_anacrusis_offsets()` gives it the offset 2 (see "A short first measure keeps the
+offset its table states"). An upbeat stated so is the ordinary MusicXML upbeat, not a fault:
+`create_timeline()` emits no `UserWarning` at all, and the timeline's floating measures list the
+inferred offset on request, `doubts` holding exactly `anacrusis without offset: measure '1'
+(number 1) lasts 1 quarter of a bar of 3 and states no offset, so floating measures read it at
+offset 2 in measure 0 (MeasureMap.with_anacrusis_offsets() states it)`. A loader whose every
+upbeat warned would bury the warnings that report faults. A loader
 writing no time signature leaves every nominal
 length unknown, so no upbeat is found and the upbeat reads 1.0 and every later bar one higher; a
 loader numbering by its own count gives the same numbers here, so the names are also checked on a
@@ -616,8 +628,8 @@ numbers an anacrusis 0 by convention (pyMeasureMap's `PMeasure.number`: a number
 start instead on (0, 1, 2...)") but defines no offset within a bar, so a number
 0 states no offset: it is the floating measures' convention that places the row
 in bar 0. A file whose first row is numbered 0 or 1, in 4/4, with actual length
-1 must load as an `IrregularMeasure` whose document row carries no
-`offset_within_measure`, while floating measures read 0.75 at 0, 1.0 at 1 and
+1 must load as an `IrregularMeasure` stating no offset (`stated_offset` `None`)
+whose document row carries no `offset_within_measure`, while floating measures read 0.75 at 0, 1.0 at 1 and
 2.0 at 5; `with_anacrusis_offsets()` gives the `MeasureConstituent` at offset
 exactly 3 (nominal 4 minus actual 1) whose row carries
 `"offset_within_measure": [3, 1]`. A loader that wrote the 3 into the map would

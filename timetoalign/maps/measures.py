@@ -353,6 +353,30 @@ class FloatingMeasureMap(QuartersToFloatingMeasures):
         """The measure map this lattice reads."""
         return self._measure_map
 
+    @property
+    def doubts(self) -> tuple[str, ...]:
+        """The places the lattice reads by convention or in doubt, in score order.
+
+        First an *anacrusis without offset*, where the floating measures'
+        convention gives a short first measure stating no offset its place in
+        bar 0, then every place the construction warning lists (see
+        :meth:`QuartersToFloatingMeasures.from_measure_map`): each a line as
+        the warning writes it. The anacrusis is listed here and never warned,
+        since an upbeat stating no offset is the ordinary form of a score's
+        upbeat.
+
+        Examples:
+            >>> from timetoalign.timelines import MeasureMap
+            >>> bars = MeasureMap.from_rows(
+            ...     [{"count": 1, "time_signature": "4/4", "actual_length": 1}, {"count": 2}]
+            ... )
+            >>> doubts = FloatingMeasureMap(bars).doubts
+            >>> len(doubts), doubts[0].startswith("anacrusis without offset: measure '1'")
+            (1, True)
+        """
+        _, notes, doubts = QuartersToFloatingMeasures._read_compounds(self._measure_map)
+        return (*notes, *doubts)
+
     def _to_manifest(self, *, minimal: bool, entries: MeasureMapIds) -> dict[str, Any]:
         """Write the ``FloatingMeasureMap`` naming its measure map's id."""
         return self._map_object(

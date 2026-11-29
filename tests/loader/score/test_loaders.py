@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -654,7 +655,10 @@ class TestMusicXMLMeasureStructure:
         from timetoalign.maps.measures import FloatingMeasureMap
 
         loader = loader_class().load(_musicxml(tmp_path / "score.musicxml", layout))
-        measure_map = loader.create_timeline().measure_map
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            timeline = loader.create_timeline()
+        measure_map = timeline.measure_map
 
         assert len(loader.store.measures) == 4
         assert [
@@ -674,8 +678,15 @@ class TestMusicXMLMeasureStructure:
             (3, 3, "3", "2/4", Fraction(2), Fraction(4), Fraction(0)),
             (4, 4, "4", "2/4", Fraction(2), Fraction(6), Fraction(0)),
         ]
-        floating = FloatingMeasureMap(measure_map)
+        assert measure_map.stated_offset("1") is None
+        floating = timeline.get_conversion_map(TimeUnit.floating_measures)
+        assert isinstance(floating, FloatingMeasureMap)
         assert [floating(x) for x in (0, 1, 4, 6, 8)] == [0.666, 1.0, 2.0, 3.0, 4.0]
+        assert floating.doubts == (
+            "anacrusis without offset: measure '1' (number 1) lasts 1 quarter of a "
+            "bar of 3 and states no offset, so floating measures read it at offset 2 "
+            "in measure 0 (MeasureMap.with_anacrusis_offsets() states it)",
+        )
         assert measure_map.with_anacrusis_offsets()[0].offset_within_measure == 2
 
     @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])

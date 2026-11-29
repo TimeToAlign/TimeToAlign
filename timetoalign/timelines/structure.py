@@ -146,12 +146,23 @@ class MeasureMap(_OpenObject):
     do the keys of each row that the row form does not define, which a map
     read from a manifest keeps by measure and writes back in that measure's
     row: two maps are equal when their measures are.
+
+    A map tells a stated offset of 0 from an absent one
+    (:meth:`stated_offset`): a measures table stating ``mc_offset`` 0 says
+    that the measure begins where its bar begins, an upbeat of a Humdrum,
+    MEI or MusicXML file says nothing about where it lies in its bar. Only a
+    :class:`MeasureConstituent` carries an offset, so the map holds the ids
+    of its measures stating 0 itself. The row form cannot write them (a row
+    at offset 0 omits ``offset_within_measure``), so they take no part in
+    equality either, and a map read back from its rows states no offset
+    there.
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = ("id", "name", "meta", "rows")
     _manifest_path: ClassVar[tuple[str, ...]] = ("measure_maps",)
 
     _unknown_row_keys: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
+    _zero_offsets: frozenset[str] = frozenset()
     _id: str
     _name: str | None
     _meta: Mapping[str, Any]
@@ -165,13 +176,13 @@ class MeasureMap(_OpenObject):
         a row stating neither builds an unnumbered measure (``number`` and
         ``name`` ``None``), as a measure its source leaves unnumbered (an MEI
         ``<measure>`` without ``@n``), never one numbered by its count. A
-        row's ``mc_offset`` is its offset in whole notes; a row stating none
-        lies at offset 0, the Measure Map form of an absent offset. A short
-        first measure therefore keeps the offset its source states: an
-        upbeat of an eighth in 2/2 lies at 7/2 quarters where a DCML measures
-        table states it so, and at 0 where a Humdrum or MusicXML source
-        states no offset. Floating measures read such an opening by their
-        own convention (see :meth:`QuartersToFloatingMeasures.from_measure_map
+        row's ``mc_offset`` is its offset in whole notes, a stated 0 kept as
+        stated (:meth:`stated_offset` answers 0); a row stating none states no
+        offset (``None``). A short first measure therefore keeps the offset
+        its source states: an upbeat of an eighth in 2/2 lies at 7/2 quarters
+        where a DCML measures table states it so, and states none where a
+        Humdrum or MusicXML source states none. Floating measures read such
+        an opening by their own convention (see :meth:`QuartersToFloatingMeasures.from_measure_map
         <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`),
         and :meth:`with_anacrusis_offsets` writes that reading into a new map.
 
@@ -223,9 +234,7 @@ class MeasureMap(_OpenObject):
                     "volta": join_row_member(row, "volta"),
                     # Measure tables state the offset in whole notes.
                     "offset_within_measure": (
-                        Fraction(str(offset)) * 4
-                        if offset not in (None, "")
-                        else Fraction(0)
+                        Fraction(str(offset)) * 4 if offset not in (None, "") else None
                     ),
                 }
             )
@@ -314,7 +323,8 @@ class MeasureMap(_OpenObject):
 
         Returns:
             Full rows with exact quarter-note values, ``ID`` strings and
-            ``next`` as row counts (``[]`` for the last row by default).
+            ``next`` as row counts (``[]`` for the last row by default);
+            ``offset_within_measure`` is ``None`` where a row states none.
 
         Raises:
             ValueError: If a row uses an unknown key (unless kept), a number in another
@@ -477,7 +487,7 @@ class MeasureMap(_OpenObject):
                 "end_repeat": bool(stated.get("end_repeat", False)),
                 "next": stated.get("next"),
                 "volta": stated.get("volta"),
-                "offset_within_measure": offset or Fraction(0),
+                "offset_within_measure": offset,
             }
             if "tempo" in allowed and "tempo" in stated:
                 row["tempo"] = stated["tempo"]
@@ -573,7 +583,8 @@ class MeasureMap(_OpenObject):
         may complete first, and rows read from a score loader's measure
         table. Each measure is classified by :meth:`Measure.from_values`;
         ``next`` counts become row IDs. A row's ``"unknown_keys"`` are kept
-        for that measure's row.
+        for that measure's row. A row's ``offset_within_measure`` of ``None``
+        states no offset, and one of 0 states 0 (:meth:`stated_offset`).
 
         Args:
             rows: Full rows with the keys :meth:`expand_rows` returns.
@@ -617,7 +628,18 @@ class MeasureMap(_OpenObject):
                     offset_within_measure=row["offset_within_measure"],
                 )
             )
-        measure_map = cls(measures, id=id, name=name, seed=seed)
+        measure_map = cls(
+            measures,
+            id=id,
+            name=name,
+            seed=seed,
+            zero_offsets=[
+                row["ID"]
+                for row in source
+                if row["offset_within_measure"] is not None
+                and row["offset_within_measure"] == 0
+            ],
+        )
         measure_map._unknown_row_keys = {
             row["ID"]: row["unknown_keys"] for row in source if row.get("unknown_keys")
         }
@@ -631,6 +653,7 @@ class MeasureMap(_OpenObject):
         name: str | None = None,
         meta: Mapping[str, Any] | None = None,
         seed: int | None = None,
+        zero_offsets: Iterable[str] = (),
     ) -> None:
         """Normalize an immutable sequence of measures.
 
@@ -644,10 +667,14 @@ class MeasureMap(_OpenObject):
             meta: The map's free metadata.
             seed: The seed of the minter of the id when *id* is None; not
                 stored.
+            zero_offsets: The ids of the measures whose source states an
+                offset of 0 within their bar (see :meth:`stated_offset`).
 
         Raises:
             ValueError: If measure identifiers are not unique, a ``next``
-                names no measure of the map, or *id* is not a valid id.
+                names no measure of the map, *id* is not a valid id, or an id
+                of *zero_offsets* names no measure of the map or a
+                :class:`MeasureConstituent`, whose offset is above 0.
 
         Warns:
             UserWarning: If a stated count or qstamp disagrees with the value
@@ -697,6 +724,19 @@ class MeasureMap(_OpenObject):
                     else None
                 )
         self._measures = tuple(normalized)
+        self._zero_offsets = frozenset(zero_offsets)
+        by_id = dict(zip(ids, self._measures))
+        for measure_id in sorted(self._zero_offsets):
+            if measure_id not in by_id:
+                raise ValueError(
+                    f"Measure {measure_id!r} is stated at offset 0, but no measure of "
+                    "the map has that ID"
+                )
+            if isinstance(by_id[measure_id], MeasureConstituent):
+                raise ValueError(
+                    f"Measure {measure_id!r} is stated at offset 0, but it is a "
+                    "MeasureConstituent, whose offset is above 0"
+                )
         self._name = name
         self._meta = dict(meta) if meta else {}
         if id is not None:
@@ -796,6 +836,35 @@ class MeasureMap(_OpenObject):
                 return measure
         raise KeyError(measure_id)
 
+    def stated_offset(self, measure_id: str) -> Fraction | None:
+        """Return the offset within its bar that the measure's source states.
+
+        Args:
+            measure_id: The measure's ID.
+
+        Returns:
+            A :class:`MeasureConstituent`'s offset, 0 for a measure whose
+            source states an offset of 0, and ``None`` where the source states
+            none (an upbeat of a Humdrum, MEI or MusicXML file, a row without
+            ``offset_within_measure``).
+
+        Raises:
+            KeyError: If no measure has the ID.
+
+        Examples:
+            >>> bars = MeasureMap.from_rows(
+            ...     [{"count": 1, "time_signature": "4/4", "actual_length": 1}, {"count": 2}]
+            ... )
+            >>> bars.stated_offset("1") is None
+            True
+            >>> MeasureMap(bars, zero_offsets={"1"}).stated_offset("1")
+            Fraction(0, 1)
+        """
+        measure = self.by_id(measure_id)
+        if isinstance(measure, MeasureConstituent):
+            return measure.offset_within_measure
+        return Fraction(0) if measure_id in self._zero_offsets else None
+
     def get_slice(
         self, start: Fraction | int, end: Fraction | int, *, seed: int | None = None
     ) -> MeasureMap:
@@ -805,7 +874,8 @@ class MeasureMap(_OpenObject):
         kept when it overlaps the range (``qstamp < end`` and ``qstamp +
         actual_length > start``); it keeps its ``id``, ``number``, ``name``,
         ``time_signature``, ``nominal_length``, repeat marks, ``volta`` and
-        the row keys it was read with. Its ``actual_length`` becomes the part
+        the row keys it was read with, and a stated offset of 0 where it is
+        not cut. Its ``actual_length`` becomes the part
         inside the range, a part cut off at the start adds to its
         ``offset_within_measure``, and ``next`` keeps only the measures the
         slice holds. Each measure is classified again by
@@ -892,6 +962,11 @@ class MeasureMap(_OpenObject):
                 for measure, first, last in held
             ),
             seed=seed,
+            zero_offsets=[
+                measure.id
+                for measure, first, _ in held
+                if measure.id in self._zero_offsets and first >= start
+            ],
         )
         sliced._unknown_row_keys = {
             measure_id: keys
@@ -912,9 +987,10 @@ class MeasureMap(_OpenObject):
         <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
         This standardisation writes that offset into the first measure of a
         new map, which becomes a :class:`MeasureConstituent`; every other
-        measure, the row keys read with them, the name and ``meta`` are kept.
-        The new map records the change in its ``meta``: ``"changes"`` lists,
-        after any change the map already records there, one line naming the
+        measure, the row keys read with them, the stated offsets of 0, the
+        name and ``meta`` are kept. ``meta["changes"]`` is where
+        standardisation records what it changes: the new map lists there,
+        after any change the map already records, one line naming the
         measure and the inferred offset as ``nominal_length -
         actual_length``. Its floating measures read as the original's.
 
@@ -924,8 +1000,8 @@ class MeasureMap(_OpenObject):
 
         Returns:
             The map with the inferred offset, or this map itself when the
-            convention infers none (a stated offset, a thetic opening, a
-            split first bar).
+            convention infers none (a stated offset, 0 included, a thetic
+            opening, a split first bar).
 
         Examples:
             >>> bars = MeasureMap.from_rows(
@@ -954,6 +1030,7 @@ class MeasureMap(_OpenObject):
             name=self._name,
             meta={**self._meta, "changes": changes},
             seed=seed,
+            zero_offsets=self._zero_offsets,
         )
         standard._unknown_row_keys = self._unknown_row_keys
         return standard
@@ -2160,8 +2237,15 @@ class MetricHierarchy:
         )
 
     def _build_default_trees(self) -> tuple[MetricNode, ...]:
+        from timetoalign.maps.interval import QuartersToFloatingMeasures
+
         roots: list[MetricNode] = []
-        for measure in self.measure_map:
+        # An upbeat stating no offset lies where floating measures read it.
+        measures = list(self.measure_map)
+        upbeat = QuartersToFloatingMeasures._anacrusis_record(self.measure_map)
+        if upbeat is not None:
+            measures[0] = upbeat
+        for measure in measures:
             assert measure.qstamp is not None and measure.actual_length is not None
             start = measure.qstamp
             end = start + measure.actual_length

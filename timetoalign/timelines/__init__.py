@@ -44,6 +44,7 @@ Metric maps (a timeline's meters, hypermeters, readings and tempo maps):
 - ResolvedReading: A reading placed on the timeline, answering its queries
 - metric_map_from_beats: The metric map of a list of beats, each a time and
   its label in its measure
+- NoMetricReadingError: A list of beats that has no reading as a metric map
 - compare_with_measure_map: The comparison of a reading's measures with the
   timeline's MeasureMap, a MeasureMapCheck of CheckedMeasure and
   UncheckedMeasure entries
@@ -129,7 +130,7 @@ from .metric import (
     TempoEntry,
     TempoMap,
 )
-from .metric_beats import metric_map_from_beats
+from .metric_beats import NoMetricReadingError, metric_map_from_beats
 from .metric_check import (
     CheckedMeasure,
     MeasureMapCheck,
@@ -201,6 +202,7 @@ __all__ = [
     "TempoEntry",
     "ResolvedReading",
     "metric_map_from_beats",
+    "NoMetricReadingError",
     "compare_with_measure_map",
     "MeasureMapCheck",
     "CheckedMeasure",

@@ -23,7 +23,10 @@ def test_the_companions_of_the_metric_map_are_exported() -> None:
                 "UncheckedMeasure",
             ),
         ),
-        metric_beats: ((timelines, timetoalign), ("metric_map_from_beats",)),
+        metric_beats: (
+            (timelines, timetoalign),
+            ("metric_map_from_beats", "NoMetricReadingError"),
+        ),
         beats: ((tabular, timetoalign), ("BeatTableLoader", "RwcBeatLoader")),
     }
     for home, (packages, names) in homes.items():

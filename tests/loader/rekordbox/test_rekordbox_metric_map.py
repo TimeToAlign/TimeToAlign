@@ -3,7 +3,8 @@
 The validation logic is this folder's README, sections (h) and (i): the form
 of a track's map, the rule for every later ``TEMPO`` row on every row of both
 exports, the reproduction of the source grids, the agreement with the
-measure map and the fm anchors, and the round trip.
+measure map and the fm anchors, the track's timeline holding its map (in a
+manifest too), and the round trip.
 """
 
 from __future__ import annotations
@@ -16,8 +17,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import timetoshare
 
 from tests.loader.minting import minted
+from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import Coordinate, NumberType, TimeUnit
 from timetoalign.loader import RekordboxLoader
 from timetoalign.loader.physical.rekordbox import RekordboxTrack
@@ -689,6 +692,83 @@ def test_other_meters(tmp_path: Path) -> None:
         ("3", 1, 3),
         ("3.5", 2, 1),
     ]
+
+
+# endregion
+
+
+# region The track's timeline holds its map
+
+
+def test_either_order_gives_one_timeline_id_and_one_map(tmp_path: Path) -> None:
+    path = _collection(
+        tmp_path, '<TEMPO Inizio="0.5" Bpm="120" Metro="4/4" Battito="2" />', "8"
+    )
+    timeline_first = RekordboxLoader.from_file(path, seed=7)
+    timeline = timeline_first.create_timeline()
+    map_first = RekordboxLoader.from_file(path, seed=7)
+    metric_map = map_first.create_metric_map()
+    other = map_first.create_timeline()
+
+    (first_id,) = minted(7, "cpt")
+    assert timeline.id == other.id == metric_map.timeline == first_id
+    assert timeline.metric_map == other.metric_map == metric_map
+    assert timeline_first.create_metric_map() == metric_map
+    assert other.metric_map is metric_map
+    assert map_first.create_metric_map() == metric_map
+    assert metric_map.readings[0].oscillators[0].meter.to_dict() == {
+        "use": "4/4",
+        "start_beat": 2,
+    }
+
+
+def test_every_track_s_timeline_holds_its_map(
+    specimen_maps: tuple[RekordboxLoader, list[MetricMap]],
+) -> None:
+    loader, maps = specimen_maps
+    timelines = loader.create_timelines()
+
+    assert len(timelines) == len(maps) == 38
+    assert [timeline.metric_map for timeline in timelines] == maps
+    assert [metric_map.timeline for metric_map in maps] == [
+        timeline.id for timeline in timelines
+    ]
+    assert len({metric_map.timeline for metric_map in maps}) == 38
+
+
+def test_see_me_coming_reaches_a_manifest_with_its_track(
+    specimen_maps: tuple[RekordboxLoader, list[MetricMap]],
+) -> None:
+    loader, maps = specimen_maps
+    index = [track.name for track in loader.tracks].index("See Me Coming")
+    timeline = loader.create_timelines()[index]
+    bundle = AlignmentBundle(name="moriero")
+    bundle.add_timeline(timeline)
+
+    written = json.loads(json.dumps(bundle.to_dict()))
+    timetoshare.validate(written)
+    (entry,) = written["metric_maps"]
+    assert entry["timeline"] == f"#{timeline.id}"
+    assert _bare(entry) == {
+        "meters": {"4/4": FOUR_FOUR},
+        "provenance": [
+            {"method": "imported", "basis": ["rekordbox.xml"], "note": "the TEMPO row"}
+        ],
+        "oscillators": [{"meter": {"use": "4/4", "start_beat": 3}, "from": 0.082}],
+        "entries": [_entry(0.082, 160)],
+    }
+
+    read = AlignmentBundle.from_dict(written)
+    held = read.get_timeline(timeline.id).metric_map
+    assert held == maps[index]
+    assert read.to_dict() == written
+    resolved = held.resolve()
+    rendered = resolved.get_addressed_ticks(
+        "beat", end=Coordinate(256.0, TimeUnit.seconds)
+    )
+    assert len(rendered) == 683
+    downbeat = MetricAddress.of({"measure": 1}, held.readings[0].oscillators[0].id)
+    assert resolved.get_coordinate_for(downbeat) == Coordinate(0.832, TimeUnit.seconds)
 
 
 # endregion

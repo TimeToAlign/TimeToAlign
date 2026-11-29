@@ -22,7 +22,8 @@ The loader follows the standard two-phase pattern:
 1. ``loader.load(*sources)`` -- parse TiLiA JSON files.
 2. ``loader.create_group()`` -- returns a ``TimelineGroup``.
 3. ``loader.create_timeline(uid)`` -- returns a single timeline.
-4. ``loader.create_metric_map(uid)`` -- the metric map of a beat timeline.
+4. ``loader.create_metric_map(uid)`` -- the metric map of a beat timeline,
+   which the timeline ``create_timeline(uid)`` returns holds.
 5. ``loader.create_bundle()`` -- convenience wrapper.
 
 The loader's ``.store`` property returns a `TiliaDictStore` with helper
@@ -43,7 +44,9 @@ See Also:
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import pyarrow as pa
 
@@ -538,6 +541,8 @@ class TiliaJsonLoader(JsonLoader):
         self._media_unit = media_unit
         self._timeline_specs: list[dict[str, Any]] = []
         self._timelines_cache: dict[str, ContinuousPhysicalTimeline] = {}
+        #: The metric map of each beat timeline by its ID, built once.
+        self._metric_maps: dict[str, MetricMap] = {}
         self._media_length: float = 0.0
         # Replace the plain DictStore from JsonLoader with a TiliaDictStore.
         # TiliaDictStore is a subclass of DictStore, so this is compatible.
@@ -636,6 +641,7 @@ class TiliaJsonLoader(JsonLoader):
 
         self._timeline_specs = []
         self._timelines_cache = {}
+        self._metric_maps = {}
 
         for idx, tl_obj in enumerate(timelines_array):
             if not isinstance(tl_obj, dict):
@@ -705,7 +711,13 @@ class TiliaJsonLoader(JsonLoader):
         """Create a single ``ContinuousPhysicalTimeline`` by uid.
 
         The *uid* may be an ID from ``timeline_ids`` (``cpt_…``), the
-        original TiLiA source ID/title, or an integer index.
+        original TiLiA source ID/title, or an integer index. The timeline
+        of a TiLiA beat timeline holds the metric map of its beats
+        (:meth:`create_metric_map`) as
+        :attr:`~timetoalign.timelines.base.Timeline.metric_map`; beats that
+        have no reading as a metric map stay the timeline's events, the
+        timeline holds no map, and a warning gives the reason
+        :meth:`create_metric_map` raises.
 
         Args:
             uid: Timeline identifier or integer index.
@@ -728,7 +740,19 @@ class TiliaJsonLoader(JsonLoader):
         if tl_id in self._timelines_cache:
             return self._timelines_cache[tl_id]
 
+        metric_map: MetricMap | None = None
+        if spec["kind"] == "BEAT_TIMELINE":
+            try:
+                metric_map = self._beat_metric_map(spec)
+            except ValueError as refused:
+                warnings.warn(
+                    f"beat timeline {spec['name']!r} holds no metric map: {refused}",
+                    UserWarning,
+                    stacklevel=3,  # the caller of the loader's door
+                )
         tl = self._build_timeline(spec)
+        if metric_map is not None:
+            tl.add_metric_map(metric_map)
         self._timelines_cache[tl_id] = tl
         return tl
 
@@ -787,7 +811,7 @@ class TiliaJsonLoader(JsonLoader):
 
         return group
 
-    def create_metric_map(self, uid: str | int | None = None) -> "MetricMap":
+    def create_metric_map(self, uid: str | int) -> "MetricMap":
         """Create the metric map of a beat timeline.
 
         A TiLiA beat timeline lists its beats' times and how many beats each
@@ -799,69 +823,31 @@ class TiliaJsonLoader(JsonLoader):
         the same number of beats, an observed tempo map of every time as
         written. The measure numbers TiLiA displays are not read: the map
         counts its measures. The map names the timeline
-        :meth:`create_timeline` builds for the same *uid*, whose events the
-        beats stay.
+        :meth:`create_timeline` builds for the same *uid*, which holds it
+        and whose events the beats stay. It is built once, its IDs minted
+        from the loader's minter, so every call and the timeline take the
+        same map.
 
         Args:
-            uid: The beat timeline, as for :meth:`create_timeline`; left out,
-                the file's only beat timeline.
+            uid: The beat timeline, as for :meth:`create_timeline`.
 
         Raises:
             RuntimeError: If ``load()`` has not been called.
             KeyError: If no timeline matches *uid*.
-            ValueError: If *uid* names no beat timeline, none is named and
-                the file holds no or several, or the timeline's measures
-                hold more or fewer beats than it lists.
+            ValueError: If *uid* names no beat timeline, or the timeline
+                states no ``beats_in_measure`` or its measures hold more or
+                fewer beats than it lists.
         """
-        from timetoalign.timelines.metric_beats import metric_map_from_beats
-
         if not self._timeline_specs:
             raise RuntimeError(
                 "No data loaded. Call load() before create_metric_map()."
             )
-        if uid is None:
-            beats = [
-                spec for spec in self._timeline_specs if spec["kind"] == "BEAT_TIMELINE"
-            ]
-            if len(beats) != 1:
-                raise ValueError(
-                    f"the file holds {len(beats)} beat timelines; name one. Available "
-                    f"beat timelines: {[spec['name'] for spec in beats]}"
-                )
-            spec = beats[0]
-        else:
-            spec = self._find_spec(uid)
-            if spec["kind"] != "BEAT_TIMELINE":
-                raise ValueError(
-                    f"timeline {spec['name']!r} is a {spec['kind']}, not a BEAT_TIMELINE"
-                )
-        raw = spec["raw"]
-        times = sorted(
-            float(component["time"]) for component in raw.get("components", [])
-        )
-        lengths = raw.get("beats_in_measure")
-        if not isinstance(lengths, list):
+        spec = self._find_spec(uid)
+        if spec["kind"] != "BEAT_TIMELINE":
             raise ValueError(
-                f"beat timeline {spec['name']!r} states no beats_in_measure, so its "
-                "beats have no labels"
+                f"timeline {spec['name']!r} is a {spec['kind']}, not a BEAT_TIMELINE"
             )
-        if sum(lengths) != len(times):
-            raise ValueError(
-                f"the measures of beat timeline {spec['name']!r} hold {sum(lengths)} "
-                f"beats (beats_in_measure), but it lists {len(times)}"
-            )
-        labels = [label for length in lengths for label in range(1, length + 1)]
-        provenance: dict[str, Any] = {"method": "imported"}
-        if self._sources:
-            provenance["basis"] = [self._sources[-1].name]
-        provenance["note"] = f"the beat timeline '{spec['name']}'"
-        return metric_map_from_beats(
-            times,
-            labels,
-            timeline=spec["id"],
-            unit=self._media_unit,
-            provenance=provenance,
-        )
+        return self._beat_metric_map(spec)
 
     def create_bundle(self) -> "AlignmentBundle":
         """Create an ``AlignmentBundle`` wrapping all timelines in one group.
@@ -895,6 +881,7 @@ class TiliaJsonLoader(JsonLoader):
         super().clear()
         self._timeline_specs = []
         self._timelines_cache = {}
+        self._metric_maps = {}
         self._media_length = 0.0
         # Re-create a fresh TiliaDictStore
         self._store = TiliaDictStore()
@@ -981,6 +968,45 @@ class TiliaJsonLoader(JsonLoader):
             f"No timeline with uid or name matching '{uid}'. "
             f"Available UIDs: {all_ids}; source IDs: {all_source_ids}"
         )
+
+    def _beat_metric_map(self, spec: dict[str, Any]) -> MetricMap:
+        """The metric map of the beat timeline *spec*, built once (see
+        :meth:`create_metric_map`)."""
+        from timetoalign.timelines.metric_beats import metric_map_from_beats
+
+        metric_map = self._metric_maps.get(spec["id"])
+        if metric_map is not None:
+            return metric_map
+        raw = spec["raw"]
+        times = sorted(
+            float(component["time"]) for component in raw.get("components", [])
+        )
+        lengths = raw.get("beats_in_measure")
+        if not isinstance(lengths, list):
+            raise ValueError(
+                f"beat timeline {spec['name']!r} states no beats_in_measure, so its "
+                "beats have no labels"
+            )
+        if sum(lengths) != len(times):
+            raise ValueError(
+                f"the measures of beat timeline {spec['name']!r} hold {sum(lengths)} "
+                f"beats (beats_in_measure), but it lists {len(times)}"
+            )
+        labels = [label for length in lengths for label in range(1, length + 1)]
+        provenance: dict[str, Any] = {"method": "imported"}
+        if self._sources:
+            # The file name as a reference: a space is no IRI character.
+            provenance["basis"] = [quote(self._sources[-1].name)]
+        provenance["note"] = f"the beat timeline '{spec['name']}'"
+        metric_map = metric_map_from_beats(
+            times,
+            labels,
+            timeline=spec["id"],
+            unit=self._media_unit,
+            provenance=provenance,
+        )
+        self._metric_maps[spec["id"]] = metric_map
+        return metric_map
 
     def _build_timeline(self, spec: dict[str, Any]) -> ContinuousPhysicalTimeline:
         """Build a ``ContinuousPhysicalTimeline`` from a timeline spec.

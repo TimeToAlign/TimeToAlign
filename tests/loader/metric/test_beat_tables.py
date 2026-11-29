@@ -2,7 +2,9 @@
 
 The test strategy is in this folder's README, section 8 (and the cases 1, 2
 and 3 it refers to). Expected values are facts of the source files, read
-here with the standard library, or copied from the README.
+here with the standard library, or copied from the README. The region *The
+timeline of the beats holds their map* states its own strategy above its
+tests.
 """
 
 from __future__ import annotations
@@ -10,18 +12,22 @@ from __future__ import annotations
 import csv
 import json
 import re
+import warnings
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pyarrow.compute as pc
 import pytest
+import timetoshare
 
 from tests.timelines.metric_map.examples import metric_map as example_map
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
 from timetoalign.loader.tabular import BeatTableLoader, RwcBeatLoader
 from timetoalign.testdata import ensure_data
+from timetoalign.timelines import Timeline
 from timetoalign.timelines.metric import MetricAddress, MetricMap
 from timetoalign.timelines.metric_beats import metric_map_from_beats
 
@@ -182,7 +188,7 @@ def test_the_techno_table_yields_the_form_of_its_labels() -> None:
                 "provenance": [
                     {
                         "method": "imported",
-                        "basis": ["01. See Me Coming.beats.csv"],
+                        "basis": ["01.%20See%20Me%20Coming.beats.csv"],
                         "note": "the beat labels",
                     }
                 ],
@@ -267,7 +273,7 @@ def test_a_tilia_beat_timeline_yields_the_form_of_its_measures(
     beats = tilia_beats(TILIA / file)
     times = sorted(component["time"] for component in beats["components"])
     loader = TiliaJsonLoader.from_file(TILIA / file)
-    metric_map = loader.create_metric_map()
+    metric_map = loader.create_metric_map("Measures")
     assert form(metric_map) == {
         "meters": {"four_beats": FOUR_BEATS},
         "readings": [
@@ -275,7 +281,7 @@ def test_a_tilia_beat_timeline_yields_the_form_of_its_measures(
                 "provenance": [
                     {
                         "method": "imported",
-                        "basis": [file],
+                        "basis": [quote(file)],
                         "note": "the beat timeline 'Measures'",
                     }
                 ],
@@ -304,7 +310,9 @@ def test_a_tilia_beat_timeline_is_rendered_back_with_its_measures(
         )
         for beat in range(1, length + 1)
     ]
-    rows = rendered(TiliaJsonLoader.from_file(TILIA / file).create_metric_map())
+    rows = rendered(
+        TiliaJsonLoader.from_file(TILIA / file).create_metric_map("Measures")
+    )
     assert [time for time, _, _ in rows] == times
     assert [(measure, beat) for _, measure, beat in rows] == stated
     assert len(rows) == n_beats
@@ -371,8 +379,92 @@ def test_the_beats_of_a_tilia_timeline_stay_its_events() -> None:
     timeline = loader.create_timeline("Measures")
     starts = pc.struct_field(timeline.get_events().table.column("start"), "value")
     assert starts.to_pylist() == [
-        tick.value for tick in loader.create_metric_map().tempo_maps[0].times
+        tick.value for tick in loader.create_metric_map("Measures").tempo_maps[0].times
     ]
+
+
+# endregion
+
+
+# region The timeline of the beats holds their map
+#
+# Strategy. One source, one timeline ID: the map a beat table or a TiLiA beat
+# timeline states names the timeline created for it, and that timeline holds
+# it (``Timeline.add_metric_map`` refuses a map naming another timeline, so a
+# loader that minted two IDs could not attach its map). Two loaders of one file
+# with one ``seed=`` are called in the two orders (timeline first, map first):
+# both timelines have one ID, both maps name it and are equal, IDs included,
+# and each timeline holds its loader's map. The timeline then reaches a
+# manifest: ``to_dict()`` passes ``timetoshare.validate`` (the provenance basis
+# is the file name as a reference, a space written ``%20``), lists exactly one
+# metric map naming the timeline, and reads back through ``Timeline.from_dict``
+# as a timeline holding an equal map that writes the same dictionary. A beat
+# table given its timeline's ID holds a copy of the map naming that ID; rows
+# that have no reading as a metric map are refused by ``create_metric_map``
+# and leave the timeline without one, with a warning (section 8, above).
+
+BEAT_TABLES = [
+    pytest.param(BeatTableLoader, TECHNO, id="techno"),
+    pytest.param(RwcBeatLoader, RWC, id="rwc"),
+]
+
+
+def _reaches_a_manifest(timeline: Timeline) -> None:
+    """The timeline's manifest validates and reads back holding its map."""
+    written = json.loads(json.dumps(timeline.to_dict()))
+    timetoshare.validate(written)
+    assert [entry["timeline"] for entry in written["metric_maps"]] == [
+        f"#{timeline.id}"
+    ]
+    read = Timeline.from_dict(written)
+    assert read.id == timeline.id
+    assert read.metric_map == timeline.metric_map
+    assert read.to_dict() == written
+
+
+@pytest.mark.parametrize(("loader_class", "path"), BEAT_TABLES)
+def test_a_beat_table_s_timeline_holds_its_map_whichever_comes_first(
+    loader_class: type[BeatTableLoader], path: Path
+) -> None:
+    timeline_first = loader_class.from_file(path, seed=7)
+    timeline = timeline_first.create_timeline()
+    map_first = loader_class.from_file(path, seed=7)
+    metric_map = map_first.create_metric_map()
+    other = map_first.create_timeline()
+
+    assert timeline.id == other.id == metric_map.timeline
+    assert timeline.metric_map == other.metric_map == metric_map
+    assert other.metric_map is metric_map
+    assert timeline_first.create_metric_map() is timeline.metric_map
+    _reaches_a_manifest(timeline)
+
+
+def test_a_beat_table_timeline_given_an_id_holds_the_map_naming_it() -> None:
+    loader = BeatTableLoader.from_file(TECHNO)
+    timeline = loader.create_timeline(uid="beats")
+    held = timeline.metric_map
+    assert timeline.id == "beats"
+    assert held is not None
+    assert held.timeline == "beats"
+    assert held.model_copy(
+        update={"timeline": loader.create_metric_map().timeline}
+    ) == (loader.create_metric_map())
+    _reaches_a_manifest(timeline)
+
+
+@pytest.mark.parametrize("file", [item[0] for item in TILIA_FILES])
+def test_a_tilia_beat_timeline_holds_its_map_whichever_comes_first(file: str) -> None:
+    timeline_first = TiliaJsonLoader.from_file(TILIA / file, seed=7)
+    timeline = timeline_first.create_timeline("Measures")
+    map_first = TiliaJsonLoader.from_file(TILIA / file, seed=7)
+    metric_map = map_first.create_metric_map("Measures")
+    other = map_first.create_timeline("Measures")
+
+    assert timeline.id == other.id == metric_map.timeline
+    assert timeline.metric_map == other.metric_map == metric_map
+    assert other.metric_map is metric_map
+    assert timeline_first.create_metric_map("Measures") is timeline.metric_map
+    _reaches_a_manifest(timeline)
 
 
 # endregion
@@ -624,7 +716,16 @@ def test_a_beat_table_whose_labels_break_the_count_is_refused(tmp_path: Path) ->
     path = tmp_path / "beats.csv"
     path.write_text("t;beat\n0.5;1\n1.0;2\n1.5;4\n", encoding="utf-8")
     loader = RwcBeatLoader.from_file(path)
-    assert loader.create_timeline().n_events == 3
+    with pytest.warns(UserWarning) as warned:
+        timeline = loader.create_timeline()
+    assert timeline.n_events == 3
+    assert timeline.metric_map is None
+    assert [str(warning.message) for warning in warned] == [
+        "the beats of 'beats.csv' hold no metric map: row 2 labels its beat 4 after "
+        "beat 2: inside a measure the labels count up by one, and a measure begins "
+        "at beat 1 (only the first may begin later); a skipped or repeated beat has "
+        "no reading as a metric map"
+    ]
     with pytest.raises(ValueError, match="row 2 labels its beat 4 after beat 2"):
         loader.create_metric_map()
 
@@ -654,10 +755,19 @@ def test_a_tilia_beat_timeline_whose_measures_miscount_its_beats_is_refused() ->
     with pytest.raises(
         ValueError, match=r"hold 3 beats \(beats_in_measure\), but it lists 2"
     ):
-        loader.create_metric_map()
+        loader.create_metric_map("Beats")
+    with pytest.warns(UserWarning) as warned:
+        timeline = loader.create_timeline("Beats")
+    assert (timeline.n_events, timeline.metric_map) == (2, None)
+    assert [str(warning.message) for warning in warned] == [
+        "beat timeline 'Beats' holds no metric map: the measures of beat timeline "
+        "'Beats' hold 3 beats (beats_in_measure), but it lists 2"
+    ]
     loader = _tilia({"components": [{"time": 0.5}]})
     with pytest.raises(ValueError, match="states no beats_in_measure"):
-        loader.create_metric_map()
+        loader.create_metric_map("Beats")
+    with pytest.warns(UserWarning, match="'Beats' states no beats_in_measure"):
+        assert loader.create_timeline("Beats").metric_map is None
 
 
 def test_a_tilia_metric_map_is_of_a_beat_timeline() -> None:
@@ -668,14 +778,13 @@ def test_a_tilia_metric_map_is_of_a_beat_timeline() -> None:
         ValueError, match="'Form' is a HIERARCHY_TIMELINE, not a BEAT_TIMELINE"
     ):
         loader.create_metric_map("Form")
-    assert form(loader.create_metric_map())["readings"][0]["oscillators"] == [
+    assert form(loader.create_metric_map("Beats"))["readings"][0]["oscillators"] == [
         {"meter": "two_beats", "from": 0.5}
     ]
-    without = TiliaJsonLoader().load_dict(
-        {"timelines": [{"kind": "MARKER_TIMELINE", "name": "Marks", "components": []}]}
-    )
-    with pytest.raises(ValueError, match="the file holds 0 beat timelines; name one"):
-        without.create_metric_map()
+    # Another kind of timeline states no map, and its timeline holds none.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert loader.create_timeline("Form").metric_map is None
 
 
 # endregion

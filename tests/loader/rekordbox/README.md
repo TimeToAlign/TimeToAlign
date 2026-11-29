@@ -31,8 +31,10 @@ downbeat ``m`` of the rendering, the measure map holds measure ``m`` and the
 timeline's ``fm`` conversion reads ``float(m)`` at the downbeat's seconds. A
 loader that built either from a second walk over the ``TEMPO`` tags, with a
 boundary rule of its own, breaks the agreement at a grid change. Each call
-builds anew from the parsed tracks, so two calls return equal objects, and the
-plural method's only entry equals the singular result.
+builds the measure map anew from the parsed tracks, so two calls return equal
+objects, and the plural method's only entry equals the singular result. The
+metric map is built once per track (section (i), *The track's timeline holds
+its map*), so every call returns the same map.
 
 **The measure map stays off the seconds timeline.** Its measures are anchored
 in quarter notes, which a seconds axis cannot carry: the seconds timeline's
@@ -451,12 +453,14 @@ for the track ``01. See Me Coming``), the display name as ``name``, the
 Rekordbox key as ``meta["TrackID"]``.
 
 **Validation logic.** A synthetic track whose ``Location`` basename **differs**
-from its ``Name`` separates ID, name and file name: the created timeline's **id** is the
-fourth ID the loader's minter gives (``seed=`` fixes it: a ``cpt`` ID, minted
-after the measure map and the floating-measure map, with its own measure map,
-that the loader builds to anchor the track's floating measures, and before
-the track's two conversion maps, which take the fifth and sixth), its **name** remains the XML ``Name`` and
-its ``meta["Location"]`` the attribute as written. A track carrying **no**
+from its ``Name`` separates ID, name and file name: the created timeline's
+**id** is the first ID the loader's minter gives (``seed=`` fixes it: a ``cpt``
+ID, minted with the track's metric map, whose four IDs follow it: map,
+reading, oscillator, tempo map), then come the measure map, the
+floating-measure map and its own measure map, which the loader builds to
+anchor the track's floating measures, and the track's two conversion maps take
+the ninth and tenth. Its **name** remains the XML ``Name`` and its
+``meta["Location"]`` the attribute as written. A track carrying **no**
 ``Location`` gets a minted ID as well — never its ``Name`` — and
 ``meta["Location"]`` is ``None``. The proof requires the ``Name`` and the
 ``Location`` stem to be observably different, and the ID to be neither.
@@ -680,10 +684,47 @@ tempo_maps:
 
 ``Battito`` is the label of the first beat (``start_beat``), never a shift; a
 ``Battito 1`` row names the meter alone. The one provenance entry's basis
-lists the export's file name, and its note says ``the TEMPO rows`` for a track
+lists the export's file name as a reference (a space written ``%20``, as the
+format's IRI references require), and its note says ``the TEMPO rows`` for a track
 of several. The IDs are minted from
 the loader's minter: the timeline the map names first (a ``cpt`` ID), then the
 map, the reading, each oscillator and the tempo map; ``seed=`` fixes them.
+
+### The track's timeline holds its map
+
+**What must hold.** One source, one timeline ID: the map a track states names
+the timeline created for that track, and that timeline holds it. A loader that
+minted one ID for the timeline and another for the map (the defect this
+section guards) produces a map that no timeline of the loader can hold:
+``Timeline.add_metric_map`` refuses a map naming another timeline.
+
+**Validation logic.**
+
+- *Either order, the same IDs.* Two loaders of one synthetic file with the
+  same ``seed=``: one calls ``create_timeline()`` first, the other
+  ``create_metric_map()`` first. Both timelines have the same ID, and it is
+  the first ID the seed mints (a ``cpt`` ID); both maps name it and are
+  equal, IDs included. On each loader the map returned after the timeline
+  equals the timeline's ``metric_map`` (or, called first, is the one it
+  holds), and a second ``create_metric_map()`` returns an equal map. A loader
+  that minted the timeline's ID only when the timeline is built gives the two
+  loaders different timeline IDs and fails.
+- *Every track, its own map.* On ``rekordbox.xml``, ``create_timelines()[i]``
+  holds ``create_metric_maps()[i]`` for every ``i``, and the 38 maps name 38
+  distinct timeline IDs, those of the 38 timelines in order.
+- *The specification's case in a manifest* (*See Me Coming*, one ``TEMPO`` row
+  ``Inizio 0.082``, ``Bpm 160.00``, ``Metro 4/4``, ``Battito 3``). The loader
+  reads the export, the track's timeline is taken from ``create_timelines()``
+  by ``Name``, and a bundle holding that timeline is written with
+  ``to_dict()``. The written manifest passes ``timetoshare.validate``; its
+  ``metric_maps`` holds exactly one entry, naming the timeline's ID, whose
+  meter, oscillator and tempo map are the form of *The form* above
+  (``{use: "4/4", start_beat: 3}`` from ``0.082``, one entry ``{at: 0.082,
+  bpm: 160, per: [1, 4]}``). Read back with ``AlignmentBundle.from_dict``,
+  the timeline holds a map equal to the loader's, and writing the read bundle
+  gives the same dictionary, key for key. The read map, rendered at its beat
+  layer to ``TotalTime``, still gives the 683 points of *What the rendering
+  must reproduce*, its downbeat ``{measure: 1}`` at ``0.832`` s.
 
 ### Every later row, on both files
 

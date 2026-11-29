@@ -6,10 +6,10 @@ of the grid at ``Inizio`` seconds, labels it beat ``Battito`` of a bar of
 ``Metro``, and generates beats ``60 / Bpm`` seconds apart until the next row.
 The loader states the grid as a metric map
 (:class:`~timetoalign.timelines.metric.MetricMap`) on the track's seconds
-axis: one meter per ``Metro`` (a pulse of one ``1/denominator`` note with the
-role ``beat``, a measure grouping ``numerator`` beats), one reading, and a
-``steady`` tempo map with an entry ``{at: Inizio, bpm: Bpm, per: [1,
-denominator]}`` per row.
+axis, which the track's timeline holds: one meter per ``Metro`` (a pulse
+of one ``1/denominator`` note with the role ``beat``, a measure grouping
+``numerator`` beats), one reading, and a ``steady`` tempo map with an entry
+``{at: Inizio, bpm: Bpm, per: [1, denominator]}`` per row.
 
 **Where one row ends and the next begins.** Rekordbox rounds an anchor to
 three decimals and, when a later row moves its anchor, freezes the beats
@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import count, groupby
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from timetoalign.alignment import AlignmentBundle
 from timetoalign.core.ids import CMAP_PREFIX, MEASURE_MAP_PREFIX
@@ -162,6 +163,9 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
     def __init__(self, *, seed: int | None = None) -> None:
         super().__init__(seed=seed)
         self._tracks: list[RekordboxTrack] = []
+        #: The metric map of each track by its index, built once: it carries
+        #: the ID of the track's timeline.
+        self._metric_maps: dict[int, MetricMap] = {}
 
     @property
     def tracks(self) -> tuple[RekordboxTrack, ...]:
@@ -169,9 +173,10 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         return tuple(self._tracks)
 
     def clear(self) -> None:
-        """Clear parsed tracks and shared source state."""
+        """Clear parsed tracks, their metric maps and shared source state."""
         super().clear()
         self._tracks.clear()
+        self._metric_maps.clear()
 
     def _load_source(self, source: Source) -> list[RekordboxTrack]:
         with readable(source) as document:
@@ -252,8 +257,15 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         )
 
     def create_timelines(self) -> list[Any]:
-        """Create and structure one seconds timeline per collection track."""
-        return [self._create_track_timeline(track) for track in self._loaded_tracks()]
+        """Create and structure one seconds timeline per collection track.
+
+        Each timeline holds its track's metric map (:meth:`create_metric_maps`)
+        as :attr:`~timetoalign.timelines.base.Timeline.metric_map`.
+        """
+        return [
+            self._create_track_timeline(index)
+            for index in range(len(self._loaded_tracks()))
+        ]
 
     def create_timeline(self) -> Any:
         """Create the only loaded track, rejecting ambiguous collections."""
@@ -265,9 +277,11 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         Each map states the track's beat grid (see the module): one meter per
         ``Metro``, one reading whose first oscillator starts at the first
         ``Inizio`` on ``Battito``, and a ``steady`` tempo map, on a float
-        seconds axis. Every ID is minted from the loader's minter, the
-        timeline's first: the map names a seconds timeline ID of its own,
-        not the ID of a timeline :meth:`create_timelines` creates.
+        seconds axis. The map names the timeline :meth:`create_timelines`
+        creates for the track, which holds it. Its IDs and the timeline's
+        are minted from the loader's minter once per track, the timeline's
+        first, whichever of the two methods is called first, so every call
+        returns an equal map.
 
         Examples:
             >>> from timetoalign.testdata import ensure_data
@@ -283,12 +297,16 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
             >>> reading = metric_map.resolve()
             >>> reading.get_coordinate_for(MetricAddress.of({"measure": 1}, oscillator.id))
             Coordinate(0.832, seconds)
+            >>> loader.create_timelines()[index].metric_map == metric_map
+            True
         """
-        return [self._published_metric_map(track) for track in self._loaded_tracks()]
+        return [
+            self._track_metric_map(index) for index in range(len(self._loaded_tracks()))
+        ]
 
     def create_metric_map(self) -> MetricMap:
         """Create the only loaded track's metric map (see :meth:`create_metric_maps`)."""
-        return self._published_metric_map(self._only_track("create_metric_map"))
+        return self._track_metric_map(self._only_track("create_metric_map"))
 
     def create_measure_maps(self) -> list[MeasureMap]:
         """Create one measure map per collection track, in XML order.
@@ -327,7 +345,7 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
             ValueError: If the track's grid sounds no beat before its end.
         """
         return self._track_measures(
-            self._only_track("create_measure_map"),
+            self._tracks[self._only_track("create_measure_map")],
             self._id_minter.mint(MEASURE_MAP_PREFIX),
         )[0]
 
@@ -344,29 +362,37 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
             raise RuntimeError("No Rekordbox collection loaded. Call load() first.")
         return self._tracks
 
-    def _only_track(self, method: str) -> RekordboxTrack:
+    def _only_track(self, method: str) -> int:
+        """The index of the only loaded track, refusing an ambiguous collection."""
         if len(self._tracks) != 1:
             available = ", ".join(repr(track.name) for track in self._tracks) or "none"
             raise ValueError(
                 f"{method}() requires exactly one Rekordbox collection track; "
                 f"available names: {available}"
             )
-        return self._tracks[0]
+        return 0
 
     # -- the metric map ------------------------------------------------------
 
-    def _published_metric_map(self, track: RekordboxTrack) -> MetricMap:
-        """The track's metric map on its float seconds axis, its IDs minted."""
+    def _track_metric_map(self, index: int) -> MetricMap:
+        """Track *index*'s metric map on its float seconds axis, built once.
+
+        The first call mints the ID of the track's timeline, then the map's
+        IDs; every later call, and the track's timeline, take the same map.
+        """
         from timetoalign.core import NumberType, TimeUnit
         from timetoalign.timelines.factory import mint_timeline_id
 
-        timeline = mint_timeline_id(TimeUnit.seconds, self._id_minter)
-        return _metric_map(
-            track,
-            timeline=timeline,
-            number_type=NumberType.float,
-            mint=self._id_minter.mint,
-        )
+        metric_map = self._metric_maps.get(index)
+        if metric_map is None:
+            metric_map = _metric_map(
+                self._tracks[index],
+                timeline=mint_timeline_id(TimeUnit.seconds, self._id_minter),
+                number_type=NumberType.float,
+                mint=self._id_minter.mint,
+            )
+            self._metric_maps[index] = metric_map
+        return metric_map
 
     @classmethod
     def _track_measures(
@@ -407,12 +433,14 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
         )
         return measure_map, downbeats
 
-    def _create_track_timeline(self, track: RekordboxTrack) -> Any:
+    def _create_track_timeline(self, index: int) -> Any:
+        """Track *index*'s seconds timeline, holding the track's metric map."""
         from timetoalign.core import NumberType, TimeUnit
         from timetoalign.maps import SecondsToSamples, TableMap
         from timetoalign.timelines import ContinuousPhysicalTimeline
-        from timetoalign.timelines.factory import mint_timeline_id
 
+        track = self._tracks[index]
+        metric_map = self._track_metric_map(index)
         measure_map, downbeats = self._track_measures(track)
         seconds, floating_measures = self._conversion_anchors(
             track, downbeats, measure_map
@@ -422,7 +450,7 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
             length=float(track.total_time),
             unit=TimeUnit.seconds,
             number_type=NumberType.float,
-            uid=mint_timeline_id(TimeUnit.seconds, self._id_minter),
+            uid=metric_map.timeline,
             name=track.name,
             meta={
                 "TrackID": track.track_id,
@@ -449,7 +477,7 @@ class RekordboxLoader(Loader[list[RekordboxTrack]]):
                     uid=self._id_minter.mint(CMAP_PREFIX),
                 )
             )
-        return timeline
+        return timeline.add_metric_map(metric_map)
 
     @staticmethod
     def _conversion_anchors(
@@ -629,7 +657,13 @@ def _metric_map(
                 "provenance": [
                     {
                         "method": "imported",
-                        **({"basis": [track.source_name]} if track.source_name else {}),
+                        **(
+                            # The file name as a reference: a space is no IRI
+                            # character.
+                            {"basis": [quote(track.source_name)]}
+                            if track.source_name
+                            else {}
+                        ),
                         "note": f"the TEMPO row{plural}",
                     }
                 ],

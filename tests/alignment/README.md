@@ -2676,8 +2676,9 @@ written.
   `AlignmentBundle.from_file` does. `write_bundle` of a new bundle `new`
   (`new_score`, the Note `new_n1` at 0, nothing but its ID) into the
   opened package, in the default layout, writes it into the folder: its
-  event row joins `part_b.parquet` (the one part holding event rows),
-  keeping its name; the Parse table, a file, is converted into
+  event row goes into a new part named from its rows, `part_b.parquet`
+  (the one part holding event rows, losing none) keeping its bytes; the
+  Parse table, a file, is converted into
   `tables/parses/`; the folder is given its first part,
   `part_0000000000000.parquet`, which takes every new non-event row (a
   new one goes into the first part in file-name order): `new`'s, and the
@@ -3107,7 +3108,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   file, and the Parse table (the one part of `tables/parses/`) holds its
   `file:` URI; an opened
   package's `write_bundle` of the same bundle issues exactly one, adds the
-  manifest, writes the `file:` URI, reads back the parse the bundle held,
+  manifest, writes the `file:` URI into a second part of `tables/parses/`
+  (the first, holding the other manifest's parse, losing no row and
+  staying as it lies), reads back the parse the bundle held,
   and the package check finds no problem; writing the package of a
   source under its root issues none.
 - **A malformed address is refused.** A mapping to an address without a
@@ -3144,11 +3147,13 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   and each bundle's `resources` are then its manifest's. Every file states
   its type and the version `0.2.0`. The registry's first part holds the
   non-event rows alone, exactly TimeToShare's `non_event_rows` of the
-  package, its other part the event rows alone, in the format's order, by `timeline_id`, exact `start` and `id`
-  (probed once, pinned: `a_bar` `a_n3` at 17/2 on its root's axis;
-  `a_pcm` `a_o1`; `a_score` `a_n1` and its Projection, both at 0, by ID,
-  then `a_b1` at 1/3 and `a_n2` at 3/2; `a_seg` `a_rect`; `b_score` `b_n1`
-  at 0 and `b_b1` at 1/2), each row naming its root's parse. Read through `Package.bundle`, each
+  package, its other part the event rows alone, in the order staged: `a`'s
+  rows as its registry lists them (by parse, timeline, exact `start` and
+  `id`), then `b`'s (probed once, pinned: `a_pcm` `a_o1`; `a_seg`
+  `a_rect`; `a_bar` `a_n3` at 17/2 on its root's axis; `a_score` `a_n1`
+  and its Projection, both at 0, by ID, then `a_b1` at 1/3 and `a_n2` at
+  3/2; `b_score` `b_n1` at 0 and `b_b1` at 1/2), each row naming its
+  root's parse. Read through `Package.bundle`, each
   manifest's timelines hold the rows written (keyed by ID) and `a` its
   MatchClaim.
 - **A kind whose events hold nothing but their IDs has no table.** The
@@ -3169,10 +3174,10 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   `a` and `b` staged in this order into a new package: exactly one part
   per pre-parsed kind and of MatchClaims (`Box`, `MatchClaim`, `Note`; no
   `Beat` or `Projection` folder), and the registry's one part (its event
-  rows naming the five parses). The Note part's rows are in the order of
-  their events' registry rows, by timeline and start, whichever bundle
-  holds them and in whatever order they were staged: `a_n3` (`a_bar`),
-  `a_o1` (`a_pcm`), `a_n1`, `a_n2` (`a_score`), `b_n1`. `e_n1` is not among them:
+  rows naming the five parses). The Note part's rows are in the order
+  staged, each bundle's in the order of its registry rows, `a` staged
+  again taking the place of the `a` staged before: `a_o1` (`a_pcm`),
+  `a_n3` (`a_bar`), `a_n1`, `a_n2` (`a_score`), `b_n1`. `e_n1` is not among them:
   `e`'s Note holds nothing but its ID, so `e` writes no Note table (the
   decision is each bundle's, as its writer sees its events), and the
   registry rows of `a_b1`, `b_b1`, `e_b1`, `e_n1` and `a`'s Projection,
@@ -3181,11 +3186,13 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
 - **Re-writing one bundle keeps the other's rows.** The package opened
   from its file; `a` read through it, a Note `a_n4` (start 2) added to
   `a_score`, written back at `a.tts.yaml` (at once: the package lies
-  on disk): the registry's one part keeps its name, rewritten, holding
-  `b`'s event rows value for value as before and `a`'s rows (`a_n4` among
-  them); the Note part keeps its name, rewritten, holding `a_n3`, `a_o1`,
-  `a_n1`, `a_n2`, `a_n4` and `b_n1` in the registry's order (`a_n4` a row
-  of nulls: its family's Notes hold content); the Box, MatchClaim and
+  on disk): the registry's part of event rows is rewritten under a new
+  name minted from its rows, holding `b`'s event rows value for value as
+  before and `a`'s rows (`a_n4` among them), its first part keeping its
+  bytes; the Note part is rewritten under a new name, holding the row it
+  keeps, `b_n1`, then `a`'s in the order staged, `a_o1`, `a_n3`, `a_n1`,
+  `a_n2`, `a_n4` (`a_n4` a row of nulls: its family's Notes hold
+  content); the Box, MatchClaim and
   Parse parts, whose rows the write gives back unchanged, keep their
   bytes; the Parse table holds the
   four parses once each; `package_problems` reports nothing, `b`
@@ -3493,7 +3500,11 @@ table and the MatchClaim table, is a Parquet file or a folder of parts
 read as one table. How `Package` writes them is the writer's argument
 `parquet_layout`, set on the package and applying to all its tables:
 `"file"` (one file per table), `"per_write"` (one new part per write) or
-`Chunks(max_mb=50)` (parts cut by size, the default). Nothing in a manifest
+`Chunks(max_mb=50)` (parts rolled by size, the default). Rows are never
+sorted for writing: every table streams its rows in the order staged
+(the rows a rewritten part keeps, then each staged bundle's, bundle by
+bundle, each bundle's as its registry lists them), and a part is named
+from the SHA-256 of the rows streamed into it. Nothing in a manifest
 or in `package.yaml` states it, beyond a table's URL naming a file or a
 folder. A layout is right when the files it writes are the package the
 format reads (TimeToShare's `package_problems` reports nothing, an
@@ -3506,13 +3517,11 @@ manifest of a chunked package leaves every part holding none of its rows
 byte-identical.
 
 What would show it broken: a part rewritten although its rows are the
-same (a canonical order missing, a name minted from what the process
-minted before rather than from the content alone), a table not in the
-layout's form after a write that concerns it, a manifest or entry still
-naming a table where it no longer lies, a row lost or doubled in a part
-cut or a conversion, a part over the limit that could be cut, a cut
-inside one timeline's rows of one start, two parts merged, an empty part
-left, a registry folder without its first part for its non-event rows, an
+same (a name minted from what the process minted before rather than
+from the content alone), a table not in the layout's form after a write
+that concerns it, a manifest or entry still naming a table where it no
+longer lies, a row lost, doubled or moved out of the order staged, a
+part over the limit, two parts merged, an empty part left, a registry folder without its first part for its non-event rows, an
 event row in that first part or an event part rewritten for a non-event
 change, a part cut into pieces that cannot shrink (a part per row under a
 tiny limit), a write skipped although a column's type changed (an `int64`
@@ -3529,9 +3538,11 @@ holding 300 Notes `<m>_t<k>_n<i>` at the start `10 i` with `midi`
 `60 + i mod 12` and `label` the first 12 hexadecimal digits of the
 SHA-256 of `<m><k><i>` (a further column that compresses little, so that
 the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
-(10,485 bytes). Parts are listed in the order of their first keys
-(their names are minted from their content), a part without an event row
-last. A registry folder's first part is `part_0000000000000.parquet` (a
+(10,485 bytes). Parts are listed in the order of their first event
+rows' IDs (their names are minted from their content), a part without an
+event row last. Within a bundle the registry lists `<m>_t1` before
+`<m>_t0` for `x` and `y` and `<m>_t0` first for `z` (by parse, then
+timeline, start and ID), which is the order staged. A registry folder's first part is `part_0000000000000.parquet` (a
 name sorting before every minted one), which holds the non-event rows and
 never an event row.
 
@@ -3561,36 +3572,47 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   keeps its bytes. In a chunked package of `x`, `y` and `z`, the same.
   A new package of a bundle built twice alike, in two folders: the
   registry's and the Note table's parts carry the same names and bytes in
-  both, three parts (the registry's first part, one registry part of the
-  event rows, one Note part; no name drawn from what the process minted
+  both, six parts (the registry's first part, three registry parts of the
+  event rows, two Note parts; no name drawn from what the process minted
   before; the Parse table's parses hold the time of their run, so its
   part may differ).
 - **A NaN is equal to a NaN.** `v` and `w`, each with one `velocity` of
   NaN, written in each layout and both written back: every file keeps
   its bytes, `"per_write"` included (no new part).
-- **Chunks are cut along the table's sort order.** `x`, `y` and `z`
+- **Parts roll at the limit, in staging order.** `x`, `y` and `z`
   staged and written with the limit: the registry's parts and the Note
-  table's parts are each a run of the key order (`timeline_id`, then
-  start), every part's first key after the previous part's last (pinned
-  per part: its first and its last event row and its count of event
-  rows and of non-event rows; the registry's first part,
+  table's parts are each a run of the event rows staged (each bundle's
+  rows as `event_tables` gives them, `x`'s, `y`'s, `z`'s), and the runs,
+  read one after the other, are exactly those rows. A part is closed once
+  its bytes are estimated to reach the limit: the first part of a write
+  from the rows' bytes in memory, every later one from how much the part
+  before shrank them on disk, so the first part is the smallest. Pinned
+  per part (its first and its last event row, its count of event rows
+  and of non-event rows): the registry `x_t1_n0`–`x_t1_n72` (73),
+  `x_t1_n73`–`x_t0_n55` (283), `x_t0_n56`–`y_t0_n118` (663),
+  `y_t0_n119`–`z_t1_n299` (781), and its first part,
   `part_0000000000000.parquet`, holding the 18 non-event rows and no
-  event row); every part on disk at most the limit; `package_problems`
+  event row; the Note table `x_t1_n0`–`x_t1_n286` (287),
+  `x_t1_n287`–`y_t0_n266` (880), `y_t0_n267`–`z_t1_n299` (633); every part
+  on disk at most the limit; `package_problems`
   reports nothing; every manifest reads back its 600 Notes with their `midi` and
   `label`.
 - **Rewriting one manifest leaves the other parts as they were.** That
   package opened with the limit; `x` given new `midi` values (`61 + i mod
-  12`) and written: exactly the Note parts holding a row of `x` are
-  rewritten, under their names; every other part (the other Note parts,
-  every registry part: the positions are the same, and the Parse part)
+  12`) and written: exactly the two Note parts holding a row of `x` are
+  rewritten, deleted and replaced by three new parts (the rows they keep,
+  then `x`'s, rolled at the limit), named from their rows; every other
+  part (the other Note part, every registry part, and the Parse part)
   keeps its bytes, as do `y`'s and `z`'s manifests and `package.yaml`.
   `x` then given 600 Notes per timeline: the Note and registry parts
-  holding `x`'s rows grow past the limit and are split at key boundaries,
-  each part under the limit, the parts holding none of `x`'s rows (the
-  registry's first part among them: the non-event rows are the same)
-  still keeping their bytes and their count; `x` then rewritten with no event at all: its rows leave, the
-  parts left without a row are deleted, the others are not merged (their
-  count never drops but by the deleted ones), and every manifest still
+  holding `x`'s rows are rewritten, each new part under the limit (the
+  registry five event parts, of 598, 781, 665, 73 and 283 rows, the Note
+  table five, of 342, 855, 633, 285 and 285, pinned as above), the parts
+  holding none of `x`'s rows (one registry part, two Note parts, the
+  Parse part) keeping their bytes; `x` then rewritten with no event at
+  all: its rows leave, the parts left without a row are deleted, the
+  others are not merged (the registry's parts of 781, 63, 73 and 283
+  rows, the Note table's of 633, 285 and 282), and every manifest still
   reads back what it holds.
 - **`"per_write"` adds one part per write.** `x` and `y` written in one
   package: one part per table, two in the registry (its first part and
@@ -3599,8 +3621,9 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   keeping its bytes but the registry's first part, which takes `z`'s
   non-event rows (`timetoshare.tables.write_non_event_rows`), and
   `package.yaml`, which lists `z`; `x` then written with new `midi` values: the Note part holding
-  `x`'s and `y`'s rows is rewritten under its name with `y`'s rows alone,
-  one new Note part holds `x`'s, the registry parts keep their bytes; the
+  `x`'s and `y`'s rows is deleted and the write's one new Note part holds
+  the 600 rows of `y` it kept, in their order, then `x`'s 600; the
+  registry parts keep their bytes; the
   package check reports nothing after each write.
 - **`"file"` rewrites the one file.** `x` and `y` in one package, `x` then
   written with new `midi` values: `tables/Note.parquet` is rewritten, its
@@ -3632,9 +3655,10 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   as do the Parse part and `y`'s and `z`'s manifests; the registry's 619
   non-event rows (the 18, `x`'s new MatchClaim table entry and the 600
   MatchClaims) grow its first part past the limit, which is split by
-  (`location`, `id`) into non-event parts under the limit, the first
-  keeping its name: two parts, of 309 and 310 rows, no event row among
-  them; the MatchClaim table is two new parts of 300 rows; the
+  into non-event parts under the limit, rolled in their order, the first
+  keeping its name: three parts, of 77 (the first), 256 and 286 rows, no
+  event row among them; the MatchClaim table is four new parts, of 41,
+  124, 161 and 274 rows; the
   changed files are exactly those, `package.yaml` and `x`'s manifest; the
   package check reports nothing; written back again, nothing changes.
 - **A column's type is never lost to a rewrite.** In each layout, `v`
@@ -3645,20 +3669,21 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   64]`), and the package check reports nothing. A part that keeps another
   manifest's rows of the old type cannot hold both: `v` and `w` written
   with `int`, then `v` with `float`, is refused in each layout and the
-  package restored byte for byte. In `"file"` and `Chunks()` (`v`'s and
-  `w`'s rows in one Note part) the refusal is the one of a table holding a
-  column in two types without an exact common type: `The Note table
-  cannot hold the column 'velocity' of the manifests written (double):
-  '<part>' holds it as int64, and a column has one type in a table.`; in
-  `"per_write"` (`v`'s new rows in a new part) the package check's
-  `column_type_mismatch` in `tables/Note/`.
+  package restored byte for byte. In every layout the part keeping `w`'s
+  rows is rewritten with `v`'s new ones (`"per_write"` streams them into
+  the write's one new part), and the refusal, made before a byte is
+  written, is the one of a table holding a column in two types without an
+  exact common type, naming the manifest: `The Note table cannot hold the
+  column 'velocity' of the manifest 'v.tts.yaml' (double): '<part>' holds
+  it as int64, and a column has one type in a table.`
 - **A tiny limit cuts only where pieces shrink.** `x` written with
   `Chunks(max_mb=0.004)` (4,194 bytes, below a registry part of one row):
   every part holds more than one key (no part per row), and every part
   holding more than one key is at most the limit plus the bytes of a part
-  of one row of its table (no cut shrinks it further); the registry holds
-  its first part and one part of the 600 event rows, the Note table
-  three parts of 200 rows; `x` reads back its 600 Notes; the package check
+  of one row of its table (the limit then bounds a part's pages alone);
+  the registry holds its first part and four parts of the 600 event rows
+  (30, 97, 265 and 208 rows, in the order staged), the Note table three
+  (117, 253 and 230); `x` reads back its 600 Notes; the package check
   reports nothing.
 - **A carried table of a governed type.** A lone manifest of `v`
   carrying a `Note` table `extra.parquet` of its own (IDs `x1`, `x2`,
@@ -3689,9 +3714,13 @@ A package of many manifests is built new: every bundle staged with
 in memory must not grow with its events: the package keeps neither the
 bundle nor its tables (the registry rows, the pre-parsed content, the
 MatchClaims), which wait in a staging folder on disk until `to_file`
-writes them, table after table. And moving the tables to disk must change
-nothing a reader can see: **the files written are byte for byte those the
-writer wrote while it held everything in memory.**
+writes them, table after table, streaming each in the order staged. And
+the files must not depend on anything but the bundles: **the files
+written are byte for byte the pinned ones.** (Against the writer that
+held and sorted every table in memory, the streaming writer keeps every
+table's rows as a set, its schema and metadata, and every manifest and
+`package.yaml` byte for byte; the row order, the cuts and the part names
+are what changed.)
 
 What would show it broken: a staged bundle still reachable from the
 package after its caller dropped it; Arrow memory held after staging (a
@@ -3716,9 +3745,9 @@ the registry and the Note table, is cut under the limit).
   written in `Chunks(max_mb=0.01)` (10,485 bytes), in `"per_write"` and in
   `"file"`: the SHA-256 of every file of the package, by its path, equal
   to the digests pinned literally. The digests were read once from the
-  writer as it stood before the staging folder existed (it held every
-  bundle and table in memory) and are compared, never recomputed, so any
-  change of a byte, of a part's name or of the cuts fails. The Parse
+  streaming writer and are compared, never recomputed, so any change of a
+  byte, of a part's name, of the order or of the cuts fails, and so does
+  a name or a cut that varies between runs. The Parse
   table's parts are left out: their rows state the date they were
   written. The chunked package then opened and `y` read through it and
   written back with a third root `y_t2` of 100 Notes `y_t2_n<i>` at `7 i`

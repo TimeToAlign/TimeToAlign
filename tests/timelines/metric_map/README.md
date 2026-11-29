@@ -121,6 +121,60 @@ Where an expected plot shows fewer rows than the full plot (case 7, the phase
 keys in a hypermeter, shows three of its rows), those rows are asserted to be
 rows of the full plot, character for character.
 
+**Every layer keeps its row.** A row is named by its layer's label (the name,
+else the roles, else `pulse`, else `layer`), and layers ticking at the same
+places are one row. Two distinct layers with one label in the same column
+(overlapping oscillators, each with an unnamed `beat` layer) must not share a
+row, or the later overwrites the earlier's marks and a layer disappears from
+the plot while the weights still count it. The rule: such a label names its
+rows by the plainest of these that tells all its layers apart in every
+column of the plot: the label with the meter or hypermeter (`beat
+(six_four)`), with the oscillator (`beat (oscillator_b)`), with the
+oscillator and the layer's place in it, 1 the lowest (`layer (oscillator_a,
+layer 2)`). A label no column shows twice keeps its plain row, also across
+oscillators that follow one another (case 9's `measure`), so every plot
+above stays as it is. Three plots pin the rule, compared whole:
+
+- a 3/2 (`three_two`, the half its `beat`) coming in at measure 1 of a 6/4
+  (`six_four`, an unnamed quarter pulse, the dotted half its `beat`), over
+  one 6/4 bar: the two `beat` rows by meter, the merged `measure` once,
+  weights `4 1 2 2 2 1`:
+
+  ```
+  beat (three_two)  x . x . x .
+           measure  x . . . . .
+   beat (six_four)  x . . x . .
+             pulse  x x x x x x
+             beats |1 . . 2 . .
+            weight  4 1 2 2 2 1
+  ```
+
+- the same 6/4 twice, the second from `{measure: 1, pulse: 2}` of the first:
+  one meter name, so the `beat` and `measure` rows by oscillator; the pulses
+  coincide and stay one row:
+
+  ```
+  measure (oscillator_b)    x . . . .
+     beat (oscillator_b)    x . . x .
+  measure (oscillator_a)  x . . . . .
+     beat (oscillator_a)  x . . x . .
+                   pulse  x x x x x x
+                   beats |1 . . 2 . .
+                  weight  3 3 1 2 2 1
+  ```
+
+- one oscillator whose meter has two unnamed layers without a role (an
+  eighth pulse grouped by 2, then by 3, then a measure of 2): one oscillator
+  and one meter, so by place, over one bar:
+
+  ```
+                        measure  x . . . . . . . . . . .
+  layer (oscillator_a, layer 3)  x . . . . . x . . . . .
+  layer (oscillator_a, layer 2)  x . x . x . x . x . x .
+                          pulse  x x x x x x x x x x x x
+                         weight  4 1 2 1 2 1 3 1 2 1 2 1
+  ```
+
 ### 4. Readings that vary others (`test_metric_beethoven.py`)
 
 The Beethoven table: for each of the three readings, at the downbeat of each

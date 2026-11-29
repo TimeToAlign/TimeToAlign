@@ -19,7 +19,7 @@ decimal it writes (:func:`~timetoalign.timelines.metric.exact_value`).
 from __future__ import annotations
 
 import bisect
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from math import lcm
@@ -249,6 +249,11 @@ class _Merged:
     roles: list[str]
     #: The cycle shift of the list each role comes from.
     cuts: dict[str, Fraction]
+    #: The meter or hypermeter, the oscillator and the place (1 the lowest)
+    #: of the layer that came first, which tell equal labels apart in a plot.
+    definition: str | None
+    oscillator: str
+    place: int
 
     @property
     def label(self) -> str:
@@ -258,6 +263,16 @@ class _Merged:
             or "/".join(self.roles)
             or ("pulse" if self.metric_layer.is_pulse else "layer")
         )
+
+
+#: The row names of a plot, from the plainest: the label, then with the
+#: meter or hypermeter, the oscillator, the oscillator and the layer's place.
+_ROW_NAMES: tuple[Callable[[_Merged], str], ...] = (
+    lambda item: item.label,
+    lambda item: f"{item.label} ({item.definition})",
+    lambda item: f"{item.label} ({item.oscillator})",
+    lambda item: f"{item.label} ({item.oscillator}, layer {item.place})",
+)
 
 
 def _place(
@@ -566,7 +581,7 @@ class _Engine:
         for placed in self.placed:
             if not placed.active(position):
                 continue
-            for layer in placed.layers:
+            for place, layer in enumerate(placed.layers, 1):
                 if any(
                     begin <= position and (end is None or position < end)
                     for begin, end in placed.off[layer.hyper]
@@ -575,7 +590,13 @@ class _Engine:
                 item = held.get(layer.ticks)
                 if item is None:
                     item = held[layer.ticks] = _Merged(
-                        layer.ticks, layer.metric_layer, [], {}
+                        layer.ticks,
+                        layer.metric_layer,
+                        [],
+                        {},
+                        placed.names[layer.hyper],
+                        placed.oscillator.id,
+                        place,
                     )
                     merged.append(item)
                 for role in layer.metric_layer.role:
@@ -980,8 +1001,13 @@ class ResolvedReading:
 
         Returns:
             The text plot: a row per layer (the top first, named by name, else
-            by roles, else ``pulse``), the counting rows (``beats``,
-            ``hyperbeats``) with ``|`` at every cycle start, and the weights.
+            by roles, else ``pulse``; layers ticking at the same places share
+            one), the counting rows (``beats``, ``hyperbeats``) with ``|`` at
+            every cycle start, and the weights. Where two layers of one name
+            are active at the same place, that name's rows add the meter or
+            hypermeter (``beat (six_four)``), else the oscillator, else the
+            oscillator and the layer's place in it, whichever first tells
+            them apart.
         """
         begin = Fraction(0) if start is None else self._metric(start)
         return _plot(self._engine, Fraction(length), by, begin)
@@ -1118,14 +1144,31 @@ def _plot(engine: _Engine, length: Fraction, by: str, start: Fraction) -> str:
             f"the stretch of {format_number(length)} whole notes from "
             f"{format_number(start)} holds no tick of {by!r}"
         )
+    active = [engine.merged_at(column) for column in columns]
+    # A label two distinct layers show in one column names its rows by the
+    # plainest row name that tells all its layers apart in every column.
+    row_name: dict[str, Callable[[_Merged], str]] = {}
+    for label in dict.fromkeys(item.label for items in active for item in items):
+        row_name[label] = next(
+            name
+            for name in _ROW_NAMES
+            if all(
+                len(set(shown)) == len(shown)
+                for shown in (
+                    [name(item) for item in items if item.label == label]
+                    for items in active
+                )
+            )
+        )
     names: list[str] = []
     marks: dict[str, dict[Fraction, str]] = {}
-    for column in columns:
-        for item in engine.merged_at(column):
-            if item.label not in marks:
-                names.append(item.label)
-                marks[item.label] = {}
-            marks[item.label][column] = "x" if column in item.ticks else "."
+    for column, items in zip(columns, active, strict=True):
+        for item in items:
+            name = row_name[item.label](item)
+            if name not in marks:
+                names.append(name)
+                marks[name] = {}
+            marks[name][column] = "x" if column in item.ticks else "."
     weights = [format_number(engine.weight(column)) for column in columns]
     width = max(len(weight) for weight in weights) + 1
 

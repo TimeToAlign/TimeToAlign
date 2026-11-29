@@ -234,3 +234,91 @@ def test_gothams_two_readings_of_a_bartok_bar(
     lines = metric_map.resolve(reading).plot(Fraction(9, 8)).splitlines()
     assert lines[-2] == "  beats " + beats
     assert lines[-1] == " weight  " + weights
+
+
+#: Two layers of one label in one column: the meters of README section 3.
+SIX_FOUR = {
+    "layers": [
+        {"pulse": [1, 4]},
+        {"grouping": 3, "role": "beat"},
+        {"grouping": 2, "role": "measure"},
+    ]
+}
+THREE_TWO = {
+    "layers": [{"pulse": [1, 2], "role": "beat"}, {"grouping": 3, "role": "measure"}]
+}
+
+
+def _overlap(meters: dict[str, object], oscillators: list[dict[str, object]]) -> str:
+    metric_map = MetricMap.from_dict(
+        {
+            "id": "metric_map_1",
+            "timeline": "clt_1",
+            "meters": meters,
+            "readings": [{"id": "reading_1", "oscillators": oscillators}],
+        },
+        unit=SCORE[0],
+        number_type=SCORE[1],
+    )
+    return metric_map.resolve().plot(Fraction(3, 2))
+
+
+def test_two_beat_layers_of_two_meters_keep_a_row_each() -> None:
+    assert _overlap(
+        {"six_four": SIX_FOUR, "three_two": THREE_TWO},
+        [
+            {"id": "oscillator_a", "meter": "six_four"},
+            {
+                "id": "oscillator_b",
+                "meter": "three_two",
+                "from": {"oscillator_a": {"measure": 1}},
+            },
+        ],
+    ) == (
+        "beat (three_two)  x . x . x .\n"
+        "         measure  x . . . . .\n"
+        " beat (six_four)  x . . x . .\n"
+        "           pulse  x x x x x x\n"
+        "           beats |1 . . 2 . .\n"
+        "          weight  4 1 2 2 2 1"
+    )
+
+
+def test_two_oscillators_of_one_meter_keep_their_rows_by_oscillator() -> None:
+    assert _overlap(
+        {"six_four": SIX_FOUR},
+        [
+            {"id": "oscillator_a", "meter": "six_four"},
+            {
+                "id": "oscillator_b",
+                "meter": "six_four",
+                "from": {"oscillator_a": {"measure": 1, "pulse": 2}},
+            },
+        ],
+    ) == (
+        "measure (oscillator_b)    x . . . .\n"
+        "   beat (oscillator_b)    x . . x .\n"
+        "measure (oscillator_a)  x . . . . .\n"
+        "   beat (oscillator_a)  x . . x . .\n"
+        "                 pulse  x x x x x x\n"
+        "                 beats |1 . . 2 . .\n"
+        "                weight  3 3 1 2 2 1"
+    )
+
+
+def test_two_unnamed_layers_of_one_meter_keep_their_rows_by_place() -> None:
+    meter = {
+        "layers": [
+            {"pulse": [1, 8]},
+            {"grouping": 2},
+            {"grouping": 3},
+            {"grouping": 2, "role": "measure"},
+        ]
+    }
+    assert _overlap({"m": meter}, [{"id": "oscillator_a", "meter": "m"}]) == (
+        "                      measure  x . . . . . . . . . . .\n"
+        "layer (oscillator_a, layer 3)  x . . . . . x . . . . .\n"
+        "layer (oscillator_a, layer 2)  x . x . x . x . x . x .\n"
+        "                        pulse  x x x x x x x x x x x x\n"
+        "                       weight  4 1 2 1 2 1 3 1 2 1 2 1"
+    )

@@ -250,8 +250,8 @@ reading is stated for them (below).
 
 **Sources.** `metric/when_in_rome/K280/3/`: `score.mxl` (3/8, measure 0 a
 pickup of one eighth); `analysis.txt` (the DCML analysis, beats counted in
-dotted quarters, first chord `m0 b1.67`); `analysis_automatic.rntxt`
-(beats counted in eighths, first chord `m0 b3`).
+dotted quarters, first chord `m0 b1.67`); `analysis_automatic.rntxt` and
+`analysis_DT.txt` (beats counted in eighths, first chord `m0 b3` in both).
 
 **The two forms.** One bar, the same ticks, the role `beat` on different
 layers:
@@ -436,9 +436,6 @@ succession, each with the layers its signature gives:
   against 3/4 bars of *Alborada* (from m. 71) lie after measures of
   irregular length, where the default reading no longer meets the score's
   downbeats.
-- **`analysis_DT.txt`** of K. 280/iii is not in the corpus (no licence
-  stated); it states the same slow reading, `m0 b3`, as
-  `analysis_automatic.rntxt`.
 - **Seconds in the stretch without beats** of the Chopin performances
   (mm. 33–37) and in m. 32, where the beat files hold three of twelve
   eighths: the tests check the positions of the rows that exist, not what

@@ -1,0 +1,445 @@
+# Metric maps from corpora: validation logic
+
+This document fixes, before any test is written, what the tests of metric
+maps read from real sources must prove. It covers the sources of the
+`metric` test corpus (`ensure_data("metric")`) and two sources other corpora
+already hold: the Rekordbox export of the `audio` corpus and the
+Performance Precision files of the `performance_precision` corpus. Every
+expected value below is a fact of a source file or a value computed exactly
+from such facts; none is taken from the library's own output.
+
+## What a metric map holds, and what "reproduce" means
+
+A timeline's metric map holds named **meters** and **hypermeters** (each a
+list of **layers**, bottom-up: the first states the **pulse** as a note
+value in whole notes, or `unknown`; every further layer a **grouping** of
+units of the layer below), **readings** (each an array of **oscillators**,
+one use of a meter, a hypermeter or both over a stretch of the timeline) and
+optional **tempo maps**. A layer carries a **role** (`beat`, `measure`,
+`hyperbeat`, `hypermeasure`) or a name. An oscillator starts where its cycle
+starts unless `start_beat` names the beat it begins on (an integer is the
+beat's label; a fraction `[n, d]` a share of a beat: `[5, 3]` is two thirds
+through beat 1). The first oscillator of a reading starts at the timeline's
+start or at a coordinate (`from: 0.082`); every later one at an
+**address**, counts on the layers of a named oscillator. Counting: the first
+cycle start within an oscillator is measure 1, what lies before it measure
+0; beats are labelled within their measure.
+
+Each case below states:
+
+1. **The form** the loader or the default reading must yield, written out
+   as the manifest writes it. The test writes this form by hand and
+   compares it with what the library yields, key for key; minted IDs are
+   compared by reference only (an address names the ID of the oscillator it
+   counts on), never by spelling.
+2. **The reproduction.** One layer of the reading is rendered as points on
+   the timeline's axis, each with its address (measure, beat in measure).
+   Reproducing a source means: the rendered points equal the source's rows
+   **one for one, in order, none missing, none added**, in position and in
+   address.
+
+**Exactness.** On a seconds axis (number type float) a rendered time must be
+the float nearest to the exact value: the test computes each expected time
+as an exact decimal (`Fraction("0.082") + n * Fraction(60, 160)`) and
+compares the rendered coordinate with its `float()`. A renderer that adds
+0.375 to a running float 682 times fails (on this grid it drifts one unit in
+the last place off at one beat). Where a source writes times as decimal strings,
+the reproduction is also compared as text: the rendered time written with
+the source's number of decimals equals the source's string. On a score axis
+(number type fraction) every position is an exact `Fraction` of whole notes
+or quarters, never a float.
+
+**Faithfulness.** A loader states what its source states and nothing more:
+a beat file that names no note value yields `pulse: unknown`; a source that
+lists times yields an observed tempo map holding those times as written; a
+source that states a rate yields a steady one.
+
+## 1. Rekordbox grid: *See Me Coming*
+
+**Sources.** `audio/moriero_dj_set/rekordbox.xml`, the `TRACK` named
+`See Me Coming`: one row
+`<TEMPO Inizio="0.082" Bpm="160.00" Metro="4/4" Battito="3"/>`,
+`TotalTime="256"`. `metric/techno_corpus/01. See Me Coming.beats.csv`: the
+same grid as a table of 683 beats.
+
+**The form from the Rekordbox export.**
+
+```yaml
+meters:
+  four_four:
+    layers:
+      - {pulse: [1, 4], role: beat}       # Metro="4/4": four quarters
+      - {grouping: 4, role: measure}
+readings:
+  - provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+    oscillators:
+      - meter: {use: four_four, start_beat: 3}             # Battito="3"
+        from: 0.082                                        # Inizio
+tempo_maps:
+  - kind: steady
+    entries:
+      - {at: 0.082, bpm: 160, per: [1, 4]}
+```
+
+The definition's name is the loader's; the test compares the definition
+reached through the oscillator's `use`. `Battito` is the label of the first
+beat (`start_beat: 3`), never a shift: a loader that wrote
+`cycle_shift: [1, 2]` gives the same beat labels, but its cycle starts at
+0.082 s, so the first two beats are counted into measure 1, not measure 0,
+and the measure column fails.
+
+**The reproduction.** The beat layer, rendered from 0.082 s up to the
+track's `TotalTime` of 256 s, gives exactly 683 points. Point *n* (from 1)
+equals row *n* of the CSV in all three of:
+
+| Column | Expected for point *n* |
+|---|---|
+| `time` | `0.082 + (n − 1) · 0.375` s, exact; written with three decimals it is the CSV's string (`0.082`, `0.457`, `0.832`, …, `255.832`) |
+| `measure` | 0 for *n* = 1 and 2 (before the first downbeat), then `⌊(n + 1) / 4⌋` (`1` at 0.832 s, `171` at 255.832 s) |
+| `beat_in_measure` | `(n + 1) mod 4 + 1`: 3, 4, 1, 2, 3, 4, 1, … |
+
+The next beat, 256.207 s, lies past the track's end and is not rendered:
+684 points fail. The CSV's other columns are functions of these three and
+are checked as a statement about the file, not the library: `beat_str` is
+`measure|beat_in_measure`, `beat` is *n*, `is_first_in_measure` is `true`
+exactly where `beat_in_measure` is 1, `tempo` is `160.000` on every row.
+
+**The same table read as a beat table.** Read as a list of beats, the CSV
+states labels and times and no note value, so it yields
+`{pulse: unknown, role: beat}, {grouping: 4, role: measure}` with
+`start_beat: 3` (the first row's `beat_in_measure`), `from: 0.082` and an
+observed tempo map `per: pulse` of the 683 times as written. Its rendering
+reproduces the same 683 rows; the two forms differ in pulse and tempo-map
+kind only, and that difference is the check that neither loader invents or
+drops what its source states.
+
+## 2. RWC: an annotated beat file with no note value
+
+**Source.** `metric/rwc_annotations/RWC_C025B.csv` (Bach, BWV 846, Fugue):
+header `t;beat`, 108 lines, `0.590;2` to `125.550;1`, the labels cycling
+2, 3, 4, 1 without a break.
+
+**The form.**
+
+```yaml
+meters:
+  four_beats:
+    layers:
+      - {pulse: unknown, role: beat}      # the file counts beats and states no note value
+      - {grouping: 4, role: measure}
+readings:
+  - provenance: {method: imported, basis: "RWC_C025B.csv, beat labels"}
+    oscillators:
+      - meter: {use: four_beats, start_beat: 2}            # the first label
+        from: 0.590
+tempo_maps:
+  - kind: observed
+    per: pulse
+    times: [0.590, 1.780, 2.870, 4.010, 5.170, …]          # all 108, as written
+```
+
+The grouping 4 is the largest label of the file. The observed map holds
+exactly 108 times, in file order, each equal to the float of its decimal
+string.
+
+**The reproduction.** The beat layer renders 108 points: point *k* (from 0)
+at the *k*-th time of the tempo map, labelled `(k + 1) mod 4 + 1`. Written
+as `<time with three decimals>;<label>`, one per line under the header
+`t;beat`, with a final line end, the rendering is the file **byte for byte**
+(990 bytes). Counts that follow: three beats in measure 0, the first
+downbeat (measure 1) at 4.010 s, 27 downbeats, the last line the downbeat
+of measure 27. No point is rendered past 125.550 s: an observed map places
+ticks only where it holds a time.
+
+## 3. *Bass Kick*: hypermeter read from a form analysis
+
+**Source.** `metric/tilia_analyses/bass_kick.tla` (TiLiA 0.5.15). Its beat
+timeline `Measures`: 613 beats, 0.061 s to 229.561 s, 0.375 s apart, four
+to a measure, measure 1 at the first beat, 154 measures (the last holds one
+beat). Its hierarchy timeline `Form`: units on six levels (35, 21, 11, 7, 5
+and 1 units from level 1 up).
+
+**What the beat timeline yields.** Like the beat table of case 1, the beat
+timeline states beat times and beats per measure and no note value:
+`{pulse: unknown, role: beat}, {grouping: 4, role: measure}`, no
+`start_beat` (the first beat is beat 1 of measure 1), `from: 0.061`, an
+observed tempo map `per: pulse` of the 613 times as written. Rendered, it
+gives the 613 beats with the file's measure numbers 1 to 154.
+
+**The hand-written reading.** The analyst reads the form hierarchy as
+hypermeter, every layer built up in twos: measure 1 precedes the first
+strong bar; a sixteen-bar cycle runs over mm. 2–17, a four-bar unit over
+mm. 18–21, the layers up to thirty-two bars from m. 22; the role
+`hypermeasure` is on the four-bar layer. The test writes this form:
+
+```yaml
+meters:
+  four_four:
+    layers:
+      - {pulse: [1, 4], role: beat}
+      - {grouping: 2}
+      - {grouping: 2, role: measure}
+hypermeters:
+  sixteen_bars:
+    layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}, {grouping: 2}, {grouping: 2}]
+  four_bars:
+    layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}]
+  thirty_two_bars:
+    layers: [{pulse: [1, 1], role: hyperbeat}, {grouping: 2}, {grouping: 2, role: hypermeasure}, {grouping: 2}, {grouping: 2}, {grouping: 2}]
+readings:
+  - name: form hierarchy read as hypermeter
+    provenance: {method: inferred, basis: "bass_kick.tla, nested units of the form hierarchy, built up in twos"}
+    oscillators:
+      - id: A
+        meter: four_four
+        from: 0.061                                        # the first beat of the recording
+      - hypermeter: {use: sixteen_bars, start_beat: 16}    # m. 1 is the last bar of a cycle
+        from: {A: {measure: 1}}
+        until: {A: {measure: 18}}
+      - hypermeter: four_bars
+        from: {A: {measure: 18}}
+        until: {A: {measure: 22}}
+      - hypermeter: thirty_two_bars
+        from: {A: {measure: 22}}
+tempo_maps:
+  - kind: steady
+    entries:
+      - {at: 0.061, bpm: 160, per: [1, 4]}
+```
+
+(`A` stands for the first oscillator's ID.) What proves it:
+
+- **The beats agree.** The steady map renders the beat layer at exactly the
+  613 times of the file's beat timeline (`0.061 + k · 0.375`, exact, and as
+  three-decimal strings), with the file's measure numbers at its downbeats.
+- **The boundaries are the file's.** The addresses `{A: {measure: 18}}` and
+  `{A: {measure: 22}}` resolve to 25.561 s and 31.561 s, the starts of the
+  file's level-3 units `pre-drop` and `1st chorus`, its two boundaries
+  between the stretches of the reading.
+- **Hyperbeats and weights at the downbeats**, exactly:
+
+| measure | seconds | hyperbeat | weight |
+|---|---|---|---|
+| 1 | 0.061 | 4 | 3 |
+| 2 | 1.561 | 1 | 7 |
+| 3 | 3.061 | 2 | 3 |
+| 4 | 4.561 | 3 | 4 |
+| 6 | 7.561 | 1 | 5 |
+| 10 | 13.561 | 1 | 6 |
+| 17 | 24.061 | 4 | 3 |
+| 18 | 25.561 | 1 | 5 |
+| 21 | 30.061 | 4 | 3 |
+| 22 | 31.561 | 1 | 8 |
+| 26 | 37.561 | 1 | 5 |
+| 30 | 43.561 | 1 | 6 |
+| 38 | 55.561 | 1 | 7 |
+| 54 | 79.561 | 1 | 8 |
+
+A reading whose hypermeter counted from 1 at m. 1 (no `start_beat`) fails
+the table at m. 1; one whose sixteen bars were a single grouping of 16
+instead of four groupings of 2 fails the weights at mm. 2, 4, 6 and 10.
+
+*Ao Céu* and *Bye Bye* (`ao_céu.tla`, `bye_bye.tla`) are checked at the beat
+layer only, as above: 741 and 781 beats from 0.092 s and 0.035 s, 0.375 s
+apart, measures 1 to 186 and 1 to 196, the first beats equal to the
+`Inizio` of the tracks' Rekordbox grids in
+`audio/hard_techno/rekordbox_data.xml` (`Battito="1"`). No hypermeter
+reading is stated for them (below).
+
+## 4. Fast and slow 3/8: Mozart, K. 280, third movement
+
+**Sources.** `metric/when_in_rome/K280/3/`: `score.mxl` (3/8, measure 0 a
+pickup of one eighth); `analysis.txt` (the DCML analysis, beats counted in
+dotted quarters, first chord `m0 b1.67`); `analysis_automatic.rntxt`
+(beats counted in eighths, first chord `m0 b3`).
+
+**The two forms.** One bar, the same ticks, the role `beat` on different
+layers:
+
+```yaml
+meters:
+  fast_three_eight: {layers: [{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]}   # one beat to the bar
+  slow_three_eight: {layers: [{pulse: [1, 8], role: beat}, {grouping: 3, role: measure}]} # three beats to the bar
+readings:
+  - name: dotted-quarter beats (analysis.txt)
+    oscillators:
+      - meter: {use: fast_three_eight, start_beat: [5, 3]}
+  - name: eighth beats (analysis_automatic.rntxt)
+    oscillators:
+      - meter: {use: slow_three_eight, start_beat: 3}
+```
+
+The default reading generated from the score's signature 3/8 (numerator 3,
+unit shorter than a quarter: one beat, the measure) is the fast one, with
+`start_beat: [5, 3]`.
+
+**What proves it.**
+
+- **Both start beats place the first downbeat one eighth after the start**,
+  where the score's measure 1 begins: the pickup is measure 0 in both
+  readings, and the comparison with the score's MeasureMap reports no
+  difference for it.
+- **The plots from the start, at the eighth pulse**, exactly:
+
+```
+fast:   beat/measure  . x . . x . .
+               pulse  x x x x x x x
+              weight  1 2 1 1 2 1 1
+
+slow:        measure  . x . . x . .
+                beat  x x x x x x x
+               beats  3|1 2 3|1 2 3
+              weight  1 2 1 1 2 1 1
+```
+
+  The weights are equal; the readings differ only in which layer is
+  counted as beat. A position query gives one beat per measure in the fast
+  reading and three in the slow one; the address `{measure: 1, beat: 1}`
+  names the same instant in both.
+- **The slow start beat is the file's**: `m0 b3` is the integer label 3,
+  `start_beat: 3`. The fast start beat comes from the score's pickup under
+  the fast meter, not from the label `b1.67`: decimal RomanText beats are
+  not read (below). The label is checked in one direction only: 5/3 written
+  with two decimals, rounding half up, is the string `1.67`.
+
+## 5. Changing meters, a pickup, a stretch without beats: Chopin, Op. 9 No. 2
+
+**Sources.** `performance_precision/`: `Chopin Nocturne Op. 9 No. 2.meter`
+(`0 12/8`, `33 3/4`, `35 2/4`, `36 12/8`); the score's measures (the
+`.json` and `.mei`: 38 measures, 0 to 37); the beat files
+`Alignments/Chopin_<performer>_beats.csv` of seven performers and the bar
+files `…_bar.csv`. Positions are labels `measure+offset`, the offset in
+whole notes from the measure's downbeat (`0+11/8`, `1+0/1`, `1+1/8`).
+
+**The form, the default reading from the signatures.**
+
+| From | Signature | Layers | Start |
+|---|---|---|---|
+| m. 0 | 12/8 | `[{pulse: [1, 8]}, {grouping: 3, role: beat}, {grouping: 4, role: measure}]` | `start_beat: [14, 3]`: the pickup `0+11/8` lies two thirds through beat 4 |
+| m. 33 | 3/4 | `[{pulse: [1, 4], role: beat}, {grouping: 3, role: measure}]` | at the downbeat of m. 33 |
+| m. 35 | 2/4 | `[{pulse: [1, 4], role: beat}, {grouping: 2, role: measure}]` | at the downbeat of m. 35 |
+| m. 36 | 12/8 | as the first | at the downbeat of m. 36 |
+
+Each oscillator but the last ends (`until`) where the next begins, and each
+later one is placed by an address on the oscillator before it.
+
+**What proves it.**
+
+- **The measures are the score's.** The reading's measure layer, over its
+  four oscillators in succession, gives 38 measures: measure 0 of 1/8 (the
+  pickup, before the first downbeat), mm. 1–32 of 3/2, mm. 33–34 of 3/4,
+  m. 35 of 1/2, mm. 36–37 of 3/2 whole notes; the comparison with the
+  score's MeasureMap reports no difference.
+- **Every beat row lands on a tick.** Each beat file has 376 rows: one in
+  m. 0 (`0+11/8`), twelve in each of mm. 1–31 (`m+k/8`, *k* = 0 … 11), three
+  in m. 32 (`32+0/1`, `32+3/8`, `32+3/4`), none in mm. 33–37. Every label is
+  the address of a pulse tick (eighth) of the first oscillator, at the exact
+  position `measure start + offset`; the rows of mm. 0–31 are **all** the
+  pulse ticks there, in order (373 ticks, one row each). The same holds for
+  the seven performers' files, whose labels are identical.
+- **Every bar row is a downbeat**: the 32 rows `1+0/1` … `32+0/1` of each bar
+  file are the measure ticks of mm. 1–32.
+- **A stretch without beats.** No beat row lies in mm. 33–37, where the
+  reading still has ticks: the meters there are the score's statement, the
+  beat files state no time for them.
+
+## 6. Stored against printed signature: Couperin, *Courante* (Concert No. 11)
+
+**Source.** `metric/dcml/couperin_concerts/`: the score `c11n04_courante`
+stores 6/4 and prints 3/2 (`<sigN>6</sigN> <sigD>4</sigD>` with the
+displayed text `3` over `2`). Its measures table: a pickup of an eighth
+(`act_dur` 1/8, `mc_offset` 11/8), bars of 3/2 whole notes.
+
+**Two readings of the same bars.**
+
+```yaml
+meters:
+  six_four:  {layers: [{pulse: [1, 4]}, {grouping: 3, role: beat}, {grouping: 2, role: measure}]}  # stored
+  three_two: {layers: [{pulse: [1, 2], role: beat}, {grouping: 3, role: measure}]}                 # printed
+readings:
+  - name: stored signature (the default reading)
+    oscillators:
+      - meter: {use: six_four, start_beat: [17, 6]}    # 11/8 = beat 2 (from 3/4) + 5/6 of a dotted half
+  - name: printed signature
+    oscillators:
+      - meter: {use: three_two, start_beat: [15, 4]}   # 11/8 = beat 3 (from 1) + 3/4 of a half
+```
+
+**What proves it.**
+
+- **The measure layers are identical**: in both readings the first downbeat
+  lies one eighth after the start and every measure is 3/2 long, so both
+  agree with the MeasureMap in count and length over the checked measures
+  (`mc` 1–7 and 10–17; see below).
+- **The beat layers differ**: inside a bar the stored reading has beats at
+  0 and 3/4, the printed one at 0, 1/2 and 1 (whole notes from the
+  downbeat).
+- **Both meters at once.** One reading holding both oscillators, overlapping
+  over the whole piece, has at the quarter ticks of every checked bar the weights
+  `4 1 2 2 2 1`: the measure ticks once for both, the dotted halves and the
+  halves each add one, the quarter pulse one. These are the weights of a
+  bar whose dotted-quarter and quarter layers are stacked through a
+  fractional grouping, at twice the note values.
+
+## 7. Changing and doubled signatures: Ravel, *Noctuelles* and *Alborada del gracioso*
+
+**Sources.** `metric/dcml/ravel_piano/`: scores and measures tables.
+*Noctuelles*: 132 measures, 33 stored signatures (listed in
+`metadata.tsv`), the 6/8 at mm. 16 and 98 printed as the pair "6/8 3/4".
+*Alborada*: 229 measures, 17 stored signatures (6/8, 3/8, 9/8, 3/4), none
+printed otherwise.
+
+**The default readings** have one oscillator per stored signature, in
+succession, each with the layers its signature gives:
+
+| Signature | Layers |
+|---|---|
+| 2/4, 3/4, 4/4, 5/4 | `[{pulse: [1, 4], role: beat}, {grouping: n, role: measure}]`, *n* the numerator |
+| 5/8 | `[{pulse: [1, 8], role: beat}, {grouping: 5, role: measure}]` |
+| 3/8 | `[{pulse: [1, 8]}, {grouping: 3, role: [beat, measure]}]` |
+| 6/8, 9/8 | `[{pulse: [1, 8]}, {grouping: 3, role: beat}, {grouping: n ÷ 3, role: measure}]` |
+
+**What proves it.**
+
+- **Changes at the score's measures**, up to the first measure of irregular
+  length: in *Noctuelles* the oscillators of mm. 13 (3/8), 14 (5/8) and 16
+  (6/8) begin at the downbeats of those measures, and the measure layer
+  agrees with the MeasureMap over mm. 1–18; in *Alborada* the oscillators
+  of mm. 30 (3/8), 31 (9/8), 35 (6/8), 36 (9/8) and 41 (6/8) do, and the
+  measure layer agrees over mm. 1–57.
+- **The doubled signature is two meters at once.** A reading of the printed
+  signatures holds, from m. 16, a 6/8 and a 3/4 oscillator overlapping.
+  Both bars are 3/4 of a whole note long, so the measure ticks once; at the
+  eighth ticks of each of mm. 16–18 the weights are `4 1 2 2 2 1` (measure,
+  dotted quarters of 6/8, quarters of 3/4, the eighth pulse).
+
+## Not checked
+
+- **Measures of irregular length.** The comparison with the MeasureMap
+  covers count and lengths of regular measures and a pickup (measure 0);
+  other measures whose length differs from their signature are listed as
+  not checked, and the tests assert only the agreement before them (or
+  after a split that adds up to a whole bar). In this corpus: K. 280/iii
+  m. 77 with `X1` (one bar split at a repeat) and m. 190 (a quarter);
+  Couperin `mc` 8 and 9 (measure 7 split at a repeat; they add up to 3/2,
+  and mc 10–17 agree again), `mc` 18 (first ending, 11/8; voltas are not
+  modelled, so `mc` 19–20 are not checked either) and `mc` 21 (final,
+  11/8); *Noctuelles* mm. 19, 31, 36, 51, 103, 115, 120, 121;
+  *Alborada* mm. 58, 70, 71, 72, 74, 80, 86, 88, 96, 191, 195, 228, 229.
+- **Decimal beats of RomanText** (`b1.67`) are not turned into fractions;
+  only integer beat labels (`b3`) are read as start beats.
+- **Hypermeter of *Ao Céu* and *Bye Bye*.** Their form analyses are in the
+  corpus, but no hypermetric reading is stated for them; reading flat or
+  partial segmentations as hypermeter would be mere grouping. Only their
+  beat layers are checked.
+- **The second 6/8 3/4 stretch of *Noctuelles*** (mm. 98–104) and the 6/8
+  against 3/4 bars of *Alborada* (from m. 71) lie after measures of
+  irregular length, where the default reading no longer meets the score's
+  downbeats.
+- **`analysis_DT.txt`** of K. 280/iii is not in the corpus (no licence
+  stated); it states the same slow reading, `m0 b3`, as
+  `analysis_automatic.rntxt`.
+- **Seconds in the stretch without beats** of the Chopin performances
+  (mm. 33–37) and in m. 32, where the beat files hold three of twelve
+  eighths: the tests check the positions of the rows that exist, not what
+  a tempo map answers between them.

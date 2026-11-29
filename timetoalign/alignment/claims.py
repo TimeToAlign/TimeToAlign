@@ -1597,6 +1597,31 @@ class MatchClaim(BaseModel):
 # region MatchClaimField
 
 
+def _flat_nodes(data: pa.StructArray) -> tuple[pa.StructArray, pa.Array]:
+    """Every node of *data*'s rows, flattened, and the row each belongs to.
+
+    Rows are never null (:class:`MatchClaimField`), so a row's nodes are
+    the items of its ``nodes`` list.
+    """
+    nodes = data.field("nodes")
+    return _struct_array(pc.list_flatten(nodes)), pc.list_parent_indices(nodes)
+
+
+def _rows_with(node_mask: pa.Array, parents: pa.Array, n: int) -> pa.Array:
+    """Boolean mask over *n* rows: those holding a node *node_mask* keeps."""
+    kept = pc.filter(parents, _filled(node_mask, pa.scalar(False)))
+    return pc.is_in(
+        pa.array(np.arange(n, dtype=np.int64)), value_set=pc.cast(kept, pa.int64())
+    )
+
+
+def _rows_all(node_mask: pa.Array, parents: pa.Array, n: int) -> pa.Array:
+    """Boolean mask over *n* rows: those every node of which *node_mask* keeps."""
+    return pc.invert(
+        _rows_with(pc.invert(_filled(node_mask, pa.scalar(False))), parents, n)
+    )
+
+
 class MatchClaimField(SemanticField[MatchClaim]):
     """The MatchClaim table: a ``SemanticField[MatchClaim]`` columnar store.
 
@@ -2376,9 +2401,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
     @property
     def timeline_ids(self) -> set[str]:
-        """The distinct timeline ids appearing in either id column.
+        """The distinct timeline ids of the rows' nodes.
 
-        Reads the struct's two id sub-fields vectorized (no claim is
+        Reads the nodes' ``timeline_id`` vectorized (no claim is
         materialised), once per table: the ids are kept beside the struct
         array they were read from and read again only when the field holds
         another array. Every call returns a new set.
@@ -2394,15 +2419,12 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
     @staticmethod
     def _distinct_timeline_ids(data: pa.StructArray) -> tuple[str, ...]:
-        """The distinct timeline ids of *data*'s two id columns, A's first.
+        """The distinct timeline ids of *data*'s nodes, in order of first occurrence.
 
-        Each id appears where it first occurs in the A column followed by
-        the B column, so a set built from them iterates as one built row by
-        row from both columns.
+        A set built from them iterates as one built row by row, node by
+        node.
         """
-        both = pa.concat_arrays(
-            [data.field("timeline_a_id"), data.field("timeline_b_id")]
-        )
+        both = _flat_nodes(data)[0].field("timeline_id")
         # Without its nulls, the column holds strings only.
         return tuple(
             value
@@ -2421,10 +2443,10 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """Refuse this field unless every coordinate is on its timeline's axis.
 
         The vectorized form of :meth:`MatchClaim.check_on_timelines`: every
-        coordinate cell (both coordinates of each anchor, each on its row's
-        timeline of that side) is compared with the unit and declared number type of the timeline it
-        is on; the first offending cell is refused with the scalar check's
-        message.
+        coordinate cell (each node's ``start`` and ``end``, on the node's
+        timeline) is compared with the unit and declared number type of the
+        timeline it is on; the first offending cell is refused with the
+        scalar check's message.
 
         Args:
             timelines: Every timeline the rows name: timelines, or a mapping
@@ -2435,39 +2457,35 @@ class MatchClaimField(SemanticField[MatchClaim]):
             This field.
 
         Raises:
-            ValueError: If a row names a timeline not given, or a coordinate
-                is not on its timeline's axis.
+            ValueError: If a node holding a coordinate names a timeline not
+                given, or a coordinate is not on its timeline's axis.
         """
         data = self._struct_array()
         if len(data) == 0:
             return self
+        nodes, parents = _flat_nodes(data)
+        # The position of each node in its row's list.
+        offsets = pc.list_value_length(data.field("nodes"))
+        starts = np.concatenate([[0], np.cumsum(offsets.to_numpy())[:-1]])
+        within = np.arange(len(nodes)) - starts[parents.to_numpy()]
         axes = _axes(timelines)
         keys = pa.array(list(axes), type=pa.string())
         units = pa.array([axis.unit.value for axis in axes.values()], pa.string())
         number_types = pa.array(
             [axis.number_type.name for axis in axes.values()], pa.string()
         )
-        cells_by_place: list[tuple[str, pa.Array, pa.StructArray, pa.Array]] = []
-        for anchor_name in ("start_anchor", "end_anchor"):
-            anchor = _struct_array(data.field(anchor_name))
-            for side in ("a", "b"):
-                cells = _struct_array(anchor.field(f"coordinate_{side}"))
-                cells_by_place.append(
-                    (
-                        f"{anchor_name}.coordinate_{side}",
-                        data.field(f"timeline_{side}_id"),
-                        cells,
-                        pc.and_(anchor.is_valid(), cells.is_valid()),
-                    )
-                )
-        for where, timeline_ids, cells, valid in cells_by_place:
+        timeline_ids = nodes.field("timeline_id")
+        for name in ("start", "end"):
+            cells = _struct_array(nodes.field(name))
+            valid = cells.is_valid()
             position = pc.index_in(timeline_ids, value_set=keys)
             unknown = pc.and_(valid, pc.is_null(position))
             if pc.any(unknown).as_py():
-                row = pc.index(unknown, True).as_py()
+                node = pc.index(unknown, True).as_py()
+                row, where = parents[node].as_py(), f"nodes[{within[node]}].{name}"
                 raise ValueError(
                     f"Row {row} {where} is on timeline "
-                    f"{quote_id(timeline_ids[row].as_py())}, which is not among "
+                    f"{quote_id(timeline_ids[node].as_py())}, which is not among "
                     f"the timelines given."
                 )
             off = pc.and_(
@@ -2481,10 +2499,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
             )
             off = _filled(off, pa.scalar(False))
             if pc.any(off).as_py():
-                row = pc.index(off, True).as_py()
-                timeline_id = timeline_ids[row].as_py()
+                node = pc.index(off, True).as_py()
+                row, where = parents[node].as_py(), f"nodes[{within[node]}].{name}"
+                timeline_id = timeline_ids[node].as_py()
                 # An off-axis cell is a valid one.
-                cell = _valid_struct_cell(cells[row])
+                cell = _valid_struct_cell(cells[node])
                 _refuse_off_axis(
                     TimeUnit(cell["unit"]),
                     NumberType(cell["number_type"]),
@@ -2495,14 +2514,13 @@ class MatchClaimField(SemanticField[MatchClaim]):
         return self
 
     def connecting(self, timeline_id: str) -> "MatchClaimField":
-        """Return the claims that involve ``timeline_id`` on either side.
+        """Return the claims holding a node on ``timeline_id``.
 
-        The filter is a vectorized boolean mask over the struct's id
-        sub-fields; no claim is materialised. The shared provenance carries
-        over.
+        The filter is a vectorized boolean mask over the nodes' timeline
+        ids; no claim is materialised. The shared provenance carries over.
 
         Args:
-            timeline_id: The exact timeline id to match against either column.
+            timeline_id: The exact timeline id to match against each node's.
 
         Returns:
             A new :class:`MatchClaimField` holding only the matching rows.
@@ -2514,9 +2532,10 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """Return claims relevant at ``(timeline_id, coordinate)``.
 
         The selection is a vectorized PyArrow boolean mask over the struct
-        column. Instant rows compare their start coordinate exactly. Interval
-        rows use closed containment between their start and end coordinates.
-        Rows without anchors (NOMATCH, conceptual) are never relevant. No
+        column. A row is relevant where a node on ``timeline_id`` is: on an
+        instant row its start equals the coordinate exactly, on an interval
+        row the coordinate lies between its start and end (closed). Rows that
+        are not synchronous (NOMATCH, conceptual) are never relevant. No
         claim is materialised and the rest of the field is never touched;
         the shared provenance carries over.
 
@@ -2562,40 +2581,29 @@ class MatchClaimField(SemanticField[MatchClaim]):
                 "MatchClaimField.at coordinate must be int, float, Fraction, "
                 "Coordinate, or IdCoordinate"
             )
-        masks: list[pa.Array] = []
-        for side in ("a", "b"):
-            side_id = _compared(
-                "equal", _struct_child(data, f"timeline_{side}_id"), timeline_id
-            )
-            start_cells = _struct_array(data.field("start_anchor")).field(
-                f"coordinate_{side}"
-            )
-            end_cells = _struct_array(data.field("end_anchor")).field(
-                f"coordinate_{side}"
-            )
-            start = compare_number_column(
-                start_cells, query.value, "equal", query.number_type
-            )
-            contained = pc.and_(
-                compare_number_column(
-                    start_cells, query.value, "less_equal", query.number_type
-                ),
-                compare_number_column(
-                    end_cells, query.value, "greater_equal", query.number_type
-                ),
-            )
-            relevant = _if_else(pc.is_valid(data.field("end_anchor")), contained, start)
-            # A side whose cells cannot answer the query (null) is not relevant.
-            masks.append(
-                _filled(
-                    pc.and_(
-                        pc.and_(side_id, data.field("start_anchor").is_valid()),
-                        relevant,
-                    ),
-                    pa.scalar(False),
-                )
-            )
-        mask = pc.or_(*masks)
+        nodes, parents = _flat_nodes(data)
+        on_timeline = _compared(
+            "equal", _struct_child(nodes, "timeline_id"), timeline_id
+        )
+        synchronous = pc.take(data.field("is_synchronous"), parents)
+        start_cells = nodes.field("start")
+        end_cells = nodes.field("end")
+        start = compare_number_column(
+            start_cells, query.value, "equal", query.number_type
+        )
+        contained = pc.and_(
+            compare_number_column(
+                start_cells, query.value, "less_equal", query.number_type
+            ),
+            compare_number_column(
+                end_cells, query.value, "greater_equal", query.number_type
+            ),
+        )
+        relevant = _if_else(pc.is_valid(end_cells), contained, start)
+        # A node whose cells cannot answer the query (null) is not relevant.
+        mask = _rows_with(
+            pc.and_(pc.and_(on_timeline, synchronous), relevant), parents, len(data)
+        )
         # Empty-mask short-circuit: skip building a filtered sub-field.
         if not pc.any(mask).as_py():
             return self._empty()
@@ -2629,19 +2637,19 @@ class MatchClaimField(SemanticField[MatchClaim]):
         ``within``.
 
         Args:
-            timeline_id: Keep rows involving this exact id on either side
+            timeline_id: Keep rows holding a node on this exact id
                 (equivalent to :meth:`connecting`).
-            timeline_ids: Keep rows involving **any** id in this set on either
-                side.
+            timeline_ids: Keep rows holding a node on **any** id in this set.
             id_pattern: Keep rows involving any id matching this regex
                 (``re.search`` against the field's :attr:`timeline_ids`).
-            between: Keep rows connecting exactly these two ids
-                (order-independent).
-            within: Keep rows whose **both** ids are in this set. This is the
-                primitive behind domain- and unit-restricted queries.
+            between: Keep rows joining these two ids: a node on each
+                (order-independent; two nodes on it where both are one id).
+            within: Keep rows **every** node of which lies on an id in this
+                set. This is the primitive behind domain- and unit-restricted
+                queries.
             synchronous_only: Keep the synchronous rows (those with anchors).
-            nomatch_only: Keep the NOMATCH rows (not synchronous,
-                :data:`NOMATCH` on one side).
+            nomatch_only: Keep the NOMATCH rows (not synchronous, a
+                :data:`NOMATCH` node).
             believer: The actor whose beliefs filter the rows (the belief
                 filter, :func:`~timetoalign.core.provenance.belief_mask`);
                 ``None`` filters nothing.
@@ -2702,16 +2710,16 @@ class MatchClaimField(SemanticField[MatchClaim]):
     def connects_groups(self, group_a_ids: set[str], group_b_ids: set[str]) -> bool:
         """Whether any synchronous claim spans the two given sets of timeline ids.
 
-        True when at least one row with anchors has one side in
-        ``group_a_ids`` and the other side in ``group_b_ids``; a NOMATCH or
+        True when at least one synchronous row has a node in ``group_a_ids``
+        and another node in ``group_b_ids``; a NOMATCH or
         conceptual row states no temporal equivalence and connects nothing.
         The test is a vectorized mask reduced with :func:`pyarrow.compute.any`;
         no claim is materialised, so it answers commensurability over a
         million-row field in one pass.
 
         Args:
-            group_a_ids: Timeline ids on one side.
-            group_b_ids: Timeline ids on the other side.
+            group_a_ids: One set of timeline ids.
+            group_b_ids: The other set of timeline ids.
 
         Returns:
             True if some claim connects the two sets.
@@ -2719,21 +2727,10 @@ class MatchClaimField(SemanticField[MatchClaim]):
         data = self._struct_array()
         if len(data) == 0:
             return False
-        column_a = data.field("timeline_a_id")
-        column_b = data.field("timeline_b_id")
-        set_a = self._id_value_set(group_a_ids)
-        set_b = self._id_value_set(group_b_ids)
-        mask = pc.or_(
-            pc.and_(
-                pc.is_in(column_a, value_set=set_a),
-                pc.is_in(column_b, value_set=set_b),
-            ),
-            pc.and_(
-                pc.is_in(column_a, value_set=set_b),
-                pc.is_in(column_b, value_set=set_a),
-            ),
+        mask = pc.and_(
+            self._pair_mask(group_a_ids, group_b_ids),
+            data.field("is_synchronous").fill_null(False),
         )
-        mask = pc.and_(mask, data.field("start_anchor").is_valid())
         return pc.any(mask).as_py() is True
 
     def to_claims(self) -> list[MatchClaim]:
@@ -2979,15 +2976,14 @@ class MatchClaimField(SemanticField[MatchClaim]):
         )
 
     def _nomatch_mask(self) -> pa.Array:
-        """Boolean mask: the NOMATCH rows (not synchronous, :data:`NOMATCH` on a side)."""
+        """Boolean mask: the NOMATCH rows (not synchronous, a :data:`NOMATCH` node)."""
         data = self._struct_array()
+        nodes, parents = _flat_nodes(data)
+        nomatch = _compared("equal", _struct_child(nodes, "event_id"), NOMATCH)
         return _filled(
             pc.and_(
                 pc.invert(data.field("is_synchronous")),
-                pc.or_(
-                    _compared("equal", _struct_child(data, "event_a_id"), NOMATCH),
-                    _compared("equal", _struct_child(data, "event_b_id"), NOMATCH),
-                ),
+                _rows_with(nomatch, parents, len(data)),
             ),
             pa.scalar(False),
         )
@@ -3018,46 +3014,55 @@ class MatchClaimField(SemanticField[MatchClaim]):
         return pa.array(sorted(timeline_ids), type=pa.string())
 
     def _involves_mask(self, timeline_id: str) -> pa.Array:
-        """Boolean mask: rows where either id sub-field equals ``timeline_id``."""
-        data = self._struct_array()
-        return pc.or_(
-            _compared("equal", _struct_child(data, "timeline_a_id"), timeline_id),
-            _compared("equal", _struct_child(data, "timeline_b_id"), timeline_id),
-        )
+        """Boolean mask: rows holding a node on ``timeline_id``."""
+        return self._involves_any_mask({timeline_id})
 
     def _involves_any_mask(self, timeline_ids: set[str]) -> pa.Array:
-        """Boolean mask: rows involving any id in ``timeline_ids``."""
+        """Boolean mask: rows holding a node on any id in ``timeline_ids``."""
         data = self._struct_array()
+        nodes, parents = _flat_nodes(data)
         wanted = self._id_value_set(timeline_ids)
-        return pc.or_(
-            pc.is_in(data.field("timeline_a_id"), value_set=wanted),
-            pc.is_in(data.field("timeline_b_id"), value_set=wanted),
+        return _rows_with(
+            pc.is_in(nodes.field("timeline_id"), value_set=wanted), parents, len(data)
         )
 
     def _within_mask(self, timeline_ids: set[str]) -> pa.Array:
-        """Boolean mask: rows whose BOTH id sub-fields are in ``timeline_ids``."""
+        """Boolean mask: rows every node of which lies on an id in ``timeline_ids``."""
         data = self._struct_array()
+        nodes, parents = _flat_nodes(data)
         wanted = self._id_value_set(timeline_ids)
-        return pc.and_(
-            pc.is_in(data.field("timeline_a_id"), value_set=wanted),
-            pc.is_in(data.field("timeline_b_id"), value_set=wanted),
+        return _rows_all(
+            pc.is_in(nodes.field("timeline_id"), value_set=wanted), parents, len(data)
         )
 
     def _between_mask(self, timeline_a_id: str, timeline_b_id: str) -> pa.Array:
-        """Boolean mask: rows connecting exactly the two ids, either way round."""
+        """Boolean mask: rows joining the two ids, a node on each, either way round."""
+        return self._pair_mask({timeline_a_id}, {timeline_b_id})
+
+    def _pair_mask(self, ids_a: set[str], ids_b: set[str]) -> pa.Array:
+        """Boolean mask: rows holding a node on an id of *ids_a* and another on one of *ids_b*.
+
+        Two distinct nodes: a row counts its nodes in each set and in both,
+        and joins the sets where one node lies in each, a node in both
+        serving either set but not both at once.
+        """
         data = self._struct_array()
-        column_a = data.field("timeline_a_id")
-        column_b = data.field("timeline_b_id")
-        return pc.or_(
-            pc.and_(
-                _compared("equal", column_a, timeline_a_id),
-                _compared("equal", column_b, timeline_b_id),
-            ),
-            pc.and_(
-                _compared("equal", column_a, timeline_b_id),
-                _compared("equal", column_b, timeline_a_id),
-            ),
-        )
+        n = len(data)
+        nodes, parents = _flat_nodes(data)
+        timeline_ids = nodes.field("timeline_id")
+        in_a = pc.is_in(timeline_ids, value_set=self._id_value_set(ids_a))
+        in_b = pc.is_in(timeline_ids, value_set=self._id_value_set(ids_b))
+        rows = parents.to_numpy()
+
+        def count(mask: pa.Array) -> np.ndarray:
+            """Per row, how many of its nodes *mask* keeps."""
+            return np.bincount(
+                rows, weights=mask.to_numpy(zero_copy_only=False), minlength=n
+            )
+
+        n_a, n_b, n_ab = count(in_a), count(in_b), count(pc.and_(in_a, in_b))
+        n_either = n_a + n_b - n_ab
+        return pa.array((n_a >= 1) & (n_b >= 1) & (n_either >= 2), type=pa.bool_())
 
     def _repr_html_(self) -> str:
         """Compact Jupyter summary: claim count, timeline count, head sample."""
@@ -3069,26 +3074,16 @@ class MatchClaimField(SemanticField[MatchClaim]):
         rows = []
         for i in range(head):
             claim = self[i]
-            anchor = claim.start_anchor
-            coordinate_a = (
-                "—" if anchor is None else _format_coordinate(anchor.coordinate_a)
-            )
-            coordinate_b = (
-                "—" if anchor is None else _format_coordinate(anchor.coordinate_b)
+            shown = "<br>".join(
+                html_mod.escape(_node_text(node)) for node in claim.nodes
             )
             rows.append(
-                f"<tr><td>{i}</td>"
-                f"<td>{html_mod.escape(claim.timeline_a_id)}</td>"
-                f"<td>{html_mod.escape(coordinate_a)}</td>"
-                f"<td>{html_mod.escape(claim.timeline_b_id)}</td>"
-                f"<td>{html_mod.escape(coordinate_b)}</td></tr>"
+                f"<tr><td>{i}</td><td>{html_mod.escape(str(claim.id))}</td>"
+                f"<td>{shown}</td></tr>"
             )
         if n > head:
-            rows.append("<tr><td colspan='5'>&hellip;</td></tr>")
-        header = (
-            "<tr><th>#</th><th>timeline A</th><th>coord A</th>"
-            "<th>timeline B</th><th>coord B</th></tr>"
-        )
+            rows.append("<tr><td colspan='3'>&hellip;</td></tr>")
+        header = "<tr><th>#</th><th>id</th><th>nodes</th></tr>"
         return (
             f"<div style='font-family: monospace;'>"
             f"<strong>MatchClaimField</strong> "

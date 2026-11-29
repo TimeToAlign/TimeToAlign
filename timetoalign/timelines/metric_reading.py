@@ -12,8 +12,9 @@ one period), so a query at measure 3000 costs what one at measure 3 does: no
 tick is generated outside the stretch asked for.
 
 Metric positions are whole notes from where the reading begins (pulses under
-an unknown pulse), always exact. A float on the timeline's axis is read as the
-decimal it writes (:func:`~timetoalign.timelines.metric.exact_value`).
+an unknown pulse), always exact. A float on a float axis is read as the
+decimal it writes, on a fraction axis as the binary fraction it holds, as its
+coordinate holds it (:func:`~timetoalign.timelines.metric.exact_position`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from math import lcm
+from numbers import Real
 
 from timetoalign.core import Coordinate, Domain, TimeUnit
 from timetoalign.core.ids import quote_id
@@ -41,8 +43,9 @@ from timetoalign.timelines.metric import (
     Reading,
     TempoMap,
     Weight,
-    exact_value,
+    exact_position,
     oscillator_layer_keys,
+    rank_counts,
 )
 
 __all__ = ["Position", "ResolvedReading", "plot_definition"]
@@ -230,6 +233,10 @@ class _Placed:
 
     def layer(self, key: str) -> _Layer:
         """The one layer answering to *key*: a role, a name, or ``pulse`` (the lowest)."""
+        return self.layers[self.place(key)]
+
+    def place(self, key: str) -> int:
+        """The index in :attr:`layers` of the layer answering to *key*."""
         index = self.keys.get(key)
         if index is None:
             available = sorted(name for name in self.keys if name != "pulse")
@@ -237,7 +244,11 @@ class _Placed:
                 f"oscillator {quote_id(self.oscillator.id)} has no layer {key!r}. "
                 f"Available layers: {['pulse', *available]}"
             )
-        return self.layers[index]
+        return index
+
+    def ranked(self, keys: Sequence[str]) -> list[str]:
+        """*keys*, ranked by the oscillator's layers, the highest first."""
+        return sorted(keys, key=self.place, reverse=True)
 
 
 @dataclass
@@ -441,19 +452,27 @@ class _Engine:
     def resolve(self, address: MetricAddress, own: _Placed | None = None) -> Fraction:
         """The metric position of *address*.
 
-        The first count names a unit of its layer, from one ``|`` to the next
-        (0 the stretch before the first). Each further count names the tick
-        of its layer that bears that label, counted from 1 at the last tick of
-        the layer named before it: the second inside that unit, every
-        further one between the tick named so far and the next tick of its
-        layer.
+        The counts are ranked by the oscillator's layers, whatever order they
+        are written in. The count on the highest layer names a unit of it,
+        from one ``|`` to the next (0 the stretch before the first). Each
+        lower count names the tick of its layer that bears that label,
+        counted from 1 at the last tick of the next higher layer counted on:
+        the second highest inside that unit, every further one between the
+        tick named so far and the next tick of that higher layer.
+
+        Raises:
+            KeyError: If the address names no oscillator or layer of the reading.
+            ValueError: If a count below the highest is 0, or names no tick
+                of its unit.
         """
         placed = (
             own
             if address.oscillator is None and own is not None
             else self.oscillator(address.oscillator)
         )
-        (key, count), inner = address.counts[0], address.counts[1:]
+        places = {key: placed.place(key) for key in address.layers}
+        ranked = rank_counts(address, places, "the address")
+        (key, count), inner = ranked[0], ranked[1:]
         above = placed.layer(key)
         start, end = self._unit(placed, above, count)
         if not inner:
@@ -484,6 +503,7 @@ class _Engine:
         """The address of *position* on *placed*, counting on the layers *keys*."""
         if not keys:
             raise ValueError("an address counts on at least one layer")
+        keys = placed.ranked(keys)
         if position < placed.start:
             raise ValueError(
                 f"position {format_number(position)} lies before oscillator "
@@ -534,6 +554,7 @@ class _Engine:
         """
         if not positions or not keys or positions[0] < placed.start:
             return [self.address(position, placed, keys) for position in positions]
+        keys = placed.ranked(keys)
         layers = [placed.layer(key) for key in keys]
         top = layers[0]
         first = top.ticks.first_index_from(placed.start + top.cut)
@@ -689,8 +710,17 @@ class ResolvedReading:
         """The first oscillator's ``from`` on the timeline's axis, 0 if it states none."""
         begins = self._engine.first.oscillator.from_
         return (
-            exact_value(begins.value) if isinstance(begins, Coordinate) else Fraction(0)
+            self._exact(begins.value) if isinstance(begins, Coordinate) else Fraction(0)
         )
+
+    def _exact(self, value: int | float | Fraction | Real) -> Fraction:
+        """The exact value of a position on the timeline's axis.
+
+        On a float axis a float is the decimal it writes; on a fraction axis
+        the binary fraction it holds, as its coordinate holds it
+        (:func:`~timetoalign.timelines.metric.exact_position`).
+        """
+        return exact_position(value, self.metric_map.number_type)
 
     def _is_exact(self) -> bool:
         begins = self._engine.first.oscillator.from_
@@ -742,12 +772,12 @@ class ResolvedReading:
                     f"the coordinate {at} is not on the timeline's axis, which is in "
                     f"{self._unit.value}"
                 )
-            return self._from_axis(exact_value(at.value))
-        if isinstance(at, bool) or not isinstance(at, int | float | Fraction):
+            return self._from_axis(self._exact(at.value))
+        if isinstance(at, bool) or not isinstance(at, Real):
             raise TypeError(
                 f"a position is a number, a coordinate or an address, not {at!r}"
             )
-        return self._from_axis(exact_value(at))
+        return self._from_axis(self._exact(at))
 
     def _clock(self, tempo_map: str | None) -> _Clock:
         chosen = tempo_map or self._tempo_map
@@ -796,19 +826,20 @@ class ResolvedReading:
     ) -> MetricAddress:
         """The address of a position on an oscillator, counting on *layers*.
 
-        The first layer names the unit holding the position (1 from the first
-        cycle start within the oscillator, 0 before it); every further layer
-        the label of a tick inside it. With more than one layer, the position
-        must be a tick of the last.
+        The layers are ranked by the oscillator's, in whatever order they are
+        given. The highest names the unit holding the position (1 from the
+        first cycle start within the oscillator, 0 before it); every lower
+        layer the label of a tick inside it. With more than one layer, the
+        position must be a tick of the lowest.
 
         Args:
             at: The position.
             oscillator: The oscillator's ID; left out, the first.
-            layers: The layers counted on, the unit first.
+            layers: The layers counted on.
 
         Raises:
             ValueError: If the position lies before the oscillator or is no
-                tick of the last layer.
+                tick of the lowest layer.
         """
         return self._engine.address(
             self._metric(at), self._engine.oscillator(oscillator), layers
@@ -860,7 +891,7 @@ class ResolvedReading:
         tick. The arguments are those of :meth:`get_ticks`.
 
         Raises:
-            ValueError: If a tick is no tick of the last of *layers*.
+            ValueError: If a tick is no tick of the lowest of *layers*.
         """
         placed, ticks = self._ticks(layer, oscillator, start, end)
         addresses = self._engine.addresses(ticks, placed, layers)
@@ -1041,7 +1072,8 @@ class _Clock:
                 isinstance(time.value, float) for time in tempo_map.times
             )
             times = [
-                resolved.to_seconds(exact_value(time.value)) for time in tempo_map.times
+                resolved.to_seconds(resolved._exact(time.value))  # noqa: SLF001
+                for time in tempo_map.times
             ]
             self._observed = (positions, times)
             return
@@ -1070,12 +1102,14 @@ class _Clock:
                 time = base_time + (position - base_position) * base_rate
             elif physical:
                 self.exact = self.exact and not isinstance(entry.at.value, float)
-                time = resolved.to_seconds(exact_value(entry.at.value))
+                time = resolved.to_seconds(
+                    resolved._exact(entry.at.value)  # noqa: SLF001
+                )
                 position = base_position + (time - base_time) / base_rate
             else:
-                position = resolved._from_axis(
-                    exact_value(entry.at.value)
-                )  # noqa: SLF001
+                position = resolved._from_axis(  # noqa: SLF001
+                    resolved._exact(entry.at.value)
+                )
                 time = base_time + (position - base_position) * base_rate
             if self._segments and position < base_position:
                 raise ValueError(

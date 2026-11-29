@@ -33,6 +33,7 @@ import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from fractions import Fraction
+from numbers import Rational, Real
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, TypeAlias, get_args
 
 from pydantic import (
@@ -135,17 +136,36 @@ def _read_exact(value: object, what: str) -> ExactValue:
     return read if isinstance(read, int) else Fraction(read)
 
 
-def exact_value(value: int | float | Fraction) -> Fraction:
+def exact_value(value: int | float | Fraction | Real) -> Fraction:
     """The exact value of a number of the format, a float read as the decimal it writes.
 
     A JSON number on a float axis is the decimal its file writes: ``0.061``
     is 61/1000, read from the float's shortest round-trip spelling
-    (:func:`repr`), not the binary fraction the float holds. This reads what
-    was written; it guesses no ratio. Integers and Fractions are themselves.
+    (:func:`repr` of the Python ``float``, so a NumPy float reads as the
+    plain float of its value), not the binary fraction the float holds. This
+    reads what was written; it guesses no ratio. Integers and Fractions
+    (any rational number, a NumPy integer too) are themselves, held as
+    Python integers.
     """
-    if isinstance(value, float):
-        return Fraction(repr(value))
-    return Fraction(value)
+    if isinstance(value, Rational):
+        return Fraction(int(value.numerator), int(value.denominator))
+    return Fraction(repr(float(value)))
+
+
+def exact_position(
+    value: int | float | Fraction | Real, number_type: NumberType
+) -> Fraction:
+    """The exact value of a position on an axis of *number_type*.
+
+    On a float axis a float is the decimal it writes (:func:`exact_value`).
+    On a fraction axis a float is the binary fraction it holds, as
+    :class:`~timetoalign.core.Coordinate` converts it, so a raw float and
+    its coordinate are the same position. Integers and Fractions are
+    themselves on every axis.
+    """
+    if number_type is NumberType.float or isinstance(value, Rational):
+        return exact_value(value)
+    return Fraction(float(value))
 
 
 def _note_value_refusal(what: str, shown: str) -> ValueError:
@@ -719,9 +739,12 @@ class DefinitionReference(_MetricValue):
         values = _read_phase_keys(data, f"the reference to {data['use']!r}")
         if "overrides" in data:
             overrides = data["overrides"]
-            if not isinstance(overrides, bool | str):
+            # The format writes no ``overrides: false``: a reference that
+            # overrides nothing leaves the key out.
+            if overrides is not True and not isinstance(overrides, str):
                 raise ValueError(
-                    f"overrides is true or a definition's name, not {spell(overrides)}"
+                    f"overrides is true or a definition's name, not {spell(overrides)}; "
+                    "a reference that overrides nothing leaves it out"
                 )
             values["overrides"] = overrides
         return cls(use=data["use"], **values)._keep_unknown(data)
@@ -781,15 +804,18 @@ class MetricAddress(BaseModel):
     """A place named by counts on an oscillator's layers ("measure 177, beat 3").
 
     An address names an oscillator by its ID and counts on its layers, by role
-    or by name (``pulse`` names its first layer). The first count names a
-    unit of its layer, from one cycle start (``|``) to the next: 1 the unit
+    or by name (``pulse`` names its lowest layer). The counts are ranked by
+    the oscillator's layers, never by the order they are written in:
+    ``{beat: 3, measure: 3}`` and ``{measure: 3, beat: 3}`` are one address,
+    equal and with one hash. The count on the highest layer counted on names
+    a unit of that layer, from one cycle start (``|``) to the next: 1 the unit
     beginning at the first cycle start within the oscillator, 0 what lies
-    before it. Each further count is the label of a tick of its layer, counted
-    from 1 at the last tick of the layer named before it, as the plots count:
-    in a 4/4 entered on beat 4, measure 0 is ``{measure: 0, beat: 4}``. A
-    count may run past the oscillator's own ``until``. Without an oscillator,
-    an address counts on the oscillator it is written in (allowed for
-    ``until``).
+    before it. Each count on a lower layer is the label of a tick of its
+    layer, counted from 1 at the last tick of the next higher layer counted
+    on, as the plots count: in a 4/4 entered on beat 4, measure 0 is
+    ``{measure: 0, beat: 4}``; it is 1 or more. A count may run past the
+    oscillator's own ``until``. Without an oscillator, an address counts on
+    the oscillator it is written in (allowed for ``until``).
 
     An address is distinct from a coordinate, a number on the timeline's axis.
     It is not one of the :class:`~timetoalign.core.events.Address` positions,
@@ -799,7 +825,7 @@ class MetricAddress(BaseModel):
 
     Attributes:
         oscillator: The ID of the oscillator counted on, or ``None``.
-        counts: ``(layer, count)`` pairs, the unit first.
+        counts: ``(layer, count)`` pairs, in the order written.
 
     Examples:
         >>> address = MetricAddress.of({"measure": 177, "beat": 3}, "oscillator_1")
@@ -818,7 +844,7 @@ class MetricAddress(BaseModel):
     def of(
         cls, counts: Mapping[str, int], oscillator: str | None = None
     ) -> MetricAddress:
-        """Build an address from a mapping of layers to counts, in order."""
+        """Build an address from a mapping of layers to counts."""
         return cls(oscillator=oscillator, counts=tuple(counts.items()))
 
     @classmethod
@@ -853,25 +879,67 @@ class MetricAddress(BaseModel):
         keys = [key for key, _ in self.counts]
         if len(set(keys)) != len(keys):
             raise ValueError(f"an address counts on each layer once, not {keys}")
-        for position, (key, count) in enumerate(self.counts):
-            least = 0 if position == 0 else 1
-            if count < least:
+        for key, count in self.counts:
+            # Which count is the highest only the oscillator's layers tell
+            # (rank_counts); none is below 0.
+            if count < 0:
                 raise ValueError(
-                    f"the count of {key!r} in an address must be at least {least}, not {count}"
+                    f"the count of {key!r} in an address must be at least 0, not {count}"
                 )
         if self.oscillator is not None:
             validate_id(self.oscillator)
         return self
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, MetricAddress):
+            return NotImplemented
+        return self._identity() == other._identity()
+
+    def __hash__(self) -> int:
+        return hash(self._identity())
+
     @property
     def layers(self) -> tuple[str, ...]:
-        """The layers counted on, the unit first."""
+        """The layers counted on, in the order written."""
         return tuple(key for key, _ in self.counts)
+
+    def _identity(self) -> tuple[str | None, frozenset[tuple[str, int]]]:
+        """What tells addresses apart: the oscillator and the counts, in any order."""
+        return self.oscillator, frozenset(self.counts)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the address's JSON object."""
         counts = dict(self.counts)
         return counts if self.oscillator is None else {self.oscillator: counts}
+
+
+def rank_counts(
+    address: MetricAddress, places: Mapping[str, int], what: str
+) -> list[tuple[str, int]]:
+    """The counts of *address*, ranked by the oscillator's layers, the highest first.
+
+    Args:
+        address: The address.
+        places: The index, bottom-up, of the layer each key of the
+            oscillator answers to (:func:`oscillator_layer_keys`); every key
+            of the address is one of them.
+        what: Where the address stands, for the message.
+
+    Raises:
+        ValueError: If a count on a layer below the highest counted on is
+            below 1: only the highest layer has a unit 0, the pickup.
+    """
+    ranked = sorted(address.counts, key=lambda item: places[item[0]], reverse=True)
+    highest = places[ranked[0][0]]
+    for key, count in ranked:
+        if places[key] < highest and count < 1:
+            raise ValueError(
+                f"{what}, {address.to_dict()}, counts {key} {count} inside "
+                f"{ranked[0][0]} {ranked[0][1]}: the count of {key!r} in an address "
+                f"must be at least 1, not {count}; only the address's highest layer "
+                "has a unit 0, the pickup"
+            )
+    return ranked
 
 
 def _counts(data: object) -> tuple[tuple[str, int], ...]:
@@ -1133,7 +1201,11 @@ class TempoEntry(BaseModel):
     A rate the format writes as a float (``bpm: 123.4``) is held as the exact
     decimal it writes (617/5) and written back as the same float; an exact
     rate is written back exact, as an integer where it is one (``[160, 1]``
-    as ``160``), else as a pair.
+    as ``160``), else as a pair. A rate is no position on the timeline's
+    axis, so it is read as its decimal on every axis, a score's fraction
+    axis too; the seconds a float rate gives are floats (``bpm: 123.4`` per
+    quarter makes a quarter last the float of 300/617 s), those of an exact
+    rate on an exact axis Fractions.
 
     Attributes:
         at: Where the tempo holds from: an address, or a coordinate on the
@@ -1774,14 +1846,14 @@ class MetricMap(_MetricValue):
             for name, definition in self.named(kind).items():
                 definition.check_roles(kind, f"{kind} {name!r}")
         self._check_ids()
-        layers_of: dict[str, set[str]] = {}
+        layers_of: dict[str, dict[str, int]] = {}
         for reading in self.readings:
             self._check_reading(reading, layers_of)
         self._check_stretches()
         beginning: set[str] = set()
         for reading in self.readings:
             if reading.varies is None:
-                beginning |= layers_of[reading.oscillators[0].id]
+                beginning |= layers_of[reading.oscillators[0].id].keys()
         for tempo_map in self.tempo_maps:
             if tempo_map.per is not None and tempo_map.per not in beginning:
                 raise ValueError(
@@ -1863,9 +1935,11 @@ class MetricMap(_MetricValue):
             chain.insert(0, varied)
         return chain
 
-    def _check_reading(self, reading: Reading, layers_of: dict[str, set[str]]) -> None:
+    def _check_reading(
+        self, reading: Reading, layers_of: dict[str, dict[str, int]]
+    ) -> None:
         chain = self.varied_chain(reading)
-        earlier: dict[str, set[str]] = {
+        earlier: dict[str, dict[str, int]] = {
             oscillator.id: self._layer_keys(oscillator)
             for varied in chain[:-1]
             for oscillator in varied.oscillators
@@ -1941,8 +2015,8 @@ class MetricMap(_MetricValue):
         self,
         place: MetricAddress | Coordinate,
         what: str,
-        earlier: Mapping[str, set[str]],
-        own: tuple[str, set[str]] | None,
+        earlier: Mapping[str, Mapping[str, int]],
+        own: tuple[str, Mapping[str, int]] | None,
     ) -> None:
         if isinstance(place, Coordinate):
             self._check_unit(place, what)
@@ -1969,14 +2043,16 @@ class MetricMap(_MetricValue):
                     f"{what} counts on {key!r}, which is no layer of oscillator "
                     f"{quote_id(name)}. Available layers: {sorted(keys)}"
                 )
+        rank_counts(place, keys, what)
 
-    def _layer_keys(self, oscillator: Oscillator) -> set[str]:
-        """The address keys of *oscillator* (see :func:`oscillator_layer_keys`).
+    def _layer_keys(self, oscillator: Oscillator) -> dict[str, int]:
+        """The address keys of *oscillator*, each with the index of its layer
+        (see :func:`oscillator_layer_keys`).
 
         Raises:
             ValueError: If two of its layers answer to one key.
         """
-        return set(oscillator_layer_keys(oscillator.id, self._used(oscillator)))
+        return oscillator_layer_keys(oscillator.id, self._used(oscillator))
 
     def _used(
         self, oscillator: Oscillator

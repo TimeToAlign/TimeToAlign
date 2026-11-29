@@ -22,7 +22,7 @@ tests.
 Every YAML example is read with `from_dict` and written back with `to_dict`,
 and the result equals the input, compared as Python objects. Equality of the
 whole object is the proof: a key the reader drops, a default the writer adds
-(`weight: 1`, `overrides: false`), a fraction written as a float, an integer
+(`weight: 1`), a fraction written as a float, an integer
 written as a pair or a reference expanded into its definition all break it.
 The examples cover every key: layers with `pulse` (a fraction and `unknown`),
 integer, cycling and fractional `grouping`, one role and a list of roles,
@@ -57,6 +57,30 @@ too: `bpm: 123.4` and `mean_at: 0.5` are written back as `123.4` and `0.5`
 as `[321, 2]`; an exact rate that is an integer is written as one
 (`bpm: [160, 1]` as `160`).
 
+**An address survives a file.** An address's counts are ranked by the
+layers of the oscillator it counts on, never by the order its members are
+written in, and every serialization of the format sorts an object's members:
+`{measure: 3, beat: 3}` is written `{beat: 3, measure: 3}`. So the proof is a
+file round trip, not a dictionary one, which keeps insertion order. A score
+map (quarters, fraction) holds a two-count `until` and `from`
+(`{measure: 3, beat: 3}` of a 4/4 from the start: quarter 10), a three-count
+`until` and `from` on a 6/8 of eighth pulses entered there
+(`{measure: 2, beat: 2, pulse: 2}`: measure 2 starts at 13, its beat 2 at
+14.5, that beat's pulse 2 at 15) and a two-count tempo entry `at`
+(`{measure: 1, beat: 2}` of a 4/4 from quarter 15: quarter 16), with a tempo
+indication of 60 quarters a minute from 0 and 120 from that entry. It is
+written to a manifest file in each of the three serializations (YAML, JSON,
+JCS) and read back through `AlignmentBundle.from_file`. The test first reads
+the file's raw members and asserts they are in sorted order (`beat` before
+`measure`, so the order that was refused is the one tested), then that the
+map read back equals the map written, that its addresses resolve to the
+positions computed above by hand (quarters 10, 15 and 16), and the tempo
+entry to its seconds (quarter 18 at 16 s + 2 × 1/2 s = 17 s). In memory, the
+reversed forms of the same addresses build an equal map (an address's
+equality and hash do not depend on member order), and
+`get_address_at(…, layers=("beat", "measure"))` answers as with
+`("measure", "beat")`.
+
 ### 2. Every rejection (`test_metric_rejections.py`)
 
 One test per malformed input, each asserting `ValueError` and a message that
@@ -66,7 +90,9 @@ a beat role in a hypermeter and a hyperbeat role in a meter; an address naming
 an oscillator that does not exist, one in a reading outside the varied chain,
 one listed later than the oscillator using it, and a layer the oscillator does
 not have; `varies` naming no reading; `use` and `overrides` naming no
-definition; two elements with one ID; a provenance that is no array of
+definition; `overrides: false`, which the format does not write (a reference
+overriding nothing leaves the key out; the in-memory default stays `False`
+and is not written); two elements with one ID; a provenance that is no array of
 entries, or an empty one. And what the format rules out: a later oscillator
 whose `from` is a coordinate (only the first oscillator may state a place on
 the axis); a definition written in place under `meter:` or `hypermeter:`,
@@ -90,7 +116,11 @@ reading; a key two layers of one oscillator answer to (a meter layer and a
 hypermeter layer both named `half`, a hypermeter layer named like a role of
 the meter, a hypermeter's first layer named `pulse` beside a meter, whose
 pulse answers to it); a count below 1 on any but an address's highest layer
-(`{measure: 6, beat: 0}`). What stays accepted is pinned beside each: a
+(`{measure: 6, beat: 0}`), in either member order, in a `from`, an `until`
+and a tempo entry's `at` when the map is built, and in an address given to
+`get_coordinate_for`. Which layer is the highest only the oscillator tells,
+so a `MetricAddress` built alone accepts any count of 0 or more and refuses
+only a negative one. What stays accepted is pinned beside each: a
 count of 0 on the highest layer (the pickup), an address counting on
 `pulse` (the lowest layer of its oscillator), an integer shift under
 `pulse: unknown`, a pair under a note-value pulse, `pulse` naming a
@@ -211,7 +241,20 @@ binary floats, `1.561` lies 5.6e-17 s before measure 2 and the map was
 refused as out of order; read as decimals, both lie at 1.561 s, and measure 3
 sounds at 3.061 s. A rate of `123.4` bpm per quarter on a score makes a
 quarter last exactly 300/617 s, given as the float of it (a float rate makes
-the seconds floats), and `[617, 5]` bpm gives the Fraction 300/617.
+the seconds floats), and `[617, 5]` bpm gives the Fraction 300/617. A NumPy
+float is read as the plain float of its value: `numpy.float64(0.811)` is
+beat 3 as `0.811` is.
+
+**Only on a float axis.** On a fraction axis a float is the binary fraction
+it holds, as `Coordinate` converts it, so a raw float and its coordinate are
+one position. A meter of tenth-quarter pulses (`pulse: [1, 40]`, ten to the
+measure) on a quarters/fraction axis: `Fraction(1, 10)` is
+`{measure: 1, pulse: 2}`; the raw `0.1`, `Coordinate(0.1, quarters)` and
+`numpy.float64(0.1)` are all the dyadic 3602879701896397/36028797018963968
+quarters, which lies beside that tick, and each is refused with the same
+message naming that position. The same three at `0.5` (dyadic and decimal
+alike) are `{measure: 1, pulse: 6}`, and `numpy.int64(1)` is
+`{measure: 2, pulse: 1}`, its counts Python integers.
 
 Rekordbox and RWC: a source grid is a meter, a start beat and a tempo map. The
 first twelve rows of each source file are copied into the test: the
@@ -401,9 +444,10 @@ object, or reachable from one facade only, fails.
 
 ### 10. Parity with the format's rejection cases (`test_metric_parity.py`)
 
-TimeToShare's rejection cases for metric maps and tempo maps
-(`fixtures/rejections/<schema version>/metric_*.yaml` and `tempo_map_*.yaml`,
-found by a glob, so a case added later is read too) each change one thing in
+TimeToShare's rejection cases for metric maps and tempo maps (the cases
+`timetoshare.rejection_paths()` lists whose names begin `metric_` or
+`tempo_map_`, so a case added later is read too, and found where the package
+keeps them, in a source checkout and in an installed package alike) each change one thing in
 an otherwise valid manifest that the format refuses. The library must refuse
 every one without the validator, else a map built in code would be refused
 only when its manifest is written. Each case is read twice. First, every entry
@@ -416,6 +460,21 @@ each with its reason, and are read through the library's manifest reader
 (`AlignmentBundle.from_dict`) with the format's validator replaced by a
 function that accepts everything: the reader must refuse them, naming what is
 wrong. A case in neither group fails the test, and so does a listed manifest
-case that a map's own reading already refuses (the list would be stale). The
+case that a map's own reading already refuses (the list would be stale).
+
+A refusal for another reason would prove nothing (a multi-count address
+refused for its member order passed before), so every case's refusal is
+checked for its reason: a table in the test gives, per case, the phrases the
+library's message must hold, and the case's one refused entry (every case
+changes one thing, so exactly one entry is refused) must hold each. The
+phrases are chosen from the case's own statement, not from the library: one
+names the element at the case's `path` (the key, ID or value there: `bar`,
+`oscillator_9`, `five_four`, `half`, `[3, 2]`) wherever the library's message
+names it, and one the rule the case's `reason` states (`no earlier
+oscillator`, `must increase`, `is a float on a fraction axis`). Where the
+library refuses the element through a narrower rule (a list of roles
+holding `downbeat` refused as no role of the four), the phrase is that
+rule's. A case without phrases in the table fails the test, and so does a
+table entry naming no case, so the table stays complete. The
 valid fixtures `bundles/bundle_metric_maps.yaml` and its `.minimal` form are
 accepted on both paths.

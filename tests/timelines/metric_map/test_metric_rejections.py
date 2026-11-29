@@ -913,12 +913,73 @@ def test_an_address_counting_on_pulse_names_the_lowest_layer() -> None:
     }
 
 
-def test_an_inner_count_below_one_is_refused_and_a_pickup_accepted() -> None:
+INNER_ZERO = r"the count of 'beat' in an address must be at least 1, not 0"
+INNER_ZERO_FORMS = [{"measure": 6, "beat": 0}, {"beat": 0, "measure": 6}]
+
+
+def _tempo_at(at: Any) -> dict[str, Any]:
+    return {
+        "id": "tempo_map_1",
+        "kind": "tempo_indication",
+        "entries": [{"at": at, "bpm": 60, "per": [1, 4]}],
+    }
+
+
+@pytest.mark.parametrize("counts", INNER_ZERO_FORMS, ids=["highest first", "sorted"])
+@pytest.mark.parametrize("where", ["from", "until", "tempo at"])
+def test_an_inner_count_below_one_is_refused_and_a_pickup_accepted(
+    counts: dict[str, int], where: str
+) -> None:
+    def change(data: dict[str, Any]) -> None:
+        oscillators = data["readings"][0]["oscillators"]
+        if where == "from":
+            oscillators[1]["from"] = {"oscillator_1": counts}
+        elif where == "until":
+            oscillators[0]["until"] = counts
+        else:
+            data["tempo_maps"] = [_tempo_at({"oscillator_1": counts})]
+
+    with pytest.raises(ValueError, match=INNER_ZERO):
+        _read(_changed(change))
+    # The highest layer alone may count 0, in either order.
+    pickup = {key: 0 if key == "measure" else 1 for key in counts}
+
+    def accepted(data: dict[str, Any]) -> None:
+        data["tempo_maps"] = [_tempo_at({"oscillator_1": pickup})]
+
+    assert _read(_changed(accepted)).tempo_maps[0].entries[0].at == (
+        MetricAddress.of({"measure": 0, "beat": 1}, "oscillator_1")
+    )
+
+
+@pytest.mark.parametrize("counts", INNER_ZERO_FORMS, ids=["highest first", "sorted"])
+def test_an_inner_count_below_one_is_refused_on_a_query(counts: dict[str, int]) -> None:
+    resolved = _read(copy.deepcopy(MAP)).resolve()
+    # Alone, an address knows no layers: only a negative count is refused.
+    address = MetricAddress.of(counts, "oscillator_1")
+    assert address.counts == tuple(counts.items())
+    with pytest.raises(ValueError, match=INNER_ZERO):
+        resolved.get_coordinate_for(address)
     with pytest.raises(
-        ValueError, match=r"the count of 'beat' in an address must be at least 1, not 0"
+        ValueError,
+        match=r"the count of 'measure' in an address must be at least 0, not -1",
     ):
-        MetricAddress.from_dict({"oscillator_1": {"measure": 6, "beat": 0}})
+        MetricAddress.from_dict({"oscillator_1": {"measure": -1}})
     assert MetricAddress.from_dict({"measure": 0}).counts == (("measure", 0),)
+
+
+def test_overrides_false_is_refused_on_reading() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"].append(
+            _varying("reading_2", "reading_1", {"use": "four_bars", "overrides": False})
+        )
+
+    with pytest.raises(
+        ValueError,
+        match=r"overrides is true or a definition's name, not false; a reference that "
+        r"overrides nothing leaves it out",
+    ):
+        _read(_changed(change))
 
 
 # endregion

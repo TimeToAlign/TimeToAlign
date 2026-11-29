@@ -5,8 +5,10 @@ The test strategy is in this folder's README, section 5.
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
+import numpy
 import pytest
 
 from tests.timelines.metric_map.examples import bare, examples, metric_map
@@ -64,6 +66,48 @@ def test_a_decimal_on_the_float_axis_is_the_decimal_it_writes() -> None:
     assert resolved.get_address_at(position).to_dict() == {
         METER: {"measure": 1, "beat": 3}
     }
+    assert resolved.get_address_at(numpy.float64(0.811)).to_dict() == {
+        METER: {"measure": 1, "beat": 3}
+    }
+
+
+TENTHS = {
+    "id": "metric_map_1",
+    "timeline": "score",
+    "meters": {
+        "tenths": {"layers": [{"pulse": [1, 40]}, {"grouping": 10, "role": "measure"}]}
+    },
+    "readings": [
+        {"id": "reading_1", "oscillators": [{"id": "oscillator_1", "meter": "tenths"}]}
+    ],
+}
+#: The binary fraction the float 0.1 holds, in quarters.
+DYADIC_TENTH = Fraction(3602879701896397, 36028797018963968)
+
+
+def test_on_a_fraction_axis_a_float_is_the_binary_fraction_its_coordinate_holds() -> (
+    None
+):
+    resolved = MetricMap.from_dict(
+        TENTHS, unit=TimeUnit.quarters, number_type=NumberType.fraction
+    ).resolve()
+    layers = ("measure", "pulse")
+    assert resolved.get_address_at(Fraction(1, 10), layers=layers).to_dict() == {
+        "oscillator_1": {"measure": 1, "pulse": 2}
+    }
+    assert Coordinate(0.1, TimeUnit.quarters).value == DYADIC_TENTH
+    # In whole notes the dyadic lies 1/4 of it from where the reading begins.
+    refusal = re.escape(f"the position {DYADIC_TENTH / 4} is no tick of 'pulse'")
+    for tenth in (0.1, Coordinate(0.1, TimeUnit.quarters), numpy.float64(0.1)):
+        with pytest.raises(ValueError, match=refusal):
+            resolved.get_address_at(tenth, layers=layers)
+    for half in (0.5, Coordinate(0.5, TimeUnit.quarters), numpy.float64(0.5)):
+        assert resolved.get_address_at(half, layers=layers).to_dict() == {
+            "oscillator_1": {"measure": 1, "pulse": 6}
+        }
+    address = resolved.get_address_at(numpy.int64(1), layers=layers)
+    assert address.to_dict() == {"oscillator_1": {"measure": 2, "pulse": 1}}
+    assert [type(count) for _, count in address.counts] == [int, int]
 
 
 def test_an_address_entry_and_a_coordinate_entry_at_one_instant_are_in_order() -> None:

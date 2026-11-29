@@ -6,11 +6,17 @@ The test strategy is in this folder's README, section 1.
 from __future__ import annotations
 
 from fractions import Fraction
+from pathlib import Path
+from typing import Any
 
 import pytest
+import timetoshare
+from timetoshare.serialization import SERIALIZATIONS, Serialization
 
 from tests.timelines.metric_map.examples import AXES, SCORE, bare, case, examples, filed
+from timetoalign.alignment import AlignmentBundle
 from timetoalign.core import Coordinate, NumberType, TimeUnit
+from timetoalign.timelines import ContinuousLogicalTimeline
 from timetoalign.timelines.metric import (
     DefinitionReference,
     MetricAddress,
@@ -160,7 +166,8 @@ def test_defaults_are_left_out() -> None:
     assert MetricLayer.from_dict({"grouping": 2, "weight": 1}).to_dict() == {
         "grouping": 2
     }
-    reference = DefinitionReference.from_dict({"use": "four_four", "overrides": False})
+    reference = DefinitionReference(use="four_four")
+    assert reference.overrides is False
     assert reference.to_dict() == {"use": "four_four"}
 
 
@@ -230,3 +237,148 @@ def test_ids_are_minted_from_the_prefixes_when_none_is_given() -> None:
         readings=(reading,),
     )
     assert metric_map.id.startswith("metric_map_")
+
+
+# region Addresses in files
+
+
+SIX_EIGHT = {
+    "layers": [
+        {"pulse": [1, 8]},
+        {"grouping": 3, "role": "beat"},
+        {"grouping": 2, "role": "measure"},
+    ]
+}
+FOUR_FOUR = {
+    "layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 4, "role": "measure"}]
+}
+
+
+def _addressed_map(order: str) -> dict[str, Any]:
+    """A score map whose addresses count on two and three layers, their members
+    written highest first (``"high"``) or sorted by name (``"sorted"``)."""
+
+    def counts(**values: int) -> dict[str, int]:
+        ranked = [key for key in ("measure", "beat", "pulse") if key in values]
+        keys = ranked if order == "high" else sorted(ranked)
+        return {key: values[key] for key in keys}
+
+    return {
+        "id": "metric_map_1",
+        "timeline": "score",
+        "meters": {"four_four": FOUR_FOUR, "six_eight": SIX_EIGHT},
+        "readings": [
+            {
+                "id": "reading_1",
+                "oscillators": [
+                    {
+                        "id": "oscillator_1",
+                        "meter": "four_four",
+                        "until": counts(measure=3, beat=3),
+                    },
+                    {
+                        "id": "oscillator_2",
+                        "meter": "six_eight",
+                        "from": {"oscillator_1": counts(measure=3, beat=3)},
+                        "until": counts(measure=2, beat=2, pulse=2),
+                    },
+                    {
+                        "id": "oscillator_3",
+                        "meter": "four_four",
+                        "from": {"oscillator_2": counts(measure=2, beat=2, pulse=2)},
+                    },
+                ],
+            }
+        ],
+        "tempo_maps": [
+            {
+                "id": "tempo_map_1",
+                "kind": "tempo_indication",
+                "entries": [
+                    {"at": [0, 1], "bpm": 60, "per": [1, 4]},
+                    {
+                        "at": {"oscillator_3": counts(measure=1, beat=2)},
+                        "bpm": 120,
+                        "per": [1, 4],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def _check_addresses(read: MetricMap) -> None:
+    """The positions of the map's addresses, computed by hand in quarters."""
+    resolved = read.resolve()
+    positions: list[Fraction | int | float] = []
+    for oscillator in read.readings[0].oscillators[1:]:
+        start = oscillator.from_
+        assert isinstance(start, MetricAddress)
+        positions.append(resolved.get_coordinate_for(start).value)
+    assert positions == [10, 15]
+    entry = read.tempo_maps[0].entries[1].at
+    assert isinstance(entry, MetricAddress)
+    assert resolved.get_coordinate_for(entry).value == 16
+    last = MetricAddress.of({"measure": 1, "beat": 4}, "oscillator_3")
+    assert resolved.get_seconds_for(last, tempo_map="tempo_map_1").value == 17
+
+
+@pytest.mark.parametrize("serialization", SERIALIZATIONS)
+def test_addresses_of_several_counts_survive_a_file(
+    serialization: Serialization, tmp_path: Path
+) -> None:
+    written = MetricMap.from_dict(
+        _addressed_map("high"), unit=SCORE[0], number_type=SCORE[1]
+    )
+    timeline = ContinuousLogicalTimeline(
+        length=Fraction(64), unit="quarters", uid="score"
+    )
+    timeline.add_metric_map(written)
+    bundle = AlignmentBundle(name="addresses")
+    bundle.add_timeline(timeline)
+    suffix = "yaml" if serialization == "yaml" else "json"
+    path = tmp_path / f"addresses.tts.{suffix}"
+    bundle.to_file(path, serialization=serialization)
+
+    # The file sorts every object's members: the order an address is read in.
+    filed_map = timetoshare.loads(path.read_text(encoding="utf-8"))["metric_maps"][0]
+    oscillators = filed_map["readings"][0]["oscillators"]
+    assert list(oscillators[0]["until"]) == ["beat", "measure"]
+    assert list(oscillators[1]["until"]) == ["beat", "measure", "pulse"]
+    assert list(oscillators[2]["from"]["#oscillator_2"]) == ["beat", "measure", "pulse"]
+    assert list(filed_map["tempo_maps"][0]["entries"][1]["at"]["#oscillator_3"]) == [
+        "beat",
+        "measure",
+    ]
+
+    read = AlignmentBundle.from_file(path).get_timeline("score").metric_map
+    assert read == written
+    assert read is not None
+    _check_addresses(read)
+
+
+def test_an_address_is_one_whatever_order_its_counts_are_written_in() -> None:
+    high = MetricMap.from_dict(
+        _addressed_map("high"), unit=SCORE[0], number_type=SCORE[1]
+    )
+    by_name = MetricMap.from_dict(
+        _addressed_map("sorted"), unit=SCORE[0], number_type=SCORE[1]
+    )
+    assert by_name == high
+    _check_addresses(by_name)
+    one = MetricAddress.of({"measure": 3, "beat": 3}, "oscillator_1")
+    other = MetricAddress.of({"beat": 3, "measure": 3}, "oscillator_1")
+    assert one == other
+    assert hash(one) == hash(other)
+    assert one != MetricAddress.of({"measure": 3, "beat": 3}, "oscillator_2")
+    assert one != MetricAddress.of({"measure": 3, "beat": 2}, "oscillator_1")
+    resolved = high.resolve()
+    assert resolved.get_address_at(9, layers=("beat", "measure")) == MetricAddress.of(
+        {"measure": 3, "beat": 2}, "oscillator_1"
+    )
+    assert resolved.get_address_at(9, layers=("measure", "beat")).to_dict() == {
+        "oscillator_1": {"measure": 3, "beat": 2}
+    }
+
+
+# endregion

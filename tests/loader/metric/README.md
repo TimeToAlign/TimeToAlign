@@ -440,3 +440,105 @@ succession, each with the layers its signature gives:
   (mm. 33–37) and in m. 32, where the beat files hold three of twelve
   eighths: the tests check the positions of the rows that exist, not what
   a tempo map answers between them.
+
+## 8. Beat tables and beat timelines: times and labels read as a metric map
+
+**Sources.** The RWC beat file of case 2, the beat table of case 1 read as
+a list of beats, the beat timelines of the three TiLiA files of case 3, and
+the beat timeline `Takte` of the TiLiA export of Bruckner's Fifth Symphony,
+Scherzo (`score/bruckner5_scherzo/harnoncourt/Bruckner5_Scherzo.json`), whose
+1146 beats each also state their measure and beat. Every one of them lists
+beats in time order, each with a time and its label within its measure: the
+RWC file and the table write the label in a column; a TiLiA beat timeline
+states how many beats each of its measures holds (`beats_in_measure`), so
+the beats of a measure are labelled 1 to that number, in time order.
+
+**The rules**, the same for every such source (one reading, built once for
+all of them):
+
+1. **Measures.** A measure begins at the first beat and at every beat
+   labelled 1. Inside a measure the labels count up by one: from 1, except
+   in the first measure, which may begin later (a pickup: `2, 3, 4`).
+2. **Beats per measure.** A measure that another follows holds as many
+   beats as its last label; this holds for a pickup too (`2, 3, 4` before a
+   `1` is the end of a measure of four). The last measure may be cut off by
+   the end of the source: it keeps the beats per measure of the measure
+   before it unless its last label is larger.
+3. **Meters.** One meter per number *n* of beats per measure,
+   `[{pulse: unknown, role: beat}, {grouping: n, role: measure}]`, named by
+   the number in words (`three_beats`, `four_beats`).
+4. **Oscillators.** One per run of measures with the same *n*. The first
+   starts `from` the first time, with `start_beat` the first label where it
+   is not 1. Each later one starts at an address on the oscillator before
+   it, `{<previous>: {measure: m}}`, *m* the count on that oscillator of the
+   first measure with the new *n* (a pickup is measure 0, the first
+   downbeat measure 1: after a pickup and two measures, as after two
+   measures without one, *m* is 3); the oscillator before ends there,
+   `until: {measure: m}`.
+5. **Times.** One observed tempo map `per: pulse` holding every time, in
+   order, as the source writes it (the float of its decimal string): an
+   unknown pulse counts beats, so the *k*-th time is the *k*-th beat,
+   whichever oscillator it belongs to.
+6. **Refusals.** A label that is no integer, below 1, or does not count up
+   by one inside a measure (a skipped beat `1, 2, 4`, a repeated one), a
+   source listing different numbers of times and labels or no beat at all,
+   times that do not increase, and a TiLiA beat timeline whose measures hold
+   more or fewer beats than it lists: each is refused with an error naming
+   the row (or the counts), never read as something else.
+
+**The reproduction.** Rendered at the beat layer, oscillator after
+oscillator, without naming an end (an observed tempo map ends where its
+times end), the map gives back every row of its source: the time (the
+same float, and written with the source's decimals the same string), the
+measure count and the label. On the sources of this corpus, which hold one
+meter each:
+
+| Source | Meter | `start_beat` | `from` | Beats | Measures |
+|---|---|---|---|---|---|
+| `RWC_C025B.csv` | `four_beats` | 2 | 0.590 | 108 | 0 to 27, the file byte for byte as in case 2 |
+| `01. See Me Coming.beats.csv` | `four_beats` | 3 | 0.082 | 683 | 0 to 171, the columns `measure` and `beat_in_measure` |
+| `bass_kick.tla` | `four_beats` | none | 0.061 | 613 | 1 to 154; the last measure holds one beat |
+| `ao_céu.tla` | `four_beats` | none | 0.092 | 741 | 1 to 186; the last measure holds one beat |
+| `bye_bye.tla` | `four_beats` | none | 0.035 | 781 | 1 to 196; the last measure holds one beat |
+| `Bruckner5_Scherzo.json`, `Takte` | `three_beats` | none | 0.503632128238678 | 1146 | 1 to 382, see below |
+
+For the TiLiA files the rendered measure counts equal the file's
+`measure_numbers` and the labels the place of each beat in its measure.
+The map counts measures; the numbers TiLiA displays are labels, and
+Bruckner's skip 133 and 134 (its 382 measures are numbered 1 to 384): the
+*k*-th counted measure is the *k*-th of `measure_numbers`, and under that
+numbering every beat's rendered measure and label equal the `measure` and
+`beat` the component states, except the last: it states beat 2 a second
+time (`384, 1`, `384, 2`, `384, 2`), where `beats_in_measure` gives its
+measure three beats and the reading labels it 3.
+
+**Bass Kick's hand-written reading against its beat timeline** (case 3).
+The steady tempo map reads the written `from: 0.061` and `at: 0.061` as the
+exact value of that float, so the beat *k* lies at the float of
+`Fraction(0.061) + k · 3/8`. Written with three decimals, all 613 equal the
+file's beat times; as floats, 612 do and one lies one unit in the last place
+beside it: beat 3, 0.8109999999999999 against the file's 0.811 (the float of
+the decimal `0.061 + 2 · 0.375`). The test pins that difference. The
+boundaries (25.561 s and 31.561 s) and the downbeats of the table are equal
+as floats as well as strings.
+The map names the timeline the same loader builds for the beats, and the
+beats stay that timeline's events (one per row, in order). A round trip of
+every created map through its dictionary form gives the same dictionary.
+
+**Changes of meter** occur in no source of this corpus; synthetic tables of
+whole-number times prove the rules 2 and 4: `1 2 3 4 1 2 3 4 1 2 3 1 2 3`
+gives `four_beats` until measure 3, then `three_beats` from measure 3 of the
+first, rendered measures `1 1 1 1 2 2 2 2` and `1 1 1 2 2 2`; `3 4 1 2 3 1 2
+3` gives a pickup under `four_beats` (`start_beat: 3`) until measure 1, then
+`three_beats` from measure 1 of the first; `1 2 3 4 1` keeps one meter
+(the last measure is cut off) and `1 2 3 1 2 3 4` changes to `four_beats`
+for the last measure. Each refusal of rule 6 has its own case.
+
+**Not checked: gaps.** Labels show a missing beat inside a measure (`1, 2,
+4`), which is refused. They do not show a missing stretch that begins at a
+downbeat: `1 2 3 4 1 2 3 4` with the times of a whole measure left out
+between the two is read as two consecutive measures, and a measure of
+which only its first beat is listed (`… 4, 1, 1, 2 …`) as a measure of one
+beat, a change of meter. The beat files of the Performance Precision
+corpus, which hold no beats in mm. 33–37, label positions as
+`measure+offset` and are not beat tables of this kind.

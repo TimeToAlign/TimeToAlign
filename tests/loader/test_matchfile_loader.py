@@ -340,13 +340,15 @@ class TestMatchfileLoaderSingle:
             )
         }
         assert sorted(
-            (c.event_a_id, c.event_b_id) for c in claims if c.is_synchronous
+            tuple(node.event_id for node in c.nodes) for c in claims if c.is_synchronous
         ) == sorted((score_id, event_of[note_id]) for score_id, note_id in matched)
-        assert sorted(c.event_a_id for c in claims if c.is_nomatch) == sorted(deleted)
-        assert {c.event_b_id for c in claims if c.is_nomatch} == {NOMATCH}
+        assert sorted(c.nodes[0].event_id for c in claims if c.is_nomatch) == sorted(
+            deleted
+        )
+        assert {c.nodes[1].event_id for c in claims if c.is_nomatch} == {NOMATCH}
 
     def test_claims_state_the_notes_own_positions(self, p01_loader: MatchfileLoader):
-        """Each anchor holds the start and end its two events hold."""
+        """Each node holds the start and end its event holds."""
         score = {
             row["id"]: row
             for row in p01_loader.create_timeline("score").events.table.to_pylist()
@@ -358,37 +360,38 @@ class TestMatchfileLoaderSingle:
         for claim in p01_loader._claims:
             if not claim.is_synchronous:
                 continue
-            note_a, note_b = score[claim.event_a_id], perf[claim.event_b_id]
-            assert claim.start_anchor.coordinates == (
+            node_a, node_b = claim.nodes
+            note_a, note_b = score[node_a.event_id], perf[node_b.event_id]
+            assert (node_a.start, node_b.start) == (
                 Coordinate(struct_to_rational(note_a["start"]), TimeUnit.quarters),
                 Coordinate(note_b["start"]["numerator"], TimeUnit.ticks),
             )
-            assert claim.end_anchor.coordinates == (
+            assert (node_a.end, node_b.end) == (
                 Coordinate(struct_to_rational(note_a["end"]), TimeUnit.quarters),
                 Coordinate(note_b["end"]["numerator"], TimeUnit.ticks),
             )
 
     def test_synchronous_claims_have_anchors(self, p01_loader: MatchfileLoader):
-        """Every synchronous claim has start_anchor and end_anchor."""
+        """Every synchronous claim anchors its two nodes' starts and their ends."""
         sync_claims = [c for c in p01_loader._claims if c.is_synchronous]
         for claim in sync_claims:
-            assert claim.start_anchor is not None
-            assert claim.end_anchor is not None
+            assert len(claim.nodes) == 2
+            assert all(n.start is not None and n.end is not None for n in claim.nodes)
+            assert len(claim.anchors()) == 2
 
     def test_nomatch_claims_have_no_anchors(self, p01_loader: MatchfileLoader):
-        """Every NOMATCH claim has no anchors."""
+        """Every NOMATCH claim has no anchors: no node holds a coordinate."""
         nomatch_claims = [c for c in p01_loader._claims if not c.is_synchronous]
         for claim in nomatch_claims:
-            assert claim.start_anchor is None
-            assert claim.end_anchor is None
+            assert [(n.start, n.end) for n in claim.nodes] == [(None, None)] * 2
+            assert claim.anchors() == []
 
     def test_claims_reference_correct_timelines(self, p01_loader: MatchfileLoader):
         """All claims connect score and p01 performance timelines."""
         score_id = p01_loader.create_timeline("score").id
         perf_id = p01_loader.create_timeline("perf:1").id
         for claim in p01_loader._claims:
-            assert claim.timeline_a_id == score_id
-            assert claim.timeline_b_id == perf_id
+            assert [node.timeline_id for node in claim.nodes] == [score_id, perf_id]
 
     def test_no_rejected_files(self, p01_loader: MatchfileLoader):
         """Single file load should not reject any files."""
@@ -625,7 +628,7 @@ class TestMatchfileLoaderMulti:
         """All claims reference the shared score timeline ID."""
         score_id = all_loader.create_timeline("score").id
         for claim in all_loader._claims:
-            assert claim.timeline_a_id == score_id
+            assert claim.nodes[0].timeline_id == score_id
 
     def test_create_timelines_gives_23(self, all_loader: MatchfileLoader):
         """create_timelines() returns 23 (1 score + 22 performances)."""
@@ -712,22 +715,21 @@ class TestMatchfileLoaderExternalScore:
 
         assert bundle.timelines["my edition"] is external_score
         assert len(bundle.get_match_claims()) == len(internal_claims)
-        assert {claim.timeline_a_id for claim in bundle.get_match_claims()} == {
+        assert {claim.nodes[0].timeline_id for claim in bundle.get_match_claims()} == {
             "my edition"
         }
         for claim in bundle.get_match_claims():
-            for anchor in (claim.start_anchor, claim.end_anchor):
-                if anchor is not None:
-                    assert anchor.timeline_a_id == "my edition"
-        assert {claim.timeline_a_id for claim in loader._claims} == {
+            for anchor in claim.anchors():
+                assert anchor.timeline_a_id == "my edition"
+        assert {claim.nodes[0].timeline_id for claim in loader._claims} == {
             loader.create_timeline("score").id
         }
         first = next(
             claim for claim in bundle.get_match_claims() if claim.is_synchronous
         )
-        position = first.start_anchor.coordinate_a.value
+        position = first.nodes[0].start.value
         stamp = bundle.get_matchstamp_at(position, "my edition")
-        assert first.timeline_b_id in stamp.present_timelines
+        assert first.nodes[1].timeline_id in stamp.present_timelines
 
     def test_compatible_external_score_accepted(self, p01_loader: MatchfileLoader):
         """External score with matching events passes verification."""
@@ -1055,7 +1057,7 @@ class TestPerPerformerDeletionCounts:
         p08_claims = [
             c
             for c in all_loader._claims
-            if c.timeline_b_id == all_loader.create_timeline("perf:p08").id
+            if c.nodes[1].timeline_id == all_loader.create_timeline("perf:p08").id
         ]
         nomatch_p08 = [c for c in p08_claims if not c.is_synchronous]
         assert len(nomatch_p08) == 20
@@ -1066,7 +1068,7 @@ class TestPerPerformerDeletionCounts:
         p12_claims = [
             c
             for c in all_loader._claims
-            if c.timeline_b_id == all_loader.create_timeline("perf:p12").id
+            if c.nodes[1].timeline_id == all_loader.create_timeline("perf:p12").id
         ]
         nomatch_p12 = [c for c in p12_claims if not c.is_synchronous]
         assert len(nomatch_p12) == 1

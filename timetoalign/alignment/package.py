@@ -975,16 +975,25 @@ def _write_tables(
 
 
 def _claim_timelines(table: pa.Table) -> list[str]:
-    """The timelines a MatchClaim table's rows name on either side, sorted."""
-    named = pc.unique(
-        pa.concat_arrays(
-            [
-                table.column("timeline_a_id").combine_chunks(),
-                table.column("timeline_b_id").combine_chunks(),
-            ]
-        )
-    )
+    """The timelines a MatchClaim table's rows name on any node, sorted."""
+    named = pc.unique(_node_timelines(table.column("nodes"))[0])
     return sorted(value for value in named.to_pylist() if isinstance(value, str))
+
+
+def _node_timelines(nodes: Any) -> tuple[pa.Array, pa.Array]:
+    """The timeline of every node of a MatchClaim ``nodes`` column, flattened,
+    and the row each node belongs to."""
+    lists = _flat(nodes)
+    return (
+        pc.struct_field(pc.list_flatten(lists), "timeline_id"),
+        pc.list_parent_indices(lists),
+    )
+
+
+def _first_node_timelines(nodes: Any) -> pa.Array:
+    """Per row of a MatchClaim ``nodes`` column, the timeline of its first
+    node: the timeline a MatchClaim's ID lies on."""
+    return pc.struct_field(pc.list_element(_flat(nodes), 0), "timeline_id")
 
 
 def _to_dict(
@@ -1037,8 +1046,8 @@ _PART_PREFIX = "part"
 #: into it.
 _FIRST_PART = f"{_PART_PREFIX}_{'0' * 13}.parquet"
 
-#: The columns naming a row's timelines in a MatchClaim table.
-_CLAIM_TIMELINES = ("timeline_a_id", "timeline_b_id")
+#: The column naming a row's timelines in a MatchClaim table: its nodes'.
+_CLAIM_TIMELINES = ("nodes",)
 
 #: The bytes of a mebibyte, the unit of :attr:`Chunks.max_mb` (GitHub's
 #: limits are stated in it).
@@ -1174,13 +1183,28 @@ def _manifest_timelines(manifest: Mapping[str, Any]) -> frozenset[str]:
 
 
 def _rows_of(table: pa.Table, columns: Sequence[str], timelines: Any) -> pa.Array:
-    """Whether each row of *table* names one of *timelines* in any of *columns*."""
+    """Whether each row of *table* names one of *timelines* in any of *columns*.
+
+    A MatchClaim's ``nodes`` column names its nodes' timelines: a claim is
+    a row of every manifest holding the timeline of any of its nodes.
+    """
     listed = pa.array(sorted(timelines), pa.string())
     mask = pa.repeat(pa.scalar(False), table.num_rows)
     for name in columns:
-        if name in table.column_names:
+        if name not in table.column_names:
+            continue
+        if name == "nodes":
+            node_timelines, parents = _node_timelines(table.column(name))
+            on_listed = _filled(
+                pc.is_in(node_timelines, value_set=listed), pa.scalar(False)
+            )
+            held = pc.is_in(
+                pa.array(np.arange(table.num_rows, dtype=np.int64)),
+                value_set=pc.cast(pc.filter(parents, on_listed), pa.int64()),
+            )
+        else:
             held = pc.is_in(table.column(name), value_set=listed)
-            mask = pc.or_(mask, _filled(held, pa.scalar(False)))
+        mask = pc.or_(mask, _filled(held, pa.scalar(False)))
     return mask.combine_chunks() if isinstance(mask, pa.ChunkedArray) else mask
 
 
@@ -1345,13 +1369,16 @@ def _collision(
 
 def _id_columns(written: _Written, claims: bool) -> tuple[pa.Array, pa.Array]:
     """The IDs of *written*'s MatchClaims (with *claims*) or of its events,
-    each with the timeline it lies on (a MatchClaim's ``timeline_a_id``)."""
+    each with the timeline it lies on (a MatchClaim's first node's)."""
     if claims:
         if written.claims is None:
             return pa.array([], pa.string()), pa.array([], pa.string())
-        held, column = written.claims, "timeline_a_id"
-    else:
-        held, column = written.rows, "timeline_id"
+        table = written.claims.read(["id", "nodes"])
+        return (
+            table.column("id").combine_chunks(),
+            _first_node_timelines(table.column("nodes")),
+        )
+    held, column = written.rows, "timeline_id"
     table = held.read(["id", column])
     return (
         table.column("id").combine_chunks(),
@@ -3383,7 +3410,7 @@ class Package:
             else frozenset()
         )
         for claims in (False, True):
-            column = "timeline_a_id" if claims else "timeline_id"
+            column = "nodes" if claims else "timeline_id"
             parts: list[tuple[pa.Table, str]] = []
             for kind, file, name in self._files():
                 if kind != ("MatchClaim" if claims else "Registry"):
@@ -3399,9 +3426,26 @@ class Package:
                     # The non-event rows hold the IDs of elements, MatchClaims
                     # and parses, not events.
                     keep = pc.and_(keep, pc.invert(_is_non_event(rows)))
-                parts.append((rows.filter(keep).select(["id", column]), f"'{name}'"))
+                kept = rows.filter(keep)
+                parts.append(
+                    (
+                        (
+                            pa.table(
+                                {
+                                    "id": kept.column("id"),
+                                    "timeline_id": _first_node_timelines(
+                                        kept.column("nodes")
+                                    ),
+                                }
+                            )
+                            if claims
+                            else kept.select(["id", column])
+                        ),
+                        f"'{name}'",
+                    )
+                )
             ids, timelines = _id_columns(written, claims)
-            _Ids.of(parts, column).refuse(
+            _Ids.of(parts, "timeline_id").refuse(
                 ids, timelines, "MatchClaim" if claims else "event", written.url
             )
         self._staged.refuse(written)

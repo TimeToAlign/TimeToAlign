@@ -23,7 +23,7 @@ from timetoalign.alignment import (
 )
 from timetoalign.alignment.graph import MatchGraph
 from timetoalign.alignment.graph import MatchStamp as MatchStampType
-from timetoalign.core import NOMATCH, Coordinate, IdCoordinate
+from timetoalign.core import Coordinate, IdCoordinate
 from timetoalign.core.enums import Domain, TimeUnit
 from timetoalign.core.timestamp import TimeStamp
 from timetoalign.maps import LinearMap, TableMap
@@ -34,9 +34,9 @@ from timetoalign.timelines import (
     TimelineGroup,
 )
 
-from .helpers import event_id
+from .helpers import conceptual_claim, event_id
 from .helpers import make_match_stamp as MatchStamp
-from .helpers import match_claim
+from .helpers import match_claim, nomatch_claim
 
 # region Fixtures
 
@@ -74,12 +74,10 @@ def _nomatch(
     **kwargs,
 ) -> MatchClaim:
     """A NOMATCH claim: the event at *value* has no counterpart on the other side."""
-    return MatchClaim(
-        timeline_a_id=timeline_id,
-        timeline_b_id=other_timeline_id,
-        is_synchronous=False,
-        event_a_id=event_id(timeline_id, Coordinate(value, unit)),
-        event_b_id=NOMATCH,
+    return nomatch_claim(
+        timeline_id,
+        event_id(timeline_id, Coordinate(value, unit)),
+        other_timeline_id,
         **kwargs,
     )
 
@@ -94,12 +92,11 @@ def _believed_by(actor: str, belief: str) -> Provenance:
 
 def _conceptual(timeline_a: str, timeline_b: str, **kwargs) -> MatchClaim:
     """A conceptual (non-synchronous) claim between two fixture sections."""
-    return MatchClaim(
-        timeline_a_id=timeline_a,
-        timeline_b_id=timeline_b,
-        is_synchronous=False,
-        event_a_id=f"{timeline_a}@section",
-        event_b_id=f"{timeline_b}@section",
+    return conceptual_claim(
+        timeline_a,
+        f"{timeline_a}@section",
+        timeline_b,
+        f"{timeline_b}@section",
         **kwargs,
     )
 
@@ -1842,7 +1839,8 @@ class TestMatchStampDeterminism:
         program = textwrap.dedent("""
             from fractions import Fraction
 
-            from timetoalign.alignment import AlignmentAnchor, MatchClaim
+            from timetoalign.alignment import MatchClaim
+            from timetoalign.alignment.claims import ClaimNode
             from timetoalign.alignment.graph import MatchGraph
             from timetoalign.core import Coordinate, TimeUnit
 
@@ -1855,16 +1853,18 @@ class TestMatchStampDeterminism:
             ]
             claims = [
                 MatchClaim(
-                    timeline_a_id=names[0],
-                    timeline_b_id=other,
-                    event_a_id=f"{names[0]}@1/2",
-                    event_b_id=f"{other}@261",
-                    start_anchor=AlignmentAnchor(
-                        timeline_a_id=names[0],
-                        coordinate_a=Coordinate(Fraction(1, 2), TimeUnit.quarters),
-                        timeline_b_id=other,
-                        coordinate_b=Coordinate(261, TimeUnit.ticks),
-                    ),
+                    nodes=(
+                        ClaimNode(
+                            timeline_id=names[0],
+                            event_id=f"{names[0]}@1/2",
+                            start=Coordinate(Fraction(1, 2), TimeUnit.quarters),
+                        ),
+                        ClaimNode(
+                            timeline_id=other,
+                            event_id=f"{other}@261",
+                            start=Coordinate(261, TimeUnit.ticks),
+                        ),
+                    )
                 )
                 for other in names[1:]
             ]
@@ -1874,16 +1874,18 @@ class TestMatchStampDeterminism:
 
             partners = [
                 MatchClaim(
-                    timeline_a_id="score:clt_1",
-                    timeline_b_id=performance,
-                    event_a_id=f"score:clt_1@{beat}",
-                    event_b_id=f"{performance}@{seconds}",
-                    start_anchor=AlignmentAnchor(
-                        timeline_a_id="score:clt_1",
-                        coordinate_a=Coordinate(beat, TimeUnit.quarters),
-                        timeline_b_id=performance,
-                        coordinate_b=Coordinate(seconds, TimeUnit.seconds),
-                    ),
+                    nodes=(
+                        ClaimNode(
+                            timeline_id="score:clt_1",
+                            event_id=f"score:clt_1@{beat}",
+                            start=Coordinate(beat, TimeUnit.quarters),
+                        ),
+                        ClaimNode(
+                            timeline_id=performance,
+                            event_id=f"{performance}@{seconds}",
+                            start=Coordinate(seconds, TimeUnit.seconds),
+                        ),
+                    )
                 )
                 for performance, length in (("perf:cpt_1", 40.0), ("perf:cpt_2", 32.0))
                 for beat, seconds in ((0, 0.0), (8, length / 4), (16, length))

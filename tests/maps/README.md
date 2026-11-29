@@ -51,21 +51,29 @@ inside its anchors, or only in value, fails.
   writes `maps` as an object keyed by output name and no `names`.
 - **Measure-derived maps write a view over a measure map.**
   `QuartersToFloatingMeasures` writes a `FloatingMeasureMap`;
-  `QuartersToMeasureNumber` and `MetricMap` write a `MeasureNumberMap`;
-  `BeatInMeasureMap` and `MetricalPositionMap` write a `MeasureBeatMap`.
-  Built outside a timeline, the view names the measure map built from the
-  map's own data by the id the map minted for it when it was built (with
-  `seed=7` and a given map id, `IdMinter(7).mint("measure_map")`; a measure
-  map's own minted id has the prefix `measure_map`); within a timeline it names
-  the timeline's measure map when the map derives from it, and otherwise a
+  `QuartersToMeasureNumber` writes a `MeasureNumberMap`. Built outside a
+  timeline, the view names the measure map built from the map's own data by
+  the id the map minted for it when it was built (a measure map's own minted
+  id has the prefix `measure_map`); within a timeline it names the
+  timeline's measure map when the map derives from it, and otherwise a
   measure map of its own (the timeline tests pin which). Where the view's
   answer has another shape than the legacy map's, the test states the
-  projection and pins it exactly: a `MetricMap` answers the measure count,
-  which is the `number` of the rows it writes (`count` positional, `number`
-  the count, `name` the label); a `QuartersToMeasureNumber` label `"3"`
-  reads back as the number `3`; a `BeatInMeasureMap` answer is the `beat` of
-  the read map's pair, and a `MetricalPositionMap`'s `{"mc": n, "beat": b}`
-  is `{"number": n, "beat": b}`.
+  projection and pins it exactly: a `QuartersToMeasureNumber` label `"3"`
+  reads back as the number `3`.
+- **A view over a measure map of its own writes that measure map.** A
+  `MeasureNumberMap` and a `MeasureBeatMap` over three measures stated as
+  rows of `count`, `qstamp`, `number`, `name` and `actual_length` alone (no
+  time signature: qstamps 0, 1, 5; numbers 1, 2, 3; names `"0"`, `"1"`,
+  `"2"`; lengths 1, 4, 4), the measure map built with `seed=7`, write the
+  view naming `IdMinter(7).mint("measure_map")` and read back over a
+  measure map holding the same four values per measure. On the probes
+  -1, 0, 0.5, 1, 9/2, 5, 8.75, 9, 12 the number view answers the ints
+  1, 1, 1, 2, 2, 3, 3, 3, 3 before and after (clamped at both ends), and the
+  beat view the numbers with the exact beats 0, 1, 3/2, 1, 9/2, 1, 19/4, 5,
+  8 (`Fraction` each, a float probe read as the exact double it holds).
+  These are the values the library's former quarters-to-measure-count map
+  answered on the same measures, so the merge into the measure map changes
+  none of them.
 - **Measure starts read from a table keep its number type.**
   `QuartersToMeasureNumber.from_measure_data` reads each measure's `start`
   in the `MeasureData`'s declared number type, so the measure map its view
@@ -78,8 +86,8 @@ inside its anchors, or only in value, fails.
   values of those doubles, as before. Numbers `1`, `2`, `3` in both. `1/3`
   is chosen because no double equals it, so only an exact read passes.
 - **No lifting.** Reading builds the abstract type's class: a written
-  `TicksToQuarters` reads back as a `LinearMap`, a `MetricMap` as a
-  `MeasureNumberMap`. A manifest never says "ticks to quarters at 480 ppq",
+  `TicksToQuarters` reads back as a `LinearMap`, a `QuartersToMeasureNumber`
+  as a `MeasureNumberMap`. A manifest never says "ticks to quarters at 480 ppq",
   so restoring the specific class would infer what the file does not state.
   Equality is therefore that of class and state: a `ScalarMap` and the
   `LinearMap` it writes are not equal, though they write one dictionary and
@@ -89,12 +97,20 @@ inside its anchors, or only in value, fails.
   `TableMap` of kind `nearest` or `next`, a `FloorMap`, a `RotationMap`, an
   `IntervalToConstantMap` of labels with more than one boundary and no
   `end`, a `QuartersToMeasureNumber` label that is no decimal integer
-  (`"19a"`), a `MetricMap` whose measures do not start at 0 or leave a gap,
-  and a `QuartersToFloatingMeasures` whose knots are no measure lattice
+  (`"19a"`), and a `QuartersToFloatingMeasures` whose knots are no measure lattice
   (ordinals not consecutive from 0 or 1, a first knot that neither an
   anacrusis nor a downbeat at 0 explains) each raise `ValueError` with the
   exact message. Never an approximation: a lowering that is not lossless
   does not happen.
+- **Measures that do not start at 0 or leave a gap never reach a view.** A
+  measure map derives every qstamp from printed order and the actual
+  lengths before it: two measures of length 4 stated at 1 and 5, or at 0
+  and 5, are built with the derived qstamps 0, 4 and one `UserWarning` per
+  disagreeing measure, naming the stated and the derived value (`Measure '1'
+  supplies qstamp 1, but prefix-summing actual lengths computes 0`, then
+  `Measure '2' supplies qstamp 5, but prefix-summing actual lengths computes
+  4`; the second alone for the gap), so no measure view can write such
+  measures.
 - **Reading refuses what the format does not define.** A former type name
   (`ScalarMap`, `InterpolationMap`, `MetricMap`, ...) is an unknown type,
   the message listing the ten; `kind` `nearest` and `extrapolate` `nan` are
@@ -108,13 +124,14 @@ The four views read a measure map's rows; their semantics are those of the
 library's former measure maps, pinned with exact values on a measure map with
 an anacrusis (offset 3 in a 4/4 bar), a regular bar, a 3/4 bar and an
 irregular bar: the record lookup takes the last measure whose `qstamp` lies
-at or before the position, clamped to the first and the last measure as
-`MetricMap` clamps; `MeasureNumberMap` answers that record's `number` (the
+at or before the position, clamped to the first and the last measure;
+`MeasureNumberMap` answers that record's `number` (the
 count when a measure states none); `FloatingMeasureMap` answers what
 `QuartersToFloatingMeasures.from_measure_map` answers, anchored on the
 nominal bar and truncated to three decimals; `MeasureBeatMap` answers
-`{"number": <number>, "beat": <position - qstamp + 1>}`, the beat of
-`MetricMap.beat_in_measure`. `QuartersToFloatingMeasures.from_measure_map`
+`{"number": <number>, "beat": <position - qstamp + 1>}`, the beat counting
+quarters from 1 at the measure's `qstamp` whatever its time signature (beat
+0 one quarter before the first measure). `QuartersToFloatingMeasures.from_measure_map`
 returns a `FloatingMeasureMap`, which remembers the measure map it reads, so
 the score loaders' floating-measure map writes as a view without being
 matched against anything.
@@ -143,10 +160,12 @@ Two further properties, exact values throughout:
   `TableMap` from `np.float64` lists gets the id the same map from Python
   floats gets (a NumPy scalar is read as its Python number, an array by
   its bytes), and from an array the id a list of the same floats gets.
-- **`seed=` reaches the maps a constructor builds.** `MetricalPositionMap`
-  and `IntervalToConstantMap` (given an `end`) mint their own id, then each
-  nested map's, from one `IdMinter(seed)`: the ids are those `IdMinter(seed)`
-  mints in that order, whatever ran before in the process.
+- **`seed=` reaches the maps a constructor builds.** An
+  `IntervalToConstantMap` given an `end` mints its own id, then each nested
+  map's, from one `IdMinter(seed)`: the ids are those `IdMinter(seed)`
+  mints in that order, whatever ran before in the process. A
+  `MeasureBeatMap`, which nests no map, given `seed=11` holds
+  `IdMinter(11)`'s first id.
 
 ## Test Coverage Summary
 
@@ -590,6 +609,14 @@ anchors it was built with before answered `0.6666666666666666` and `0.5`. A
 step function given float numbers keeps them: boundaries `[0.0, 1.5]` give
 the anchors `[0.0, 1.5, 2.5]`, floats, and the table map declares `float`.
 
+**The labels of measures come from their measure map** (`TestMeasureLabels`).
+Labels at a position are the `name` of the measure a `MeasureRecordMap`
+finds there, so no step function has to be built from measure structure.
+Four bars of four quarters answer `"1"`, `"2"`, `"3"`, `"4"` at 0, 4, 8, 12;
+a one-quarter pickup numbered 0 before bars of four quarters answers `"0"`,
+`"1"`, `"2"` at 0, 1, 5 — the boundaries lie exactly on the probes, so a
+lookup taking the measure before a boundary fails.
+
 ### `test_periodic.py` - Periodic Maps (RotationMap, FloorMap)
 
 **Purpose:** Validates cyclic and floor-division transformations for metrical calculations.
@@ -669,60 +696,6 @@ CombinationMap enables multi-valued lookups required by the TTA model:
 - A single coordinate can map to (measure, beat, beat_type) tuples
 - This is essential for the TimeStamp cross-section feature
 - The map is NOT invertible because multiple outputs cannot uniquely determine input
-
----
-
-### `test_meter.py` - Meter-Aware Maps (MetricMap, MetricalPositionMap)
-
-**Purpose:** Validates `MetricMap.from_verovio_timemap` and the
-`MetricalPositionMap` reverse lookup it feeds.
-
-**Test Categories:**
-
-#### MetricMap.from_verovio_timemap
-
-A Verovio timemap is a JSON list whose measure-start entries carry a
-`measureOn` xml:id and a `meterSig` of the form `"<measure_number>
-<num>/<den>"`.  The factory collects each `measureOn` entry's `qstamp`
-(absolute quarters) as a measure boundary, parses the measure-number token
-as the label, and bounds the last measure by the timemap's final `qstamp`.
-
-Validated against the Chopin Nocturne specimen (`performance_precision`
-corpus) — zero-tolerance, exact values only:
-
-- `n_measures == 38`
-- `total_length == Fraction(425, 2)` (212.5 quarters)
-- `starts[0] == Fraction(0)`, `starts[1] == Fraction(1, 2)` (0.5),
-  `starts[2] == Fraction(13, 2)` (6.5), `starts[37] == Fraction(413, 2)`
-  (206.5)
-- `mns[0] == "1"`, `mns[-1] == "38"`; `mcs == list(range(1, 39))`
-- last measure length == `Fraction(6)` (212.5 − 206.5)
-- a timemap with no `measureOn` entries raises `ValueError`
-
-#### MetricMap.quarters_at
-
-`MetricMap.quarters_at(mc)` returns a measure's downbeat quarter position
-directly — the reverse of `MetricMap.__call__` (quarters -> MC), and the
-same value `get_measure_info(mc)["start"]` already exposed, now reachable
-without building the `dict`. Validated against the same specimen boundaries
-(`quarters_at(1)`, `quarters_at(2)`, `quarters_at(3)`); an unknown MC raises
-`ValueError`.
-
-#### MetricalPositionMap reverse lookup
-
-`MetricalPositionMap(meter_map).quarters_at(mc, beat)` returns the
-quarter position of a measure's beat, computed as
-`meter_map.quarters_at(mc) + (beat - 1)`. Validated against the same specimen
-boundaries (e.g. `quarters_at(2)` == `starts[1]` == the downbeat of MC 2),
-and `mn_at(quarters)` returns the measure-number label at a position.
-
-**Validity Rationale:**
-
-The Verovio timemap supplies what a bare `.meter` file cannot: an upper
-bound for the final measure.  A `.meter` file encodes only meter *changes*
-(this specimen lists 4 rows across 38 measures), so the timemap's terminal
-`qstamp` is required to close the last bar.  Exact-value assertions pin the
-boundary arithmetic.
 
 ---
 

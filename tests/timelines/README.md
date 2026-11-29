@@ -227,6 +227,39 @@ proved right by evidence that does not come from the slicer itself:
    the child read back holds a ``FloatingMeasureMap`` reading a measure map
    equal to its slice.
 
+### Measure maps from a Verovio timemap (`test_verovio_timemap.py`)
+
+A Verovio timemap is a JSON list whose measure-start entries carry a
+`measureOn` xml:id and a `meterSig` of the form `"<measure number>
+<num>/<den>"`. `MeasureMap.from_verovio_timemap` gives one measure per
+`measureOn` entry, in file order: its `qstamp` the entry's (absolute
+quarters), its `number` the integer of the measure-number token and its
+`name` that token, its `actual_length` the distance to the next measure,
+the last bounded by the timemap's final `qstamp`. What proves it reads the
+file faithfully is that every value of the Chopin Nocturne specimen
+(`performance_precision` corpus) is pinned exactly:
+
+- 38 measures; `total_actual_length == Fraction(425, 2)` (212.5 quarters)
+- qstamps `Fraction(0)`, `Fraction(1, 2)` (the timemap's `0.5` read from
+  its decimal text, a `Fraction`, never a float), `Fraction(13, 2)` for the
+  first three and `Fraction(413, 2)` (206.5) for the last
+- names `"1"` … `"38"`, numbers and counts `1` … `38`
+- last measure's actual length `Fraction(6)` (212.5 − 206.5)
+- a timemap without `measureOn` entries raises `ValueError` ("no measure
+  boundaries"); a path given as `str` reads the same 38 measures.
+
+The lookups the measures afford are pinned on the same file: the downbeat
+of a measure is its `qstamp` (`by_id("1")`, `"2"`, `"3"`: 0, 1/2, 13/2),
+beat 2 of measure 3 lies one quarter after it (15/2), and a measure ID the
+map lacks raises `KeyError`. The measure holding a position, through a
+`MeasureRecordMap`, names it: position 7 (inside 6.5 … 12.5) lies in the
+measure named `"3"`.
+
+The timemap supplies what a bare `.meter` file cannot: an upper bound for
+the final measure. A `.meter` file encodes only meter *changes* (this
+specimen lists 4 rows across 38 measures), so the timemap's terminal
+`qstamp` is required to close the last bar.
+
 ### Merged Score Event Coordinates
 
 The score-timeline regression inspects the flattened Partitura event table
@@ -901,13 +934,14 @@ entry, with literal manifests written from the format's rules.
   object): the manifest holds one entry, which the MeasureRecordMap and the
   floating-measure view both name, and reads back with both views over the
   timeline's measure map. A
-  `QuartersToFloatingMeasures`, `QuartersToMeasureNumber` and `MetricMap`
-  built from the timeline's measures name the own entry too; ones built from
-  other data each write an entry of their own built from their data, which
-  reads back to a view converting every probe exactly as the written map
-  (`MetricMap`: rows with `number` the measure count, `name` the label,
-  `qstamp` the start and `actual_length` the length). What is not lossless is
-  refused (see `tests/maps/README.md`).
+  `QuartersToFloatingMeasures`, a `QuartersToMeasureNumber` and a
+  `MeasureNumberMap` over a measure map equal to the timeline's name the
+  own entry too; a `QuartersToFloatingMeasures` built from other data and a
+  `MeasureNumberMap` over another measure map (rows of `qstamp`, `number`,
+  `name` and `actual_length` alone: 0, 1, `"0"`, 2 and 2, 2, `"1"`, 6) each
+  write an entry of their own, which reads back to a view converting every
+  probe exactly as the written map and holding those four values per
+  measure. What is not lossless is refused (see `tests/maps/README.md`).
 - **The views read the measure maps they name.** Read back, every view of
   the literal manifest is rebuilt over the entry it names, the same object
   as the timeline's measure map where it names that entry, and answers the
@@ -1535,10 +1569,11 @@ it a speaking id.
   random id, not `clt_4`.
 - **Nothing is minted while writing.** One manifest written twice gives
   equal `to_dict` payloads (the reference manifest; a timeline whose
-  `MetricMap` writes a measure map of its own), and the measure map a
-  measure view writes of its own carries the id the view held since it was
-  built (`IdMinter(7)`'s second id for a `MetricMap` built with `seed=7`,
-  its own id being the first).
+  `QuartersToMeasureNumber` writes a measure map of its own), and the
+  measure map a measure-derived map writes of its own carries the id the
+  map held since it was built (`IdMinter(7)`'s second id for a
+  `QuartersToMeasureNumber` built with `seed=7`, its own id being the
+  first).
 - **Whatever is given is the id.** Hand-chosen ids (`performance`, `a`,
   `Bass Kick`, `score:clt_7`, `score/1`, `part 2`,
   `https://example.org/op35#m1`) are kept verbatim on timelines, maps,
@@ -4149,8 +4184,8 @@ latter stranded every caller that reads `df.columns` — which is what made
 `export_to_csv(format="default")` unusable on any event-less timeline.
 
 Relatedly, only conversion maps with a numeric `target_unit` become timestamp
-columns. A structured map such as `MetricalPositionMap` answers
-`{"mc": ..., "beat": ...}` and has no column type; it used to be forced into
+columns. A structured map such as `MeasureBeatMap` answers
+`{"number": ..., "beat": ...}` and has no column type; it used to be forced into
 the float64 schema, where the cast failed on the field name `'beat'` itself.
 This matches the rule the matchstamp table already applies, so the two table
 builders cannot disagree about which maps are columnar.
@@ -4546,13 +4581,14 @@ behaviour end-to-end: `kind='previous'` step values survive to
 `extrapolate='constant'` clips to the exact boundary value. All assertions
 are exact — no `pytest.approx`.
 
-**Timeline + MetricMap round trip
-(`TestTimelineSerializationWithMeterMap`):** `ConversionMap.from_dict`
-previously dispatched through a hand-written table that omitted the meter
-maps, so `Timeline.from_dict()` raised `ValueError: Unknown map type:
-MetricMap` for any timeline carrying one. The registry is now populated by
-`__init_subclass__`; the test attaches a `MetricMap`, round-trips through
-`Timeline.to_dict`/`from_dict`, and asserts `meter(4.0) == 2` exactly.
+**Timeline + measure-number view round trip
+(`TestTimelineSerializationWithMeasureNumbers`):** `ConversionMap.from_dict`
+once dispatched through a hand-written table that omitted the measure maps,
+so `Timeline.from_dict()` raised `ValueError: Unknown map type` for a
+timeline carrying one. The registry is populated by `__init_subclass__`;
+the test attaches a `MeasureNumberMap` over four bars of four quarters,
+round-trips through `Timeline.to_dict`/`from_dict`, and asserts that the
+restored map answers `2` at quarter 4 exactly.
 
 **One column rule in both tables
 (`test_both_tables_refuse_a_map_without_output_number_type`):** a

@@ -51,7 +51,7 @@ Partitura; `XmlLoader`; `RekordboxLoader`; `MeasureMapLoader`;
 `IIIFManifestLoader`; `AudioLoader` (a WAV); `MatchfileLoader` (Partitura
 reads a copy); `PerformancePrecisionLoader`, a directory member searched in
 place, its `.solo` read in place and its Verovio timemap read from a copy
-by `MetricMap.from_verovio_timemap`.
+by `MeasureMap.from_verovio_timemap`.
 
 `test_archive_loaders.py`, one test per further read path: `VerovioLoader`
 (MEI), `PartituraLoader` and `Music21Loader` (MusicXML), each read from a

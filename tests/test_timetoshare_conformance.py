@@ -68,7 +68,6 @@ from timetoalign.loader.graphical.paths import VerticalLinePath
 from timetoalign.loader.midi.score import ScoreMidiLoader
 from timetoalign.loader.physical.audio import AudioLoader
 from timetoalign.maps import (
-    BeatInMeasureMap,
     ChainMap,
     CombinationMap,
     ConstantMap,
@@ -78,8 +77,6 @@ from timetoalign.maps import (
     LinearMap,
     MeasureBeatMap,
     MeasureNumberMap,
-    MetricalPositionMap,
-    MetricMap,
     PiecewiseMap,
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
@@ -171,22 +168,20 @@ def _with_structure(cls: type[Timeline], unit: str, length: Any) -> Timeline:
 
 def _conversion_map_timelines() -> list[Timeline]:
     """Attach every registered conversion-map class to direct timelines."""
-    meter_for_position = MetricMap(
-        starts=[Fraction(0), Fraction(4)],
-        mcs=[1, 2],
-        mns=["1", "2"],
-        lengths=[Fraction(4), Fraction(4)],
+    # Views over measure maps other than the timeline's write entries of
+    # their own: measures stating no time signature.
+    bars_of_three = MeasureMap.from_rows(
+        [
+            {"count": 1, "qstamp": 0, "number": 1, "name": "1", "actual_length": 3},
+            {"count": 2, "qstamp": 3, "number": 2, "name": "2", "actual_length": 3},
+        ]
     )
-    meter_for_beat = MetricMap(
-        starts=[Fraction(0), Fraction(3)],
-        mcs=[1, 2],
-        mns=["1", "2"],
-        lengths=[Fraction(3), Fraction(3)],
+    one_bar = MeasureMap.from_rows(
+        [{"count": 1, "qstamp": 0, "number": 1, "name": "1", "actual_length": 4}]
     )
     timeline = _with_structure(ContinuousLogicalTimeline, "quarters", Fraction(16))
     maps = [
-        MetricalPositionMap(meter_for_position),
-        BeatInMeasureMap(meter_for_beat),
+        MeasureBeatMap(bars_of_three),
         ChainMap([ScalarMap(Fraction(1, 2)), ScalarMap(60)]),
         CombinationMap({"label": ConstantMap(value="verse"), "x": LinearMap(scalar=2)}),
         ConstantMap(value="section-a"),
@@ -200,7 +195,7 @@ def _conversion_map_timelines() -> list[Timeline]:
             boundaries=[Fraction(0), Fraction(8)], values=["a", "b"], end=Fraction(16)
         ),
         LinearMap(scalar=Fraction(3, 2), offset=Fraction(1, 3)),
-        MetricMap(starts=[Fraction(0)], mcs=[1], mns=["1"], lengths=[Fraction(4)]),
+        MeasureNumberMap(one_bar),
         PiecewiseMap(breaks=[Fraction(0), Fraction(8)], maps=[ShiftMap(offset=1)]),
         QuartersToFloatingMeasures(
             x_values=[Fraction(0), Fraction(4)], y_values=[1.0, 2.0]

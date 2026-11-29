@@ -27,7 +27,6 @@ from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.ids import IdMinter
 from timetoalign.loader.score.stores.measures import MeasureData
 from timetoalign.maps import (
-    BeatInMeasureMap,
     ChainMap,
     CombinationMap,
     ConstantMap,
@@ -40,8 +39,6 @@ from timetoalign.maps import (
     MeasureBeatMap,
     MeasureNumberMap,
     MeasureRecordMap,
-    MetricalPositionMap,
-    MetricMap,
     PiecewiseMap,
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
@@ -599,22 +596,25 @@ def test_measure_number_labels_from_measure_data_keep_the_starts(
     assert written == expected[number_type]
 
 
-def _meter() -> MetricMap:
-    return MetricMap(
-        starts=[F(0), F(1), F(5)],
-        mcs=[1, 2, 3],
-        mns=["0", "1", "2"],
-        lengths=[F(1), F(4), F(4)],
-        uid="meter",
+def _counted_bars() -> MeasureMap:
+    """Three measures stating no time signature, the id minted from seed 7."""
+    return MeasureMap.from_rows(
+        [
+            {"count": 1, "qstamp": 0, "number": 1, "name": "0", "actual_length": 1},
+            {"count": 2, "qstamp": 1, "number": 2, "name": "1", "actual_length": 4},
+            {"count": 3, "qstamp": 5, "number": 3, "name": "2", "actual_length": 4},
+        ],
         seed=7,
     )
 
 
-METER_PROBES: list[Any] = [-1, 0, 0.5, 1, F(9, 2), 5, 8.75, 9, 12]
+COUNTED_PROBES: list[Any] = [-1, 0, 0.5, 1, F(9, 2), 5, 8.75, 9, 12]
+COUNTED_NUMBERS = [1, 1, 1, 2, 2, 3, 3, 3, 3]
+COUNTED_BEATS = [F(0), F(1), F(3, 2), F(1), F(9, 2), F(1), F(19, 4), F(5), F(8)]
 
 
-def test_a_metric_map_writes_the_numbers_of_its_measure_counts() -> None:
-    cmap = _meter()
+def test_a_number_view_writes_its_measure_map_of_its_own() -> None:
+    cmap = MeasureNumberMap(_counted_bars(), uid="meter")
     assert cmap.to_dict(minimal=True) == {
         "type": "MeasureNumberMap",
         "id": "meter",
@@ -631,27 +631,22 @@ def test_a_metric_map_writes_the_numbers_of_its_measure_counts() -> None:
         (1, 2, "1", 4),
         (5, 3, "2", 4),
     ]
-    _assert_converts_alike(cmap, read, METER_PROBES)
+    expected = [(number, int) for number in COUNTED_NUMBERS]
+    assert [_outcome(cmap, p) for p in COUNTED_PROBES] == expected
+    assert [_outcome(read, p) for p in COUNTED_PROBES] == expected
 
 
-def test_a_beat_in_measure_map_is_the_beat_of_a_measure_beat_map() -> None:
-    cmap = BeatInMeasureMap(_meter(), uid="beats")
-    assert cmap.to_dict()["type"] == "MeasureBeatMap"
+def test_a_beat_view_writes_its_measure_map_of_its_own() -> None:
+    cmap = MeasureBeatMap(_counted_bars(), uid="beats")
+    assert cmap.to_dict()["measure_map"] == IdMinter(7).mint("measure_map")
     read = _through_manifest(cmap)
     assert type(read) is MeasureBeatMap
-    assert [(read(p)["beat"], type(read(p)["beat"])) for p in METER_PROBES] == [
-        (cmap(p), type(cmap(p))) for p in METER_PROBES
+    expected = [
+        {"number": (number, int), "beat": (beat, F)}
+        for number, beat in zip(COUNTED_NUMBERS, COUNTED_BEATS)
     ]
-
-
-def test_a_metrical_position_map_reads_back_with_the_count_as_number() -> None:
-    cmap = MetricalPositionMap(_meter(), uid="positions")
-    assert cmap.to_dict()["type"] == "MeasureBeatMap"
-    read = _through_manifest(cmap)
-    assert type(read) is MeasureBeatMap
-    assert [read(p) for p in METER_PROBES] == [
-        {"number": cmap(p)["mc"], "beat": cmap(p)["beat"]} for p in METER_PROBES
-    ]
+    assert [_outcome(cmap, p) for p in COUNTED_PROBES] == expected
+    assert [_outcome(read, p) for p in COUNTED_PROBES] == expected
 
 
 # endregion
@@ -663,12 +658,8 @@ def test_the_views_answer_as_the_former_measure_maps() -> None:
     bars = _bars()
     qstamps = [m.qstamp for m in bars]
     numbers = [m.number for m in bars]
-    lengths = [m.actual_length for m in bars]
     records, number_map = MeasureRecordMap(bars), MeasureNumberMap(bars)
     floating, beats = FloatingMeasureMap(bars), MeasureBeatMap(bars)
-    meter = MetricMap(
-        starts=qstamps, mcs=numbers, mns=[str(n) for n in numbers], lengths=lengths
-    )
     labels = QuartersToMeasureNumber(boundaries=qstamps, mns=[str(n) for n in numbers])
 
     assert [records(p).id for p in BAR_PROBES] == [
@@ -682,8 +673,8 @@ def test_the_views_answer_as_the_former_measure_maps() -> None:
         0.5, 0.75, 0.875, 1.0, 1.5, 1.875, 2.0, 2.333, 2.5, 2.666,
         3.0, 3.5, 3.75, 4.0, 4.5, 5.0,
     ]  # fmt: skip
-    assert [beats(p) for p in BAR_PROBES] == [
-        {"number": number_map(p), "beat": meter.beat_in_measure(p)} for p in BAR_PROBES
+    assert [beats(p)["number"] for p in BAR_PROBES] == [
+        number_map(p) for p in BAR_PROBES
     ]
     assert [beats(p)["beat"] for p in BAR_PROBES] == [
         0, 1, F(3, 2), 1, 3, F(9, 2), 1, 2, F(5, 2), 3, 1, 2, F(5, 2), 3, 4, 5,
@@ -725,26 +716,6 @@ def test_the_views_answer_as_the_former_measure_maps() -> None:
             "its first measure starts at 2, not at 0",
         ),
         (
-            MetricMap(
-                starts=[F(1), F(5)],
-                mcs=[1, 2],
-                mns=["1", "2"],
-                lengths=[F(4)] * 2,
-                uid="m",
-            ),
-            "its measure 1 starts at 1, not at 0",
-        ),
-        (
-            MetricMap(
-                starts=[F(0), F(5)],
-                mcs=[1, 2],
-                mns=["1", "2"],
-                lengths=[F(4)] * 2,
-                uid="m",
-            ),
-            "its measure 2 starts at 5, not at 4",
-        ),
-        (
             QuartersToFloatingMeasures(x_values=[0, 4], y_values=[1.0, 3.0], uid="m"),
             "its ordinals do not count measures up by one from 0 or 1",
         ),
@@ -766,8 +737,6 @@ def test_the_views_answer_as_the_former_measure_maps() -> None:
         "volta_label",
         "padded_label",
         "numbers_not_from_zero",
-        "meter_not_from_zero",
-        "meter_gap",
         "ordinal_gap",
         "late_downbeat",
         "anacrusis_after_zero",
@@ -783,6 +752,43 @@ def test_what_has_no_form_is_refused(cmap: ConversionMap[Any], reason: str) -> N
     with pytest.raises(ValueError) as refused:
         timeline.to_dict()
     assert str(refused.value) == message
+
+
+@pytest.mark.parametrize(
+    ("rows", "warnings"),
+    [
+        (
+            [
+                {"count": 1, "qstamp": 1, "actual_length": 4},
+                {"count": 2, "qstamp": 5, "actual_length": 4},
+            ],
+            [
+                "Measure '1' supplies qstamp 1, but prefix-summing actual lengths "
+                "computes 0",
+                "Measure '2' supplies qstamp 5, but prefix-summing actual lengths "
+                "computes 4",
+            ],
+        ),
+        (
+            [
+                {"count": 1, "qstamp": 0, "actual_length": 4},
+                {"count": 2, "qstamp": 5, "actual_length": 4},
+            ],
+            [
+                "Measure '2' supplies qstamp 5, but prefix-summing actual lengths "
+                "computes 4",
+            ],
+        ),
+    ],
+    ids=["measures_not_from_zero", "measures_gap"],
+)
+def test_measures_not_abutting_from_zero_never_reach_a_view(
+    rows: list[dict[str, Any]], warnings: list[str]
+) -> None:
+    with pytest.warns(UserWarning) as warned:
+        bars = MeasureMap.from_rows(rows)
+    assert [str(w.message) for w in warned] == warnings
+    assert [m.qstamp for m in bars] == [0, 4]
 
 
 def test_reading_refuses_a_former_type_name() -> None:

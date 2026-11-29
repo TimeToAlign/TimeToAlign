@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from timetoalign.core.events import Measure
     from timetoalign.loader.score.stores.measures import MeasureData
     from timetoalign.maps.measures import FloatingMeasureMap
-    from timetoalign.maps.meter import MetricMap
     from timetoalign.timelines.structure import MeasureMap
 
 
@@ -404,9 +403,6 @@ class QuartersToMeasureNumber(IntervalToConstantMap[str]):
         '1'
         >>> cmap(4.0)    # Start of M2
         '2'
-
-        >>> # From MetricMap
-        >>> cmap = QuartersToMeasureNumber.from_metric_map(meter)
     """
 
     # It may write a measure map of its own, under an id held from construction.
@@ -448,23 +444,6 @@ class QuartersToMeasureNumber(IntervalToConstantMap[str]):
     def mns(self) -> list[str]:
         """The measure number labels."""
         return self._values
-
-    @classmethod
-    def from_metric_map(
-        cls, meter: MetricMap, *, seed: int | None = None
-    ) -> QuartersToMeasureNumber:
-        """Create from a MetricMap.
-
-        Args:
-            meter: MetricMap with measure boundary information.
-            seed: The seed of the minter of the map's id; not stored.
-
-        Returns:
-            QuartersToMeasureNumber map.
-        """
-        boundaries = list(meter._starts_frac)
-        mns = list(meter._mns)
-        return cls(boundaries=boundaries, mns=mns, seed=seed)
 
     @classmethod
     def from_measure_data(

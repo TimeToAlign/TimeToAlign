@@ -6,7 +6,6 @@ import importlib
 import inspect
 import pkgutil
 from collections.abc import Callable
-from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -26,8 +25,6 @@ from timetoalign.maps import (
     MeasureBeatMap,
     MeasureNumberMap,
     MeasureRecordMap,
-    MetricalPositionMap,
-    MetricMap,
     PiecewiseMap,
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
@@ -41,7 +38,6 @@ from timetoalign.maps import (
     TicksToQuarters,
 )
 from timetoalign.maps.base import ConversionMap
-from timetoalign.maps.meter import BeatInMeasureMap
 from timetoalign.timelines import MeasureMap
 
 Factory = Callable[[], ConversionMap[Any]]
@@ -52,17 +48,6 @@ def _bars(time_signature: str) -> MeasureMap:
     return MeasureMap.from_rows(
         [{"count": 1, "time_signature": time_signature}, {"count": 4}],
         id=f"bars {time_signature}",
-    )
-
-
-def _meter(length: int, uid: str) -> MetricMap:
-    """Four uniform bars of *length* quarters, the id given."""
-    return MetricMap(
-        starts=[Fraction(length * n) for n in range(4)],
-        mcs=[1, 2, 3, 4],
-        mns=["1", "2", "3", "4"],
-        lengths=[Fraction(length)] * 4,
-        uid=uid,
     )
 
 
@@ -140,18 +125,6 @@ PAIRS: dict[type[ConversionMap[Any]], tuple[Factory, Factory]] = {
             x_values=[0, 3, 6], y_values=[1.0, 2.0, 3.0]
         ),
     ),
-    MetricMap: (
-        lambda: MetricMap.from_uniform(4, Fraction(4)),
-        lambda: MetricMap.from_uniform(4, Fraction(3)),
-    ),
-    BeatInMeasureMap: (
-        lambda: BeatInMeasureMap(_meter(4, "four")),
-        lambda: BeatInMeasureMap(_meter(3, "three")),
-    ),
-    MetricalPositionMap: (
-        lambda: MetricalPositionMap(_meter(4, "four"), beat_map_id="beats"),
-        lambda: MetricalPositionMap(_meter(3, "three"), beat_map_id="beats"),
-    ),
     MeasureRecordMap: (
         lambda: MeasureRecordMap(_bars("4/4")),
         lambda: MeasureRecordMap(_bars("3/4")),
@@ -224,16 +197,12 @@ def test_numpy_scalars_and_arrays_seed_as_python_floats() -> None:
     assert from_arrays == from_floats
 
 
-def test_seed_mints_a_metrical_position_map_and_its_beat_map_in_order() -> None:
-    meter = _meter(4, "four")
+def test_seed_mints_a_measure_beat_map_s_id() -> None:
+    bars = _bars("4/4")
     reset_content_minters()
-    LinearMap(scalar=7)  # something ran before: the seeded ids do not change
-    position = MetricalPositionMap(meter, seed=11)
-    minter = IdMinter(11)
-    assert [position.id, position.maps["beat"].id] == [
-        minter.mint("cmap"),
-        minter.mint("cmap"),
-    ]
+    LinearMap(scalar=7)  # something ran before: the seeded id does not change
+    beats = MeasureBeatMap(bars, seed=11)
+    assert beats.id == IdMinter(11).mint("cmap")
 
 
 def test_seed_mints_an_interval_map_and_its_pieces_in_order() -> None:

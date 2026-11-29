@@ -25,7 +25,7 @@ and produces an :class:`~timetoalign.alignment.bundle.AlignmentBundle`
 with:
 
 * one logical score timeline in quarters (absolute positions resolved
-  against a :class:`~timetoalign.maps.meter.MetricMap` built from the
+  against a :class:`~timetoalign.timelines.MeasureMap` built from the
   Verovio timemap), holding all ``.solo`` notes;
 * one physical performance timeline per recording, in seconds; and
 * a :class:`~timetoalign.alignment.claims.MatchClaim` per alignment row
@@ -45,15 +45,14 @@ The Projections are added by ``create_bundle``, once the timelines are in
 the bundle: a Projection's ID is unique among all Projections of the
 bundle, so the bundle's package can be written.
 
-The score's measure → quarter conversion runs through a
-:class:`~timetoalign.maps.meter.MetricalPositionMap`, which the loader
-attaches to the score timeline and also exposes via the
-:attr:`metrical_position_map` property.
+The loader exposes that measure map as :attr:`measure_map` and attaches a
+:class:`~timetoalign.maps.MeasureBeatMap` over it to the score timeline,
+answering a quarter position's measure number and beat.
 
 See Also:
     timetoalign.AlignmentBundle
     timetoalign.MatchClaim
-    timetoalign.maps.MetricMap
+    timetoalign.timelines.MeasureMap
 """
 
 from __future__ import annotations
@@ -69,7 +68,7 @@ from typing_extensions import Self
 from timetoalign.alignment.claim_events import ClaimSide
 from timetoalign.alignment.claims import NOMATCH
 from timetoalign.core import Provenance, TimeUnit
-from timetoalign.core.ids import CMAP_PREFIX
+from timetoalign.core.ids import CMAP_PREFIX, MEASURE_MAP_PREFIX
 from timetoalign.loader._ids import give_event_ids
 from timetoalign.loader._sources import (
     Source,
@@ -82,8 +81,9 @@ from timetoalign.loader._sources import (
 )
 from timetoalign.loader.base import LOCATOR, PARSE_ID, AlignmentLoader
 from timetoalign.loader.tabular.solo import SoloLoader
-from timetoalign.maps.meter import MetricalPositionMap, MetricMap
+from timetoalign.maps import MeasureBeatMap
 from timetoalign.timelines.factory import mint_timeline_id
+from timetoalign.timelines.structure import MeasureMap
 from timetoalign.timelines.types import (
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
@@ -120,7 +120,8 @@ class PerformancePrecisionLoader(AlignmentLoader):
     """Load a Performance Precision specimen directory as an AlignmentBundle.
 
     The loader composes :class:`SoloLoader` internally for the ``.solo``
-    score and :meth:`MetricMap.from_verovio_timemap` for the measure
+    score and :meth:`MeasureMap.from_verovio_timemap
+    <timetoalign.timelines.MeasureMap.from_verovio_timemap>` for the measure
     structure, then resolves every ``"<measure>+<offset>"`` label — both
     the score notes and the per-performer alignment rows — into absolute
     quarter-note positions.
@@ -172,8 +173,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
         self._rows: list[
             tuple[str, ContinuousPhysicalTimeline, list[tuple[Fraction, ClaimSide]]]
         ] = []
-        self._metric_map: MetricMap | None = None
-        self._metrical_position_map: MetricalPositionMap | None = None
+        self._measure_map: MeasureMap | None = None
         self._name: str | None = None
 
     # region Abstract-method satisfaction
@@ -195,18 +195,11 @@ class PerformancePrecisionLoader(AlignmentLoader):
     # region Properties
 
     @property
-    def metric_map(self) -> MetricMap:
-        """The MetricMap of measure boundaries (built from the timemap)."""
-        if self._metric_map is None:
+    def measure_map(self) -> MeasureMap:
+        """The measures of the Verovio timemap, in quarters."""
+        if self._measure_map is None:
             raise RuntimeError("No specimen loaded yet. Call load() first.")
-        return self._metric_map
-
-    @property
-    def metrical_position_map(self) -> MetricalPositionMap:
-        """The MetricalPositionMap linking quarters ↔ measure/beat."""
-        if self._metrical_position_map is None:
-            raise RuntimeError("No specimen loaded yet. Call load() first.")
-        return self._metrical_position_map
+        return self._measure_map
 
     # endregion
 
@@ -257,18 +250,16 @@ class PerformancePrecisionLoader(AlignmentLoader):
         # Measure structure first — needed to resolve every label.
         # The timemap reader takes a file on disk: a member is read from its copy.
         with on_disk(timemap_path) as timemap_file:
-            self._metric_map = MetricMap.from_verovio_timemap(
-                timemap_file, uid=self._id_minter.mint(CMAP_PREFIX)
+            self._measure_map = MeasureMap.from_verovio_timemap(
+                timemap_file, id=self._id_minter.mint(MEASURE_MAP_PREFIX)
             )
-        self._metrical_position_map = MetricalPositionMap(
-            self._metric_map, uid=self._id_minter.mint(CMAP_PREFIX)
-        )
+        beats = MeasureBeatMap(self._measure_map, uid=self._id_minter.mint(CMAP_PREFIX))
         first_meter_quarters = self._first_meter_quarters(timemap_path)
         starts, m0_downbeat = self._build_measure_lookup(
-            self._metric_map, first_meter_quarters
+            self._measure_map, first_meter_quarters
         )
 
-        self._build_score_timeline(solo_path, starts, m0_downbeat)
+        self._build_score_timeline(solo_path, starts, m0_downbeat, beats)
         self._performance_timelines = {}
         self._rows = []
         self._build_performers(alignments_dir, starts, m0_downbeat)
@@ -298,8 +289,8 @@ class PerformancePrecisionLoader(AlignmentLoader):
         Read from the first ``measureOn`` entry's ``meterSig`` time
         signature (``"<mn> <num>/<den>"``).  A ``12/8`` signature is
         ``12/8`` of a whole note, i.e. ``12/8 * 4 == 6`` quarters.  This
-        is the *nominal* bar length, distinct from the MetricMap's first
-        stored length, which is only the gap to the first real boundary
+        is the *nominal* bar length, distinct from the measure map's first
+        actual length, which is only the gap to the first real boundary
         and is shortened by the anacrusis.
         """
         timemap = json.loads(timemap_path.read_text(encoding="utf-8"))
@@ -314,13 +305,13 @@ class PerformancePrecisionLoader(AlignmentLoader):
 
     @staticmethod
     def _build_measure_lookup(
-        metric_map: MetricMap,
+        measure_map: MeasureMap,
         first_meter_quarters: Fraction,
     ) -> tuple[list[Fraction], Fraction]:
         """Build the LABEL-measure → quarter-start lookup.
 
         The ``.solo`` / alignment LABEL convention numbers measures from
-        ``0`` (the anacrusis) upward.  The MetricMap's measure starts are
+        ``0`` (the anacrusis) upward.  The measure map's qstamps are
         the *first* sounding boundary of each bar, so LABEL measure ``M``
         for ``M >= 1`` maps directly to ``starts[M]``.
 
@@ -331,7 +322,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
         ``starts[1] - <first measure's nominal meter length in quarters>``.
 
         Args:
-            metric_map: The MetricMap built from the timemap.
+            measure_map: The measure map built from the timemap.
             first_meter_quarters: Nominal length of the first measure in
                 quarters (from the timemap's first meter signature).
 
@@ -340,7 +331,11 @@ class PerformancePrecisionLoader(AlignmentLoader):
             of measure-start quarter positions (length ``n_measures``) and
             ``m0_downbeat`` is the virtual downbeat of LABEL measure 0.
         """
-        starts = list(metric_map._starts_frac)
+        starts: list[Fraction] = []
+        for measure in measure_map:
+            # A timemap states the position of every measure.
+            assert measure.qstamp is not None
+            starts.append(measure.qstamp)
         # The bar the anacrusis belongs to nominally begins one full meter
         # length before the first real sounding boundary (``starts[1]``).
         reference = starts[1] if len(starts) > 1 else starts[0]
@@ -375,13 +370,16 @@ class PerformancePrecisionLoader(AlignmentLoader):
         solo_path: Source,
         starts: list[Fraction],
         m0_downbeat: Fraction,
+        beats: MeasureBeatMap,
     ) -> None:
         """Compose SoloLoader and resolve every note onset to quarters.
 
         Resolution is array-based: the ``measure_number`` and ``mn_onset``
         struct columns are pulled once from the SoloLoader's PyArrow table
         and resolved column-wise into exact ``Fraction`` quarter positions
-        — no per-event scalar materialisation on the hot path.
+        — no per-event scalar materialisation on the hot path. *beats*, the
+        measure view over the timemap's measures, is attached to the score
+        timeline.
         """
         solo = SoloLoader.from_file(solo_path)
         self._adopt_parses(solo)
@@ -408,7 +406,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
         ]
 
         score_tl = ContinuousLogicalTimeline(
-            length=self.metric_map.total_length,
+            length=self.measure_map.total_actual_length,
             unit=self._score_unit,
             uid=mint_timeline_id(self._score_unit, self._id_minter, role="score"),
             name=self._name,
@@ -431,11 +429,10 @@ class PerformancePrecisionLoader(AlignmentLoader):
         give_event_ids(rows, self._id_minter)
         score_tl.add_events(rows, parses=self.parses)
 
-        # Expose the measure/beat conversion on the timeline.  The
-        # MetricalPositionMap is a multi-output CombinationMap (no single
-        # target unit), so it is stored as an attached map for inspection
-        # rather than registered for unit-based timestamp resolution.
-        score_tl.add_conversion_map(self.metrical_position_map)
+        # Expose the measure/beat conversion on the timeline.  The view
+        # answers a structure, not a unit, so it is attached for inspection
+        # rather than resolved as a timestamp column.
+        score_tl.add_conversion_map(beats)
 
         self._score_timeline = score_tl
 

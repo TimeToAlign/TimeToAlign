@@ -304,10 +304,11 @@ exactly, off-tick values name the tick they land on — rather than by a wider
 tolerance.
 
 A map whose answer is an *ordinal* rather than a position on the target axis
-declares that itself: `MetricMap` returns a measure count and `FloorMap` a
-bucket index, both whole numbers however the nominal target unit writes
-coordinates. They set `_declared_output_number_type`, which is the same
-channel the rule already reserves for "the map carries one".
+declares that itself: `FloorMap` returns a bucket index, a whole number
+however the nominal target unit writes coordinates. It sets
+`_declared_output_number_type`, which is the same channel the rule already
+reserves for "the map carries one". A `MeasureNumberMap` names no axis at
+all (no target unit) and answers the `int` number its measure map stores.
 
 `ConversionMap.output_number_type` is the single expression of this rule —
 declared output type, else the target unit's default, and nothing about the
@@ -570,8 +571,8 @@ C-Map columns follow the same target-decides rule as C-Map rows: both read
 the axis feeding it is exact, while `pixels_to_beats` stays exact because
 beats are fraction-canonical. Timeline columns are a different question and
 keep following their own axis — a `quarters` column is the timeline's own
-coordinates, not a conversion of anything. Maps whose answer is an ordinal
-(`MetricMap`, `FloorMap`) declare `int` and stay whole from every reader.
+coordinates, not a conversion of anything. A map whose answer is an ordinal
+(`FloorMap`) declares `int` and stays whole from every reader.
 
 Nullable `Int64` appears only where a column actually has gaps — a group
 member covering part of the span — so a dense integer axis reads `int64`,

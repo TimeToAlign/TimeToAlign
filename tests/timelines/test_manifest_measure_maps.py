@@ -26,7 +26,6 @@ from timetoalign.maps import (
     LinearMap,
     MeasureNumberMap,
     MeasureRecordMap,
-    MetricMap,
     QuartersToFloatingMeasures,
     QuartersToMeasureNumber,
 )
@@ -705,13 +704,7 @@ def test_legacy_maps_built_from_the_timeline_s_measures_name_its_entry() -> None
             x_values=[0, 4, 8], y_values=[1.0, 2.0, 3.0], uid="f"
         ),
         QuartersToMeasureNumber(boundaries=[0, 4], mns=["1", "2"], uid="n"),
-        MetricMap(
-            starts=[m.qstamp for m in bars],
-            mcs=[m.number for m in bars],
-            mns=[m.name for m in bars],
-            lengths=[m.actual_length for m in bars],
-            uid="m",
-        ),
+        MeasureNumberMap(bars, uid="m"),
     ]
     score = _timeline_with(*maps)
     record = score._measure_record_map
@@ -735,8 +728,14 @@ def test_legacy_maps_built_from_other_data_write_entries_of_their_own() -> None:
     floating = QuartersToFloatingMeasures(
         x_values=[0, 3, 8], y_values=[1.0, 2.0, 3.0], uid="f"
     )
-    meter = MetricMap(
-        starts=[F(0), F(2)], mcs=[1, 2], mns=["0", "1"], lengths=[F(2), F(6)], uid="m"
+    meter = MeasureNumberMap(
+        MeasureMap.from_rows(
+            [
+                {"count": 1, "qstamp": 0, "number": 1, "name": "0", "actual_length": 2},
+                {"count": 2, "qstamp": 2, "number": 2, "name": "1", "actual_length": 6},
+            ]
+        ),
+        uid="m",
     )
     score = _timeline_with(floating, meter)
     record = score._measure_record_map

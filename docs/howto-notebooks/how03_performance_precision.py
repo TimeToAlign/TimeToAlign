@@ -52,6 +52,7 @@ import pandas as pd
 from timetoalign.core import EnharmonicPitch
 from timetoalign.loader.alignment import PerformancePrecisionLoader
 from timetoalign.loader.tabular.solo import SoloLoader
+from timetoalign.maps import MeasureRecordMap
 from timetoalign.testdata import ensure_data
 
 SPECIMEN_DIR = ensure_data("performance_precision")
@@ -79,13 +80,13 @@ loader
 # ## 2. The measure structure
 #
 # The Verovio timemap records each measure's absolute position in quarter notes.
-# The loader walks it into a {{< glossary MetricMap >}} — a
-# {{< glossary ConversionMap >}} from a quarter position to its measure count —
-# and exposes it directly:
+# The loader walks it into a `MeasureMap` — the measures in printed order, each
+# with its position in quarters (its `qstamp`), its length, its number and its
+# label — and exposes it directly:
 
 # %%
-metric_map = loader.metric_map
-metric_map
+measure_map = loader.measure_map
+measure_map
 
 # %% [markdown]
 # Thirty-eight measures spanning 212.5 quarters. The companion `.meter` file is
@@ -94,21 +95,26 @@ metric_map
 # timemap's terminal position supplies that bound, which is why it is preferred
 # here.
 #
-# The paired {{< glossary MetricalPositionMap >}} is a
-# {{< glossary CombinationMap >}} carrying both directions of the
-# measure↔quarter relationship. `quarters_at(mc, beat)` goes from a metrical
-# position to a quarter coordinate; `mn_at(quarters)` returns the measure-number
-# label at a quarter position:
+# The measures answer the measure↔quarter relationship in both directions. A
+# measure's downbeat is its `qstamp`, looked up by the measure's ID; the
+# measure holding a quarter position is what a `MeasureRecordMap`, a
+# {{< glossary ConversionMap >}} reading the measure map, returns, and its
+# `name` is the measure-number label:
 
 # %%
-metrical_position_map = loader.metrical_position_map
+measure_at = MeasureRecordMap(measure_map)
 
 {
-    "downbeat of MC 2 (quarters)": metrical_position_map.quarters_at(2),
-    "downbeat of MC 3 (quarters)": metrical_position_map.quarters_at(3),
-    "measure label at quarter 0.0": metrical_position_map.mn_at(0.0),
-    "measure label at quarter 7.0": metrical_position_map.mn_at(7.0),
+    "downbeat of measure 2 (quarters)": measure_map.by_id("2").qstamp,
+    "downbeat of measure 3 (quarters)": measure_map.by_id("3").qstamp,
+    "measure label at quarter 0.0": measure_at(0.0).name,
+    "measure label at quarter 7.0": measure_at(7.0).name,
 }
+
+# %% [markdown]
+# The score timeline below carries a `MeasureBeatMap` over this measure map,
+# so each of its timestamps also shows the measure number and the beat (counted
+# in quarters from 1 at the downbeat) of its position.
 
 # %% [markdown]
 # ---
@@ -285,7 +291,7 @@ ashkenazy_bar_claims[0]
 # therefore one score quarter mapped to seven performed seconds:
 
 # %%
-downbeat = float(metrical_position_map.quarters_at(2))
+downbeat = float(measure_map.by_id("2").qstamp)
 stamp = bundle.get_matchstamp_at(downbeat, score_tl.id)
 stamp
 
@@ -296,10 +302,9 @@ stamp
 # tabulate the seconds against the score quarters:
 
 # %%
-downbeat_mcs = range(2, 10)
 rows = []
-for mc in downbeat_mcs:
-    quarters = float(metrical_position_map.quarters_at(mc))
+for measure in measure_map[1:9]:
+    quarters = float(measure.qstamp)
     onset_stamp = bundle.get_matchstamp_at(quarters, score_tl.id)
     row = {"score (quarters)": quarters}
     for key in performer_keys:

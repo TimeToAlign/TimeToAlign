@@ -133,8 +133,8 @@ def conversion_map_column(
 
     The one rule of both timestamp tables, a timeline's and a group's:
     numeric unit conversions only, so a map without a target unit (a
-    structured map such as ``MetricalPositionMap``, which answers
-    ``{"mc": ..., "beat": ...}``) gives no column; a map naming a target
+    structured map such as ``MeasureBeatMap``, which answers
+    ``{"number": ..., "beat": ...}``) gives no column; a map naming a target
     unit must declare the number type it writes.
 
     Args:

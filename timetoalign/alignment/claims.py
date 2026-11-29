@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import json
 import logging
 import os
 import re
@@ -61,7 +60,6 @@ from pydantic import (
     model_validator,
 )
 from timetoshare import DEFAULT_BELIEFS, BeliefState, check_belief_filter
-from timetoshare.tables import PROVENANCE_METADATA_KEY
 
 from timetoalign.alignment import claim_io, claim_store
 from timetoalign.alignment.anchors import (  # noqa: F401
@@ -1472,11 +1470,14 @@ class MatchClaimField(SemanticField[MatchClaim]):
     exactly ``MatchClaimField.pa_schema``. Its :attr:`table` (and the
     Parquet file :meth:`to_parquet` writes, ``match_claims.parquet``) has
     one column per top-level property of :class:`MatchClaim`, each nested as
-    the property is. A provenance shared by every row is held once at field
-    level (or ``None``) and **injected on read**: the ``provenance`` column
-    is left null, and :meth:`__getitem__` gives each materialised claim the
-    field's provenance. Claims whose provenance differs, given to
-    :meth:`from_claims`, carry it per row.
+    the property is. In memory, a provenance shared by every row may be held
+    once at field level (or ``None``) and **injected on read**: the
+    ``provenance`` column is left null, and :meth:`__getitem__` gives each
+    materialised claim the field's provenance. Claims whose provenance
+    differs, given to :meth:`from_claims`, carry it per row. A table written
+    (:attr:`table`, :meth:`to_parquet`) states every row's provenance in
+    that row's ``provenance`` cell, as TimeToShare's MatchClaim table does;
+    no file states a provenance for all its rows.
 
     A MatchClaim is addressed by its id alone: an id held twice is refused,
     and an id never changes. A field never holds a row without an id: every
@@ -1513,9 +1514,6 @@ class MatchClaimField(SemanticField[MatchClaim]):
         ('A', 'B')
     """
 
-    #: The Arrow schema-metadata key carrying the field-level provenance,
-    #: TimeToShare's (``timetoshare:provenance``).
-    _PROVENANCE_KEY: ClassVar[bytes] = PROVENANCE_METADATA_KEY.encode()
     #: The file name of the MatchClaim table beside a manifest.
     file_name: ClassVar[str] = "match_claims.parquet"
     #: The per-row values beside the anchors and the provenance that
@@ -1745,13 +1743,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
         package written by an earlier tool holds) are kept as they stand,
         after the properties, and never read: :attr:`table` and the file
         :meth:`to_parquet` writes hold them again, and the field's own
-        queries carry them row for row. The field-level provenance travels
-        in the table's schema metadata under TimeToShare's key
-        ``timetoshare:provenance`` (the JSON of
-        :meth:`~timetoalign.core.provenance.Provenance.to_dict`); a table
-        without that key gives a field whose provenance is ``None``. Every
-        row is kept as stored; a row without an id is minted one
-        (:class:`MatchClaimField`).
+        queries carry them row for row. Each row's provenance is its
+        ``provenance`` cell, null where the row states none; the field read
+        holds no field-level provenance, and the table's schema metadata is
+        not read. Every row is kept as stored; a row without an id is
+        minted one (:class:`MatchClaimField`).
 
         Args:
             table: A table as written by :attr:`table`.
@@ -1765,10 +1761,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
             TypeError: If both *seed* and *minter* are given.
             ValueError: If the table lacks a column of a ``MatchClaim``
                 property, or a column's type is not the property's; if a
-                row is not a MatchClaim (:meth:`_read`); if the table
-                carries provenance both in its schema metadata and in its
-                rows; or if two rows hold the same id (a MatchClaim is
-                addressed by its id alone).
+                row is not a MatchClaim (:meth:`_read`); or if two rows hold
+                the same id (a MatchClaim is addressed by its id alone).
         """
         return claim_io._from_table(cls, table, seed=seed, minter=minter)
 
@@ -2186,31 +2180,26 @@ class MatchClaimField(SemanticField[MatchClaim]):
         fields of the derived struct ``MatchClaimField.pa_schema`` in its
         order, each nested as the property is (``start_anchor`` a struct of
         two coordinate structs, ``provenance`` a struct holding its list of
-        beliefs). The field-level provenance, when set, travels in the
-        schema metadata under ``timetoshare:provenance`` as the JSON of
-        :meth:`~timetoalign.core.provenance.Provenance.to_dict`, so the table
-        (and the Parquet file written from it) reads back whole through
-        :meth:`from_table`. The further columns of a table read follow the
-        properties, as read.
+        beliefs). Every row states its own provenance in its ``provenance``
+        cell: a provenance the field holds once is written into each row,
+        and the table carries no schema metadata, so the table (and the
+        Parquet file written from it) reads back through :meth:`from_table`
+        to a field equal to this one. The further columns of a table read
+        follow the properties, as read.
         """
-        schema_metadata = (
-            None
-            if self._provenance is None
-            else {self._PROVENANCE_KEY: json.dumps(self._provenance.to_dict())}
-        )
-        table = pa.Table.from_struct_array(self._struct_array())
+        table = pa.Table.from_struct_array(self._rows_with_provenance())
         if self._further is not None:
             for name in self._further.column_names:
                 table = table.append_column(
                     self._further.schema.field(name), self._further.column(name)
                 )
-        return table.replace_schema_metadata(schema_metadata)
+        return table
 
     @property
     def package_table(self) -> pa.Table:
         """The claims as a package writes them: :attr:`table` in the package form.
 
-        The columns and the schema metadata of :attr:`table`, every anchor
+        The columns of :attr:`table`, every anchor
         coordinate cell written in the package form
         (:data:`~timetoalign.core.time.PACKAGE_COORDINATE_CELL_TYPE`): its
         number once, in the member its ``number_type`` names, the others
@@ -2658,9 +2647,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """Write the MatchClaim table to its Parquet file.
 
         The file holds :attr:`package_table` (each anchor coordinate's
-        number written once, by its number type), the field-level
-        provenance in its schema metadata, so :meth:`from_parquet` reads
-        back every value exactly; further columns of a table read follow
+        number written once, by its number type), every row's provenance
+        in its own cell, so :meth:`from_parquet` reads back every value
+        exactly; further columns of a table read follow
         the properties (:meth:`from_table`). Where the file exists, the new
         table must succeed it: every MatchClaim of the existing table, by
         its id, is in this one, with the same timelines, events, anchors and

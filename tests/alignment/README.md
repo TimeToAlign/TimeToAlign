@@ -1535,9 +1535,11 @@ The field's struct schema is **derived from the scalar** by
 `MatchClaimField.pa_schema`, like every other paired `SemanticField`.
 
 A provenance shared by every row is a single `Provenance | None` held **once
-at field level** and **injected on read**: the `provenance` column is left
-null, and `__getitem__` gives each materialised claim the field's
-provenance. Each coordinate is stored as the library's one coordinate cell
+at field level** in memory and **injected on read**: the `provenance` column
+of the rows held is left null, and `__getitem__` gives each materialised
+claim the field's provenance; the table written (`.table`, the file) holds
+it in every row's cell, and a field read from it holds it per row, no
+provenance at field level, equal to the field written. Each coordinate is stored as the library's one coordinate cell
 (`core/time.py`, `COORDINATE_CELL_TYPE`, which is TimeToShare's
 `COORDINATE_TYPE`) `{value, numerator, denominator, unit, number_type}`,
 both sides of the number filled on every cell: a float's ratio is its exact
@@ -1552,9 +1554,10 @@ their order are TimeToShare's `MATCH_CLAIM_SCHEMA` (`provenance` before
 `certainty`; no `id_minted`, `is_explicit`, `source_claim_id`,
 `source_coordinate`), asserted equal schema to schema; `from_table` reads the
 columns by name, so a table holding them in another order is read the same.
-The shared provenance travels under TimeToShare's key
-`timetoshare:provenance`. The conformance test (below) reads TimeToShare's
-own fixture table and writes it back unchanged.
+Every row states its own provenance in its `provenance` cell, as the
+format's table does: no schema metadata states one for all rows. The
+conformance test (below) reads TimeToShare's own fixture table and writes it
+back unchanged.
 
 ### Every kind of MatchClaim is a row
 
@@ -1784,11 +1787,16 @@ test derives the expected names and types from the derived struct and checks
 one literal name list besides, so an accidental change to `MatchClaim`'s
 fields shows up as a failing test.
 
-`MatchClaimField.from_table(table)` is the inverse of `.table`. The shared
-provenance lives outside the claim columns, in the Arrow schema metadata
-under `timetoshare:provenance` (the JSON of `Provenance.to_dict()`, asserted
-byte-exact); no key means `None`. A table stating provenance both there and
-in rows is refused with its count of rows.
+`MatchClaimField.from_table(table)` is the inverse of `.table`. A provenance
+the field holds once for every claim (`from_claims` of five claims of one
+provenance) is written into each row's `provenance` cell by `.table`, whose
+schema carries no metadata: the five cells hold that provenance, and the
+table read back gives the same claims and a field equal to the first. A
+field of mixed provenance writes each row's own, a null cell where a claim
+states none. **No reader reads a provenance from the schema metadata**: a
+table carrying the key `timetoshare:provenance` (the form the format no
+longer has) is read from its rows alone, the key ignored, the field's
+provenance `None` and every row's as its cell states it, null ones null.
 
 **Further columns are kept, never read.** The MatchClaim table of the
 format may hold further columns, which a reader keeps and never checks. A
@@ -1885,7 +1893,7 @@ timeline.
 | `TestNullRowRefused` | a null row refused by the constructor (plain and chunked), by `from_table` and by `from_dict`, each with its exact message, as specified above |
 | `TestOneSpelling` | an unreduced fraction is held reduced, so fields compare and succeed by value, as specified above |
 | `test_getitem_first_row` | `f[0]` is a `MatchClaim`, `A`↔`B`, synchronous instant, events `a0`/`b0`, provenance identity `is` the field's |
-| `test_getitem_injects_provenance` | the `provenance` column is null and a materialised claim carries the field's |
+| `test_getitem_injects_provenance` | the `provenance` column held is null, a materialised claim carries the field's, and `.table` writes it into every row's cell |
 | `test_getitem_out_of_range` | `f[3]` / `f[-4]` raise `IndexError` |
 | `TestFilters`, `TestAt`, `TestConnectsGroups` | the vectorized primitives, below |
 | `TestEveryKind` | the field of every kind, as specified under "Every kind of MatchClaim is a row" |
@@ -2081,7 +2089,8 @@ TimeToShare's own artifacts:
   and `(88200, null, null)`, `(44100, null, null)` and `(null, null, 1.0)`
   (the float `0.1` never written as a ratio, the ints without
   denominator), and TimeToShare's `row_provenance` reads the shared
-  provenance on every row. An interval claim (`c1`), a NOMATCH claim (`c2`) and a
+  provenance on every row, the file's schema metadata holding no
+  `timetoshare:provenance`. An interval claim (`c1`), a NOMATCH claim (`c2`) and a
   conceptual claim built without an id (so holding the id minted at its
   construction, neither null nor `c1`/`c2`), stored with `from_claims`, hold
   the ids `["c1", "c2", <the third claim's id>]`; added to a bundle, its

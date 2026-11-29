@@ -355,8 +355,11 @@ class TestGetItem:
         assert claim.provenance is SHARED
 
     def test_getitem_injects_provenance(self, gold_field: MatchClaimField) -> None:
-        assert gold_field.table.column("provenance").to_pylist() == [None, None, None]
+        held = gold_field._struct_array().field("provenance")
+        assert held.to_pylist() == [None, None, None]
         assert gold_field[1].provenance is SHARED
+        written = gold_field.table.column("provenance").to_pylist()
+        assert [Provenance.from_row(cell) for cell in written] == [SHARED] * 3
 
     def test_getitem_negative_index(self, gold_field: MatchClaimField) -> None:
         last = gold_field[-1]
@@ -1230,16 +1233,28 @@ class TestTableRoundTrip:
         assert (nomatch.event_a_id, nomatch.anchors) == ("note_9", [])
         assert (conceptual.is_synchronous, conceptual.anchors) == (False, [])
 
-    def test_shared_provenance_in_schema_metadata(self) -> None:
+    def test_shared_provenance_in_every_row(self) -> None:
         claims = _every_kind([SOFTWARE] * 5)
         field = MatchClaimField.from_claims(claims)
         assert field.provenance == SOFTWARE
-        assert field.table.schema.metadata == {
-            b"timetoshare:provenance": (
-                b'{"method": "inferred", "service": "https://example.org/dtw"}'
-            )
+        table = field.table
+        assert table.schema.metadata is None
+        cells = table.column("provenance").to_pylist()
+        assert [Provenance.from_row(cell) for cell in cells] == [SOFTWARE] * 5
+        assert cells[0] == {
+            "stated_by": None,
+            "date": None,
+            "method": "inferred",
+            "service": "https://example.org/dtw",
+            "basis": None,
+            "match": None,
+            "note": None,
+            "beliefs": None,
         }
-        assert MatchClaimField.from_table(field.table).to_claims() == claims
+        restored = MatchClaimField.from_table(table)
+        assert restored.provenance is None
+        assert restored.to_claims() == claims
+        assert restored == field
 
     def test_mixed_provenance_round_trip(self) -> None:
         claims = _every_kind([None, HUMAN, SOFTWARE, None, HUMAN])
@@ -1419,22 +1434,22 @@ class TestTableRoundTrip:
         ):
             MatchClaimField.from_table(table)
 
-    def test_refuses_provenance_stated_twice(self) -> None:
-        field = MatchClaimField.from_claims(
-            _every_kind([None, HUMAN, HUMAN, None, None])
-        )
+    def test_no_provenance_is_read_from_the_schema_metadata(self) -> None:
+        claims = _every_kind([None, HUMAN, HUMAN, None, None])
+        field = MatchClaimField.from_claims(claims)
         table = field.table.replace_schema_metadata(
-            {b"timetoshare:provenance": json.dumps(HUMAN.to_dict())}
+            {b"timetoshare:provenance": json.dumps(SOFTWARE.to_dict())}
         )
-        with pytest.raises(
-            ValueError,
-            match=re.escape(
-                "A MatchClaimField table states its provenance once: this table "
-                "carries it in its schema metadata ('timetoshare:provenance') "
-                "and in 2 row(s)."
-            ),
-        ):
-            MatchClaimField.from_table(table)
+        restored = MatchClaimField.from_table(table)
+        assert restored.provenance is None
+        assert [claim.provenance for claim in restored] == [
+            None,
+            HUMAN,
+            HUMAN,
+            None,
+            None,
+        ]
+        assert restored.to_claims() == claims
 
 
 class TestParquetFile:
@@ -1513,7 +1528,9 @@ class TestParquetFile:
         held = bundle.add_match_claim_field(gold_field).match_claim_table
         path = held.to_parquet(tmp_path / "claims.parquet")
         restored = MatchClaimField.from_parquet(path)
-        assert restored.provenance == SHARED
+        assert restored.provenance is None
+        assert [claim.provenance for claim in restored] == [SHARED] * 3
+        assert restored == held
         assert restored.table.column("id").to_pylist() == (
             gold_field.table.column("id").to_pylist()
         )

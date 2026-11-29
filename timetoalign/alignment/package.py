@@ -32,7 +32,6 @@ from timetoshare.tables import (
     NON_EVENT_KINDS,
     PACKAGE_FILE,
     PARSE_SCHEMA,
-    PROVENANCE_METADATA_KEY,
     REGISTRY_SCHEMA,
     TYPE_METADATA_KEY,
     check_parses,
@@ -1069,18 +1068,13 @@ def _sorted_by(kind: str) -> tuple[str, ...]:
 def _claim_file_table(claims: MatchClaimField) -> pa.Table:
     """A bundle's MatchClaim table as a package file holds it.
 
-    The package form (:attr:`MatchClaimField.package_table`) with every
-    row's provenance in its own cell, a shared provenance written into each
-    row, since a file's shared provenance is lost when the files of a folder
-    are read as one table; sorted by ``timeline_a_id``, ``timeline_b_id``
-    and ``id``; its metadata naming its type alone.
+    The package form (:attr:`MatchClaimField.package_table`), every row's
+    provenance in its own cell; sorted by ``timeline_a_id``,
+    ``timeline_b_id`` and ``id``; its metadata naming its type alone.
     """
-    table = claims.package_table
-    if claims.provenance is not None:
-        at = table.schema.get_field_index("provenance")
-        rows = pa.Table.from_struct_array(claims._rows_with_provenance())
-        table = table.set_column(at, table.schema.field(at), rows.column("provenance"))
-    table = table.replace_schema_metadata({TYPE_METADATA_KEY: "MatchClaim"})
+    table = claims.package_table.replace_schema_metadata(
+        {TYPE_METADATA_KEY: "MatchClaim"}
+    )
     return table.take(
         pc.sort_indices(table, sort_keys=[(name, "ascending") for name in _CLAIM_ORDER])
     )
@@ -2779,14 +2773,7 @@ class Package:
             if not pc.any(mask).as_py():
                 continue
             undo.keep(file)
-            shared = PROVENANCE_METADATA_KEY.encode() in (
-                pq.read_schema(file).metadata or {}
-            )
-            table = (
-                read_table(file, type=kind)
-                if kind == "MatchClaim" and shared
-                else pq.read_table(file)
-            )
+            table = pq.read_table(file)
             kept = table.filter(pc.invert(mask))
             if kept.num_rows == 0:
                 file.unlink()

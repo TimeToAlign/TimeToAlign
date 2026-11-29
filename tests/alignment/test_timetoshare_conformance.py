@@ -14,7 +14,6 @@ import pyarrow.parquet as pq
 from timetoshare.tables import (
     COORDINATE_TYPE,
     MATCH_CLAIM_SCHEMA,
-    PROVENANCE_METADATA_KEY,
     fixture_path,
     match_claim_problems,
     row_provenance,
@@ -61,7 +60,6 @@ class TestSchema:
         assert in_memory.names == MATCH_CLAIM_SCHEMA.names
         anchor = in_memory.field("start_anchor").type
         assert [anchor.field(i).type for i in range(2)] == [COORDINATE_CELL_TYPE] * 2
-        assert MatchClaimField._PROVENANCE_KEY == PROVENANCE_METADATA_KEY.encode()
 
 
 class TestFixtureTable:
@@ -187,6 +185,7 @@ class TestWhatTheLibraryWrites:
             "beliefs": None,
         }
         assert row_provenance(table) == [expected] * 3
+        assert b"timetoshare:provenance" not in (table.schema.metadata or {})
 
     def test_every_stated_kind_passes_timetoshare_s_check(self) -> None:
         claims = [

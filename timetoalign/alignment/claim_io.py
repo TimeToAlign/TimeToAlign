@@ -9,7 +9,6 @@ that a table written over an earlier one succeeds it.
 from __future__ import annotations
 
 import copy
-import json
 import os
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
@@ -517,16 +516,9 @@ def _from_table(
         [table.column(name).combine_chunks() for name in columns],
         fields=list(cls.struct_schema()),
     )
-    stored = (table.schema.metadata or {}).get(cls._PROVENANCE_KEY)
-    provenance = None if stored is None else Provenance.from_dict(json.loads(stored))
-    return cls._read(
-        struct_array,
-        provenance,
-        source="table",
-        where=f"in its schema metadata ({cls._PROVENANCE_KEY.decode()!r})",
-        further=further,
-        minter=given,
-    )
+    # Each row states its own provenance; the table states none for all.
+    cls._refuse_malformed(struct_array)
+    return cls._admitted(struct_array, provenance=None, further=further, minter=given)
 
 
 def _refuse_malformed(data: pa.StructArray) -> None:

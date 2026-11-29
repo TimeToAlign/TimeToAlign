@@ -453,10 +453,10 @@ def test_claims_are_made_on_an_unregistered_child() -> None:
 
     anchors = [
         (
-            claim.start_anchor.timeline_a_id,
-            claim.start_anchor.coordinate_a.value,
-            claim.start_anchor.timeline_b_id,
-            claim.start_anchor.coordinate_b.value,
+            claim.anchors()[0].timeline_a_id,
+            claim.anchors()[0].coordinate_a.value,
+            claim.anchors()[0].timeline_b_id,
+            claim.anchors()[0].coordinate_b.value,
         )
         for claim in claims
     ]
@@ -466,7 +466,7 @@ def test_claims_are_made_on_an_unregistered_child() -> None:
         ("clt_2", Fraction(0), "cpt_1", 5.0),
         ("clt_2", Fraction(40), "cpt_1", 25.0),
     ]
-    assert [(claim.event_a_id, claim.event_b_id) for claim in claims] == [
+    assert [tuple(node.event_id for node in claim.nodes) for claim in claims] == [
         ("n1", "a1"),
         ("n2", "a2"),
     ]

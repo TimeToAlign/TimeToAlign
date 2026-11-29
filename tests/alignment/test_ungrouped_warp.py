@@ -103,13 +103,13 @@ def test_claims_hold_the_recording_samples() -> None:
     """Each seconds position is placed on the sample axis when claimed."""
     claims = _bundle().get_match_claims()
 
-    assert [claim.start_anchor.coordinate_b for claim in claims] == [
+    assert [claim.anchors()[0].coordinate_b for claim in claims] == [
         _samples(22050),
         _samples(66150),
         _samples(88200),
         _samples(176400),
     ]
-    assert [claim.start_anchor.coordinate_a for claim in claims] == [
+    assert [claim.anchors()[0].coordinate_a for claim in claims] == [
         _quarters(quarters) for quarters, _ in ANCHORS
     ]
 

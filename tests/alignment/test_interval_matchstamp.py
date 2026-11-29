@@ -118,7 +118,7 @@ def test_coordinate_interior_maps_to_matchstamp() -> None:
     assert stamp.coordinates == {"mix": _coordinate(130), "track": _coordinate(38)}
     assert stamp.get_coordinate_for("track", format="float") == 38.0
     assert stamp.is_interpolated is True
-    assert [claim.timeline_b_id for claim in stamp.interval_claims] == ["track"]
+    assert [claim.nodes[1].timeline_id for claim in stamp.interval_claims] == ["track"]
 
 
 @pytest.mark.parametrize(
@@ -158,7 +158,7 @@ def test_crossfade_maps_each_claim_to_its_counterpart() -> None:
         "track-a": _coordinate(38),
         "track-b": _coordinate(3),
     }
-    assert [claim.timeline_b_id for claim in stamp.interval_claims] == [
+    assert [claim.nodes[1].timeline_id for claim in stamp.interval_claims] == [
         "track-a",
         "track-b",
     ]

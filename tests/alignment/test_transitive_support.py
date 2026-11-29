@@ -166,11 +166,14 @@ class TestTransitiveUnion:
     def test_bridge_position_is_placed_on_the_bridge_axis(self) -> None:
         merged, _ = _make_bundles()
         (bridge,) = merged.get_match_claims(between=("a1:clt_1", "b_bridge:dpt_1"))
-        assert bridge.chunk_sides == ("a1:clt_1", "b_bridge:dpt_1")
+        assert tuple(node.timeline_id for node in bridge.chunk_nodes) == (
+            "a1:clt_1",
+            "b_bridge:dpt_1",
+        )
         assert _events(merged, "a1:clt_1") == []
         assert _events(merged, "b_bridge:dpt_1") == []
-        assert bridge.start_anchor.coordinate_a == Coordinate(50, TimeUnit.quarters)
-        assert bridge.start_anchor.coordinate_b == Coordinate(500, TimeUnit.samples)
+        assert bridge.anchors()[0].coordinate_a == Coordinate(50, TimeUnit.quarters)
+        assert bridge.anchors()[0].coordinate_b == Coordinate(500, TimeUnit.samples)
 
     def test_union_has_no_negative_coordinates(self) -> None:
         merged, _ = _make_bundles()
@@ -221,12 +224,14 @@ class TestTransitiveUnion:
             ]
         )
 
-        assert [claim.start_anchor.coordinate_a for claim in claims] == [
+        assert [claim.anchors()[0].coordinate_a for claim in claims] == [
             Coordinate(200, TimeUnit.samples),
             Coordinate(400, TimeUnit.samples),
             Coordinate(600, TimeUnit.samples),
         ]
-        assert [claim.chunk_sides for claim in claims] == [("source", "target")] * 3
+        assert [
+            tuple(node.timeline_id for node in claim.chunk_nodes) for claim in claims
+        ] == [("source", "target")] * 3
         assert _events(bundle, "source") == []
         warp = bundle._get_or_build_warp_map("source", "target")
 

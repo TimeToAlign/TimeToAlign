@@ -26,7 +26,9 @@ played several times.
 
 A :class:`VirtualTimeline` is the statement that a map was applied to a
 timeline, giving a timeline with an ID of its own of which nothing else is
-written: no events, no children, no flow control.
+written: no events, no children, no flow control. The map is a FlowMap, its
+axis the played order, or a conversion map of the timeline, its axis the
+timeline read in the map's target unit.
 
 Examples:
     >>> from timetoalign.core import Gap
@@ -64,7 +66,12 @@ from timetoalign.core.ids import (
     validate_id,
 )
 from timetoalign.core.provenance import Provenance
-from timetoalign.core.time import express_scalar_as, number_from_json, number_to_json
+from timetoalign.core.time import (
+    express_as,
+    express_scalar_as,
+    number_from_json,
+    number_to_json,
+)
 
 from ..flowcontrol import _read_provenance_entry
 from ..manifest import (
@@ -78,6 +85,8 @@ from .engine import FlowFinding
 from .virtual import VirtualMember, _carry_through, _through_group
 
 if TYPE_CHECKING:
+    from timetoalign.maps import ConversionMap
+
     from ..base import Timeline
     from ..groups import TimelineGroup
     from ..regions import Region
@@ -889,14 +898,16 @@ class VirtualTimeline(_IdentifiedElement):
     unit, a number type and a length of its own, and nothing else of it is
     written in ``virtual_timelines``. Its positions and those of the
     timeline it comes from convert through the map, in both directions
-    (:meth:`unfold`, :meth:`fold`). Its one object (:meth:`as_member`) is
-    an axis of its own: it may be a member of a group, a side of
-    MatchClaims and hold events of any type, which a package's registry
-    holds under its ID; it holds no children, no flow control and no
-    conversion maps.
+    (:meth:`unfold`, :meth:`fold`): through the played order of a FlowMap,
+    or through a conversion map of the timeline and its inverse. Its one
+    object (:meth:`as_member`) is an axis of its own: it may be a member of
+    a group, a side of MatchClaims and hold events of any type, which a
+    package's registry holds under its ID; it holds no children, no flow
+    control and no conversion maps.
 
     Attributes:
-        map: The ID of the map applied: a FlowMap, or a conversion map.
+        map: The ID of the map applied: a FlowMap, or a conversion map
+            ``timeline`` holds.
         timeline: The ID of the timeline the map is applied to, or of
             another virtual timeline.
         length: The end of the virtual timeline on its own axis, which
@@ -923,6 +934,23 @@ class VirtualTimeline(_IdentifiedElement):
         [Coordinate(Fraction(4, 1), quarters), Coordinate(Fraction(20, 1), quarters)]
         >>> played.fold(20, score)
         Coordinate(Fraction(4, 1), quarters)
+
+        A conversion map applied: the score read in seconds.
+
+        >>> from timetoalign.core import TimeUnit
+        >>> from timetoalign.maps import LinearMap
+        >>> tempo = LinearMap(
+        ...     scalar=0.5,
+        ...     source_unit=TimeUnit.quarters,
+        ...     target_unit=TimeUnit.seconds,
+        ...     uid="tempo",
+        ... )
+        >>> score.add_conversion_map(tempo)
+        >>> in_seconds = score.create_virtual_timeline(tempo, id="in_seconds")
+        >>> in_seconds.length, str(in_seconds.number_type)
+        (Coordinate(12.0, seconds), 'float')
+        >>> in_seconds.unfold(5, score), in_seconds.fold(3.0, score)
+        ([Coordinate(2.5, seconds)], Coordinate(Fraction(6, 1), quarters))
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = (
@@ -944,32 +972,45 @@ class VirtualTimeline(_IdentifiedElement):
     name: str | None = field(default=None, kw_only=True)
 
     @classmethod
-    def from_flow_map(
+    def from_map(
         cls,
-        flow_map: FlowMap,
-        root: Timeline,
+        applied: FlowMap | ConversionMap[Any],
+        timeline: Timeline,
         *,
         id: str | None = None,
         name: str | None = None,
+        seed: int | None = None,
     ) -> VirtualTimeline:
-        """State that *flow_map* was applied to its root timeline.
+        """State that *applied* was applied to *timeline*.
 
-        The length is the FlowMap's virtual length, the unit and number type
-        are the root's.
+        A FlowMap is applied to its root: the length is the FlowMap's
+        virtual length, the unit and number type are the root's. A
+        conversion map *timeline* holds gives the unit it targets, the
+        number type it writes and the image of *timeline*'s length through
+        the map.
 
         Args:
-            flow_map: The FlowMap applied.
-            root: The root timeline it names.
-            id: The virtual timeline's ID; minted when None.
+            applied: The FlowMap or conversion map applied.
+            timeline: The root timeline the FlowMap names, or the timeline
+                holding the conversion map.
+            id: The virtual timeline's ID; minted when None, with the prefix
+                of its unit.
             name: Optional display name.
+            seed: The seed of the minter of the ID when *id* is None; not
+                stored.
 
         Raises:
-            ValueError: If the FlowMap cannot be read against *root*
-                (:meth:`FlowMap.resolve`).
+            ValueError: If the FlowMap cannot be read against *timeline*
+                (:meth:`FlowMap.resolve`), or the conversion map gives no
+                axis there: it targets no unit or writes no number type, or
+                *timeline*'s length is unknown.
         """
-        return cls(
-            flow_map.id, root.id, flow_map.resolve(root).length, id=id, name=name
+        length = (
+            applied.resolve(timeline).length
+            if isinstance(applied, FlowMap)
+            else _image_of_length(applied, timeline)
         )
+        return cls(applied.id, timeline.id, length, id=id, name=name, seed=seed)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VirtualTimeline:
@@ -1102,14 +1143,17 @@ class VirtualTimeline(_IdentifiedElement):
             root: The root timeline holding the virtual timeline.
 
         Raises:
-            ValueError: If the virtual timeline applies another map (a
-                conversion map), applies a FlowMap of *root* to another
-                timeline than *root* without ``through``, or goes ``through``
-                a group that holds no timeline of *root*'s tree, holds no
-                FlowMap of that ID among its members' trees, or has neither
-                the FlowMap's root nor ``timeline`` among its members or
-                inside one. Such a statement is kept and written back, but
-                its positions are not converted.
+            ValueError: If the virtual timeline applies a conversion map,
+                which plays no order (:meth:`unfold` and :meth:`fold`
+                convert through it), a map that is neither a FlowMap of
+                *root* nor a conversion map of ``timeline``, a FlowMap of
+                *root* to another timeline than *root* without ``through``,
+                or goes ``through`` a group that holds no timeline of
+                *root*'s tree, holds no FlowMap of that ID among its
+                members' trees, or has neither the FlowMap's root nor
+                ``timeline`` among its members or inside one. Such a
+                statement is kept and written back, but its positions are
+                not converted.
         """
         return self._resolved(root, ())
 
@@ -1117,10 +1161,11 @@ class VirtualTimeline(_IdentifiedElement):
         """Return every position of this virtual timeline a position is played at.
 
         The position lies on ``timeline``, which is *root* without
-        ``through``. With ``through`` a group, the position is first carried
-        to the FlowMap's root by the group's conversion between its members
-        (the group's own conversion between its members), in the
-        root's number type. See :meth:`ResolvedFlowMap.unfold`.
+        ``through`` when the map is a FlowMap. With ``through`` a group, the
+        position is first carried to the FlowMap's root by the group's
+        conversion between its members, in the root's number type. See
+        :meth:`ResolvedFlowMap.unfold`. A conversion map gives one position:
+        its image, in the virtual timeline's unit and number type.
 
         Args:
             coordinate: A position on ``timeline``: a bare value, a
@@ -1129,7 +1174,9 @@ class VirtualTimeline(_IdentifiedElement):
 
         Raises:
             ValueError: As :meth:`resolve` and :meth:`ResolvedFlowMap.unfold`,
-                or if the position lies outside ``timeline`` in its group.
+                if the position lies outside ``timeline`` in its group, or
+                if the virtual timeline states another unit or number type
+                than its conversion map gives.
 
         Examples:
             A reading of one score applied to another score of the same
@@ -1158,6 +1205,11 @@ class VirtualTimeline(_IdentifiedElement):
             >>> on_edition.fold(Fraction(37), edition)
             Coordinate(Fraction(105, 4), quarters)
         """
+        applied = self._applied_conversion_map(root)
+        if applied is not None:
+            timeline, cmap = applied
+            position = timeline.get_coordinate_at(coordinate, format="coordinate")
+            return [self._on_axis(cmap(position))]
         if self.through is None:
             return self.resolve(root).unfold(coordinate)
         group, flow_root = self._route(root)
@@ -1169,10 +1221,15 @@ class VirtualTimeline(_IdentifiedElement):
     def fold(self, coordinate: CoordinateInput, root: Timeline) -> Coordinate | None:
         """Return the position on ``timeline`` played at a position of this virtual timeline.
 
-        ``timeline`` is *root* without ``through``. With ``through`` a group,
-        the position the FlowMap gives on its own root is carried to
-        ``timeline`` by the group's conversion between its members, in
-        ``timeline``'s number type. See :meth:`ResolvedFlowMap.fold`.
+        ``timeline`` is *root* without ``through`` when the map is a
+        FlowMap. With ``through`` a group, the position the FlowMap gives on
+        its own root is carried to ``timeline`` by the group's conversion
+        between its members, in ``timeline``'s number type. See
+        :meth:`ResolvedFlowMap.fold`. A conversion map's inverse gives the
+        position, written in ``timeline``'s number type, as the timeline
+        reads a position in the map's target unit
+        (:meth:`Timeline.get_coordinate_at
+        <timetoalign.timelines.Timeline.get_coordinate_at>`).
 
         Args:
             coordinate: A position on this virtual timeline's axis: a bare
@@ -1185,9 +1242,23 @@ class VirtualTimeline(_IdentifiedElement):
 
         Raises:
             ValueError: As :meth:`resolve` and :meth:`ResolvedFlowMap.fold`,
-                or if an IdCoordinate names another timeline.
+                if an IdCoordinate names another timeline, or, applying a
+                conversion map, if the position lies outside the virtual
+                axis (``[0, length]``), the map has no inverse, or the
+                virtual timeline states another unit or number type than the
+                map gives.
         """
         self._require_own(coordinate)
+        applied = self._applied_conversion_map(root)
+        if applied is not None:
+            timeline, cmap = applied
+            value = self._value_on_axis(coordinate)
+            number_type = timeline.number_type
+            return Coordinate(
+                express_as(timeline._through_inverse(cmap, value), number_type),
+                timeline.unit,
+                number_type=number_type,
+            )
         if self.through is None:
             return self.resolve(root).fold(coordinate)
         group, flow_root = self._route(root)
@@ -1204,7 +1275,8 @@ class VirtualTimeline(_IdentifiedElement):
         A virtual timeline applying a FlowMap is read as a segment line of
         its chunks: see :meth:`ResolvedFlowMap.get_chunk_at`. The chunk's
         ``source`` lies on the FlowMap's own root, which with ``through`` is
-        a member of the group, not ``timeline``.
+        a member of the group, not ``timeline``. One applying a conversion
+        map has no chunks and is refused (:meth:`resolve`).
 
         Args:
             at: A position on this virtual timeline's axis: a bare value, a
@@ -1229,6 +1301,90 @@ class VirtualTimeline(_IdentifiedElement):
             raise ValueError(
                 f"{at!r} is no position of virtual timeline {quote_id(self.id)}"
             )
+
+    def _applied_conversion_map(
+        self, root: Timeline
+    ) -> tuple[Timeline, ConversionMap[Any]] | None:
+        """Return ``timeline`` and the conversion map this virtual timeline
+        applies, or None where ``map`` names a FlowMap or nothing of it.
+
+        A virtual timeline stating ``through`` applies a FlowMap.
+
+        Args:
+            root: The root timeline holding the virtual timeline.
+
+        Raises:
+            ValueError: If *root* is a child (a virtual timeline is held by
+                its tree's root), or the virtual timeline states another
+                unit or number type than the map gives: such a statement is
+                kept and written back, but its positions are not converted.
+        """
+        if self.through is not None or self.map in root._flow_maps:
+            return None
+        timeline = root._find_descendant(self.timeline)
+        if timeline is None:
+            return None
+        cmap = next(
+            (held for held in timeline._all_conversion_maps() if held.id == self.map),
+            None,
+        )
+        if cmap is None:
+            return None
+        what = f"virtual timeline {quote_id(self.id)}"
+        if root._parent is not None:
+            raise ValueError(
+                f"{what} cannot be held by timeline {quote_id(root.id)}, a child "
+                f"of {quote_id(root._parent.id)}: a virtual timeline is held by "
+                "the root of its tree"
+            )
+        gives = (cmap.target_unit, cmap.output_number_type)
+        if (self.unit, self.number_type) != gives:
+            raise ValueError(
+                f"{what} states {self.unit} ({self.number_type}); conversion map "
+                f"{quote_id(cmap.id)} gives {gives[0]} ({gives[1]}): its positions "
+                "are not converted"
+            )
+        return timeline, cmap
+
+    def _map_length(self, root: Timeline) -> Coordinate:
+        """Return the length the map gives this virtual timeline: the played
+        order's, or the image of ``timeline``'s length.
+
+        Raises:
+            ValueError: As :meth:`resolve` and :func:`_image_of_length`.
+        """
+        applied = self._applied_conversion_map(root)
+        if applied is None:
+            return self.resolve(root).length
+        timeline, cmap = applied
+        return _image_of_length(cmap, timeline)
+
+    def _on_axis(self, value: _Number) -> Coordinate:
+        """A position of this virtual timeline's axis."""
+        return Coordinate(value, self.unit, number_type=self.number_type)
+
+    def _value_on_axis(self, coordinate: CoordinateInput) -> _Number:
+        """Read a position of this virtual timeline's axis as a bare value.
+
+        Raises:
+            ValueError: If a Coordinate is in another unit, or the position
+                lies outside ``[0, length]``.
+        """
+        if isinstance(coordinate, Coordinate):
+            if coordinate.unit != self.unit:
+                raise ValueError(
+                    f"{coordinate!r} is in {coordinate.unit}; the axis of virtual "
+                    f"timeline {quote_id(self.id)} is in {self.unit}"
+                )
+            value = express_scalar_as(coordinate, self.number_type).value
+        else:
+            value = self._on_axis(coordinate).value
+        if not 0 <= value <= self.length.value:
+            raise ValueError(
+                f"{self._on_axis(value)} lies outside virtual timeline "
+                f"{quote_id(self.id)}, which runs from 0 to {self.length}"
+            )
+        return value
 
     def _route(self, root: Timeline) -> tuple[TimelineGroup, Timeline]:
         """Return the group this virtual timeline goes through and the
@@ -1274,9 +1430,16 @@ class VirtualTimeline(_IdentifiedElement):
             return _resolve(flow_root._flow_maps[self.map], flow_root, visiting)
         flow_map = root._flow_maps.get(self.map)
         if flow_map is None:
+            if self._applied_conversion_map(root) is not None:
+                raise ValueError(
+                    f"{what} applies conversion map {quote_id(self.map)} of "
+                    f"{quote_id(self.timeline)}, which plays no order of "
+                    "stretches: unfold and fold convert through the map"
+                )
             raise ValueError(
-                f"{what} applies {quote_id(self.map)}, which is no FlowMap of "
-                f"timeline {quote_id(root.id)}: its positions are not converted. "
+                f"{what} applies {quote_id(self.map)}, which is neither a FlowMap "
+                f"of timeline {quote_id(root.id)} nor a conversion map of "
+                f"{quote_id(self.timeline)}: its positions are not converted. "
                 f"FlowMaps of the timeline: {list(root._flow_maps)}"
             )
         if self.timeline != flow_map.timeline:
@@ -1319,6 +1482,26 @@ class VirtualTimeline(_IdentifiedElement):
             f"VirtualTimeline({self.id!r}, map={self.map!r}, "
             f"timeline={self.timeline!r}, length={self.length}{name})"
         )
+
+
+def _image_of_length(cmap: ConversionMap[Any], timeline: Timeline) -> Coordinate:
+    """Return the length of a virtual timeline applying *cmap* to *timeline*.
+
+    The image of *timeline*'s length, on the map's target axis in the
+    number type the map writes.
+
+    Raises:
+        ValueError: If the map targets no unit or writes no number type (it
+            gives no axis), or *timeline*'s length is unknown.
+    """
+    unit, number_type = cmap.target_unit, cmap.output_number_type
+    if unit is None or number_type is None:
+        raise ValueError(
+            f"conversion map {quote_id(cmap.id)} gives no axis: it targets no unit "
+            "or writes no number type, so no virtual timeline applies it"
+        )
+    length = timeline._require_length("apply a conversion map as a virtual timeline")
+    return Coordinate(cmap(length), unit, number_type=number_type)
 
 
 def place_on_roots(

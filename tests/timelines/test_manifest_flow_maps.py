@@ -341,29 +341,6 @@ class TestKeptAsRead:
         manifest["virtual_timelines"] = [virtual]
         return manifest
 
-    def test_a_conversion_map_applied(self) -> None:
-        manifest = self._manifest(
-            {
-                "id": "#in_seconds",
-                "map": "#to_seconds",
-                "timeline": "#score",
-                "unit": "seconds",
-                "number_type": "float",
-                "length": 6.0,
-            }
-        )
-        score = Timeline.from_dict(manifest)
-        assert score.to_dict() == manifest
-        virtual = score.get_virtual_timeline("in_seconds")
-        assert virtual.length == Coordinate(6.0, TimeUnit.seconds)
-        with pytest.raises(ValueError) as raised:
-            virtual.fold(3.0, score)
-        assert str(raised.value) == (
-            "virtual timeline 'in_seconds' applies 'to_seconds', which is no "
-            "FlowMap of timeline 'score': its positions are not converted. "
-            "FlowMaps of the timeline: ['whole']"
-        )
-
     def test_a_flow_map_carried_through_something(self) -> None:
         manifest = self._manifest(
             {

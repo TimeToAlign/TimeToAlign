@@ -313,7 +313,9 @@ class TestVirtualTimeline:
         default = _default_id(score.create_flow_maps_from_flow_control())
         with pytest.raises(ValueError, match="states the length"):
             score.add_virtual_timeline(VirtualTimeline(default, "op106", q(1644)))
-        with pytest.raises(ValueError, match="which is no FlowMap of timeline 'op106'"):
+        with pytest.raises(
+            ValueError, match="which is neither a FlowMap of timeline 'op106'"
+        ):
             score.add_virtual_timeline(VirtualTimeline("flow_map_9", "op106", q(1644)))
         with pytest.raises(KeyError, match="Available FlowMaps"):
             score.create_virtual_timeline("flow_map_9")

@@ -21,9 +21,9 @@ from timetoshare.tables import (
 )
 
 from timetoalign.alignment import AlignmentBundle, MatchClaimField, Package
-from timetoalign.core import Coordinate, Duration, Interval, TimeUnit
-from timetoalign.core.enums import FlowConvention
-from timetoalign.maps import FloatingMeasureMap
+from timetoalign.core import Coordinate, Duration, IdCoordinate, Interval, TimeUnit
+from timetoalign.core.enums import FlowConvention, NumberType
+from timetoalign.maps import FloatingMeasureMap, LinearMap
 from timetoalign.storage import Parse
 from timetoalign.timelines import (
     ContinuousLogicalTimeline,
@@ -33,7 +33,7 @@ from timetoalign.timelines import (
     Timeline,
     TimelineGroup,
 )
-from timetoalign.timelines.flow import VirtualMember
+from timetoalign.timelines.flow import VirtualMember, VirtualTimeline
 from timetoalign.timelines.flowcontrol import Jump, JumpDestination, JumpTarget
 
 Q = TimeUnit.quarters
@@ -480,8 +480,7 @@ class TestEvents:
 def _measured() -> AlignmentBundle:
     """The score of four 4/4 bars with its virtual timeline ``measures``
     (``floating_measures``, float, through the FloatingMeasureMap
-    ``to_measures``) and a recording of 32.0 seconds, read from the
-    manifest."""
+    ``to_measures``) and a recording of 32.0 seconds."""
     four = {
         "actual_length": [4, 1],
         "nominal_length": [4, 1],
@@ -495,22 +494,13 @@ def _measured() -> AlignmentBundle:
     ]
     score = ContinuousLogicalTimeline(length=16, uid="score")
     score.add_measure_map(MeasureMap.from_rows(rows))
-    score.add_conversion_map(FloatingMeasureMap(score.measure_map, uid="to_measures"))
+    to_measures = FloatingMeasureMap(score.measure_map, uid="to_measures")
+    score.add_conversion_map(to_measures)
+    score.create_virtual_timeline(to_measures, id="measures")
     bundle = AlignmentBundle(id="measured")
     bundle.add_timeline(score)
     bundle.add_timeline(ContinuousPhysicalTimeline(length=32.0, uid="recording"))
-    manifest = bundle.to_dict()
-    manifest["virtual_timelines"] = [
-        {
-            "id": "#measures",
-            "map": "#to_measures",
-            "timeline": "#score",
-            "unit": "floating_measures",
-            "number_type": "float",
-            "length": 5.0,
-        }
-    ]
-    return AlignmentBundle.from_dict(manifest)
+    return bundle
 
 
 def _with_key_and_claims(bundle: AlignmentBundle) -> AlignmentBundle:
@@ -546,6 +536,7 @@ class TestFloatingMeasures:
         bundle = _with_key_and_claims(_measured())
         measures = bundle.get_timeline("measures")
         assert (measures.unit, measures.number_type.name) == (MEASURES, "float")
+        assert measures.length == Coordinate(5.0, MEASURES)
         ((event_id, kind, start, duration),) = _events(measures)
         assert (event_id, kind) == ("key_1", "LocalKey")
         assert start == Coordinate(1.0, MEASURES)
@@ -685,6 +676,283 @@ class TestRoundTrip:
         resources = {r.type: r.timelines for r in read.resources if r.is_table}
         assert "played" in resources["Registry"]
         assert set(resources["MatchClaim"]) == {"played", "recording"}
+
+
+# endregion
+
+
+# region A conversion map applied
+
+
+def _bar(count: int, qstamp: int, **keys: Any) -> dict[str, Any]:
+    return {
+        "count": count,
+        "qstamp": [qstamp, 1],
+        "number": count - 1,
+        "name": str(count - 1),
+        "nominal_length": [4, 1],
+        "actual_length": [4, 1],
+        "time_signature": "4/4",
+        "start_repeat": False,
+        "end_repeat": False,
+        **keys,
+    }
+
+
+def _anacrusis() -> tuple[ContinuousLogicalTimeline, FloatingMeasureMap]:
+    """The score of 13 quarters: the anacrusis ``0`` [0, 1), the repeat of
+    ``1`` [1, 5) and ``2`` [5, 9), then ``3`` [9, 13); and its
+    FloatingMeasureMap ``to_measures``."""
+    rows = [
+        _bar(
+            1,
+            0,
+            actual_length=[1, 1],
+            offset_within_measure=[3, 1],
+            next=["1"],
+        ),
+        _bar(2, 1, start_repeat=True, next=["2"]),
+        _bar(3, 5, end_repeat=True, next=["1", "3"]),
+        _bar(4, 9),
+    ]
+    score = ContinuousLogicalTimeline(length=13, uid="score")
+    score.add_measure_map(MeasureMap.from_rows(rows))
+    to_measures = FloatingMeasureMap(score.measure_map, uid="to_measures")
+    score.add_conversion_map(to_measures)
+    return score, to_measures
+
+
+def _fm(value: float) -> Coordinate:
+    return Coordinate(value, MEASURES)
+
+
+def _sec(value: float) -> Coordinate:
+    return Coordinate(value, SECONDS)
+
+
+def _measures_bundle() -> AlignmentBundle:
+    """The score with its virtual timeline ``measures``, the LocalKey
+    ``key_1`` [1.25, 2.875) on it and the MatchClaims (2.0 ↔ 1.0),
+    (18.0 ↔ 3.0) from ``recording`` (30.0 seconds) to it."""
+    score, to_measures = _anacrusis()
+    score.create_virtual_timeline(to_measures, id="measures")
+    bundle = AlignmentBundle(id="measured")
+    bundle.add_timeline(score)
+    bundle.add_timeline(ContinuousPhysicalTimeline(length=30.0, uid="recording"))
+    bundle.get_timeline("measures").add_events(
+        [
+            {
+                "id": "key_1",
+                "event_type": "LocalKey",
+                "start": 1.25,
+                "duration": 1.625,
+                "key": "G",
+            }
+        ]
+    )
+    bundle.add_match_claim_field(
+        MatchClaimField.from_package_table(
+            _claim_table(
+                [(2.0, 1.0), (18.0, 3.0)],
+                timeline="recording",
+                unit="seconds",
+                number_type="float",
+                other=("measures", "floating_measures", "float"),
+            )
+        )
+    )
+    return bundle
+
+
+def _measure_stamps(bundle: AlignmentBundle) -> list[dict[str, Coordinate]]:
+    return [
+        bundle.get_matchstamp_at(1.25, "measures").coordinates,
+        bundle.get_matchstamp_at(2.875, "measures").coordinates,
+        bundle.get_matchstamp_at(4.0, "recording").coordinates,
+        bundle.get_matchstamp_at(17.0, "recording").coordinates,
+    ]
+
+
+#: What the anchors give: 8 seconds a floating measure between them.
+MEASURE_STAMPS = [
+    {"measures": _fm(1.25), "recording": _sec(4.0)},
+    {"measures": _fm(2.875), "recording": _sec(17.0)},
+    {"recording": _sec(4.0), "measures": _fm(1.25)},
+    {"recording": _sec(17.0), "measures": _fm(2.875)},
+]
+
+
+class TestConversionMapApplied:
+    """A virtual timeline applying a conversion map of its timeline."""
+
+    def test_the_axis_the_map_gives(self) -> None:
+        score, to_measures = _anacrusis()
+        measures = score.create_virtual_timeline(to_measures, id="measures")
+        by_id = score.create_virtual_timeline("to_measures", id="by_id")
+        assert measures == VirtualTimeline(
+            "to_measures", "score", _fm(4.0), id="measures"
+        )
+        assert (by_id.map, by_id.timeline, by_id.length) == (
+            "to_measures",
+            "score",
+            _fm(4.0),
+        )
+        assert (measures.unit, measures.number_type) == (MEASURES, NumberType.float)
+        assert type(measures.length.value) is float
+        assert score.list_virtual_timelines() == ["measures", "by_id"]
+
+    def test_positions_convert_through_the_map_and_its_inverse(self) -> None:
+        score, to_measures = _anacrusis()
+        measures = score.create_virtual_timeline(to_measures, id="measures")
+        for written, floating in [
+            (0, 0.75),
+            (2, 1.25),
+            (Fraction(17, 2), 2.875),
+            (13, 4.0),
+        ]:
+            (unfolded,) = measures.unfold(written, score)
+            assert unfolded == _fm(floating)
+            assert type(unfolded.value) is float
+        assert measures.unfold(q(2), score) == [_fm(1.25)]
+        for floating, written in [(1.25, 2), (2.875, Fraction(17, 2)), (4.0, 13)]:
+            folded = measures.fold(floating, score)
+            assert folded == q(written)
+            assert type(folded.value) is Fraction
+        assert measures.fold(
+            IdCoordinate(2.875, MEASURES, timeline_id="measures"), score
+        ) == q(Fraction(17, 2))
+        with pytest.raises(ValueError) as raised:
+            measures.fold(IdCoordinate(2, Q, timeline_id="score"), score)
+        assert "is no position of virtual timeline 'measures'" in str(raised.value)
+
+    def test_a_conversion_map_plays_no_order(self) -> None:
+        score, to_measures = _anacrusis()
+        measures = score.create_virtual_timeline(to_measures, id="measures")
+        message = (
+            "virtual timeline 'measures' applies conversion map 'to_measures' of "
+            "'score', which plays no order of stretches: unfold and fold convert "
+            "through the map"
+        )
+        for call in (
+            lambda: measures.resolve(score),
+            lambda: measures.get_chunk_at(1.25, score),
+        ):
+            with pytest.raises(ValueError) as raised:
+                call()
+            assert str(raised.value) == message
+
+    def test_the_number_type_is_the_maps(self) -> None:
+        score, to_measures = _anacrusis()
+        with pytest.raises(ValueError) as raised:
+            score.create_virtual_timeline(to_measures, number_type="fraction")
+        assert str(raised.value) == (
+            "the virtual timeline applying 'to_measures' is in float, the number "
+            "type the map gives; fraction is refused: a map decides the number type "
+            "of its axis"
+        )
+        assert score.list_virtual_timelines() == []
+        accepted = score.create_virtual_timeline(
+            to_measures, id="measures", number_type="float"
+        )
+        assert accepted.length == _fm(4.0)
+
+    def test_a_statement_that_is_not_true_of_the_timeline_does_not_join(self) -> None:
+        score, _to_measures = _anacrusis()
+        with pytest.raises(ValueError) as raised:
+            score.add_virtual_timeline(
+                VirtualTimeline("to_measures", "score", _fm(5.0), id="measures")
+            )
+        assert str(raised.value) == (
+            "virtual timeline 'measures' states the length Coordinate(5.0, "
+            "floating_measures); map 'to_measures' gives Coordinate(4.0, "
+            "floating_measures)"
+        )
+        with pytest.raises(ValueError) as raised:
+            score.add_virtual_timeline(
+                VirtualTimeline("to_measures", "score", q(4), id="measures")
+            )
+        assert str(raised.value) == (
+            "virtual timeline 'measures' states quarters (fraction); conversion map "
+            "'to_measures' gives floating_measures (float): its positions are not "
+            "converted"
+        )
+        with pytest.raises(KeyError, match="Available FlowMaps: \\[\\]; conversion"):
+            score.create_virtual_timeline("to_nothing")
+        assert score.list_virtual_timelines() == []
+
+    def test_events_and_claims_on_it(self) -> None:
+        bundle = _measures_bundle()
+        measures = bundle.get_timeline("measures")
+        ((event_id, kind, start, duration),) = _events(measures)
+        assert (event_id, kind) == ("key_1", "LocalKey")
+        assert (start, duration) == (_fm(1.25), Duration(1.625, MEASURES))
+        assert type(start.value) is float and type(duration.value) is float
+        assert measures.get_timestamp_for("key_1").axis == Interval(
+            start=_fm(1.25), end=_fm(2.875)
+        )
+        stamps = _measure_stamps(bundle)
+        assert stamps == MEASURE_STAMPS
+        assert all(
+            type(coordinate.value) is float
+            for stamp in stamps
+            for coordinate in stamp.values()
+        )
+
+    def test_the_manifest_round_trip(self) -> None:
+        bundle = _measures_bundle()
+        written = bundle.to_dict()
+        assert written["virtual_timelines"] == [
+            {
+                "id": "#measures",
+                "map": "#to_measures",
+                "timeline": "#score",
+                "unit": "floating_measures",
+                "number_type": "float",
+                "length": 4.0,
+            }
+        ]
+        assert AlignmentBundle.from_dict(written).to_dict() == written
+
+    @pytest.mark.parametrize("write", [_written_by_package, _written_by_to_file])
+    def test_written_and_read_back(self, write: Any, tmp_path: Path) -> None:
+        bundle = _measures_bundle()
+        read, _registry = write(bundle, tmp_path)
+        score = read.get_timeline("score")
+        assert score.get_virtual_timeline("measures") == bundle.get_timeline(
+            "score"
+        ).get_virtual_timeline("measures")
+        assert _events(read.get_timeline("measures")) == _events(
+            bundle.get_timeline("measures")
+        )
+        assert _measure_stamps(read) == MEASURE_STAMPS
+        virtual = score.get_virtual_timeline("measures")
+        assert virtual.fold(2.875, score) == q(Fraction(17, 2))
+
+    def test_any_conversion_map_the_timeline_holds(self) -> None:
+        score = ContinuousLogicalTimeline(length=12, uid="score")
+        score.add_conversion_map(
+            LinearMap(scalar=0.5, source_unit=Q, target_unit=SECONDS, uid="to_seconds")
+        )
+        manifest = score.to_dict()
+        manifest["virtual_timelines"] = [
+            {
+                "id": "#in_seconds",
+                "map": "#to_seconds",
+                "timeline": "#score",
+                "unit": "seconds",
+                "number_type": "float",
+                "length": 6.0,
+            }
+        ]
+        read = Timeline.from_dict(manifest)
+        assert read.to_dict() == manifest
+        virtual = read.get_virtual_timeline("in_seconds")
+        folded = virtual.fold(3.0, read)
+        assert folded == q(6) and type(folded.value) is Fraction
+        (unfolded,) = virtual.unfold(6, read)
+        assert unfolded == _sec(3.0) and type(unfolded.value) is float
+        made = score.create_virtual_timeline("to_seconds", id="in_seconds")
+        assert made.length == _sec(6.0)
 
 
 # endregion

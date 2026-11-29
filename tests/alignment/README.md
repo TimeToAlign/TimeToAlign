@@ -974,14 +974,88 @@ a Projection on a virtual timeline is an event like any other.
 
 `score`: 16 quarters (fraction), a measure map of four 4/4 bars and the
 `FloatingMeasureMap` `to_measures` (1.0 at 0, 2.5 at 6, 5.0 at 16).
-The virtual timeline `measures` applies that conversion map: `unit`
-`floating_measures`, `number_type` `float`, length 5.0, read from the
-manifest (a virtual timeline of a conversion map is kept as read; it is
-never added in code). `recording`: a `ContinuousPhysicalTimeline` of 32.0
+The virtual timeline `measures` applies that conversion map
+(`score.create_virtual_timeline(<the map>, id="measures")`): `unit`
+`floating_measures`, `number_type` `float`, length 5.0, the image of the
+score's 16 quarters. `recording`: a `ContinuousPhysicalTimeline` of 32.0
 seconds. On `measures` the LocalKey `key_1` (start 1.0, duration 2.5,
 `key` `C`) and the MatchClaims (1.0 ↔ 0.0), (3.5 ↔ 20.0): 2.25 on
 `measures` is (2.25 − 1.0) / 2.5 · 20.0 = 10.0 seconds, and back. Every
 value is a float, on both axes.
+
+### A conversion map applied (`TestConversionMapApplied`)
+
+The format lets a virtual timeline apply any map of its `timeline`: a
+FlowMap, or a conversion map, whose virtual axis is the timeline seen in the
+map's target unit. A virtual timeline of a conversion map must therefore be
+made through the same calls as one of a FlowMap
+(`create_virtual_timeline`, `add_virtual_timeline`), hold events and
+MatchClaims on its own axis as that one does, and convert positions to and
+from its timeline through the map, forward through the map, back through
+its inverse, as the timeline itself reads a position in the map's target
+unit (`Timeline.get_coordinate_at`). What would prove it wrong:
+
+- the call refused, or a unit, number type or length that is not the map's
+  target unit, the map's output number type and the image of the
+  timeline's length; a number type chosen against the map accepted (an
+  axis's number type is never chosen: it is the map's);
+- a position on it rebuilt into another number type (a float position
+  coming back as a Fraction, a ratio guessed from 2.875), or converted
+  through another map than the one named;
+- the repeat of the score unfolded: the map reads the written axis, so
+  each written position has one floating measure, never one per pass;
+- a FlowMap-applied virtual timeline behaving otherwise than before (every
+  other test of this file and of `tests/timelines/` stays green
+  unchanged);
+- the virtual timeline, its events or its MatchClaims changed or lost by a
+  writer and its reader.
+
+Fixture `_anacrusis()`: `score` of 13 quarters (fraction) with a measure map
+of four 4/4 bars: the anacrusis `0` [0, 1) (offset in its bar 3), `1`
+[1, 5) starting a repeat, `2` [5, 9) ending it (`next` `1`, `3`), `3`
+[9, 13). Its `FloatingMeasureMap` `to_measures` has the knots −3, 1, 5, 9,
+13 (the anacrusis bar's nominal downbeat, then each downbeat and the end)
+at 0.0, 1.0, 2.0, 3.0, 4.0, worked out by hand: a quarter position q in
+bar n (downbeat d) is n + (q − d) / 4. `measures` =
+`score.create_virtual_timeline(to_measures, id="measures")`.
+
+| call | expected |
+|---|---|
+| `measures` | `VirtualTimeline("to_measures", "score", 4.0 floating_measures)`, unit `floating_measures`, number type `float` |
+| `create_virtual_timeline("to_measures", id="by_id")` | the same map, timeline and length (the ID names the map) |
+| `unfold(0)`, `unfold(2)`, `unfold(17/2)`, `unfold(13)` | `[0.75]`, `[1.25]`, `[2.875]`, `[4.0]` floating measures, each a float; one each, the repeat not played |
+| `fold(1.25)`, `fold(2.875)`, `fold(4.0)` | 2, 17/2, 13 quarters, each a `Fraction` (the score's number type; 2.0, 8.5 and 13.0 are dyadic, so re-expressing them invents no ratio) |
+| `fold` of an IdCoordinate naming `score` | refused: `… is no position of virtual timeline 'measures'` |
+| `resolve(score)`, `get_chunk_at(1.25, score)` | refused: a conversion map plays no order of stretches; unfold and fold convert |
+| `create_virtual_timeline(to_measures, number_type="fraction")` | refused, whole message pinned; the score holds no virtual timeline |
+| `create_virtual_timeline(to_measures, number_type="float")` | accepted: the map's own type |
+| `add_virtual_timeline(VirtualTimeline("to_measures", "score", 5.0 fm))` | refused: the map gives 4.0 |
+
+`recording`: a `ContinuousPhysicalTimeline` of 30.0 seconds. MatchClaims
+from `recording` to `measures`: (2.0 ↔ 1.0), (18.0 ↔ 3.0), so 8 seconds a
+floating measure between them. On `measures` the LocalKey `key_1` starting
+at 1.25 for 1.625 (ending at 2.875). Read on the bundle: 1.25 on `measures`
+is 2.0 + 0.25 · 8 = 4.0 seconds, 2.875 is 2.0 + 1.875 · 8 = 17.0 seconds,
+and back (4.0 and 17.0 seconds give 1.25 and 2.875); every value a float on
+both axes. `get_timestamp_for("key_1")` is [1.25, 2.875] floating measures.
+
+Round trip, each exact: `AlignmentBundle.from_dict(bundle.to_dict())
+.to_dict() == bundle.to_dict()`, its `virtual_timelines` entry
+`{id: "#measures", map: "#to_measures", timeline: "#score", unit:
+floating_measures, number_type: float, length: 4.0}` (no name stated); through
+`to_file(events=True)` / `from_file` and through a package (whose
+TimeToShare check finds no problem), the read bundle holds the virtual
+timeline equal to the one written, `key_1` with the same start and duration
+(floats), the same MatchStamps at 1.25 and 2.875, and `fold(2.875)` on the
+read score is 17/2 quarters again.
+
+**Any conversion map the timeline holds.** A score of 12 quarters with the
+`LinearMap` `to_seconds` (0.5 · q, seconds), read from a manifest whose
+`virtual_timelines` entry applies it (`in_seconds`, seconds, float, 6.0),
+converts as the API-made one does: `fold(3.0)` = 6 quarters (Fraction),
+`unfold(6)` = `[3.0]` seconds (float), and the manifest is written back
+equal. Made through the API, the same virtual timeline has length 6.0, the
+image of 12.
 
 ### Round trip
 

@@ -637,29 +637,49 @@ class ConversionMapsMixin(_Host):
                     f"No C-Map available to convert coordinate from unit "
                     f"'{resolved.unit}' to '{self._unit}' on timeline '{self._id}'"
                 )
-            try:
-                inverse_map = unit_map.inverse()
-            except (NotImplementedError, ValueError):
-                raise ValueError(
-                    f"No invertible C-Map available to convert coordinate from unit "
-                    f"'{resolved.unit}' to '{self._unit}' on timeline '{self._id}'"
-                ) from None
-            try:
-                native_value = inverse_map(resolved.value)
-            except OutputNumberTypeError as error:
-                # A map declared to write fractions computes exactly and
-                # refuses a float: the query has no exact path to this axis.
-                raise ValueError(
-                    f"C-Map '{unit_map.id}' ('{unit_map.source_unit}' to "
-                    f"'{unit_map.target_unit}') is declared to write fractions and "
-                    f"computes exactly, so it cannot resolve the float "
-                    f"{resolved.value!r} {resolved.unit} on timeline '{self._id}': "
-                    f"pass an int or a Fraction."
-                ) from error
+            native_value = self._through_inverse(unit_map, resolved.value)
 
         for offset, _ in reversed(steps):
             native_value = shift_number(native_value, offset.value, subtract=False)
         return native_value
+
+    def _through_inverse(
+        self, cmap: ConversionMap[Any], value: CoordinateValue
+    ) -> int | float | Fraction:
+        """The position on this timeline's axis that *cmap* maps to *value*.
+
+        *value* lies on the map's target axis and goes back through the
+        map's inverse; the number is left as the inverse gives it, for the
+        caller to write in the number type of the axis it lands on.
+
+        Args:
+            cmap: A conversion map from this timeline's unit.
+            value: A position in the map's target unit, as a bare value.
+
+        Raises:
+            ValueError: If the map has no inverse, or is declared to write
+                fractions and *value* is a float, which it cannot resolve
+                exactly.
+        """
+        try:
+            inverse_map = cmap.inverse()
+        except (NotImplementedError, ValueError):
+            raise ValueError(
+                f"No invertible C-Map available to convert coordinate from unit "
+                f"'{cmap.target_unit}' to '{self._unit}' on timeline '{self._id}'"
+            ) from None
+        try:
+            return inverse_map(value)
+        except OutputNumberTypeError as error:
+            # A map declared to write fractions computes exactly and
+            # refuses a float: the query has no exact path to this axis.
+            raise ValueError(
+                f"C-Map '{cmap.id}' ('{cmap.source_unit}' to "
+                f"'{cmap.target_unit}') is declared to write fractions and "
+                f"computes exactly, so it cannot resolve the float "
+                f"{value!r} {cmap.target_unit} on timeline '{self._id}': "
+                f"pass an int or a Fraction."
+            ) from error
 
     @overload
     def get_coordinate_at(

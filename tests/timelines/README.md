@@ -5566,9 +5566,10 @@ written.
   holds no manifest, so an undeclared prefix is refused when written, in
   the format's words. A manifest stating such a prefix is read and written
   back equal.
-- **Kept as read.** A virtual timeline that applies a conversion map, or
-  states `through`, is no FlowMap applied to its root: it is read, written
-  back unchanged and refuses to convert positions.
+- **Kept as read.** A virtual timeline stating `through` anything but a
+  group (a conversion map) is read, written back unchanged and refuses to
+  convert positions. One applying a conversion map converts through it
+  (`tests/alignment/README.md`, "A conversion map applied").
 - **Provenance entries as the format admits them.** A FlowMap of a whole
   manifest carrying an empty entry, an entry with keys the library does
   not know and a belief with such a key is read, holds three entries and

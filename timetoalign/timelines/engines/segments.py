@@ -12,8 +12,8 @@ import timetoshare
 from timetoshare import DEFAULT_BELIEFS, BeliefState
 
 from timetoalign.core import Coordinate, CoordinateSpec, Gap, Interval
-from timetoalign.core.enums import FlowConvention
-from timetoalign.core.ids import IdMinter, minting_from, quote_id, timeline_id_prefix
+from timetoalign.core.enums import FlowConvention, NumberType
+from timetoalign.core.ids import IdMinter, minting_from, quote_id
 from timetoalign.core.provenance import Provenance
 from timetoalign.core.time import coordinate_numeric_value
 from timetoalign.core.timestamp import _format_coordinate_value
@@ -21,6 +21,8 @@ from timetoalign.core.timestamp import _format_coordinate_value
 from ..regions import Region
 
 if TYPE_CHECKING:
+    from timetoalign.maps import ConversionMap
+
     from ..flow.flowmap import (
         ComputedFlows,
         FlowMap,
@@ -1107,10 +1109,13 @@ class SegmentsMixin(_Host):
     def add_virtual_timeline(self, virtual: "VirtualTimeline") -> "VirtualTimeline":
         """Attach a virtual timeline to this root timeline.
 
-        The statement must be true of this timeline: it applies a FlowMap
-        the timeline holds to the timeline itself, and states the length,
-        unit and number type the FlowMap gives. Its ID must be unique in the
-        timeline's manifest.
+        The statement must be true of this timeline. It applies a FlowMap the
+        timeline holds to the timeline itself, stating the length, unit and
+        number type the FlowMap gives; or a conversion map that its
+        ``timeline`` (this timeline or a descendant) holds, stating the unit
+        the map targets, the number type the map writes and the image of
+        that timeline's length. Its ID must be unique in the timeline's
+        manifest.
 
         Args:
             virtual: The virtual timeline to attach.
@@ -1121,15 +1126,16 @@ class SegmentsMixin(_Host):
         Raises:
             ValueError: If this timeline is a child, the statement cannot be
                 read against it (:meth:`VirtualTimeline.resolve
-                <timetoalign.timelines.flow.VirtualTimeline.resolve>`) or
-                states another length than its FlowMap gives, or its ID is
+                <timetoalign.timelines.flow.VirtualTimeline.resolve>`),
+                states another unit or number type than its conversion map
+                gives or another length than its map gives, or its ID is
                 already held in the manifest.
         """
-        length = virtual.resolve(self._timeline).length
+        length = virtual._map_length(self._timeline)
         if virtual.length != length or virtual.number_type is not length.number_type:
             raise ValueError(
                 f"virtual timeline {quote_id(virtual.id)} states the length "
-                f"{virtual.length!r}; FlowMap {quote_id(virtual.map)} gives {length!r}"
+                f"{virtual.length!r}; map {quote_id(virtual.map)} gives {length!r}"
             )
         self._refuse_held_element(
             virtual.id, f"virtual timeline {quote_id(virtual.id)}"
@@ -1140,25 +1146,35 @@ class SegmentsMixin(_Host):
 
     def create_virtual_timeline(
         self,
-        flow_map: "FlowMap | str",
+        map: "FlowMap | ConversionMap[Any] | str",
         *,
         id: str | None = None,
         name: str | None = None,
+        number_type: NumberType | str | None = None,
         seed: int | None = None,
     ) -> "VirtualTimeline":
-        """State that a FlowMap of this root timeline was applied to it.
+        """State that a FlowMap or a conversion map of this root timeline was
+        applied to it.
 
-        Nothing but the statement is created: the virtual timeline has an
-        ID, this timeline's unit and number type and the FlowMap's virtual
-        length. Its events are added to its one object
-        (:meth:`VirtualTimeline.as_member
+        Nothing but the statement is created: the virtual timeline has an ID
+        and the axis the map gives. A FlowMap gives this timeline's unit and
+        number type and its virtual length; a conversion map the unit it
+        targets, the number type it writes and the image of this timeline's
+        length, its positions converting through the map and back through
+        its inverse (:meth:`VirtualTimeline.unfold
+        <timetoalign.timelines.flow.VirtualTimeline.unfold>`,
+        :meth:`VirtualTimeline.fold
+        <timetoalign.timelines.flow.VirtualTimeline.fold>`). Its events are
+        added to its one object (:meth:`VirtualTimeline.as_member
         <timetoalign.timelines.flow.VirtualTimeline.as_member>`).
 
         Args:
-            flow_map: A FlowMap this timeline holds, or its ID.
+            map: A FlowMap or a conversion map this timeline holds, or its ID.
             id: The virtual timeline's ID, kept verbatim. When None, an ID
-                with this timeline's prefix is minted (``clt`` on quarters).
+                with the prefix of its unit is minted (``clt`` on quarters).
             name: Optional display name.
+            number_type: The number type the axis is expected in; the map's
+                decides, so any other is refused. None takes the map's.
             seed: The seed of the minter of the ID when *id* is None; not
                 stored.
 
@@ -1166,16 +1182,56 @@ class SegmentsMixin(_Host):
             The created virtual timeline.
 
         Raises:
-            KeyError: If the timeline holds no such FlowMap.
-            ValueError: As :meth:`add_virtual_timeline`.
+            KeyError: If the timeline holds no such FlowMap or conversion map.
+            ValueError: If *number_type* is not the one the map gives, the
+                conversion map gives no axis (it targets no unit or writes
+                no number type, or this timeline's length is unknown), or as
+                :meth:`add_virtual_timeline`.
+
+        Examples:
+            >>> from timetoalign.timelines import ContinuousLogicalTimeline, MeasureMap
+            >>> from timetoalign.maps import FloatingMeasureMap
+            >>> score = ContinuousLogicalTimeline(length=8, uid="score")
+            >>> _ = score.add_measure_map(
+            ...     MeasureMap.from_rows([{"count": 1, "time_signature": "4/4"}, {"count": 2}])
+            ... )
+            >>> score.add_conversion_map(FloatingMeasureMap(score.measure_map, uid="bars"))
+            >>> measures = score.create_virtual_timeline("bars", id="measures")
+            >>> measures.length, measures.fold(2.5, score)
+            (Coordinate(3.0, floating_measures), Coordinate(Fraction(6, 1), quarters))
         """
         from ..flow.flowmap import VirtualTimeline
 
-        held = self.get_flow_map(flow_map if isinstance(flow_map, str) else flow_map.id)
-        if id is None and seed is not None:
-            id = IdMinter(seed).mint(timeline_id_prefix(self._unit))
-        return self.add_virtual_timeline(
-            VirtualTimeline.from_flow_map(held, self._timeline, id=id, name=name)
+        applied = self._map_named(map if isinstance(map, str) else map.id)
+        virtual = VirtualTimeline.from_map(
+            applied, self._timeline, id=id, name=name, seed=seed
+        )
+        if number_type is not None and (
+            NumberType(number_type) is not virtual.number_type
+        ):
+            raise ValueError(
+                f"the virtual timeline applying {quote_id(applied.id)} is in "
+                f"{virtual.number_type}, the number type the map gives; "
+                f"{NumberType(number_type)} is refused: a map decides the number "
+                "type of its axis"
+            )
+        return self.add_virtual_timeline(virtual)
+
+    def _map_named(self, map_id: str) -> "FlowMap | ConversionMap[Any]":
+        """Return the FlowMap or conversion map of this timeline with *map_id*.
+
+        Raises:
+            KeyError: If the timeline holds neither, naming the candidates.
+        """
+        if map_id in self._flow_maps:
+            return self._flow_maps[map_id]
+        held = {cmap.id: cmap for cmap in self._timeline._all_conversion_maps()}
+        if map_id in held:
+            return held[map_id]
+        raise KeyError(
+            f"Timeline {quote_id(self._id)} holds no FlowMap or conversion map "
+            f"{quote_id(map_id)}. Available FlowMaps: {list(self._flow_maps)}; "
+            f"conversion maps: {list(held)}"
         )
 
     def get_virtual_timeline(self, virtual_id: str) -> "VirtualTimeline":

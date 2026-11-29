@@ -70,16 +70,19 @@ _SHARED = package_fixture_path("shared")
 #: A file name the package writer mints.
 _PART = re.compile(r"part_[0-9a-z]{13}\.parquet")
 
-#: The rows each manifest of the shared fixture reads, as its expected.yaml states them.
+#: The rows each manifest of the shared fixture reads, as its expected.yaml states
+#: them, by kind; each event row states its kind as its ``event_type``.
 _EXPECTED = {
     "bach.tts.yaml": {
         "MatchClaim": ["claim_1", "claim_2", "claim_5"],
-        "Note": ["note_1", "note_2", "note_3", "note_4"],
+        "ScoreNote": ["note_1", "note_2", "note_3", "note_4"],
+        "MidiNote": [],
         "Projection": ["projection_1", "projection_2", "projection_7", "projection_9"],
     },
     "handel.tts.yaml": {
         "MatchClaim": ["claim_3", "claim_4"],
-        "Note": ["note_5", "note_6", "note_7"],
+        "ScoreNote": [],
+        "MidiNote": ["note_5", "note_6", "note_7"],
         "Projection": [
             "projection_3",
             "projection_4",
@@ -1681,15 +1684,28 @@ class TestPackage:
             "parse_2",
             "parse_3",
         ]
-        for name in before:
-            if name.startswith(("tables/Note/", "tables/MatchClaim/")):
-                assert after[name] == before[name]
+        kept = [
+            name
+            for name in before
+            if name.startswith(
+                ("tables/ScoreNote/", "tables/MidiNote/", "tables/MatchClaim/")
+            )
+        ]
+        assert kept == [
+            "tables/MatchClaim/part_a.parquet",
+            "tables/MidiNote/part_a.parquet",
+            "tables/ScoreNote/part_a.parquet",
+            "tables/ScoreNote/part_b.parquet",
+        ]
+        for name in kept:
+            assert after[name] == before[name]
         assert not (copy / "tables" / "Projection").exists()
         assert [(table["type"], table["url"]) for table in package.tables] == [
             ("Registry", "registry/"),
             ("Parse", "tables/parses/"),
             ("MatchClaim", "tables/MatchClaim/"),
-            ("Note", "tables/Note/"),
+            ("ScoreNote", "tables/ScoreNote/"),
+            ("MidiNote", "tables/MidiNote/"),
         ]
         handel = timetoshare.loads(
             (copy / "handel.tts.yaml").read_text(encoding="utf-8")
@@ -1713,7 +1729,8 @@ class TestPackage:
             ("Registry", "registry.parquet"),
             ("Parse", "tables/parses.parquet"),
             ("MatchClaim", "tables/MatchClaim/"),
-            ("Note", "tables/Note/"),
+            ("ScoreNote", "tables/ScoreNote/"),
+            ("MidiNote", "tables/MidiNote/"),
         ]
         _assert_expected_reads(package)
 
@@ -2425,11 +2442,12 @@ def _project_to(registry: Path, projection_id: str, timeline_id: str) -> None:
 
 def _assert_expected_reads(package: Package) -> None:
     """Each manifest of the shared fixture's package, read through *package*,
-    holds the MatchClaims, Notes and Projections ``expected.yaml`` states."""
+    holds the MatchClaims, ScoreNotes, MidiNotes and Projections ``expected.yaml``
+    states."""
     for url, expected in _EXPECTED.items():
         bundle = package.bundle(url)
         assert sorted(_ids(bundle.match_claim_table.table)) == (expected["MatchClaim"])
-        for kind in ("Note", "Projection"):
+        for kind in ("ScoreNote", "MidiNote", "Projection"):
             held = sorted(
                 row["id"]
                 for timeline in bundle._known_timelines().values()

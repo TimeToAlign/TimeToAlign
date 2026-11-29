@@ -2620,17 +2620,24 @@ written.
   TimeToShare's package fixture `shared`: `bach` and `handel` both name
   `registry.parquet` and `tables/MatchClaim/`. Its `expected.yaml` states
   each resource's row IDs, and the bundles read hold exactly those: `bach`
-  the MatchClaims `claim_1`, `claim_2`, `claim_5`, on `clt_1` the Notes
-  `note_1` (0, `midi_pitch` 60), `note_2` (1, 62), `note_4` (2, 64),
-  `note_3` (3, 65), their content read from the Note folder both
-  manifests share, and, on `dpt_1`, the Projections `projection_1` (0),
+  the MatchClaims `claim_1`, `claim_2`, `claim_5`, on `clt_1` the
+  ScoreNotes `note_1` (0, `specific_pitch` fifths 0, octave 4), `note_2`
+  (1, fifths 2, octave 4), `note_4` (2, fifths 4, octave 4), `note_3` (3,
+  fifths −1, octave 4), each on `staff` 1 in `voice` 1, their content read
+  from the two parts of the ScoreNote folder, and, on `dpt_1`, the
+  Projections `projection_1` (0),
   `projection_2` (44100), `projection_7` (132300), `projection_9` (88200)
-  samples; `handel` `claim_3`, `claim_4`, on `clt_2` the Notes `note_5`
-  (0, 67), `note_6` (2, 69), `note_7` (3, 71), on `dpt_2` `projection_3`
+  samples; `handel` `claim_3`, `claim_4`, on `clt_2` the MidiNotes
+  `note_5` (0, `midi_pitch` 67, `velocity` 80), `note_6` (2, 69, 72),
+  `note_7` (3, 71, 64), each on `channel` 0 of `track` 1, their content
+  read from the MidiNote folder, on `dpt_2` `projection_3`
   (0), `projection_4` (88200), `projection_6` (132300) samples, and on its
   child `clt_3` `projection_5` (1/2) and `projection_8` (3/2 quarters, on
   the child's own axis: the registry holds 9/2 and 11/2 on the root's).
-  The literal lists are checked against `expected.yaml`. Each bundle keeps
+  Each timeline is asked for its own kind (`ScoreNote` on `clt_1`,
+  `MidiNote` on `clt_2`), and each row read states that kind as its
+  `event_type`. The literal lists are checked against `expected.yaml`.
+  Each bundle keeps
   its two resources as read (the Registry entry of `bach` naming `clt_1`
   and `dpt_1`, of `handel` `clt_2`, `clt_3` and `dpt_2`). **A registry in
   parts reads the same.** TimeToShare's acceptance `registry_in_parts` is
@@ -2659,8 +2666,9 @@ written.
 - **A registry in parts is read and written.** `registry_in_parts`
   copied (its registry the folder `registry/`: `part_a.parquet` the
   non-event rows, `part_b.parquet` the event rows): `Package.from_file`
-  opens it and its `bundle("bach.tts.yaml")` reads the Notes `note_1` …
-  `note_4` and the four Projections of `dpt_1` as
+  opens it and its `bundle("bach.tts.yaml")` reads the ScoreNotes
+  `note_1` … `note_4` (positions and spellings as above) and the four
+  Projections of `dpt_1` as
   `AlignmentBundle.from_file` does. `write_bundle` of a new bundle `new`
   (`new_score`, the Note `new_n1` at 0, nothing but its ID) into the
   opened package, in the default layout, writes it into the folder: its
@@ -2671,9 +2679,10 @@ written.
   new one goes into the first part in file-name order): `new`'s, and the
   three parse rows `parse_1` … `parse_3`, now locating `tables/parses/`,
   which leave `part_a.parquet`; `part_a.parquet` keeps its other
-  non-event rows, which stay where they lie; no other registry part; the Note and MatchClaim parts and both old
-  manifests keep their bytes; the package check reports nothing, `new`
-  reads back its Note and `bach` its rows as before. A lone manifest's
+  non-event rows, which stay where they lie; no other registry part; the
+  ScoreNote, MidiNote and MatchClaim parts and both old manifests keep
+  their bytes; the package check reports nothing, `new` reads back its
+  Note and `bach` its ScoreNotes as before. A lone manifest's
   writer writes its tables as files beside it: a bundle built in code
   naming a Registry folder (`reg/`) is refused by `to_file` before any
   file, as any table resource naming a folder is (`NotImplementedError`:
@@ -3180,7 +3189,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   count and SHA-256.
 - **A file shared with another manifest is rewritten, its rows kept.**
   TimeToShare's fixture `packages/0.2.0/shared` copied (its registry and
-  its Parse table single files, its Note and MatchClaim tables folders);
+  its Parse table single files, its ScoreNote, MidiNote and MatchClaim
+  tables folders);
   `bach` read through the package and written back at its URL in the
   default layout: the registry and the Parse table, which every write
   concerns, lie in another form than the layout's and are converted into
@@ -3192,17 +3202,23 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   `parse_1`'s `projection_1`, `projection_2`, `projection_9`,
   `projection_7`, and `parse_3`'s `note_1`, `note_2`, `note_4`, `note_3`,
   each sorted by exact start) and `handel`'s eight event rows value for
-  value as the fixture holds them; the Note and MatchClaim parts, whose
-  rows the write gives back unchanged, keep their bytes (no Projection
+  value as the fixture holds them; the ScoreNote, MidiNote and MatchClaim
+  parts, whose rows the write gives back unchanged, keep their bytes; the
+  package lists its tables in their order with the two converted URLs,
+  `registry/`, `tables/parses/`, `tables/MatchClaim/`,
+  `tables/ScoreNote/`, `tables/MidiNote/` (no Projection
   table is written: the Projections lie in the registry alone); the
   Parse table holds `parse_1`, `parse_2` and `parse_3` once each, the
   package check reports nothing, and both manifests read through the
   package give the rows `expected.yaml` states.
 - **The fixture opened as a package.** `Package.from_file` of the fixture
   lists `bach.tts.yaml` and `handel.tts.yaml`, the registry, the
-  Parse table and the two folders `tables/MatchClaim/` and `tables/Note/`;
-  each manifest read through it holds the MatchClaims, Notes and
-  Projections `expected.yaml` states.
+  Parse table and the three folders `tables/MatchClaim/`,
+  `tables/ScoreNote/` and `tables/MidiNote/`, in this order;
+  each manifest read through it holds the MatchClaims, the ScoreNotes,
+  MidiNotes and Projections `expected.yaml` states, each under its own
+  `event_type` (`bach` the ScoreNotes `note_1` … `note_4` and no MidiNote,
+  `handel` the MidiNotes `note_5` … `note_7` and no ScoreNote).
 - **A shared registry is filtered.** The fixture's registry is one file
   holding both manifests' rows: through `Package.bundle` each manifest
   reads exactly its rows (as above); the same manifest read alone

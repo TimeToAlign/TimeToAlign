@@ -2375,12 +2375,41 @@ class TestFolderResources:
         },
     }
 
-    @staticmethod
-    def _notes(bundle: AlignmentBundle, timeline_id: str) -> list[tuple]:
+    #: The content columns of each kind of note the fixture holds.
+    CONTENT = {
+        "ScoreNote": ("specific_pitch", "staff", "voice"),
+        "MidiNote": ("midi_pitch", "velocity", "channel", "track"),
+    }
+
+    #: Bach's ScoreNotes on ``clt_1``: ID, start, spelling, staff, voice.
+    SCORE_NOTES = [
+        ("note_1", 0, "ScoreNote", ({"fifths": 0, "octave": 4}, 1, 1)),
+        ("note_2", 1, "ScoreNote", ({"fifths": 2, "octave": 4}, 1, 1)),
+        ("note_4", 2, "ScoreNote", ({"fifths": 4, "octave": 4}, 1, 1)),
+        ("note_3", 3, "ScoreNote", ({"fifths": -1, "octave": 4}, 1, 1)),
+    ]
+
+    #: Handel's MidiNotes on ``clt_2``: ID, start, MIDI pitch, velocity,
+    #: channel, track.
+    MIDI_NOTES = [
+        ("note_5", 0, "MidiNote", (67, 80, 0, 1)),
+        ("note_6", 2, "MidiNote", (69, 72, 0, 1)),
+        ("note_7", 3, "MidiNote", (71, 64, 0, 1)),
+    ]
+
+    @classmethod
+    def _notes(
+        cls, bundle: AlignmentBundle, timeline_id: str, kind: str
+    ) -> list[tuple]:
         return [
-            (row["id"], struct_to_rational(row["start"]), row["midi_pitch"])
+            (
+                row["id"],
+                struct_to_rational(row["start"]),
+                row["event_type"],
+                tuple(row[column] for column in cls.CONTENT[kind]),
+            )
             for row in bundle.get_timeline(timeline_id).get_events(
-                event_type="Note", include_children=False
+                event_type=kind, include_children=False
             )
         ]
 
@@ -2423,18 +2452,10 @@ class TestFolderResources:
             ("projection_7", 132300),
         ]
         assert self._projections(bach, "clt_1") == []
-        # The Notes' content read from the Note folder both manifests share.
-        assert self._notes(bach, "clt_1") == [
-            ("note_1", 0, 60),
-            ("note_2", 1, 62),
-            ("note_4", 2, 64),
-            ("note_3", 3, 65),
-        ]
-        assert self._notes(handel, "clt_2") == [
-            ("note_5", 0, 67),
-            ("note_6", 2, 69),
-            ("note_7", 3, 71),
-        ]
+        # The notes' content read from the ScoreNote folder (two parts) and
+        # the MidiNote folder of the package.
+        assert self._notes(bach, "clt_1", "ScoreNote") == self.SCORE_NOTES
+        assert self._notes(handel, "clt_2", "MidiNote") == self.MIDI_NOTES
         assert handel.match_claim_table.table.column("id").to_pylist() == [
             "claim_3",
             "claim_4",
@@ -2537,12 +2558,7 @@ class TestFolderResources:
         read = package.bundle("bach.tts.yaml")
         alone = AlignmentBundle.from_file(copy / "bach.tts.yaml")
         for bundle in (read, alone):
-            assert self._notes(bundle, "clt_1") == [
-                ("note_1", 0, 60),
-                ("note_2", 1, 62),
-                ("note_4", 2, 64),
-                ("note_3", 3, 65),
-            ]
+            assert self._notes(bundle, "clt_1", "ScoreNote") == self.SCORE_NOTES
             assert [row[0] for row in self._projections(bundle, "dpt_1")] == [
                 "projection_1",
                 "projection_2",
@@ -2603,18 +2619,32 @@ class TestFolderResources:
         assert "tables/parses.parquet" not in after
         (parses,) = [name for name in after if name.startswith("tables/parses/")]
         assert ids(parses) == sorted(["parse_1", "parse_2", "parse_3", parse.id])
-        for name in before:
-            if name.startswith(("tables/Note/", "tables/MatchClaim/")) or name.endswith(
-                ".tts.yaml"
-            ):
-                assert after[name] == before[name]
+        kept = [
+            name
+            for name in before
+            if name.startswith(
+                ("tables/ScoreNote/", "tables/MidiNote/", "tables/MatchClaim/")
+            )
+            or name.endswith(".tts.yaml")
+        ]
+        assert kept == [
+            "bach.tts.yaml",
+            "handel.tts.yaml",
+            "tables/MatchClaim/part_a.parquet",
+            "tables/MidiNote/part_a.parquet",
+            "tables/ScoreNote/part_a.parquet",
+            "tables/ScoreNote/part_b.parquet",
+        ]
+        for name in kept:
+            assert after[name] == before[name]
         assert package_problems(copy / "package.yaml") == []
         reopened = Package.from_file(copy / "package.yaml")
         assert reopened.bundle("new.tts.yaml").get_timeline(
             "new_score"
         ).events.table.column("id").to_pylist() == ["new_n1"]
-        assert self._notes(reopened.bundle("bach.tts.yaml"), "clt_1") == self._notes(
-            read, "clt_1"
+        assert (
+            self._notes(reopened.bundle("bach.tts.yaml"), "clt_1", "ScoreNote")
+            == self.SCORE_NOTES
         )
         # A lone manifest's writer writes its tables as files beside it.
         bundle.resources = [Resource("registry", "Registry", ("new_score",), "reg/")]

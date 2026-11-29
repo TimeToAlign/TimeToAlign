@@ -1290,13 +1290,13 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             ...         ("n99", "score", NOMATCH, "audio"),
             ...     ]
             ... )
-            >>> [(claim.event_a_id, claim.event_b_id) for claim in claims[::2]]
+            >>> [tuple(node.event_id for node in claim.nodes) for claim in claims[::2]]
             [('n10', 'o42'), ('n99', 'NOMATCH_SENTINEL')]
-            >>> projection = claims[1].event_b_id
+            >>> projection = claims[1].nodes[1].event_id
             >>> audio.get_event(projection)["projection_of"]
             {'timeline_id': 'score', 'event_id': 'n99'}
             >>> again = bundle.create_match_claims([("n99", "score", {"start": 55.0}, "audio")])
-            >>> again[0].event_b_id == projection, again[0].id == claims[1].id
+            >>> again[0].nodes[1].event_id == projection, again[0].id == claims[1].id
             (True, False)
             >>> stated = bundle.create_match_claims(
             ...     [("n10", "score", "o42", "audio")],

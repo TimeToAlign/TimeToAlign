@@ -4,7 +4,8 @@ A TimeToShare manifest is one JSON object: the version marker
 ``timetoshare``, an array of root ``timelines`` and, optionally, the
 manifest's ``id``, ``name`` and ``meta``, its ``groups``, its
 ``measure_maps``, its ``resources`` (the files it names, such as the
-MatchClaim table beside it), its ``graphical``, and its inline JSON-LD
+MatchClaim table beside it), its ``flow_maps``, ``virtual_timelines`` and
+``metric_maps``, its ``graphical``, and its inline JSON-LD
 ``@context`` with the manifest's ``statements`` and ``provenance`` (see
 :mod:`~timetoalign.timelines.statements`).
 :class:`~timetoalign.timelines.Timeline`,
@@ -1674,6 +1675,7 @@ class Manifest(_OpenObject):
         "resources",
         "flow_maps",
         "virtual_timelines",
+        "metric_maps",
         *STATE_KEYS,
         "graphical",
     )
@@ -1709,6 +1711,8 @@ class Manifest(_OpenObject):
         virtual timeline's entry go to its member, as a timeline object's
         go to its timeline
         (:func:`~timetoalign.timelines.flow.virtual.place_virtual_events`).
+        Each metric map joins the timeline it names, at any depth, read on
+        that timeline's axis.
         Groups are left as JSON for the class reading them.
         ``graphical.order`` is split by its keys: a group's display order
         goes to the content, a timeline's band order to the envelope. The
@@ -1736,7 +1740,9 @@ class Manifest(_OpenObject):
                 cannot read (see the element readers), virtual timelines
                 naming one another in a circle, an event of a virtual
                 timeline's entry ending past its length or holding an ID an
-                event of its root's tree holds.
+                event of its root's tree holds, or a metric map the library
+                cannot read (see :class:`~timetoalign.timelines.metric.MetricMap`),
+                or two naming one timeline.
         """
         from .flow.flowmap import FlowMap, VirtualTimeline, place_on_roots
         from .flow.virtual import place_virtual_events
@@ -1782,6 +1788,7 @@ class Manifest(_OpenObject):
             timelines,
         )
         place_virtual_events(data.get("virtual_timelines", []), timelines)
+        _place_metric_maps(data.get("metric_maps", []), timelines)
         holders.extend(
             (element_id, description)
             for root in roots
@@ -1850,7 +1857,8 @@ class Manifest(_OpenObject):
         the timelines name and every one the manifest kept, sorted by id
         (see :class:`MeasureMapEntries`). ``flow_maps`` and
         ``virtual_timelines`` hold the FlowMaps and virtual timelines the
-        timelines written hold, each sorted by id, and are written only when
+        timelines written hold, and ``metric_maps`` the metric map of every
+        timeline written, each sorted by id, and are written only when
         there is one. ``graphical.order`` holds the
         groups' member orders and, unchanged, the band order of every
         written timeline that has one; the band order of a timeline not
@@ -1871,7 +1879,8 @@ class Manifest(_OpenObject):
         (:func:`timetoshare.with_file_ids`). Every manifest written carries
         its inline JSON-LD ``@context``: the format's terms, then, sorted by
         name, the prefixes its statements use (:func:`timetoshare.with_context`),
-        the *table_prefixes* and those the provenance of its FlowMaps uses,
+        the *table_prefixes* and those the provenance of its FlowMaps,
+        readings and oscillators uses,
         each standing for the namespace the holders using it declare, else
         the catalogue's (:meth:`_prefix_table`; a FlowMap's are the
         manifest's, as a table's are); a prefix none of them uses is not
@@ -1984,6 +1993,14 @@ class Manifest(_OpenObject):
                     element.to_dict(minimal=False)
                     for element in sorted(elements, key=lambda element: element.id)
                 ]
+        metric_maps = [
+            timeline.metric_map for timeline in trees if timeline.metric_map is not None
+        ]
+        if metric_maps:
+            fields["metric_maps"] = [
+                metric_map.to_dict()
+                for metric_map in sorted(metric_maps, key=lambda item: item.id)
+            ]
         if events:
             # A virtual timeline holds its events as a timeline does: in
             # its entry, in the row form of a timeline object's.
@@ -2000,12 +2017,18 @@ class Manifest(_OpenObject):
             roots,
             {*entries.taken, *(entry["id"] for entry in fields["measure_maps"])},
         )
-        # A FlowMap's provenance is read under the manifest's context, as a
-        # table beside the manifest is.
+        # The provenance of a FlowMap, a reading and an oscillator is read
+        # under the manifest's context, as a table beside the manifest is.
         table_prefixes = sorted(
             {
                 *table_prefixes,
-                *timetoshare.used_prefixes({"flow_maps": fields.get("flow_maps", [])}),
+                *timetoshare.used_prefixes(
+                    {
+                        key: fields[key]
+                        for key in ("flow_maps", "metric_maps")
+                        if key in fields
+                    }
+                ),
             }
         )
         prefixes = self._prefix_table(fields, trees, table_prefixes)
@@ -2234,6 +2257,30 @@ def _timeline_ids(timelines: list[dict[str, Any]]) -> set[str]:
         ids.add(timeline["id"])
         pending.extend(timeline.get("children", []))
     return ids
+
+
+def _place_metric_maps(items: list[Any], timelines: Mapping[str, Timeline]) -> None:
+    """Read each ``metric_maps`` entry on the timeline it names and attach it there.
+
+    Raises:
+        ValueError: If an entry names no timeline of the manifest, cannot be
+            read, or names a timeline another entry names.
+    """
+    from .metric import MetricMap
+
+    for item in items:
+        timeline_id = item.get("timeline") if isinstance(item, Mapping) else None
+        timeline = timelines.get(timeline_id) if isinstance(timeline_id, str) else None
+        if timeline is None:
+            raise ValueError(
+                f"a metric map names timeline {spell(timeline_id)}, which is no "
+                f"timeline of the manifest. Available timelines: {list(timelines)}"
+            )
+        timeline.add_metric_map(
+            MetricMap.from_dict(
+                item, unit=timeline.unit, number_type=timeline.number_type
+            )
+        )
 
 
 def _read_measure_maps(items: list[Any]) -> list[MeasureMap]:

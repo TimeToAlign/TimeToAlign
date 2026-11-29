@@ -352,22 +352,26 @@ def test_an_oscillator_without_meter_and_hypermeter_is_refused() -> None:
     [
         (
             "oscillator",
-            r"the ID 'oscillator_1' of an oscillator of reading 'reading_1' is already "
-            r"held by an oscillator of reading 'reading_1'",
+            r"oscillator 'oscillator_1' of reading 'reading_1' cannot join metric map "
+            r"'metric_map_1': its id 'oscillator_1' is already held by oscillator "
+            r"'oscillator_1' of reading 'reading_1'",
         ),
         (
             "reading",
-            r"the ID 'oscillator_1' of an oscillator of reading 'oscillator_1' is already "
-            r"held by reading 'oscillator_1'",
+            r"oscillator 'oscillator_1' of reading 'oscillator_1' cannot join metric map "
+            r"'metric_map_1': its id 'oscillator_1' is already held by reading "
+            r"'oscillator_1'",
         ),
         (
             "map",
-            r"the ID 'metric_map_1' of reading 'metric_map_1' is already held by the metric "
-            r"map",
+            r"reading 'metric_map_1' cannot join metric map 'metric_map_1': its id "
+            r"'metric_map_1' is already held by metric map 'metric_map_1'",
         ),
         (
             "tempo map",
-            r"the ID 'oscillator_1' of a tempo map is already held by an oscillator",
+            r"tempo map 'oscillator_1' cannot join metric map 'metric_map_1': its id "
+            r"'oscillator_1' is already held by oscillator 'oscillator_1' of reading "
+            r"'reading_1'",
         ),
     ],
 )
@@ -426,5 +430,33 @@ def test_observed_times_that_do_not_increase_are_refused() -> None:
 
     with pytest.raises(
         ValueError, match=r"the times of tempo map 'tempo_map_1' must increase"
+    ):
+        _read(_changed(change))
+
+
+@pytest.mark.parametrize("holder", ["reading", "oscillator"])
+def test_a_provenance_that_is_no_array_of_entries_is_refused(holder: str) -> None:
+    def change(data: dict[str, Any]) -> None:
+        reading = data["readings"][0]
+        target = reading if holder == "reading" else reading["oscillators"][0]
+        target["provenance"] = {"method": "imported"}
+
+    what = "reading 'reading_1'" if holder == "reading" else "oscillator 'oscillator_1'"
+    with pytest.raises(
+        ValueError,
+        match=f"^the provenance of {what} is a list of provenance entries, not "
+        r"\{'method': 'imported'\}$",
+    ):
+        _read(_changed(change))
+
+
+def test_an_empty_provenance_is_refused() -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][0]["provenance"] = []
+
+    with pytest.raises(
+        ValueError,
+        match="the provenance of oscillator 'oscillator_1' lists no entry: leave "
+        "`provenance` out for an element that states none",
     ):
         _read(_changed(change))

@@ -42,7 +42,11 @@ from timetoalign.timelines import (
     ContinuousPhysicalTimeline,
     DiscretePhysicalTimeline,
     MeasureMap,
-    MetricHierarchy,
+    MetricDefinition,
+    MetricLayer,
+    MetricMap,
+    Oscillator,
+    Reading,
     SegmentLine,
     TempoEntry,
     TempoMap,
@@ -54,6 +58,50 @@ from timetoalign.timelines.flowcontrol import (
     JumpTarget,
     SectionBreak,
 )
+
+
+def _metric_map(
+    timeline_id: str,
+    unit: TimeUnit = TimeUnit.quarters,
+    number_type: NumberType = NumberType.fraction,
+) -> MetricMap:
+    """A metric map of thirds of a quarter, four to a bar, with a tempo marking."""
+    return MetricMap(
+        id="metric_map_1",
+        timeline=timeline_id,
+        unit=unit,
+        number_type=number_type,
+        meters={
+            "thirds": MetricDefinition(
+                layers=(
+                    MetricLayer(pulse=Fraction(1, 12), role="beat"),
+                    MetricLayer(grouping=4, role="measure"),
+                )
+            )
+        },
+        readings=(
+            Reading(
+                id="reading_1",
+                oscillators=(Oscillator(id="oscillator_1", meter="thirds"),),
+            ),
+        ),
+        tempo_maps=(
+            TempoMap(
+                id="tempo_map_1",
+                kind="tempo_indication",
+                entries=(
+                    TempoEntry(
+                        at=Coordinate(Fraction(0), "quarters"),
+                        tempo=Tempo(
+                            bpm=Fraction(120),
+                            beat=Duration(Fraction(1, 12), TimeUnit.whole_notes),
+                            text="triple",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
 
 
 def _structure_bearing_timeline() -> Timeline:
@@ -81,23 +129,7 @@ def _structure_bearing_timeline() -> Timeline:
         ]
     )
     timeline.add_measure_map(measure_map)
-    timeline.add_metric_hierarchy(
-        MetricHierarchy(
-            measure_map=measure_map,
-            tempo_maps=(
-                TempoMap(
-                    kind="tempo_indication",
-                    entries=(
-                        TempoEntry(
-                            at=Coordinate(Fraction(0), "quarters"),
-                            tempo=Tempo(bpm=Fraction(120), text="triple"),
-                        ),
-                    ),
-                    provenance={},
-                ),
-            ),
-        )
-    )
+    timeline.add_metric_map(_metric_map("structured"))
     timeline.create_region(
         Fraction(1, 3), Fraction(4, 3), id="opening", name="opening", meta={"n": 1}
     )
@@ -829,8 +861,8 @@ class TestSerialization:
         assert restored.to_dict() == payload
         assert restored.measure_map == original.measure_map
         assert restored.measure_map[2].offset_within_measure == Fraction(1, 3)
-        assert original.metric_hierarchy is not None
-        assert restored.metric_hierarchy is None
+        assert original.metric_map is not None
+        assert restored.metric_map == original.metric_map
         assert restored.get_region("opening") == original.get_region("opening")
         assert restored.flow_control.elements == original.flow_control.elements
         assert [type(e).__name__ for e in restored.flow_control.elements] == [
@@ -849,33 +881,61 @@ class TestSerialization:
     def test_each_authored_structure_slot_accepts_only_one_value(self) -> None:
         timeline = _structure_bearing_timeline()
         assert timeline.measure_map is not None
-        assert timeline.metric_hierarchy is not None
+        assert timeline.metric_map is not None
         with pytest.raises(ValueError, match="already has a measure map"):
             timeline.add_measure_map(timeline.measure_map)
-        with pytest.raises(ValueError, match="already has a metric hierarchy"):
-            timeline.add_metric_hierarchy(timeline.metric_hierarchy)
+        with pytest.raises(
+            ValueError,
+            match="^timeline 'structured' already has metric map 'metric_map_1': a "
+            "timeline has one metric map$",
+        ):
+            timeline.add_metric_map(timeline.metric_map)
 
-    def test_timeline_refuses_hierarchy_without_map_different_map_or_other_unit(
+    def test_timeline_refuses_a_metric_map_of_another_timeline_or_axis(
         self,
     ) -> None:
-        owned = MeasureMap([RegularMeasure(actual_length=Fraction(4))])
-        hierarchy = MetricHierarchy(measure_map=owned)
-
-        without_map = Timeline(length=Fraction(4), unit=TimeUnit.quarters)
-        with pytest.raises(ValueError, match="requires.*measure map"):
-            without_map.add_metric_hierarchy(hierarchy)
-
-        different_map = MeasureMap(
-            [
-                RegularMeasure(actual_length=Fraction(2)),
-                RegularMeasure(actual_length=Fraction(2)),
-            ]
+        timeline = Timeline(
+            length=Fraction(4), unit=TimeUnit.quarters, number_type="fraction", uid="a"
         )
-        mismatched = Timeline(length=Fraction(4), unit=TimeUnit.quarters)
-        mismatched.add_measure_map(owned)
-        with pytest.raises(ValueError, match="different measure map"):
-            mismatched.add_metric_hierarchy(MetricHierarchy(measure_map=different_map))
+        with pytest.raises(
+            ValueError,
+            match="^metric map 'metric_map_1' names timeline 'b', not timeline 'a'$",
+        ):
+            timeline.add_metric_map(_metric_map("b"))
+        with pytest.raises(
+            ValueError,
+            match=r"^metric map 'metric_map_1' lies on an axis in quarters \(float\), "
+            r"but timeline 'a' is in quarters \(fraction\)$",
+        ):
+            timeline.add_metric_map(_metric_map("a", number_type=NumberType.float))
+        assert timeline.metric_map is None
 
+    def test_a_metric_map_holding_an_id_of_the_manifest_is_refused(self) -> None:
+        timeline = Timeline(
+            length=Fraction(4), unit=TimeUnit.quarters, number_type="fraction", uid="a"
+        )
+        timeline.create_region(Fraction(0), Fraction(1), id="reading_1")
+        with pytest.raises(
+            ValueError,
+            match="^reading 'reading_1' of timeline 'a' cannot join: its id 'reading_1' "
+            "is already held by region 'reading_1' of timeline 'a'$",
+        ):
+            timeline.add_metric_map(_metric_map("a"))
+        assert timeline.metric_map is None
+
+    def test_a_timeline_read_under_another_id_is_named_by_its_metric_map(
+        self,
+    ) -> None:
+        renamed = Timeline.from_dict(
+            _structure_bearing_timeline().to_dict(), timeline_id="renamed"
+        )
+        assert renamed.metric_map is not None
+        assert renamed.metric_map.timeline == "renamed"
+        assert renamed.to_dict()["metric_maps"][0]["timeline"] == "#renamed"
+        assert Timeline.from_dict(renamed.to_dict()).metric_map == renamed.metric_map
+
+    def test_a_measure_map_needs_a_unit_reaching_quarter_notes(self) -> None:
+        owned = MeasureMap([RegularMeasure(actual_length=Fraction(4))])
         other_unit = Timeline(length=4.0, unit=TimeUnit.seconds)
         with pytest.raises(
             ValueError, match="Timeline unit 'seconds' does not reach the quarter notes"
@@ -894,7 +954,7 @@ class TestSerialization:
             )
         assert converted is not source
         assert converted.measure_map is source.measure_map
-        assert converted.metric_hierarchy is source.metric_hierarchy
+        assert converted.metric_map is source.metric_map
         assert converted.flow_control is not source.flow_control
         assert converted.flow_control.to_dict() == source.flow_control.to_dict()
 
@@ -902,7 +962,7 @@ class TestSerialization:
         source = _structure_bearing_timeline()
         sliced = source.get_slice(Fraction(1, 3), Fraction(4, 3))
         assert sliced.measure_map is None
-        assert sliced.metric_hierarchy is None
+        assert sliced.metric_map is None
         assert sliced.flow_control.to_dict() == []
 
     def test_segment_line_finalization_preserves_restored_structure(self) -> None:
@@ -910,7 +970,7 @@ class TestSerialization:
         restored = Timeline.from_dict(json.loads(json.dumps(segment_line.to_dict())))
         assert isinstance(restored, SegmentLine)
         assert restored.measure_map == segment_line.measure_map
-        assert restored.metric_hierarchy is None
+        assert restored.metric_map == segment_line.metric_map
         assert restored.flow_control.to_dict() == segment_line.flow_control.to_dict()
 
 

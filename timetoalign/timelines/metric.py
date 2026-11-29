@@ -40,6 +40,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -53,8 +54,20 @@ from timetoalign.core import (
     Tempo,
     TimeUnit,
 )
-from timetoalign.core.ids import content_minter, minting_from, quote_id, validate_id
+from timetoalign.core.ids import (
+    METRIC_MAP_PREFIX,
+    OSCILLATOR_PREFIX,
+    READING_PREFIX,
+    TEMPO_MAP_PREFIX,
+    _refuse_held_ids,
+    content_minter,
+    minting_from,
+    quote_id,
+    validate_id,
+)
+from timetoalign.core.provenance import Provenance
 from timetoalign.core.time import format_number, number_from_json, number_to_json
+from timetoalign.timelines.flowcontrol import _provenance_entries, _read_provenance
 from timetoalign.timelines.manifest import (
     axis_value_from_json,
     axis_value_to_json,
@@ -71,10 +84,6 @@ if TYPE_CHECKING:
 __all__ = [
     "HYPERMETER_ROLES",
     "METER_ROLES",
-    "METRIC_MAP_PREFIX",
-    "OSCILLATOR_PREFIX",
-    "READING_PREFIX",
-    "TEMPO_MAP_PREFIX",
     "DefinitionReference",
     "MetricAddress",
     "MetricDefinition",
@@ -85,15 +94,6 @@ __all__ = [
     "TempoEntry",
     "TempoMap",
 ]
-
-#: The prefix of a metric map's minted ID.
-METRIC_MAP_PREFIX = "metric_map"
-#: The prefix of a reading's minted ID.
-READING_PREFIX = "reading"
-#: The prefix of an oscillator's minted ID.
-OSCILLATOR_PREFIX = "oscillator"
-#: The prefix of a tempo map's minted ID.
-TEMPO_MAP_PREFIX = "tempo_map"
 
 MetricRole: TypeAlias = Literal["beat", "measure", "hyperbeat", "hypermeasure"]
 """What a layer is counted as."""
@@ -155,13 +155,15 @@ def _check_exact(value: object, what: str) -> None:
         raise ValueError(f"{what} must be an integer or a Fraction, not {value!r}")
 
 
-def _read_provenance(data: Mapping[str, Any], what: str) -> dict[str, Any] | None:
-    provenance = data.get("provenance")
-    if provenance is None:
-        return None
-    if not isinstance(provenance, dict):
-        raise ValueError(f"the provenance of {what} must be an object")
-    return deepcopy(provenance)
+def _held_provenance(value: object, kind: str, info: ValidationInfo) -> object:
+    """Hold a provenance given as entries or their dictionaries as a tuple of entries."""
+    element_id = info.data.get("id")
+    what = f"{kind} {quote_id(element_id)}" if element_id else f"the {kind}"
+    return _provenance_entries(value, what)
+
+
+def _written_provenance(entries: tuple[Provenance, ...] | None) -> Any:
+    return None if entries is None else [entry.to_dict() for entry in entries]
 
 
 def _mint(prefix: str, content: object) -> str:
@@ -756,7 +758,10 @@ class Oscillator(_MetricValue):
             oscillator; on the first oscillator of a reading absent (where
             the timeline starts) or a coordinate on the timeline's axis.
         until: Where it stops, an address; absent, it runs on.
-        provenance: Who states it and on what basis, as the format writes it.
+        provenance: Who states it and on what basis: its provenance entries
+            (:class:`~timetoalign.core.provenance.Provenance`), written as
+            the format's provenance array; one entry given is held as the
+            tuple of that entry.
     """
 
     _dict_keys: ClassVar[tuple[str, ...]] = (
@@ -773,7 +778,7 @@ class Oscillator(_MetricValue):
     hypermeter: DefinitionUse | None = None
     from_: MetricAddress | Coordinate | None = Field(default=None, alias="from")
     until: MetricAddress | None = None
-    provenance: dict[str, Any] | None = None
+    provenance: tuple[Provenance, ...] | None = None
 
     @classmethod
     def from_dict(
@@ -801,8 +806,13 @@ class Oscillator(_MetricValue):
             values["until"] = MetricAddress.from_dict(
                 require_object(data["until"], f"the until of {what}")
             )
-        values["provenance"] = _read_provenance(data, what)
+        values["provenance"] = _provenance_entries(_read_provenance(data, what), what)
         return cls(**values)._keep_unknown(data)
+
+    @field_validator("provenance", mode="before")
+    @classmethod
+    def _entries(cls, value: object, info: ValidationInfo) -> object:
+        return _held_provenance(value, "oscillator", info)
 
     @model_validator(mode="after")
     def _check(self) -> Oscillator:
@@ -832,7 +842,7 @@ class Oscillator(_MetricValue):
             "hypermeter": _write_use(self.hypermeter),
             "from": _write_place(self.from_),
             "until": _write_place(self.until),
-            "provenance": deepcopy(self.provenance),
+            "provenance": _written_provenance(self.provenance),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -846,7 +856,8 @@ class Reading(_MetricValue):
     Attributes:
         id: The reading's ID; minted (prefix ``reading``) when none is given.
         name: A free name.
-        provenance: Who states the whole reading, as the format writes it.
+        provenance: Who states the whole reading: its provenance entries,
+            as for :class:`Oscillator`.
         varies: The ID of a reading this one varies: its oscillators are added
             to that reading's, whose meters or hypermeters a reference marked
             ``overrides`` switches off for its stretch.
@@ -863,7 +874,7 @@ class Reading(_MetricValue):
 
     id: str = ""
     name: str | None = None
-    provenance: dict[str, Any] | None = None
+    provenance: tuple[Provenance, ...] | None = None
     varies: str | None = None
     oscillators: tuple[Oscillator, ...] = ()
 
@@ -887,7 +898,7 @@ class Reading(_MetricValue):
         return cls(
             id=reading_id,
             name=read_name(data, what),
-            provenance=_read_provenance(data, what),
+            provenance=_provenance_entries(_read_provenance(data, what), what),
             varies=(
                 None
                 if data.get("varies") is None
@@ -906,6 +917,11 @@ class Reading(_MetricValue):
             return tuple(value)
         return value
 
+    @field_validator("provenance", mode="before")
+    @classmethod
+    def _entries(cls, value: object, info: ValidationInfo) -> object:
+        return _held_provenance(value, "reading", info)
+
     @model_validator(mode="after")
     def _check(self) -> Reading:
         if not self.id:
@@ -922,7 +938,7 @@ class Reading(_MetricValue):
     def _fields(self) -> dict[str, Any]:
         return {
             "name": self.name,
-            "provenance": deepcopy(self.provenance),
+            "provenance": _written_provenance(self.provenance),
             "varies": self.varies,
             "oscillators": [oscillator.to_dict() for oscillator in self.oscillators],
         }
@@ -1247,6 +1263,12 @@ def _signature_stretches(
 class MetricMap(_MetricValue):
     """One timeline's meters, hypermeters, readings and tempo maps.
 
+    A timeline holds its one map (:meth:`Timeline.add_metric_map
+    <timetoalign.timelines.Timeline.add_metric_map>`); a manifest lists it in
+    its top-level ``metric_maps``, beside ``measure_maps``. The IDs of the
+    map, its readings, their oscillators and its tempo maps are unique in
+    the manifest.
+
     The metric map refers to no measure map: its measures are those of its
     readings. Positions on the timeline's axis (a first oscillator's
     ``from``, a tempo entry's ``at``, observed times) are coordinates in the
@@ -1547,24 +1569,36 @@ class MetricMap(_MetricValue):
                 self._check_unit(time, f"tempo map {quote_id(tempo_map.id)}")
         return self
 
-    def _check_ids(self) -> None:
-        held: dict[str, str] = {self.id: "the metric map"}
-        elements = [
-            (reading.id, f"reading {quote_id(reading.id)}") for reading in self.readings
+    def _identity_entries(self, owner: str = "") -> list[tuple[str, str]]:
+        """Return ``(id, description)`` for the map and every element it holds.
+
+        The order is the map, its readings, their oscillators, its tempo maps;
+        *owner* ends each description (`` of timeline 'clt_1'``).
+        """
+        entries = [(self.id, f"metric map {quote_id(self.id)}{owner}")]
+        entries += [
+            (reading.id, f"reading {quote_id(reading.id)}{owner}")
+            for reading in self.readings
         ]
-        elements += [
-            (oscillator.id, f"an oscillator of reading {quote_id(reading.id)}")
+        entries += [
+            (
+                oscillator.id,
+                f"oscillator {quote_id(oscillator.id)} of reading "
+                f"{quote_id(reading.id)}{owner}",
+            )
             for reading in self.readings
             for oscillator in reading.oscillators
         ]
-        elements += [(tempo_map.id, "a tempo map") for tempo_map in self.tempo_maps]
-        for element_id, element in elements:
-            if element_id in held:
-                raise ValueError(
-                    f"the ID {quote_id(element_id)} of {element} is already held by "
-                    f"{held[element_id]} in metric map {quote_id(self.id)}"
-                )
-            held[element_id] = element
+        entries += [
+            (tempo_map.id, f"tempo map {quote_id(tempo_map.id)}{owner}")
+            for tempo_map in self.tempo_maps
+        ]
+        return entries
+
+    def _check_ids(self) -> None:
+        _refuse_held_ids(
+            self._identity_entries(), {}, scope=f"metric map {quote_id(self.id)}"
+        )
 
     def _check_unit(self, value: Coordinate, what: str) -> None:
         if value.unit is not self.unit:

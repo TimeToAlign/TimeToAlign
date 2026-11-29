@@ -392,7 +392,7 @@ def test_a_reader_supplies_every_default() -> None:
 
     assert (timeline.name, timeline.meta, timeline.is_locked) == ("score", {}, False)
     assert timeline.number_type is NumberType.fraction
-    assert timeline.measure_map is None and timeline.metric_hierarchy is None
+    assert timeline.measure_map is None and timeline.metric_map is None
     assert (end.manifestation, end.label, end.name, end.meta, end.provenance) == (
         None,
         None,

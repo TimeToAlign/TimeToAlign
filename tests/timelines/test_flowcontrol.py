@@ -768,7 +768,7 @@ def test_every_timeline_has_fresh_axis_bound_storage(timeline: Any) -> None:
     assert timeline.flow_control.number_type is timeline.number_type
     assert timeline.flow_control.elements == ()
     assert timeline.measure_map is None
-    assert timeline.metric_hierarchy is None
+    assert timeline.metric_map is None
 
 
 def test_reach_counts_every_element_and_every_distance() -> None:

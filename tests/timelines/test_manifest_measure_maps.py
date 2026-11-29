@@ -194,7 +194,7 @@ def test_writing_lifts_a_quarters_timeline_s_measure_map() -> None:
         "measure_maps": [{"id": "bars", "rows": ROWS}],
     }
     written = bare(score.to_dict())["timelines"][0]
-    assert "measure_map" not in written and "metric_hierarchy" not in written
+    assert "measure_map" not in written
 
 
 def test_a_whole_notes_timeline_reads_its_measure_map_through_times_four() -> None:

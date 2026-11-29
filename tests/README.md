@@ -66,7 +66,10 @@ change. For every pair:
   order without help. The fixtures of `flow/` hold a manifest's FlowMaps
   and virtual timelines beside the timelines; the library does not read
   them as objects yet and must write them back as they were read, in both
-  forms, which the byte comparison proves;
+  forms, which the byte comparison proves. The fixture
+  `bundles/bundle_metric_maps` holds metric maps, which the library reads
+  onto their timelines and writes back from them, so the same comparison
+  proves their reading and writing in both forms;
 - `AlignmentBundle.from_dict`, which reads every manifest, reads each
   fixture and each twin and writes it back byte for byte in its own form,
   and the bundle's minimal form is `minimal` of its complete form, as text
@@ -154,7 +157,12 @@ given its end); the timelines of `Ms3Loader`, `ScoreMidiLoader`,
 `IIIFManifestLoader`; a group of
 three timelines whose number types differ; a group whose member is a child;
 a bundle of two groups, an ungrouped root and a grouped child whose root is
-ungrouped; the bundles of `ParangonadaLoader`, `MatchfileLoader`,
+ungrouped; a bundle whose quarter-note score, its child and a recording in
+seconds each hold a metric map (a reading with provenance on the reading and
+an oscillator, a hypermeter coming in at an address with a start beat and
+stopping at another, a weighted layer, a tempo marking at an address, IDs
+given and minted, a first oscillator starting at a time and an observed tempo
+map on the recording); the bundles of `ParangonadaLoader`, `MatchfileLoader`,
 `MpmLoader`, `Ieee1599Loader` (segment lines of pages and accolades),
 `ListenHereLoader` (a two-recording export written to a temporary
 directory, since no corpus holds one) and `TiliaJsonLoader`, and the group

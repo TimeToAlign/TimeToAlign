@@ -28,6 +28,7 @@ from timetoalign.alignment.warpmap import WarpMap
 from timetoalign.core import (
     Belief,
     Coordinate,
+    Duration,
     IdCoordinate,
     Measure,
     NumberType,
@@ -70,7 +71,11 @@ from timetoalign.maps.interval import (
 from timetoalign.timelines import (
     ContinuousLogicalTimeline,
     MeasureMap,
-    MetricHierarchy,
+    MetricDefinition,
+    MetricLayer,
+    MetricMap,
+    Oscillator,
+    Reading,
     TempoEntry,
     TempoMap,
     Timeline,
@@ -124,19 +129,47 @@ def _structured_timeline() -> Timeline:
     )
     measure_map = MeasureMap([Measure(actual_length=Fraction(4, 3)) for _ in range(3)])
     timeline.add_measure_map(measure_map)
-    timeline.add_metric_hierarchy(
-        MetricHierarchy(
-            measure_map=measure_map,
+    timeline.add_metric_map(
+        MetricMap(
+            id="metric_map_1",
+            timeline="structure",
+            unit=TimeUnit.quarters,
+            number_type=NumberType.fraction,
+            meters={
+                "thirds": MetricDefinition(
+                    layers=(
+                        MetricLayer(pulse=Fraction(1, 12), role="beat"),
+                        MetricLayer(grouping=4, role="measure"),
+                    ),
+                    cycle_shift=Fraction(1, 12),
+                )
+            },
+            readings=(
+                Reading(
+                    id="reading_1",
+                    oscillators=(
+                        Oscillator(
+                            id="oscillator_1",
+                            meter="thirds",
+                            from_=Coordinate(Fraction(1, 3), "quarters"),
+                        ),
+                    ),
+                ),
+            ),
             tempo_maps=(
                 TempoMap(
+                    id="tempo_map_1",
                     kind="tempo_indication",
                     entries=(
                         TempoEntry(
                             at=Coordinate(Fraction(0), "quarters"),
-                            tempo=Tempo(bpm=Fraction(120), text="triple"),
+                            tempo=Tempo(
+                                bpm=Fraction(241, 2),
+                                beat=Duration(Fraction(1, 12), TimeUnit.whole_notes),
+                                text="triple",
+                            ),
                         ),
                     ),
-                    provenance={},
                 ),
             ),
         )

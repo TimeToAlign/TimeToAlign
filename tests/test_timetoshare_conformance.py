@@ -53,7 +53,17 @@ from timetoalign import (
     TimelineGroup,
 )
 from timetoalign.alignment import Package, resolve
-from timetoalign.core import BoundingBox, Box, FlowManifestation, TimeUnit
+from timetoalign.core import (
+    BoundingBox,
+    Box,
+    Coordinate,
+    Duration,
+    FlowManifestation,
+    NumberType,
+    Provenance,
+    Tempo,
+    TimeUnit,
+)
 from timetoalign.core.time import number_from_json, number_to_json
 from timetoalign.loader.alignment import (
     Ieee1599Loader,
@@ -89,7 +99,17 @@ from timetoalign.maps import (
     TicksToQuarters,
 )
 from timetoalign.testdata import ensure_data
-from timetoalign.timelines import MeasureMap
+from timetoalign.timelines import (
+    DefinitionReference,
+    MeasureMap,
+    MetricAddress,
+    MetricDefinition,
+    MetricMap,
+    Oscillator,
+    Reading,
+    TempoEntry,
+    TempoMap,
+)
 from timetoalign.timelines.flowcontrol import (
     Break,
     Jump,
@@ -303,6 +323,119 @@ LISTEN_HERE = {
 }
 
 
+def _metric_maps() -> list[AlignmentBundle]:
+    """A bundle whose score, its child and a recording each hold a metric map.
+
+    The score's map reads a 3/4 with a hypermeter coming in at an address and
+    a tempo marking; the child's map is minted whole; the recording's starts
+    at a time and is clocked by observed times. Readings and oscillators state
+    provenance.
+    """
+    three_four = MetricDefinition.from_dict(
+        {
+            "layers": [
+                {"pulse": [1, 4], "role": "beat"},
+                {"grouping": 3, "role": "measure"},
+            ]
+        }
+    )
+    two_bars = MetricDefinition.from_dict(
+        {
+            "layers": [
+                {"pulse": [3, 4], "role": "hyperbeat"},
+                {"grouping": 2, "role": "hypermeasure", "weight": 2},
+            ]
+        }
+    )
+    score = ContinuousLogicalTimeline(length=Fraction(24), unit="quarters", uid="score")
+    child = ContinuousLogicalTimeline(length=Fraction(6), unit="quarters", uid="part")
+    score.add_child(child, Fraction(3))
+    score.add_metric_map(
+        MetricMap(
+            timeline="score",
+            unit=TimeUnit.quarters,
+            number_type=NumberType.fraction,
+            meters={"three_four": three_four},
+            hypermeters={"two_bars": two_bars},
+            readings=(
+                Reading(
+                    id="reading_score",
+                    name="the edition",
+                    provenance=Provenance(method="imported", note="the score"),
+                    oscillators=(
+                        Oscillator(id="oscillator_bars", meter="three_four"),
+                        Oscillator(
+                            id="oscillator_hyper",
+                            hypermeter=DefinitionReference(
+                                use="two_bars", start_beat=2
+                            ),
+                            from_=MetricAddress.of({"measure": 2}, "oscillator_bars"),
+                            until=MetricAddress.of({"measure": 7}, "oscillator_bars"),
+                            provenance=Provenance(method="manual", note="by ear"),
+                        ),
+                    ),
+                ),
+            ),
+            tempo_maps=(
+                TempoMap(
+                    kind="tempo_indication",
+                    entries=(
+                        TempoEntry(
+                            at=MetricAddress.of({"measure": 1}, "oscillator_bars"),
+                            tempo=Tempo(
+                                bpm=116,
+                                beat=Duration(Fraction(3, 4), TimeUnit.whole_notes),
+                                text="Molto vivace",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    child.add_metric_map(
+        MetricMap(
+            timeline="part",
+            unit=TimeUnit.quarters,
+            number_type=NumberType.fraction,
+            meters={"three_four": three_four},
+            readings=(Reading(oscillators=(Oscillator(meter="three_four"),)),),
+        )
+    )
+    recording = ContinuousPhysicalTimeline(length=12.0, unit="seconds", uid="take")
+    recording.add_metric_map(
+        MetricMap(
+            timeline="take",
+            unit=TimeUnit.seconds,
+            number_type=NumberType.float,
+            meters={"three_four": three_four},
+            readings=(
+                Reading(
+                    oscillators=(
+                        Oscillator(
+                            meter="three_four",
+                            from_=Coordinate(0.25, TimeUnit.seconds),
+                        ),
+                    ),
+                ),
+            ),
+            tempo_maps=(
+                TempoMap(
+                    kind="observed",
+                    per="beat",
+                    times=tuple(
+                        Coordinate(time, TimeUnit.seconds) for time in (0.25, 0.75, 1.3)
+                    ),
+                ),
+            ),
+        )
+    )
+    bundle = AlignmentBundle(name="metric maps")
+    bundle.add_timeline(score)
+    bundle.add_timeline(recording)
+    return [bundle]
+
+
 def _listen_here() -> AlignmentBundle:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "alignment.json"
@@ -351,6 +484,7 @@ CATALOGUE: list[tuple[str, Callable[[], list[Any]]]] = [
     ("graphical", lambda: [_graphical()]),
     ("direct_groups", _direct_groups),
     ("direct_bundle", _direct_bundle),
+    ("metric_maps", _metric_maps),
     ("tilia_group", lambda: [TiliaJsonLoader.from_file(TILIA).create_group()]),
     (
         "parangonada",

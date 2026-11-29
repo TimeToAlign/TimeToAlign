@@ -35,12 +35,18 @@ Structural components:
   pages, accolades and measures) and the skeleton timeline it describes
 - SkeletonLevel: One level of a skeleton table; DEFAULT_LEVELS are part,
   page, accolade and measure
-- MetricNode: One timespan in a packed metrical forest
-- Expansion: An attributed partition of a metric node
-- Reading: Provenance and vocabulary for one forest reading
-- TempoEntry: One symbolic-axis tempo or observation fact
-- TempoMap: An independent sequence of tempo facts
-- MetricHierarchy: Packed metrical forest with independent tempo maps
+
+Metric maps (a timeline's meters, hypermeters, readings and tempo maps):
+- MetricMap: One timeline's meters, hypermeters, readings and tempo maps
+- MetricDefinition: A meter or a hypermeter, a list of layers bottom-up
+- MetricLayer: One layer of a definition, the pulse or a grouping
+- DefinitionReference: A use of a named definition with changes
+- Reading: One interpreter's array of oscillators
+- Oscillator: One use of a meter, a hypermeter or both over a stretch
+- MetricAddress: A place named by counts on an oscillator's layers
+- TempoMap: A clock on one layer, placing a reading's positions in seconds
+- TempoEntry: One statement of a tempo map, a tempo from a place on
+- ResolvedReading: A reading placed on the timeline, answering its queries
 
 Flow:
 - FlowMap: One order in which stretches of a root timeline are played
@@ -114,18 +120,22 @@ from .flow import (
 )
 from .groups import TimelineGroup
 from .manifest import Integrity, Resource
-from .regions import Region
-from .skeleton import DEFAULT_LEVELS, SkeletonLevel, SkeletonTable
-from .statements import LIBRARY_AGENT, MutableStatementsMixin, StatementsMixin
-from .structure import (
-    Expansion,
-    MeasureMap,
-    MetricHierarchy,
-    MetricNode,
+from .metric import (
+    DefinitionReference,
+    MetricAddress,
+    MetricDefinition,
+    MetricLayer,
+    MetricMap,
+    Oscillator,
     Reading,
     TempoEntry,
     TempoMap,
 )
+from .metric_reading import ResolvedReading
+from .regions import Region
+from .skeleton import DEFAULT_LEVELS, SkeletonLevel, SkeletonTable
+from .statements import LIBRARY_AGENT, MutableStatementsMixin, StatementsMixin
+from .structure import MeasureMap
 from .types import (
     ContinuousGraphicalTimeline,
     ContinuousLogicalTimeline,
@@ -178,12 +188,17 @@ __all__ = [
     "SkeletonTable",
     "SkeletonLevel",
     "DEFAULT_LEVELS",
-    "MetricNode",
-    "Expansion",
+    # Metric maps
+    "MetricMap",
+    "MetricDefinition",
+    "MetricLayer",
+    "DefinitionReference",
     "Reading",
-    "TempoEntry",
+    "Oscillator",
+    "MetricAddress",
     "TempoMap",
-    "MetricHierarchy",
+    "TempoEntry",
+    "ResolvedReading",
     # Flow
     "FlowMap",
     "ResolvedFlowMap",

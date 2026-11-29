@@ -41,11 +41,12 @@ These cases rule out delayed serialization failures and invented ramp meaning.
 
 Negative-level beats demonstrate groove below the pulse, while a zero beat
 index remains invalid.
-Measure-map and forest values are deliberately absent from the paired-field
-registry: they are immutable timeline structure, not event columns. Tempo and
-BeatPolicy remain event scalars, so this separation rules out attaching
-semantic-field machinery to node levels, spans, reading ids, or expansion
-membership.
+Measure-map and metric-map values (`MetricMap`, `Oscillator`, `Reading`,
+`TempoMap`, `TempoEntry`) are deliberately absent from core and from the
+paired-field registry: they are immutable timeline structure, not event
+columns. Tempo and BeatPolicy remain event scalars, so this separation rules
+out attaching semantic-field machinery to readings, oscillators or tempo
+maps.
 
 ## Test Files
 

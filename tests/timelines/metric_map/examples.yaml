@@ -1,6 +1,8 @@
 # The worked examples of the metric map format, as a manifest file writes them
-# (IDs with a leading #). Copied literally; the one change is the kind of the
-# Beethoven tempo map, which the library spells tempo_indication.
+# (IDs with a leading #). Copied literally, with two changes: the kind of the
+# Beethoven tempo map, which the library spells tempo_indication, and every
+# provenance, written as the format's array of provenance entries (a source
+# file in `basis`, the prose in `note`).
 
 cases:
   - name: "1. 4/4 with five layers"
@@ -154,16 +156,16 @@ metric_maps:
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"                              # begins the reading; no until: it runs on
             meter: one_in_a_bar
-            provenance: {method: inferred, basis: "tempo indication, dotted half = 116"}
+            provenance: [{method: inferred, note: "tempo indication, dotted half = 116"}]
           - id: "#oscillator_1c8v5n0r4hd2e"
             hypermeter: ritmo_di_tre_battute
             from: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}
             until: {"#oscillator_0k3f9a2m7xq1b": {measure: 234}}
-            provenance: {method: imported, basis: "'Ritmo di tre battute', as this edition prints it"}
+            provenance: [{method: imported, note: "'Ritmo di tre battute', as this edition prints it"}]
           - id: "#oscillator_2m6t1z9w3yp7s"
             hypermeter: ritmo_di_quattro_battute
             from: {"#oscillator_0k3f9a2m7xq1b": {measure: 234}}
-            provenance: {method: imported, basis: "'Ritmo di quattro battute', as this edition prints it"}
+            provenance: [{method: imported, note: "'Ritmo di quattro battute', as this edition prints it"}]
       - id: "#reading_2u4h6c1o8zg3r"
         name: Jo
         varies: "#reading_1p7j3e9y5wb0d"
@@ -172,7 +174,7 @@ metric_maps:
             hypermeter: ritmo_di_quattro_battute
             from: {"#oscillator_0k3f9a2m7xq1b": {measure: 9}}
             until: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}
-            provenance: {method: manual, actor: Jo, note: "implied; no marking in the edition"}
+            provenance: [{method: manual, note: "implied; no marking in the edition"}]
       - id: "#reading_3f5n0q7i2lk9a"
         name: hypothetical analyst (bar numbers invented for the example)
         varies: "#reading_2u4h6c1o8zg3r"
@@ -181,7 +183,7 @@ metric_maps:
             hypermeter: {use: ritmo_di_quattro_battute, cycle_shift: [3, 4], overrides: true}   # one bar of anacrusis
             from: {"#oscillator_0k3f9a2m7xq1b": {measure: 56}}
             until: {"#oscillator_0k3f9a2m7xq1b": {measure: 76}}
-            provenance: {method: manual, actor: analyst}
+            provenance: [{method: manual}]
     tempo_maps:
       - id: "#tempo_map_0a9s3d7f1gh5j"
         kind: tempo_indication
@@ -207,7 +209,7 @@ metric_maps:
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
         name: form hierarchy read as hypermeter
-        provenance: {method: inferred, basis: "bass_kick.tla, nested units of the form hierarchy, built up in twos"}
+        provenance: [{method: inferred, basis: [bass_kick.tla], note: "nested units of the form hierarchy, built up in twos"}]
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
             meter: four_four
@@ -239,7 +241,7 @@ metric_maps:
           - {grouping: 4, role: measure}
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
-        provenance: {method: imported, basis: "rekordbox.xml, TEMPO row"}
+        provenance: [{method: imported, basis: [rekordbox.xml], note: "the TEMPO row"}]
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
             meter: {use: four_four, start_beat: 3}             # Battito="3"
@@ -260,7 +262,7 @@ metric_maps:
           - {grouping: 4, role: measure}
     readings:
       - id: "#reading_0v2x8s4a6mt1k"
-        provenance: {method: imported, basis: "RWC_C025B.csv, beat labels"}
+        provenance: [{method: imported, basis: [RWC_C025B.csv], note: "the beat labels"}]
         oscillators:
           - id: "#oscillator_0k3f9a2m7xq1b"
             meter: {use: four_beats, start_beat: 2}            # the first label
@@ -298,12 +300,12 @@ definitions:
 readings:
   - id: "#reading_1p7j3e9y5wb0d"
     name: the edition's markings
-    provenance: {…}            # optional, for the whole reading
+    provenance: [{note: …}]    # optional, for the whole reading
     varies: "#reading_…"       # optional
     oscillators:
       - id: "#oscillator_0k3f9a2m7xq1b"
         meter: one_in_a_bar
-        provenance: {…}
+        provenance: [{note: …}]
       - id: "#oscillator_1c8v5n0r4hd2e"
         hypermeter: ritmo_di_tre_battute
         from: {"#oscillator_0k3f9a2m7xq1b": {measure: 177}}

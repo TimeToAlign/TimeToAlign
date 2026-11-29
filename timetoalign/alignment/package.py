@@ -1052,12 +1052,12 @@ class Chunks:
     it reaches *max_mb* mebibytes.
 
     Rows are written in the order the bundles were staged, never sorted,
-    and a part is closed, the next rows going into a new one, once its
-    bytes reach the limit: estimated as it fills from the rows handed to it
-    and how much the part before shrank them on disk, never by writing a
-    table whole to measure it. A part may therefore exceed the limit by
-    what that estimate misses, and by its footer where the limit is very
-    small. A write that removes rows (a manifest written again) rewrites
+    and a part is closed, the next rows going into a new one, once the
+    bytes written to it reach the limit, measured on the file after each
+    row group of 65,536 rows, never by writing a table whole to measure
+    it. A part therefore holds at most one row group and its footer beyond
+    the limit, and every part but a table's last at least the limit less
+    one row group. A write that removes rows (a manifest written again) rewrites
     the parts holding them, their rows kept then the new rows streamed into
     new parts; a part whose rows do not change is not written, so git
     stores nothing new for it. The default limit is 50 mebibytes, where
@@ -2155,13 +2155,11 @@ class _Parts:
 
     The registry's parts are written by ``timetoshare.tables.RegistryWriter``,
     every other table's by :class:`_TableFile`. Where *limit* is given, a part
-    is closed, and the next rows go into a new one, once its bytes reach
-    the limit; its bytes are estimated as it fills, from the bytes of the
-    rows handed to it and, from the second part on, what the part before
-    took on disk: how much its pages shrank its rows, and the bytes beside
-    them (footer, statistics, page index), so that a part is closed near the
-    limit without being written whole to be measured. Where the limit
-    leaves no room beside those bytes, the limit itself bounds the pages. A part is named from the hash of the
+    is handed rows no further than the end of its current row group, and
+    closed, the next rows going into a new one, once the bytes written to
+    its file (``bytes_written``) reach the limit after a row group is
+    flushed: exact to within one row group and the footer, without a part
+    written whole to be measured. A part is named from the hash of the
     rows handed to it (:func:`_file_name`), the first *first* where that is
     given; each is written under a temporary name and renamed, at its close,
     to its hidden name (``.<name>``), which the caller renames into place.
@@ -2201,9 +2199,7 @@ class _Parts:
         self._file: RegistryWriter | _TableFile | None = None
         self._path = folder
         self._digest = hashlib.sha256()
-        self._handed = 0
-        self._ratio = 1.0
-        self._overhead = 0
+        self._rows = 0
 
     @property
     def started(self) -> bool:
@@ -2212,18 +2208,26 @@ class _Parts:
 
     def write(self, rows: pa.Table) -> None:
         """Append *rows* (of its schema), closing a part and opening the
-        next wherever one reaches the limit."""
+        next wherever one reaches the limit after a row group."""
         while rows.num_rows:
             if self._file is None:
                 self._open()
             assert self._file is not None
-            n = self._room(rows)
+            n = (
+                rows.num_rows
+                if self.limit is None
+                else _ROW_GROUP_SIZE - self._rows % _ROW_GROUP_SIZE
+            )
             piece = rows.slice(0, n) if n < rows.num_rows else rows
             self._file.write(piece)
             _stream_into(_HashSink(self._digest), piece)
-            self._handed += piece.nbytes
-            rows = rows.slice(n)
-            if self._full():
+            self._rows += piece.num_rows
+            rows = rows.slice(piece.num_rows)
+            if (
+                self.limit is not None
+                and self._rows % _ROW_GROUP_SIZE == 0
+                and self._file.bytes_written >= self.limit
+            ):
                 self._close_part()
 
     def close(self) -> list[tuple[Path, Path]]:
@@ -2253,48 +2257,12 @@ class _Parts:
             else _TableFile(self._path, self.schema)
         )
         self._digest = hashlib.sha256()
-        self._handed = 0
-
-    def _pages(self) -> int:
-        """The bytes the pages of a part may take: the limit less the bytes
-        beside them, or the limit itself where that leaves no room."""
-        assert self.limit is not None
-        if self.limit > self._overhead:
-            return self.limit - self._overhead
-        return self.limit
-
-    def _full(self) -> bool:
-        """Whether the part open has reached the limit."""
-        if self.limit is None:
-            return False
-        assert self._file is not None
-        return (
-            self._file.bytes_written >= self.limit
-            or self._handed * self._ratio >= self._pages()
-        )
-
-    def _room(self, rows: pa.Table) -> int:
-        """How many of *rows* the part open takes before its pages are
-        expected to fill: one at least, all where there is no limit."""
-        if self.limit is None or not rows.nbytes:
-            return rows.num_rows
-        per_row = self._ratio * rows.nbytes / rows.num_rows
-        left = self._pages() - self._handed * self._ratio
-        return max(1, min(rows.num_rows, int(left // per_row)))
+        self._rows = 0
 
     def _close_part(self) -> None:
         file, self._file = self._file, None
         assert file is not None
         file.close()
-        if self._handed:
-            metadata = pq.read_metadata(self._path)
-            pages = sum(
-                metadata.row_group(i).column(j).total_compressed_size
-                for i in range(metadata.num_row_groups)
-                for j in range(metadata.num_columns)
-            )
-            self._overhead = self._path.stat().st_size - pages
-            self._ratio = max(pages, 1) / self._handed
         if self.first is not None and not self.written:
             final = self.first
         else:

@@ -4,12 +4,15 @@ This module provides pytest fixtures for alignment testing, including:
 - ID generator resets (ensuring test isolation)
 - Thoresen graphical timeline bundles (DGT1, DGT2)
 - Thoresen test data constants
+- Row groups of 100 rows in the package writers (``small_row_groups``)
 
 Test data is the ``thoresen`` test-data corpus and comes from the published
 Thoresen example.
 """
 
 from __future__ import annotations
+
+import importlib
 
 import pytest
 
@@ -338,3 +341,17 @@ def validate_dgt2_bundle(bundle) -> None:
 
 
 # endregion
+
+
+@pytest.fixture
+def small_row_groups(monkeypatch: pytest.MonkeyPatch) -> int:
+    """Row groups of 100 rows, not 65,536, in the package writer and in
+    TimeToShare's registry writer, so that a package of a few thousand rows
+    rolls its parts by size row group by row group as one of millions does.
+
+    Returns:
+        The rows of a row group.
+    """
+    for name in ("timetoalign.alignment.package", "timetoshare.tables.registry"):
+        monkeypatch.setattr(importlib.import_module(name), "_ROW_GROUP_SIZE", 100)
+    return 100

@@ -19,7 +19,8 @@ from timetoalign.timelines.types import DiscreteLogicalTimeline
 
 from .test_package_layout import _piece
 
-#: The limit the chunked package is written with: 10,485 bytes.
+#: The limit the chunked package is written with: 10,485 bytes, in row groups
+#: of 100 rows (``small_row_groups``).
 _LIMIT = Chunks(max_mb=0.01)
 
 
@@ -83,52 +84,34 @@ _PINNED: dict[str, dict[str, str]] = {
             "857c85b81df0ba3569f27a468f503453dcb020f7b29a1a28604e3eaf295046b0"
         ),
         "registry/part_0000000000000.parquet": (
-            "54090b4799206a987a7f8fffc435ef59e442f7280bfbd583081e70b7ab8de932"
+            "6b4cd20cef86d10fe0794addd51868b7e666821705aa1ecd76a2701a9a1c1c02"
         ),
-        "registry/part_1w2x9libl8v41.parquet": (
-            "d96ecc314da8a35cef57d4a08d0e4df70d176f226c81461080bb460d5e7c0799"
+        "registry/part_0210loeepzzmo.parquet": (
+            "4505d6e8ce04c6e3c120ae93959f33fa131d118056acf21180a828b59e8d9f59"
         ),
-        "registry/part_249kctszxjm7a.parquet": (
-            "7563faed9fe72a08cf7c5b52ba23774a6c17e7719b3742d8201a64f0291cebc2"
+        "registry/part_07je64kor6e4e.parquet": (
+            "42cf19c9d29169de1d13aa41e8fbb40c961831a085c6f69de7240a78fa55c102"
         ),
-        "registry/part_3ey218zjtqovv.parquet": (
-            "71c8089393b949498bd4159063dc49788bea0f5791987bce378c965f37f74264"
+        "registry/part_0rl36r0xavr4k.parquet": (
+            "4a66df2fbf9bfa5795dd3639fb54cae9ee259c2aa2ac558f7c82d75ed9558edd"
         ),
-        "registry/part_3ggimx6is8qsm.parquet": (
-            "0ed5ea20b8b9ab947dfbe15a8eb35b81304ecdf8b52b522fff640742d41d05e6"
+        "registry/part_165l0bz7q3sy2.parquet": (
+            "d582cbeb3420a81719cac21b097ff61b39114e59946af78816c7898b5b82b784"
         ),
-        "registry/part_3jdtos417r17s.parquet": (
-            "b62da0ba661dbb9a4e402f553bfc2a5411c9be594d0a59a18b03b96ae7353da9"
+        "tables/MatchClaim/part_0heymnhwr26n8.parquet": (
+            "e254ec7fcb8d9c738e7ce7044d9affd906efb38004b54ac1e27aca86686320c1"
         ),
-        "registry/part_3nhx68jpemq83.parquet": (
-            "a1c71744a9a4441a6f9edeafc1f5340e7bf6e12ce819824b3c111582ff6fdb3e"
+        "tables/MatchClaim/part_1ircvsnpi6qwn.parquet": (
+            "feb6b05344b4025d709adbad6f41bd267bda837155fdeebfe52e02f0b8c03d93"
         ),
-        "registry/part_3u2lkrtaoufti.parquet": (
-            "df7103dc80bbc66b186bd263e562d120c2584194c4e11e9b49413a0e65902a1b"
+        "tables/MatchClaim/part_2n88gxhpd26ck.parquet": (
+            "5b3611d49b089e1c4c25f10e7cd2d8a475f21aa74abf520c7a0ab50ce714a09d"
         ),
-        "tables/MatchClaim/part_0ocmcjv2paybe.parquet": (
-            "f58a34b88e6f5f8fe1c6243f315786d8b9adc20a09ffbd57d20afa4552c1340f"
+        "tables/Note/part_21o4pybxb4p38.parquet": (
+            "6a1bc387629ef56806123ab063961bf336c3a1f65bba9c77709019ac6b09633f"
         ),
-        "tables/MatchClaim/part_24493ssqg5tgj.parquet": (
-            "c00ed2751d64a1fc4fc9693e2f5d6965b3c310e39398f8414b1b916d61d38487"
-        ),
-        "tables/MatchClaim/part_25p428nvk3262.parquet": (
-            "ea52195fa5dbe491f63e8e8ae8d8887ccdf279b7936acd6210767ed19ad85f48"
-        ),
-        "tables/MatchClaim/part_2xbb56l1o23rl.parquet": (
-            "45585ef7b958f021a6be4aeb5b2a63cd1731f54f62fa61b6354d60b2243ac5d5"
-        ),
-        "tables/MatchClaim/part_3lqh99stmeaoj.parquet": (
-            "3fab4bdddd19f6f5f080470d06235d30a881fa9f053aeaacb5bb901fd7d9741a"
-        ),
-        "tables/Note/part_1ffdo82s6keb5.parquet": (
-            "d9f9051cefa6e94d7669deee47f3d5e32d72fb3f8c7858ca00266c46bf413980"
-        ),
-        "tables/Note/part_2aalmekm7sk3p.parquet": (
-            "8f83bcfcbb14ac296414330eaa6f338eb0499d55f1688a9e1128e7868c7dd3db"
-        ),
-        "tables/Note/part_2zfcu9oxcjjq2.parquet": (
-            "2d0ec2d5580737e67068ae32a8b819e3f8da6ab94f0137e9352383316e0b03be"
+        "tables/Note/part_2me9clvy3v7ak.parquet": (
+            "fab43d742b2a238c959791fefd16c32c38940e7a3ce4eddadcc413cb6d0e7ce5"
         ),
         "x.tts.yaml": (
             "f3f73752a027cbbc9d8072f60d89ec068a6d06cca8bd1f5e67e1b9e00c4490ff"
@@ -194,61 +177,43 @@ _PINNED: dict[str, dict[str, str]] = {
             "857c85b81df0ba3569f27a468f503453dcb020f7b29a1a28604e3eaf295046b0"
         ),
         "registry/part_0000000000000.parquet": (
-            "3b2e77d994e0c5d99024690011d8ec93cdcd4c6c8b11d8b74c7e17079d5e5439"
+            "5e97dc5b66fd1bda3ba459611dee73bbc1e92d2438d3b6243851f0d17f4e07cf"
         ),
-        "registry/part_0zgqn50yov8fe.parquet": (
-            "26eb993bc325b60a52cb7e2bca48bbedb9fc41073067733b6237c0922cb3e5b0"
+        "registry/part_0210loeepzzmo.parquet": (
+            "4505d6e8ce04c6e3c120ae93959f33fa131d118056acf21180a828b59e8d9f59"
         ),
-        "registry/part_1d3ix3eavtybm.parquet": (
-            "91bee9c6c766c9e5584c79ebb988abe1f544e7c7c3f895fd32b4738d6fa63f93"
+        "registry/part_07je64kor6e4e.parquet": (
+            "42cf19c9d29169de1d13aa41e8fbb40c961831a085c6f69de7240a78fa55c102"
         ),
-        "registry/part_249kctszxjm7a.parquet": (
-            "7563faed9fe72a08cf7c5b52ba23774a6c17e7719b3742d8201a64f0291cebc2"
+        "registry/part_16znme59laxfq.parquet": (
+            "8576e2a123d60482b88946c573d722ff2a25813c4a8e6ceb5d9bec9db6144fdd"
         ),
-        "registry/part_2qpp01a2qx3w0.parquet": (
-            "ef88e23b8d577b012c1e701d68725e54a53b709608ecf926dab5d9af0e495242"
+        "registry/part_1bredurof8q30.parquet": (
+            "8cfd7cff21330828429ed6ae569e01f9419fc196f85c5e234c12dbf3ad41014a"
         ),
-        "registry/part_3by0t9hjhxc1v.parquet": (
-            "8586e5cfee1696c14738b11f45d4d8797162fd373fd425801a1029232778d14f"
+        "registry/part_342co337xxe88.parquet": (
+            "3db5af0eb1864ff1f7508719cc4c2514c0db6721c57b64d966ee26fa96504c14"
         ),
-        "registry/part_3ggimx6is8qsm.parquet": (
-            "0ed5ea20b8b9ab947dfbe15a8eb35b81304ecdf8b52b522fff640742d41d05e6"
+        "registry/part_3maqrbasz7zlu.parquet": (
+            "43307c0e1f21dc9dd9b3fa36f0d6ab356fc172a01706ce90123acbc946769e0f"
         ),
-        "registry/part_3jdtos417r17s.parquet": (
-            "b62da0ba661dbb9a4e402f553bfc2a5411c9be594d0a59a18b03b96ae7353da9"
+        "tables/MatchClaim/part_0heymnhwr26n8.parquet": (
+            "e254ec7fcb8d9c738e7ce7044d9affd906efb38004b54ac1e27aca86686320c1"
         ),
-        "registry/part_3nhx68jpemq83.parquet": (
-            "a1c71744a9a4441a6f9edeafc1f5340e7bf6e12ce819824b3c111582ff6fdb3e"
+        "tables/MatchClaim/part_1ircvsnpi6qwn.parquet": (
+            "feb6b05344b4025d709adbad6f41bd267bda837155fdeebfe52e02f0b8c03d93"
         ),
-        "registry/part_3u2lkrtaoufti.parquet": (
-            "df7103dc80bbc66b186bd263e562d120c2584194c4e11e9b49413a0e65902a1b"
+        "tables/MatchClaim/part_2n88gxhpd26ck.parquet": (
+            "5b3611d49b089e1c4c25f10e7cd2d8a475f21aa74abf520c7a0ab50ce714a09d"
         ),
-        "tables/MatchClaim/part_0ocmcjv2paybe.parquet": (
-            "f58a34b88e6f5f8fe1c6243f315786d8b9adc20a09ffbd57d20afa4552c1340f"
+        "tables/Note/part_03q5wct2echpd.parquet": (
+            "349bca075ba6794b875319e6b902a2375ee3f8b78efcb554bca1e3a44b2c43d3"
         ),
-        "tables/MatchClaim/part_24493ssqg5tgj.parquet": (
-            "c00ed2751d64a1fc4fc9693e2f5d6965b3c310e39398f8414b1b916d61d38487"
+        "tables/Note/part_0c8mw39tu7phx.parquet": (
+            "a21ac774b08354c033366beda49bb85ffcda9aa557b7a35b8fe322e801a748a3"
         ),
-        "tables/MatchClaim/part_25p428nvk3262.parquet": (
-            "ea52195fa5dbe491f63e8e8ae8d8887ccdf279b7936acd6210767ed19ad85f48"
-        ),
-        "tables/MatchClaim/part_2xbb56l1o23rl.parquet": (
-            "45585ef7b958f021a6be4aeb5b2a63cd1731f54f62fa61b6354d60b2243ac5d5"
-        ),
-        "tables/MatchClaim/part_3lqh99stmeaoj.parquet": (
-            "3fab4bdddd19f6f5f080470d06235d30a881fa9f053aeaacb5bb901fd7d9741a"
-        ),
-        "tables/Note/part_01lcx1swa2lwq.parquet": (
-            "f7f531b9e4b2b647008e7f9be121aeef311d8ded1739583d562c412f3f1775a1"
-        ),
-        "tables/Note/part_10sx87i0g2y68.parquet": (
-            "4e60485b83a6c141416f6611bc206dd3d88b27597f84de61b6344c440b0256f6"
-        ),
-        "tables/Note/part_1j1eu6eli9w1g.parquet": (
-            "3d53dc2b60abb7deea140e17b369f3b82371a174fea0e207dc86dc13acf862d3"
-        ),
-        "tables/Note/part_2zfcu9oxcjjq2.parquet": (
-            "2d0ec2d5580737e67068ae32a8b819e3f8da6ab94f0137e9352383316e0b03be"
+        "tables/Note/part_3sa1vqi92nlmh.parquet": (
+            "55a2a9885ee330a01d9e4ee607e1aeb444c939151794a40f15a9a4ba17bbcf73"
         ),
         "x.tts.yaml": (
             "f3f73752a027cbbc9d8072f60d89ec068a6d06cca8bd1f5e67e1b9e00c4490ff"
@@ -270,12 +235,19 @@ class TestTheFilesAreThoseWrittenBefore:
         ids=["chunks", "per_write", "file"],
     )
     def test_every_file_as_pinned(
-        self, tmp_path: Path, layout: ParquetLayout, key: str
+        self,
+        tmp_path: Path,
+        layout: ParquetLayout,
+        key: str,
+        request: pytest.FixtureRequest,
     ) -> None:
+        if isinstance(layout, Chunks):
+            request.getfixturevalue("small_row_groups")
         _staged(layout).to_file(tmp_path / "package.yaml")
 
         assert _digests(tmp_path) == _PINNED[key]
 
+    @pytest.mark.usefixtures("small_row_groups")
     def test_a_manifest_replaced_in_a_package_on_disk(self, tmp_path: Path) -> None:
         path = _staged(_LIMIT).to_file(tmp_path / "package.yaml")
 
@@ -285,6 +257,7 @@ class TestTheFilesAreThoseWrittenBefore:
         assert _digests(tmp_path) == _PINNED["replaced"]
 
 
+@pytest.mark.usefixtures("small_row_groups")
 class TestNothingStagedStaysInMemory:
     def test_the_package_keeps_no_staged_bundle(self, tmp_path: Path) -> None:
         package = Package(parquet_layout=_LIMIT)

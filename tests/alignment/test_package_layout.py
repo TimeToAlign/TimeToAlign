@@ -20,15 +20,17 @@ from timetoshare.tables import (
     NON_EVENT_KINDS,
     package_problems,
     read_table,
-    write_registry,
 )
 
 from timetoalign.alignment import AlignmentBundle, Chunks, Package, ParquetLayout
 from timetoalign.alignment.bundle import Resource
-from timetoalign.timelines.manifest import _write_package_file, event_tables
+from timetoalign.timelines.manifest import event_tables
 from timetoalign.timelines.types import DiscreteLogicalTimeline
 
 from .test_package_files import _a, _b, _files, _rows
+
+#: Every package of this module is written in row groups of 100 rows.
+pytestmark = pytest.mark.usefixtures("small_row_groups")
 
 #: A part's name, as the package writer mints it.
 _PART = re.compile(r"part_[0-9a-z]{13}\.parquet")
@@ -131,6 +133,28 @@ def _runs(directory: Path, folder: str) -> list[tuple[Any, ...]]:
         first = (events[0], events[-1], len(events)) if events else (None, None, 0)
         runs.append((*first, len(ids) - len(events)))
     return sorted(runs, key=lambda run: (run[0] is None, run[0] or ""))
+
+
+def _rolled(directory: Path, folder: str, limit: Chunks) -> list[tuple[int, int, int]]:
+    """The parts of the folder *folder* of the package in *directory*, each
+    as its count of rows, the bytes of its row groups (with the 4 bytes
+    before them, as written when it was closed) and the bytes of its last
+    row group, sorted; each part, asserted, below the limit before its last
+    row group, so that it was closed at the first row group reaching it."""
+    rolled = []
+    for path in (directory / folder).glob("*.parquet"):
+        metadata = pq.read_metadata(path)
+        groups = [
+            sum(
+                metadata.row_group(i).column(j).total_compressed_size
+                for j in range(metadata.num_columns)
+            )
+            for i in range(metadata.num_row_groups)
+        ]
+        written = 4 + sum(groups)
+        assert written - groups[-1] < limit.max_bytes
+        rolled.append((metadata.num_rows, written, groups[-1]))
+    return sorted(rolled)
 
 
 def _in_parts(directory: Path, folder: str, staged: list[str]) -> list[str]:
@@ -288,7 +312,7 @@ class TestSameBundlesAgain:
         assert [name for name in one if name.endswith(".parquet")] == [
             name for name in two if name.endswith(".parquet")
         ]
-        assert len([name for name in one if name.endswith(".parquet")]) == 6
+        assert len([name for name in one if name.endswith(".parquet")]) == 3
         assert f"registry/{_FIRST}" in one
         assert one == two
 
@@ -299,16 +323,14 @@ class TestChunks:
         path = _written(tmp_path, _LIMIT, bundles)
 
         assert _runs(tmp_path, "registry") == [
-            ("x_t0_n0", "x_t0_n72", 73, 0),
-            ("x_t0_n73", "x_t1_n55", 283, 0),
-            ("x_t1_n56", "y_t1_n118", 663, 0),
-            ("y_t1_n119", "z_t1_n299", 781, 0),
+            ("x_t0_n0", "y_t0_n99", 700, 0),
+            ("y_t0_n100", "z_t0_n199", 700, 0),
+            ("z_t0_n200", "z_t1_n299", 400, 0),
             (None, None, 0, 18),
         ]
         assert _runs(tmp_path, "tables/Note") == [
-            ("x_t0_n0", "x_t0_n286", 287, 0),
-            ("x_t0_n287", "y_t1_n270", 884, 0),
-            ("y_t1_n271", "z_t1_n299", 629, 0),
+            ("x_t0_n0", "y_t0_n299", 900, 0),
+            ("y_t1_n0", "z_t1_n299", 900, 0),
         ]
         # Each part a run of the rows staged, the runs one after the other.
         staged = [
@@ -326,9 +348,18 @@ class TestChunks:
         kinds = pq.read_table(first, columns=["kind"]).column("kind").to_pylist()
         assert len(kinds) == 18
         assert all(kind in NON_EVENT_KINDS for kind in kinds)
-        for folder in ("registry", "tables/Note", "tables/parses"):
-            for part in (tmp_path / folder).glob("*.parquet"):
-                assert part.stat().st_size <= _LIMIT.max_bytes
+        # Closed at the first row group of 100 rows whose bytes reach the
+        # limit (10,485), the table's last part below it.
+        assert _rolled(tmp_path, "registry", _LIMIT) == [
+            (18, 1234, 1230),
+            (400, 6168, 1530),
+            (700, 10802, 1530),
+            (700, 10846, 1574),
+        ]
+        assert _rolled(tmp_path, "tables/Note", _LIMIT) == [
+            (900, 11038, 1218),
+            (900, 11039, 1227),
+        ]
         assert package_problems(path) == []
         opened = Package.from_file(path, parquet_layout=_LIMIT)
         for url, bundle in bundles.items():
@@ -353,11 +384,11 @@ class TestChunks:
         opened.write_bundle(_piece("x", pitch=61), "x.tts.yaml")
 
         after = _files(tmp_path)
-        # The two Note parts holding x's rows are rewritten into parts named
-        # anew: the rows kept, then x's.
-        assert len(x_parts) == 2
+        # The Note part holding x's rows is rewritten into a part named anew:
+        # the rows kept, then x's.
+        assert len(x_parts) == 1
         new = sorted(set(after) - set(before))
-        assert len(new) == 3 and all(name.startswith("tables/Note/") for name in new)
+        assert len(new) == 1 and all(name.startswith("tables/Note/") for name in new)
         assert _changed(before, after) == sorted([*x_parts, *new])
         assert package_problems(path) == []
         assert _notes(opened.bundle("x.tts.yaml"), "x") == _notes(
@@ -369,7 +400,7 @@ class TestChunks:
         untouched = [name for name in before if _holds_none_of(tmp_path / name, "x_")]
         assert [name.rsplit("/", 1)[0] for name in untouched] == [
             "registry",
-            "tables/Note",
+            "registry",
             "tables/Note",
             "tables/parses",
         ]
@@ -377,25 +408,31 @@ class TestChunks:
 
         after = _files(tmp_path)
         assert _runs(tmp_path, "registry") == [
-            ("x_t1_n2", "x_t1_n599", 598, 0),
-            ("y_t0_n0", "y_t0_n72", 73, 0),
-            ("y_t0_n73", "y_t1_n55", 283, 0),
-            ("y_t1_n119", "z_t1_n299", 781, 0),
-            ("y_t1_n56", "x_t1_n1", 665, 0),
+            ("x_t1_n0", "x_t1_n599", 600, 0),
+            ("y_t0_n0", "x_t0_n599", 700, 0),
+            ("y_t0_n100", "z_t0_n199", 700, 0),
+            ("z_t0_n200", "z_t1_n299", 400, 0),
             (None, None, 0, 18),
         ]
         assert _runs(tmp_path, "tables/Note") == [
-            ("x_t1_n259", "x_t1_n599", 341, 0),
-            ("y_t0_n0", "y_t0_n284", 285, 0),
-            ("y_t0_n285", "y_t1_n269", 285, 0),
-            ("y_t1_n270", "x_t1_n258", 860, 0),
-            ("y_t1_n271", "z_t1_n299", 629, 0),
+            ("x_t1_n0", "x_t1_n599", 600, 0),
+            ("y_t0_n0", "x_t0_n599", 900, 0),
+            ("y_t1_n0", "z_t1_n299", 900, 0),
         ]
         for name in untouched:
             assert after[name] == before[name]
-        for folder in ("registry", "tables/Note"):
-            for part in (tmp_path / folder).glob("*.parquet"):
-                assert part.stat().st_size <= _LIMIT.max_bytes
+        assert _rolled(tmp_path, "registry", _LIMIT) == [
+            (18, 1234, 1230),
+            (400, 6168, 1530),
+            (600, 9228, 1530),
+            (700, 10802, 1530),
+            (700, 10802, 1530),
+        ]
+        assert _rolled(tmp_path, "tables/Note", _LIMIT) == [
+            (600, 7342, 1218),
+            (900, 11010, 1211),
+            (900, 11039, 1227),
+        ]
         assert package_problems(path) == []
 
         # Without events, x's rows leave; a part left without a row goes, the
@@ -406,17 +443,14 @@ class TestChunks:
         opened.write_bundle(empty, "x.tts.yaml")
 
         assert _runs(tmp_path, "registry") == [
-            ("y_t0_n0", "y_t0_n72", 73, 0),
-            ("y_t0_n73", "y_t1_n55", 283, 0),
-            ("y_t1_n119", "z_t1_n299", 781, 0),
-            ("y_t1_n56", "y_t1_n118", 63, 0),
+            ("y_t0_n0", "y_t0_n99", 100, 0),
+            ("y_t0_n100", "z_t0_n199", 700, 0),
+            ("z_t0_n200", "z_t1_n299", 400, 0),
             (None, None, 0, 18),
         ]
         assert _runs(tmp_path, "tables/Note") == [
-            ("y_t0_n0", "y_t0_n284", 285, 0),
-            ("y_t0_n285", "y_t1_n269", 285, 0),
-            ("y_t1_n270", "y_t1_n270", 1, 0),
-            ("y_t1_n271", "z_t1_n299", 629, 0),
+            ("y_t0_n0", "y_t0_n299", 300, 0),
+            ("y_t1_n0", "z_t1_n299", 900, 0),
         ]
         assert package_problems(path) == []
         reopened = Package.from_file(path, parquet_layout=_LIMIT)
@@ -621,27 +655,32 @@ class TestNonEventRows:
         after = _files(tmp_path)
         claims = sorted(name for name in after if name.startswith("tables/MatchClaim/"))
         split = sorted(set(after) - set(before) - set(claims))
-        assert len(claims) == 4 and len(split) == 2
+        assert len(claims) == 2 and len(split) == 1
         assert _changed(before, after) == sorted(
             ["package.yaml", f"registry/{_FIRST}", "x.tts.yaml", *split, *claims]
         )
         assert _runs(tmp_path, "registry") == [
-            ("x_t0_n0", "x_t0_n72", 73, 0),
-            ("x_t0_n73", "x_t1_n55", 283, 0),
-            ("x_t1_n56", "y_t1_n118", 663, 0),
-            ("y_t1_n119", "z_t1_n299", 781, 0),
-            (None, None, 0, 79),
-            (None, None, 0, 304),
-            (None, None, 0, 236),
+            ("x_t0_n0", "y_t0_n99", 700, 0),
+            ("y_t0_n100", "z_t0_n199", 700, 0),
+            ("z_t0_n200", "z_t1_n299", 400, 0),
+            (None, None, 0, 600),
+            (None, None, 0, 19),
         ]
-        # Rolled in their order: the first part keeps its name and the first
-        # 79 of the 619 non-event rows, no event row among them.
-        assert pq.read_metadata(tmp_path / "registry" / _FIRST).num_rows == 79
-        for name in [f"registry/{_FIRST}", *split]:
-            assert (tmp_path / name).stat().st_size <= _LIMIT.max_bytes
-        assert sorted(
-            pq.read_metadata(tmp_path / name).num_rows for name in claims
-        ) == [41, 124, 161, 274]
+        # Rolled in their order at the first row group reaching the limit:
+        # the first part keeps its name and the first 600 of the 619
+        # non-event rows, no event row among them.
+        assert pq.read_metadata(tmp_path / "registry" / _FIRST).num_rows == 600
+        assert _rolled(tmp_path, "registry", _LIMIT) == [
+            (19, 1287, 1283),
+            (400, 6168, 1530),
+            (600, 12393, 2061),
+            (700, 10802, 1530),
+            (700, 10846, 1574),
+        ]
+        assert _rolled(tmp_path, "tables/MatchClaim", _LIMIT) == [
+            (300, 13044, 4319),
+            (300, 13059, 4317),
+        ]
         assert package_problems(path) == []
         before = after
 
@@ -713,41 +752,6 @@ class TestColumnTypes:
             "one type in a table."
         )
         assert _files(tmp_path) == before
-
-
-class TestTinyLimit:
-    def test_a_tiny_limit_cuts_only_where_pieces_shrink(self, tmp_path: Path) -> None:
-        limit = Chunks(max_mb=0.004)
-        path = _written(tmp_path, limit, {"x.tts.yaml": _piece("x")})
-
-        assert _runs(tmp_path, "registry") == [
-            ("x_t0_n0", "x_t0_n29", 30, 0),
-            ("x_t0_n127", "x_t1_n91", 265, 0),
-            ("x_t0_n30", "x_t0_n126", 97, 0),
-            ("x_t1_n92", "x_t1_n299", 208, 0),
-            (None, None, 0, 6),
-        ]
-        assert _runs(tmp_path, "tables/Note") == [
-            ("x_t0_n0", "x_t0_n116", 117, 0),
-            ("x_t0_n117", "x_t1_n67", 251, 0),
-            ("x_t1_n68", "x_t1_n299", 232, 0),
-        ]
-        for folder in ("registry", "tables/Note"):
-            for part in (tmp_path / folder).glob("*.parquet"):
-                rows = pq.read_table(part)
-                if rows.num_rows < 2:
-                    continue
-                one = tmp_path / f"one_{part.name}"
-                if folder == "registry":
-                    write_registry(rows.slice(0, 1), one)
-                else:
-                    _write_package_file(rows.slice(0, 1), one)
-                assert part.stat().st_size <= limit.max_bytes + one.stat().st_size
-                one.unlink()
-        assert package_problems(path) == []
-        assert _notes(Package.from_file(path).bundle("x.tts.yaml"), "x") == _notes(
-            _piece("x"), "x"
-        )
 
 
 class TestCarriedTable:

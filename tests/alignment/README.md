@@ -3524,10 +3524,10 @@ same (a name minted from what the process minted before rather than
 from the content alone), a table not in the layout's form after a write
 that concerns it, a manifest or entry still naming a table where it no
 longer lies, a row lost, doubled or moved out of the order staged, a
-part over the limit, two parts merged, an empty part left, a registry folder without its first part for its non-event rows, an
+part closed before or after the first row group whose bytes reach the
+limit, two parts merged, an empty part left, a registry folder without its first part for its non-event rows, an
 event row in that first part or an event part rewritten for a non-event
-change, a part cut into pieces that cannot shrink (a part per row under a
-tiny limit), a write skipped although a column's type changed (an `int64`
+change, a write skipped although a column's type changed (an `int64`
 column given back as `double` read back as `int64`), a write not skipped
 although nothing changed but a NaN, a layout value accepted that is none,
 or anything the package check refuses.
@@ -3541,7 +3541,13 @@ holding 300 Notes `<m>_t<k>_n<i>` at the start `10 i` with `midi`
 `60 + i mod 12` and `label` the first 12 hexadecimal digits of the
 SHA-256 of `<m><k><i>` (a further column that compresses little, so that
 the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
-(10,485 bytes). Parts are listed in the order of their first event
+(10,485 bytes). The writers check a part's bytes after each row group, of
+65,536 rows; every package of these tests is written in row groups of 100
+rows (the fixture `small_row_groups`, which sets that size in the package
+writer and in TimeToShare's registry writer), so that parts of a few
+hundred rows roll as parts of millions do. A part's bytes are those of its
+row groups with the 4 bytes before them, all the file holds when it is
+closed but its page index and footer. Parts are listed in the order of their first event
 rows' IDs (their names are minted from their content), a part without an
 event row last. Within a bundle the registry lists `<m>_t1` before
 `<m>_t0` for `x` and `y` and `<m>_t0` first for `z` (by parse, then
@@ -3575,8 +3581,8 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   keeps its bytes. In a chunked package of `x`, `y` and `z`, the same.
   A new package of a bundle built twice alike, in two folders: the
   registry's and the Note table's parts carry the same names and bytes in
-  both, six parts (the registry's first part, three registry parts of the
-  event rows, two Note parts; no name drawn from what the process minted
+  both, three parts (the registry's first part, one registry part of the
+  600 event rows, one Note part; no name drawn from what the process minted
   before; the Parse table's parses hold the time of their run, so its
   part may differ).
 - **A NaN is equal to a NaN.** `v` and `w`, each with one `velocity` of
@@ -3587,36 +3593,40 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   table's parts are each a run of the event rows staged (each bundle's
   rows as `event_tables` gives them, `x`'s, `y`'s, `z`'s), and the runs,
   read one after the other, are exactly those rows (never sorted: a
-  bundle's rows in its registry's order, the families as it took them). A part is closed once
-  its bytes are estimated to reach the limit: the first part of a write
-  from the rows' bytes in memory, every later one from how much the part
-  before shrank them on disk, so the first part is the smallest. Pinned
-  per part (its first and its last event row, its count of event rows
-  and of non-event rows): the registry `x_t0_n0`–`x_t0_n72` (73),
-  `x_t0_n73`–`x_t1_n55` (283), `x_t1_n56`–`y_t1_n118` (663),
-  `y_t1_n119`–`z_t1_n299` (781), and its first part,
+  bundle's rows in its registry's order, the families as it took them). A part is closed at
+  the first row group whose bytes, measured on the file, reach the limit,
+  so every part is below the limit before its last row group, and every
+  part but a table's last reaches it. Pinned per part (its first and its
+  last event row, its count of event rows and of non-event rows): the
+  registry `x_t0_n0`–`y_t0_n99` (700), `y_t0_n100`–`z_t0_n199` (700),
+  `z_t0_n200`–`z_t1_n299` (400), and its first part,
   `part_0000000000000.parquet`, holding the 18 non-event rows and no
-  event row; the Note table `x_t0_n0`–`x_t0_n286` (287),
-  `x_t0_n287`–`y_t1_n270` (884), `y_t1_n271`–`z_t1_n299` (629); every part
-  on disk at most the limit; `package_problems`
+  event row; the Note table `x_t0_n0`–`y_t0_n299` (900),
+  `y_t1_n0`–`z_t1_n299` (900). Pinned per part, its rows, its bytes and
+  the bytes of its last row group: the registry (18, 1,234, 1,230), (400,
+  6,168, 1,530), (700, 10,802, 1,530), (700, 10,846, 1,574), the Note
+  table (900, 11,038, 1,218), (900, 11,039, 1,227); every part, the first
+  part included, below the limit without its last row group; `package_problems`
   reports nothing; every manifest reads back its 600 Notes with their `midi` and
   `label`.
 - **Rewriting one manifest leaves the other parts as they were.** That
   package opened with the limit; `x` given new `midi` values (`61 + i mod
-  12`) and written: exactly the two Note parts holding a row of `x` are
-  rewritten, deleted and replaced by three new parts (the rows they keep,
-  then `x`'s, rolled at the limit), named from their rows; every other
-  part (the other Note part, every registry part, and the Parse part)
+  12`) and written: exactly the Note part holding the rows of `x` is
+  rewritten, deleted and replaced by one new part (the 300 rows of `y` it
+  keeps, then `x`'s, 900 rows reaching the limit with the last), named
+  from its rows; every other part (the other Note part, every registry
+  part, and the Parse part)
   keeps its bytes, as do `y`'s and `z`'s manifests and `package.yaml`.
   `x` then given 600 Notes per timeline: the Note and registry parts
-  holding `x`'s rows are rewritten, each new part under the limit (the
-  registry five event parts, of 598, 73, 283, 781 and 665 rows, the Note
-  table five, of 341, 285, 285, 860 and 629, pinned as above), the parts
-  holding none of `x`'s rows (one registry part, two Note parts, the
-  Parse part) keeping their bytes; `x` then rewritten with no event at
-  all: its rows leave, the parts left without a row are deleted, the
-  others are not merged (the registry's parts of 73, 283, 781 and 63
-  rows, the Note table's of 285, 285, 1 and 629), and every manifest still
+  holding `x`'s rows are rewritten, closed as above (the registry four
+  event parts, of 600, 700, 700 and 400 rows, the new ones `x_t1_n0`–
+  `x_t1_n599` and `y_t0_n0`–`x_t0_n599`, the Note table three, of 600, 900
+  and 900, pinned with their bytes as above), the parts holding none of
+  `x`'s rows (two registry parts, one Note part, the Parse part) keeping
+  their bytes; `x` then rewritten with no event at all: its rows leave,
+  the parts left without a row are deleted, the others are not merged
+  (the registry's parts of 100, 700 and 400 rows, the Note table's of 300
+  and 900), and every manifest still
   reads back what it holds.
 - **`"per_write"` adds one part per write.** `x` and `y` written in one
   package: one part per table, two in the registry (its first part and
@@ -3658,11 +3668,12 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   300>`: every registry and Note part holding event rows keeps its bytes,
   as do the Parse part and `y`'s and `z`'s manifests; the registry's 619
   non-event rows (the 18, `x`'s new MatchClaim table entry and the 600
-  MatchClaims) grow its first part past the limit, which is split by
-  into non-event parts under the limit, rolled in their order, the first
-  keeping its name: three parts, of 79 (the first), 304 and 236 rows, no
-  event row among them; the MatchClaim table is four new parts, of 41,
-  124, 161 and 274 rows; the
+  MatchClaims) grow its first part past the limit, which is split into
+  non-event parts closed at the first row group reaching the limit,
+  rolled in their order, the first keeping its name: two parts, of 600
+  (the first, 12,393 bytes) and 19 rows, no event row among them; the
+  MatchClaim table is two new parts, of 300 rows each (13,044 and 13,059
+  bytes); the
   changed files are exactly those, `package.yaml` and `x`'s manifest; the
   package check reports nothing; written back again, nothing changes.
 - **A column's type is never lost to a rewrite.** In each layout, `v`
@@ -3680,15 +3691,6 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   exact common type, naming the manifest: `The Note table cannot hold the
   column 'velocity' of the manifest 'v.tts.yaml' (double): '<part>' holds
   it as int64, and a column has one type in a table.`
-- **A tiny limit cuts only where pieces shrink.** `x` written with
-  `Chunks(max_mb=0.004)` (4,194 bytes, below a registry part of one row):
-  every part holds more than one key (no part per row), and every part
-  holding more than one key is at most the limit plus the bytes of a part
-  of one row of its table (the limit then bounds a part's pages alone);
-  the registry holds its first part and four parts of the 600 event rows
-  (30, 97, 265 and 208 rows, in the order staged), the Note table three
-  (117, 251 and 232); `x` reads back its 600 Notes; the package check
-  reports nothing.
 - **A carried table of a governed type.** A lone manifest of `v`
   carrying a `Note` table `extra.parquet` of its own (IDs `x1`, `x2`,
   which no registry row names), read back and staged in a new package
@@ -5194,7 +5196,7 @@ python -m pytest tests/alignment/ -v
 | `conftest.py` | — | Shared fixtures and constants: Thoresen timeline fixtures (`dgt1_timeline`, `dgt2_timeline`, `audio_timeline`, `thoresen_segment_claims`), DGT1/DGT2 coordinate constants, `autouse` ID reset fixture, graphical bundle fixtures |
 | `test_bundle.py` | 131 | AlignmentBundle: linear alignment, a child joining with its root, cross-group transfer, timestamps, commensurability, caching, the MatchClaim table and its entry checks, Projections, the belief filter, coordinate-type parity (raw/Coordinate/IdCoordinate) |
 | `test_from_bundles_resources.py` | — | A merge keeps its sources' resources: IDs and fields kept, one entry per table type, a shared ID refused before anything is merged, the merged package written and read back |
-| `test_package_layout.py` | — | The Parquet layouts of a package (`"file"`, `"per_write"`, `Chunks`): URLs, byte-identical rewrites, parts cut along the sort order and split by size, conversion between a file and a folder, refused layouts |
+| `test_package_layout.py` | — | The Parquet layouts of a package (`"file"`, `"per_write"`, `Chunks`): URLs, byte-identical rewrites, parts rolled by size in the order staged, conversion between a file and a folder, refused layouts |
 | `test_bundle_dict.py` | — | AlignmentBundle dictionary form and identity: round trips of direct constructions and of every alignment loader's bundle, minted ids, collisions, a child bringing its root, refusals |
 | `test_anchors.py` | 62 | AlignmentAnchor, MatchClaim (incl. NOMATCH coordinate preservation + repr), Provenance |
 | `test_graph.py` | 93 | MatchGraph operations (inferred edges, filtering, the belief filter, stamps); imports Thoresen fixtures from conftest |

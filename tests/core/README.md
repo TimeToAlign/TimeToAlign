@@ -2192,6 +2192,16 @@ given id obeys, and the resolution of an id pattern.
    `("ab", "c")` and `("a", "bc")` apart, and a dict's key order does not
    matter (`{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` give one seed). A part
    JSON cannot encode (`object()`) raises `TypeError` naming its type.
+   A table has two spellings as a part, and they must be one seed:
+   `seed_from` given the table hashes its Arrow IPC stream as it is
+   written, and `table_seed_part(table)` returns those bytes for a caller
+   that composes the seed itself (the package server names part files
+   with `seed_from("part", kind, table_seed_part(table))`). For a fixed
+   table of two columns, three rows, a null and two chunks, the bytes'
+   SHA-256 and `seed_from("part", "MidiNote", ...)` of both spellings are
+   pinned to the values the library gave before the table was hashed as
+   streamed (`d5f47d3b…4e65`, 464 bytes; seed `1150969094359144482`), so
+   a file name a writer already gave stays the name it gives.
 
 6. **`content_minter`** — equal content asked for twice gives the same
    minter, so the two ids it mints differ; after `reset_content_minters()`

@@ -21,6 +21,7 @@ from timetoalign.core.ids import (
     resolve_id,
     resolve_ids,
     seed_from,
+    table_seed_part,
     timeline_id_prefix,
     validate_id,
 )
@@ -203,6 +204,23 @@ class TestSeedFrom:
 
     def test_key_order_does_not_matter(self) -> None:
         assert seed_from({"a": 1, "b": 2}) == seed_from({"b": 2, "a": 1})
+
+    def test_a_table_is_one_seed_either_way(self) -> None:
+        table = pa.table(
+            {
+                "onset": pa.chunked_array([[0, 480], [960]], pa.int64()),
+                "pitch": ["C♯4", None, "E♭4"],
+            }
+        )
+        data = table_seed_part(table)
+        assert (len(data), hashlib.sha256(data).hexdigest()) == (
+            464,
+            "d5f47d3b1a99c5138b3e7e3f070df0f73704db9a353b5841b574f0fd7cbf4e65",
+        )
+        assert (
+            seed_from("part", "MidiNote", data),
+            seed_from("part", "MidiNote", table),
+        ) == (1150969094359144482, 1150969094359144482)
 
     def test_refused(self) -> None:
         with pytest.raises(TypeError) as refused:

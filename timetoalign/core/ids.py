@@ -419,7 +419,7 @@ class _HashSink(io.RawIOBase):
         return view.nbytes
 
 
-def _stream_into(sink: _HashSink, table: pa.Table) -> None:
+def _stream_into(sink: io.RawIOBase | io.BytesIO, table: pa.Table) -> None:
     """Write *table*, of one chunk per column, into *sink* as an Arrow IPC
     stream of one batch."""
     with pa.ipc.new_stream(pa.PythonFile(sink, mode="w"), table.schema) as writer:
@@ -624,6 +624,26 @@ def given_minter(seed: int | None, minter: IdMinter | None) -> IdMinter | None:
     if seed is not None and minter is not None:
         raise TypeError("Give seed or minter, not both.")
     return IdMinter(seed) if seed is not None else minter
+
+
+def table_seed_part(table: pa.Table) -> bytes:
+    """A table as a content seed holds it: its Arrow IPC stream bytes.
+
+    The table is written in one batch, so two tables of equal schema and
+    values give equal bytes however they are chunked. :func:`seed_from`
+    given the table itself hashes these bytes without holding them, so
+    ``seed_from(table)`` and ``seed_from(table_seed_part(table))`` are one
+    seed.
+
+    Args:
+        table: The table, its schema included in the bytes.
+
+    Returns:
+        The bytes, a part for :func:`seed_from`.
+    """
+    sink = io.BytesIO()
+    _stream_into(sink, table.combine_chunks())
+    return sink.getvalue()
 
 
 def array_seed_part(values: np.ndarray[Any, Any]) -> bytes | None:

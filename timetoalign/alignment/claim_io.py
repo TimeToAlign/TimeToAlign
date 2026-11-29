@@ -172,14 +172,22 @@ def _with_node_members(
     )
 
 
+def _node_path(row: int, index: int, member: str | None = None) -> str:
+    """The one spelling of a node's place in a message: ``row 1 nodes[1].start``."""
+    path = f"row {row} nodes[{index}]"
+    return path if member is None else f"{path}.{member}"
+
+
 def _node_cells_converted(table: pa.Table, convert: Any) -> pa.Table:
     """*table* with every node's coordinate cells passed through *convert*.
 
-    *convert* takes a column of cells and the name of the member it is
-    (``nodes.start``) and returns the converted column; a null cell stays
-    null. A table without a ``nodes`` column, or whose ``nodes`` column is
-    no list of nodes holding both cells, is returned as it stands, for the
-    reader's check of the columns to refuse.
+    *convert* takes a column of cells (one per node, flattened from the
+    list column) and a function rendering the place of the cell at an
+    index of that column (:func:`_node_path`, ``row 1 nodes[1].start``),
+    and returns the converted column; a null cell stays null. A table
+    without a ``nodes`` column, or whose ``nodes`` column is no list of
+    nodes holding both cells, is returned as it stands, for the reader's
+    check of the columns to refuse.
     """
     if "nodes" not in table.column_names:
         return table
@@ -192,10 +200,21 @@ def _node_cells_converted(table: pa.Table, convert: Any) -> pa.Table:
         return table
     nodes = table.column("nodes").combine_chunks()
     values = _struct_array(nodes.values)
+    offsets = nodes.offsets.to_numpy(zero_copy_only=False)
+
+    def locator(member: str) -> Any:
+        """Render the place of the *member* cell at a flattened index."""
+
+        def locate(index: int) -> str:
+            row = int(np.searchsorted(offsets, index, side="right")) - 1
+            return _node_path(row, index - int(offsets[row]), member)
+
+        return locate
+
     written = _with_node_members(
         nodes,
         {
-            name: convert(_struct_child(values, name), f"nodes.{name}")
+            name: convert(_struct_child(values, name), locator(name))
             for name in _NODE_CELLS
         },
     )
@@ -683,7 +702,7 @@ def _from_table(
     # Memory holds one spelling of a value (2/4 is held as 1/2), so the
     # cells compare by value wherever they are compared.
     table = _node_cells_converted(
-        table.select(columns), lambda cells, _name: in_lowest_terms(cells)
+        table.select(columns), lambda cells, _locate: in_lowest_terms(cells)
     )
     struct_array = pa.StructArray.from_arrays(
         [table.column(name).combine_chunks() for name in columns],

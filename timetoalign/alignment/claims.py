@@ -2040,8 +2040,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """A package-form MatchClaim table with its node cells as memory holds them."""
         return _node_cells_converted(
             table,
-            lambda cells, name: cells_from_package(
-                cells, where=f"MatchClaim table {name}"
+            lambda cells, locate: cells_from_package(
+                cells, where="MatchClaim table", locate=locate
             ),
         )
 
@@ -2450,7 +2450,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
         of every number.
         """
         return _node_cells_converted(
-            self.table, lambda cells, _name: package_cells(cells)
+            self.table, lambda cells, _locate: package_cells(cells)
         )
 
     @property

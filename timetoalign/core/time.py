@@ -5021,7 +5021,11 @@ def package_numbers(numbers: Any, number_types: Any) -> pa.StructArray:
 
 
 def numbers_from_package(
-    numbers: Any, number_types: Any, *, where: str = "A package number"
+    numbers: Any,
+    number_types: Any,
+    *,
+    where: str = "A package number",
+    locate: Callable[[int], str] | None = None,
 ) -> pa.StructArray:
     """Read a column of numbers in the package form, each by its number type.
 
@@ -5038,8 +5042,11 @@ def numbers_from_package(
         numbers: A column of :data:`PACKAGE_NUMBER_TYPE` (its members read by
             name, in any order).
         number_types: Per row the number type, as a string column.
-        where: What the column is, for a message (``"MatchClaim table
-            nodes.start"``); the row follows.
+        where: What the column is, for a message (``"A package number"``);
+            the row follows.
+        locate: Renders the place of a cell from its index, for a message
+            (``row 1 nodes[1].start`` for a node member flattened from a
+            list column); without it, ``row i``.
 
     Returns:
         A ``pa.StructArray`` of :data:`RATIONAL_STRUCT_TYPE`, null where
@@ -5111,7 +5118,8 @@ def numbers_from_package(
                 f"{spelled}, where an int is (n, null, null), a fraction "
                 f"(n, d >= 1, null) and a float (null, null, x) with x finite"
             )
-        raise ValueError(f"{where} row {row}: {problem}")
+        place = f"row {row}" if locate is None else locate(row)
+        raise ValueError(f"{where} {place}: {problem}")
 
     int_rows = is_int.to_numpy(zero_copy_only=False)
     float_rows = is_float.to_numpy(zero_copy_only=False)
@@ -5169,7 +5177,10 @@ def package_cells(cells: Any) -> pa.StructArray:
 
 
 def cells_from_package(
-    cells: Any, *, where: str = "A coordinate cell"
+    cells: Any,
+    *,
+    where: str = "A coordinate cell",
+    locate: Callable[[int], str] | None = None,
 ) -> pa.StructArray:
     """Read a column of coordinate cells in the package form.
 
@@ -5180,6 +5191,8 @@ def cells_from_package(
         cells: A column of :data:`PACKAGE_COORDINATE_CELL_TYPE` (members
             read by name, in any order).
         where: What the column is, for a message; the row follows.
+        locate: Renders the place of a cell from its index, for a message
+            (:func:`numbers_from_package`); without it, ``row i``.
 
     Returns:
         A ``pa.StructArray`` of :data:`COORDINATE_CELL_TYPE`.
@@ -5192,15 +5205,17 @@ def cells_from_package(
     valid = _struct_array(cells).is_valid()
     unitless = pc.and_(valid, members["unit"].is_null())
     if pc.any(unitless).as_py():
-        raise ValueError(
-            f"{where} row {unitless.index(True).as_py()}: it names no unit"
-        )
+        row = unitless.index(True).as_py()
+        place = f"row {row}" if locate is None else locate(row)
+        raise ValueError(f"{where} {place}: it names no unit")
     numbers = _struct_array_from(
         [members[name] for name in _NUMBER_MEMBERS],
         fields=_member_fields(PACKAGE_NUMBER_TYPE),
         mask=pc.invert(valid),
     )
-    read = numbers_from_package(numbers, members["number_type"], where=where)
+    read = numbers_from_package(
+        numbers, members["number_type"], where=where, locate=locate
+    )
     return _struct_array_from(
         [*_struct_members(read), members["unit"], members["number_type"]],
         fields=_member_fields(COORDINATE_CELL_TYPE),

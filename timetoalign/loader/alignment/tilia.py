@@ -22,7 +22,8 @@ The loader follows the standard two-phase pattern:
 1. ``loader.load(*sources)`` -- parse TiLiA JSON files.
 2. ``loader.create_group()`` -- returns a ``TimelineGroup``.
 3. ``loader.create_timeline(uid)`` -- returns a single timeline.
-4. ``loader.create_bundle()`` -- convenience wrapper.
+4. ``loader.create_metric_map(uid)`` -- the metric map of a beat timeline.
+5. ``loader.create_bundle()`` -- convenience wrapper.
 
 The loader's ``.store`` property returns a `TiliaDictStore` with helper
 properties for each TiLiA timeline type:
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from timetoalign.alignment.bundle import AlignmentBundle
     from timetoalign.timelines.base import Timeline
     from timetoalign.timelines.groups import TimelineGroup
+    from timetoalign.timelines.metric import MetricMap
 
 module_logger = logging.getLogger(__name__)
 
@@ -784,6 +786,81 @@ class TiliaJsonLoader(JsonLoader):
         )
 
         return group
+
+    def create_metric_map(self, uid: str | int | None = None) -> "MetricMap":
+        """Create the metric map of a beat timeline.
+
+        A TiLiA beat timeline lists its beats' times and how many beats each
+        of its measures holds (``beats_in_measure``), and no note value: the
+        beats of a measure are labelled 1 to that number in time order, and
+        the times and labels are read by
+        :func:`~timetoalign.timelines.metric_beats.metric_map_from_beats`:
+        meters of an unknown pulse, one oscillator per run of measures with
+        the same number of beats, an observed tempo map of every time as
+        written. The measure numbers TiLiA displays are not read: the map
+        counts its measures. The map names the timeline
+        :meth:`create_timeline` builds for the same *uid*, whose events the
+        beats stay.
+
+        Args:
+            uid: The beat timeline, as for :meth:`create_timeline`; left out,
+                the file's only beat timeline.
+
+        Raises:
+            RuntimeError: If ``load()`` has not been called.
+            KeyError: If no timeline matches *uid*.
+            ValueError: If *uid* names no beat timeline, none is named and
+                the file holds no or several, or the timeline's measures
+                hold more or fewer beats than it lists.
+        """
+        from timetoalign.timelines.metric_beats import metric_map_from_beats
+
+        if not self._timeline_specs:
+            raise RuntimeError(
+                "No data loaded. Call load() before create_metric_map()."
+            )
+        if uid is None:
+            beats = [
+                spec for spec in self._timeline_specs if spec["kind"] == "BEAT_TIMELINE"
+            ]
+            if len(beats) != 1:
+                raise ValueError(
+                    f"the file holds {len(beats)} beat timelines; name one. Available "
+                    f"beat timelines: {[spec['name'] for spec in beats]}"
+                )
+            spec = beats[0]
+        else:
+            spec = self._find_spec(uid)
+            if spec["kind"] != "BEAT_TIMELINE":
+                raise ValueError(
+                    f"timeline {spec['name']!r} is a {spec['kind']}, not a BEAT_TIMELINE"
+                )
+        raw = spec["raw"]
+        times = sorted(
+            float(component["time"]) for component in raw.get("components", [])
+        )
+        lengths = raw.get("beats_in_measure")
+        if not isinstance(lengths, list):
+            raise ValueError(
+                f"beat timeline {spec['name']!r} states no beats_in_measure, so its "
+                "beats have no labels"
+            )
+        if sum(lengths) != len(times):
+            raise ValueError(
+                f"the measures of beat timeline {spec['name']!r} hold {sum(lengths)} "
+                f"beats (beats_in_measure), but it lists {len(times)}"
+            )
+        labels = [label for length in lengths for label in range(1, length + 1)]
+        basis = f"beat timeline '{spec['name']}'"
+        if self._sources:
+            basis = f"{self._sources[-1].name}, {basis}"
+        return metric_map_from_beats(
+            times,
+            labels,
+            timeline=spec["id"],
+            unit=self._media_unit,
+            provenance={"method": "imported", "basis": basis},
+        )
 
     def create_bundle(self) -> "AlignmentBundle":
         """Create an ``AlignmentBundle`` wrapping all timelines in one group.

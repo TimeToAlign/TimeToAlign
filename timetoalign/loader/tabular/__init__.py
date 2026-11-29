@@ -13,6 +13,9 @@ Classes:
     SoloLoader: ``.solo`` performance-analysis file loader.
     SkeletonTableLoader: The table of an edition's skeleton (pages,
         accolades, measures), from a CSV or TSV file.
+    BeatTableLoader: A table of beats, each a time and its label in its
+        measure, read as events and as a metric map.
+    RwcBeatLoader: The ``t;beat`` beat files of the RWC annotations.
 
 Modules:
     field_parsers: :class:`FieldParser` hierarchy
@@ -25,6 +28,7 @@ Modules:
 from __future__ import annotations
 
 from .base import TabularLoader
+from .beats import BeatTableLoader, RwcBeatLoader
 from .csv import CsvLoader, LabLoader, TsvLoader
 from .field_parsers import (
     CallableFieldParser,
@@ -42,6 +46,8 @@ __all__ = [
     "LabLoader",
     "SoloLoader",
     "SkeletonTableLoader",
+    "BeatTableLoader",
+    "RwcBeatLoader",
     # FieldParser hierarchy + dispatcher
     "FieldParser",
     "CompositeFieldParser",

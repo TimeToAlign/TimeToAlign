@@ -14,7 +14,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from timetoalign.core import Measure, MeasureConstituent, NumberType, TimeUnit
+from timetoalign.core import (
+    IrregularMeasure,
+    Measure,
+    MeasureConstituent,
+    NumberType,
+    RegularMeasure,
+    TimeUnit,
+)
 from timetoalign.loader.score import Ms3Loader
 from timetoalign.maps.interval import QuartersToFloatingMeasures
 from timetoalign.testdata import ensure_data
@@ -240,17 +247,36 @@ def _two_records_at_one_downbeat(
     second_offset: Fraction = Fraction(1, 2),
     second_actual: Fraction = Fraction(3, 2),
     voltas: tuple[int | None, int | None] = (None, None),
+    leading_bar: bool = False,
 ) -> MeasureMap:
     """``a`` (1/2 of a 2/4 bar) and ``b`` at offset 1/2: both downbeats are 0.
 
     ``b`` is a 2/4 bar (``nominal_length`` 2) unless *second_time_signature*
     says 3/4 (``nominal_length`` 3), and sounds *second_actual* (3/2, the
     rest of the bar). With *second_offset* 0, ``b``'s downbeat is its
-    sounding start ``1/2``.
+    sounding start ``1/2``. With *leading_bar*, a full 2/4 bar ``m``
+    numbered 4 comes first and both downbeats are 2: a first ``a`` that does
+    not join ``b`` is an opening shorter than its bar, which floating
+    measures read as an anacrusis, so a case about ``a`` and ``b`` alone
+    needs a bar before them.
     """
     second_nominal = {"2/4": Fraction(2), "3/4": Fraction(3)}[second_time_signature]
+    lead = (
+        (
+            Measure(
+                id="m",
+                number=4,
+                time_signature="2/4",
+                nominal_length=Fraction(2),
+                actual_length=Fraction(2),
+            ),
+        )
+        if leading_bar
+        else ()
+    )
     return MeasureMap(
         (
+            *lead,
             Measure(
                 id="a",
                 number=first_number,
@@ -385,10 +411,13 @@ SQ8913219_DOUBTS = (
 
 
 def _doubtful_refusal(first: str, second: str) -> str:
-    """The refusal of a doubtful split at offset 3/4, its records named *first*, *second*."""
+    """The refusal of a doubtful split at offset 3/4 after a full 2/4 bar.
+
+    Its records are named *first* and *second*; their downbeats are 2 and 7/4.
+    """
     return (
         f"The floating measures starting with measures {first!r} and {second!r} have "
-        "nominal downbeats 0 and -1/4, which do not increase; adjacent measures form one "
+        "nominal downbeats 2 and 7/4, which do not increase; adjacent measures form one "
         "floating measure only when they share a number or the second completes the bar "
         "the first leaves incomplete, and endings under different volta brackets count "
         "through as separate floating measures. Floating measures that do not add up to "
@@ -452,6 +481,147 @@ class TestAnacrusisIsAnchoredOnTheNominalBar:
 
         assert cmap(0) == 1.0
         assert cmap(4) == 2.0
+
+
+def _opening(first: dict[str, object]) -> MeasureMap:
+    """A 4/4 opening row *first*, then whole 4/4 bars numbered on to 9 quarters."""
+    rows: list[dict[str, object]] = [{"count": 1, "time_signature": "4/4", **first}]
+    position = Fraction(first.get("actual_length", 4))  # type: ignore[arg-type]
+    number = int(first.get("number", 1))  # type: ignore[arg-type]
+    while position < 9:
+        number += 1
+        rows.append({"count": len(rows) + 1, "number": number, "actual_length": 4})
+        position += 4
+    return MeasureMap.from_rows(rows)
+
+
+ANACRUSIS_NOTE = (
+    "anacrusis without offset: measure '1' (number {number}) lasts 1 quarter of a "
+    "bar of 4 and states no offset, so floating measures read it at offset 3 in "
+    "measure 0 (MeasureMap.with_anacrusis_offsets() states it)"
+)
+
+
+class TestAnacrusisConvention:
+    """The lattice reads a short opening without offset as an anacrusis.
+
+    The measure map keeps what its rows state; ``with_anacrusis_offsets``
+    is the explicit step that writes the inferred offset into a new map.
+    """
+
+    @pytest.mark.parametrize("number", [0, 1], ids=["numbered-0", "numbered-1"])
+    def test_a_short_opening_without_offset_is_in_measure_0(self, number: int) -> None:
+        measure_map = _opening({"number": number, "actual_length": 1})
+
+        with _warns_exactly(ANACRUSIS_NOTE.format(number=number)):
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        first = measure_map[0]
+        assert (type(first), first.number) == (IrregularMeasure, number)
+        assert getattr(first, "offset_within_measure", Fraction(0)) == 0
+        assert cmap.x_values.tolist() == [-3.0, 1.0, 5.0, 9.0]
+        assert [cmap(q) for q in (0, 1, 5)] == [0.75, 1.0, 2.0]
+
+    def test_a_stated_offset_is_read_as_stated(self) -> None:
+        measure_map = _opening(
+            {"number": 0, "actual_length": 1, "offset_within_measure": 2}
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert type(measure_map[0]) is MeasureConstituent
+        assert cmap.x_values.tolist() == [-2.0, 1.0, 5.0, 9.0]
+        assert [cmap(q) for q in (0, 1, 5)] == [0.666, 1.0, 2.0]
+
+    def test_a_thetic_opening_starts_at_one(self) -> None:
+        measure_map = MeasureMap.from_rows(
+            [{"count": 1, "time_signature": "4/4"}, {"count": 2}]
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert type(measure_map[0]) is RegularMeasure
+        assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
+        assert [cmap(q) for q in (0, 4)] == [1.0, 2.0]
+
+    def test_a_split_first_bar_is_no_anacrusis(self) -> None:
+        measure_map = MeasureMap.from_rows(
+            [
+                {"count": 1, "number": 1, "time_signature": "4/4", "actual_length": 2},
+                {
+                    "count": 2,
+                    "number": 1,
+                    "actual_length": 2,
+                    "offset_within_measure": 2,
+                },
+                {"count": 3, "number": 2, "actual_length": 4},
+            ]
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
+
+        assert type(measure_map[0]) is IrregularMeasure
+        assert cmap.x_values.tolist() == [0.0, 4.0, 8.0]
+        assert [cmap(q) for q in (0, 2, 4)] == [1.0, 1.5, 2.0]
+
+    def test_with_anacrusis_offsets_states_the_inferred_offset(self) -> None:
+        measure_map = _opening({"number": 0, "actual_length": 1})
+
+        standard = measure_map.with_anacrusis_offsets()
+
+        first = standard[0]
+        assert type(first) is MeasureConstituent
+        assert first.offset_within_measure == Fraction(3)
+        assert standard.to_rows()[0]["offset_within_measure"] == [3, 1]
+        assert standard.meta["changes"] == [
+            "measure '1': offset_within_measure 3 inferred as nominal_length 4 "
+            "- actual_length 1"
+        ]
+        assert standard.measures[1:] == measure_map.measures[1:]
+        assert getattr(measure_map[0], "offset_within_measure", Fraction(0)) == 0
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmap = QuartersToFloatingMeasures.from_measure_map(standard)
+        assert [cmap(q) for q in (0, 1, 5)] == [0.75, 1.0, 2.0]
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [
+                {
+                    "count": 1,
+                    "number": 0,
+                    "time_signature": "4/4",
+                    "actual_length": 1,
+                    "offset_within_measure": 2,
+                },
+                {"count": 2, "actual_length": 4},
+            ],
+            [{"count": 1, "time_signature": "4/4"}, {"count": 2}],
+            [
+                {"count": 1, "number": 1, "time_signature": "4/4", "actual_length": 2},
+                {
+                    "count": 2,
+                    "number": 1,
+                    "actual_length": 2,
+                    "offset_within_measure": 2,
+                },
+            ],
+        ],
+        ids=["stated-offset", "thetic", "split-bar"],
+    )
+    def test_with_anacrusis_offsets_changes_nothing_else(
+        self, rows: list[dict[str, object]]
+    ) -> None:
+        measure_map = MeasureMap.from_rows(rows)
+
+        assert measure_map.with_anacrusis_offsets() is measure_map
 
 
 class TestOrdinalsCountCompoundMeasures:
@@ -828,24 +998,28 @@ class TestRefusals:
 
         No fit, so no join; the knots coincide, and nothing is warned first.
         """
-        measure_map = _two_records_at_one_downbeat(5, 6, second_actual=Fraction(1))
+        measure_map = _two_records_at_one_downbeat(
+            5, 6, second_actual=Fraction(1), leading_bar=True
+        )
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(
-                ValueError, match="'a' and 'b' have nominal downbeats 0 and 0"
+                ValueError, match="'a' and 'b' have nominal downbeats 2 and 2"
             ):
                 QuartersToFloatingMeasures.from_measure_map(measure_map)
 
     def test_records_without_numbers_never_join(self) -> None:
         with pytest.raises(ValueError, match="do not increase"):
             QuartersToFloatingMeasures.from_measure_map(
-                _two_records_at_one_downbeat(None, None)
+                _two_records_at_one_downbeat(None, None, leading_bar=True)
             )
 
     def test_one_number_under_two_voltas_raises(self) -> None:
         """5 and 5 with the default next, but under volta 1 and volta 2."""
-        measure_map = _two_records_at_one_downbeat(5, 5, voltas=(1, 2))
+        measure_map = _two_records_at_one_downbeat(
+            5, 5, voltas=(1, 2), leading_bar=True
+        )
 
         with pytest.raises(ValueError, match="do not increase"):
             QuartersToFloatingMeasures.from_measure_map(measure_map)
@@ -958,8 +1132,8 @@ class TestMeasuresThatDoNotAddUp:
     @pytest.mark.parametrize(
         ("offset", "knots", "readings"),
         [
-            (Fraction(0), [0.0, 0.5, 2.0], [1.5, 2.0, 3.0]),
-            (Fraction(1, 4), [0.0, 0.25, 2.0], [2.0, 2.142, 3.0]),
+            (Fraction(0), [0.0, 2.0, 2.5, 4.0], [2.5, 3.0, 4.0]),
+            (Fraction(1, 4), [0.0, 2.0, 2.25, 4.0], [3.0, 3.142, 4.0]),
         ],
     )
     def test_a_doubtful_split_warns_and_stays_apart(
@@ -970,7 +1144,9 @@ class TestMeasuresThatDoNotAddUp:
         Offset 0 is the fit case that must not join because the offset is
         missing.
         """
-        measure_map = _two_records_at_one_downbeat(5, 6, second_offset=offset)
+        measure_map = _two_records_at_one_downbeat(
+            5, 6, second_offset=offset, leading_bar=True
+        )
 
         with _warns_exactly(
             "doubtful split, not joined: measure 'a' (number 5) and measure 'b' "
@@ -980,8 +1156,8 @@ class TestMeasuresThatDoNotAddUp:
             cmap = QuartersToFloatingMeasures.from_measure_map(measure_map)
 
         assert cmap.x_values.tolist() == knots
-        assert cmap.y_values.tolist() == [1.0, 2.0, 3.0]
-        assert [cmap(q) for q in (Fraction(1, 4), Fraction(1, 2), 2)] == readings
+        assert cmap.y_values.tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert [cmap(q) for q in (Fraction(9, 4), Fraction(5, 2), 4)] == readings
 
     def test_an_overlength_compound_warns(self) -> None:
         """Op. 106/IV: bars 1 and 2 run past their 4/4 bar, bar 3 fills its own."""
@@ -1069,7 +1245,9 @@ class TestMeasuresThatDoNotAddUp:
 
     def test_a_refused_lattice_names_the_places_and_does_not_warn(self) -> None:
         """b at offset 3/4 is a doubtful split whose downbeat precedes a's."""
-        measure_map = _two_records_at_one_downbeat(5, 6, second_offset=Fraction(3, 4))
+        measure_map = _two_records_at_one_downbeat(
+            5, 6, second_offset=Fraction(3, 4), leading_bar=True
+        )
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -1125,17 +1303,18 @@ class TestScoreFloatingMeasures:
         assert len(timeline.measure_map) == 397
 
     def test_a_score_without_a_lattice_says_so(self, tmp_path: Path) -> None:
-        """mc 2 states offset 3/4 where mc 1 ends at 1/2: no lattice, one warning."""
+        """mc 3 states offset 3/4 where mc 2 ends at 1/2: no lattice, one warning."""
         path = tmp_path / "doubtful.measures.tsv"
         path.write_text(
             "mc\tmn\tquarterbeats\ttimesig\tact_dur\tmc_offset\n"
-            "1\t5\t0\t2/4\t1/8\t0\n"
-            "2\t6\t1/2\t2/4\t3/8\t3/16\n",
+            "1\t4\t0\t2/4\t1/2\t0\n"
+            "2\t5\t2\t2/4\t1/8\t0\n"
+            "3\t6\t5/2\t2/4\t3/8\t3/16\n",
             encoding="utf-8",
         )
         expected = (
             f"The score {str(path)!r} has no floating measures: "
-            + _doubtful_refusal("1", "2")
+            + _doubtful_refusal("2", "3")
         )
 
         with warnings.catch_warnings(record=True) as caught:
@@ -1146,4 +1325,4 @@ class TestScoreFloatingMeasures:
             (UserWarning, __file__, expected)
         ]
         assert TimeUnit.floating_measures not in timeline._get_available_units()
-        assert len(timeline.measure_map) == 2
+        assert len(timeline.measure_map) == 3

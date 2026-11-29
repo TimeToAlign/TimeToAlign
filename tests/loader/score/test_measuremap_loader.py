@@ -14,6 +14,7 @@ ZERO TOLERANCE VALIDATION POLICY:
 from __future__ import annotations
 
 import json
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -523,8 +524,8 @@ class TestStoredMeasureTables:
         ]
 
 
-class TestAnacrusisConvention:
-    """The loader's one conversion: a short first row numbered 0 is an anacrusis."""
+class TestOffsetsAsStated:
+    """The loader reads each row's offset as the file states it, inferring none."""
 
     @staticmethod
     def _first_measure(tmp_path: Path, rows: list[dict[str, object]]):
@@ -535,32 +536,37 @@ class TestAnacrusisConvention:
         timeline = MeasureMapLoader().load(path).create_timeline()
         return timeline.measure_map
 
-    def test_short_first_row_numbered_zero_is_a_constituent(self, tmp_path):
-        from timetoalign.core import MeasureConstituent
+    @staticmethod
+    def _readings(measure_map, positions):
+        from timetoalign.maps.measures import FloatingMeasureMap
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            floating = FloatingMeasureMap(measure_map)
+        return [floating(x) for x in positions]
+
+    @pytest.mark.parametrize("number", [0, 1], ids=["numbered-0", "numbered-1"])
+    def test_a_short_first_row_states_no_offset(self, tmp_path, number):
+        from timetoalign.core import IrregularMeasure, MeasureConstituent
 
         measure_map = self._first_measure(
             tmp_path,
             [
-                {"count": 1, "number": 0, "time_signature": "4/4", "actual_length": 1},
-                {"count": 3},
-            ],
-        )
-        assert type(measure_map[0]) is MeasureConstituent
-        assert measure_map[0].offset_within_measure == Fraction(3)
-        assert measure_map.to_rows()[0]["offset_within_measure"] == [3, 1]
-
-    def test_the_convention_names_number_zero_only(self, tmp_path):
-        from timetoalign.core import IrregularMeasure
-
-        measure_map = self._first_measure(
-            tmp_path,
-            [
-                {"count": 1, "number": 1, "time_signature": "4/4", "actual_length": 1},
+                {
+                    "count": 1,
+                    "number": number,
+                    "time_signature": "4/4",
+                    "actual_length": 1,
+                },
                 {"count": 3},
             ],
         )
         assert type(measure_map[0]) is IrregularMeasure
         assert "offset_within_measure" not in measure_map.to_rows()[0]
+        assert self._readings(measure_map, (0, 1, 5)) == [0.75, 1.0, 2.0]
+        standard = measure_map.with_anacrusis_offsets()
+        assert type(standard[0]) is MeasureConstituent
+        assert standard.to_rows()[0]["offset_within_measure"] == [3, 1]
 
     def test_a_stated_offset_is_kept(self, tmp_path):
         measure_map = self._first_measure(
@@ -578,29 +584,37 @@ class TestAnacrusisConvention:
         )
         assert measure_map[0].offset_within_measure == Fraction(2)
 
-    def test_a_later_short_row_numbered_zero_is_not_split(self, tmp_path):
-        from timetoalign.core import IrregularMeasure, MeasureConstituent
+    def test_adjacent_short_rows_numbered_zero_are_one_bar(self, tmp_path):
+        from timetoalign.core import IrregularMeasure
 
         measure_map = self._first_measure(
             tmp_path,
             [
                 {"count": 1, "number": 0, "time_signature": "4/4", "actual_length": 1},
                 {"count": 2, "number": 0, "actual_length": 3},
+                {"count": 3, "number": 1, "actual_length": 4},
             ],
         )
-        assert [type(measure) for measure in measure_map] == [
-            MeasureConstituent,
+        assert [type(measure) for measure in measure_map][:2] == [
+            IrregularMeasure,
             IrregularMeasure,
         ]
+        assert self._readings(measure_map, (0, 1, 4)) == [1.0, 1.25, 2.0]
 
     @pytest.mark.skipif(not specimens_available(), reason="Specimen files not found")
     def test_corpus_anacrusis_matches_the_measure_table(self):
-        from timetoalign.core import MeasureConstituent
+        from timetoalign.core import IrregularMeasure
         from timetoalign.loader.score import MeasureMapLoader, Ms3Loader
 
-        from_json = MeasureMapLoader().load(BEETHOVEN_MM_JSON).create_timeline()
-        from_table = Ms3Loader().load(BEETHOVEN_MEASURES_TSV).create_timeline()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            from_json = MeasureMapLoader().load(BEETHOVEN_MM_JSON).create_timeline()
+            from_table = Ms3Loader().load(BEETHOVEN_MEASURES_TSV).create_timeline()
         first = from_json.measure_map[0]
-        assert type(first) is MeasureConstituent
-        assert first.offset_within_measure == Fraction(1)
+        assert type(first) is IrregularMeasure
         assert from_table.measure_map[0].offset_within_measure == Fraction(1)
+        standard = from_json.measure_map.with_anacrusis_offsets()
+        assert standard[0].offset_within_measure == Fraction(1)
+        assert self._readings(from_json.measure_map, (0, 1, 3)) == self._readings(
+            from_table.measure_map, (0, 1, 3)
+        )

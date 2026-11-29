@@ -42,7 +42,7 @@ from typing import Any
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.loader._sources import Source, describe_source, source_record
 from timetoalign.loader.base import locate
-from timetoalign.timelines.structure import MeasureMap, _place_anacrusis
+from timetoalign.timelines.structure import MeasureMap
 
 from .base import ScoreLoader
 from .store import ScoreStore
@@ -61,12 +61,13 @@ class MeasureMapLoader(ScoreLoader):
     - Compressed MeasureMap (minimal entries, defaults inferred)
     - Expanded MeasureMap (all fields explicit)
     - Validation of structure (MC unique, qstamp monotonic, next valid)
-    - The standard's anacrusis convention: a first row numbered 0 that is
-      shorter than its nominal length is the closing part of nominal bar 0,
-      at offset ``nominal_length - actual_length`` within it, unless the
-      row states an offset of its own; a short first row numbered 1 is
-      left as stated (:meth:`MeasureMap.from_measure_data` reads a score's
-      short first measure as an anacrusis whatever its number)
+    - Offsets as the file states them: the standard numbers an anacrusis 0
+      but defines no offset within a bar, so a first row states its
+      ``offset_within_measure`` (a TimeToShare extension) or lies at 0.
+      Floating measures read a short first row stating none as an
+      anacrusis by their own convention, and
+      :meth:`MeasureMap.with_anacrusis_offsets` writes that offset into a
+      new map
     - ``-1`` in ``next``, the measure-table spelling of the end of the piece:
       the rows are read without it (it names no row) and the measure map
       leaves it out, while ``expanded_data`` and the measure table keep it
@@ -169,12 +170,6 @@ class MeasureMapLoader(ScoreLoader):
         for bar in expanded:
             if bar["count"] in ends:
                 bar["next"] = [*bar["next"], -1]
-        # A Measure Map states an offset of 0 by omitting the key.
-        _place_anacrusis(
-            expanded,
-            offset_stated=bool(expanded[0]["offset_within_measure"]),
-            numbered_only=True,
-        )
         incomplete = next(
             (
                 row

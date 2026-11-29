@@ -98,59 +98,6 @@ def _signature_length(signature: str | None) -> Fraction | None:
     return BeatPolicy.from_time_signature(str(signature)).span
 
 
-def _place_anacrusis(
-    rows: list[dict[str, Any]], *, offset_stated: bool, numbered_only: bool = False
-) -> None:
-    """Give a short opening measure that states no offset its place in bar 0.
-
-    The first of *rows* is an anacrusis, the closing part of nominal bar 0,
-    when its actual length is shorter than its nominal length, it states
-    no ``offset_within_measure`` and it is not the first part of a split
-    bar. Its offset within that bar is then
-    ``nominal_length - actual_length``, so floating measures read it inside
-    measure 0 and the measure after it at 1. Whether a score's first
-    measure is an anacrusis is a matter of its length against its time
-    signature, not of its label: a score numbering its upbeat 1 (as
-    Sibelius exports it) states an anacrusis as much as one numbering it 0.
-    A short first row followed by a row of the same number is the first
-    part of a split bar instead, which floating measures join with that
-    row by adjacency (unless *numbered_only*: the Measure Map standard
-    marks a split by its offsets, never by a shared number). The offset
-    is inferred, yet a measure map records no provenance of an offset:
-    the measure reads as one whose source states it. A stated offset is
-    kept, 0 included, the row's number and name are never changed, and no
-    other row is ever read as an anacrusis.
-
-    Args:
-        rows: Full rows with the keys :meth:`MeasureMap.expand_rows`
-            returns, updated in place.
-        offset_stated: Whether the source states the first row's offset,
-            an offset of 0 included.
-        numbered_only: Read only a first row numbered 0 or not numbered at
-            all as an anacrusis: the Measure Map standard's convention, by
-            which a short first row numbered 1 claims to be bar 1.
-    """
-    first = rows[0]
-    number = first["number"]
-    nominal = first["nominal_length"]
-    actual = first["actual_length"]
-    split = (
-        not numbered_only
-        and number is not None
-        and len(rows) > 1
-        and rows[1]["number"] == number
-    )
-    if (
-        (not numbered_only or number in (None, 0))
-        and not offset_stated
-        and not split
-        and nominal is not None
-        and actual is not None
-        and actual < nominal
-    ):
-        first["offset_within_measure"] = nominal - actual
-
-
 def _reconciled_qstamp(
     stated: Fraction | None, derived: Fraction | None, label: object
 ) -> Fraction | None:
@@ -213,17 +160,20 @@ class MeasureMap(_OpenObject):
     def from_measure_data(cls, data: MeasureData) -> MeasureMap:
         """Build the canonical measure structure described by loaded rows.
 
-        A measure's ``number`` is the row's ``mn_int`` and its ``name`` the
-        row's ``mn``; a row stating neither builds an unnumbered measure
-        (``number`` and ``name`` ``None``), as a measure its source leaves
-        unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
-        by its count. A row's ``mc_offset`` is its offset in whole notes, a
-        stated 0 kept as stated; a short first row that states none and is
-        followed by a row of another number is an anacrusis, whatever its
-        number, at offset ``nominal_length - actual_length`` within bar 0 (an
-        upbeat of an eighth in 2/2 lies at 7/2 quarters, as a DCML measures
-        table states it). A short first row followed by a row of the same
-        number is the first part of a split bar, never an anacrusis.
+        The map holds what the rows state and nothing inferred. A measure's
+        ``number`` is the row's ``mn_int`` and its ``name`` the row's ``mn``;
+        a row stating neither builds an unnumbered measure (``number`` and
+        ``name`` ``None``), as a measure its source leaves unnumbered (an MEI
+        ``<measure>`` without ``@n``), never one numbered by its count. A
+        row's ``mc_offset`` is its offset in whole notes; a row stating none
+        lies at offset 0, the Measure Map form of an absent offset. A short
+        first measure therefore keeps the offset its source states: an
+        upbeat of an eighth in 2/2 lies at 7/2 quarters where a DCML measures
+        table states it so, and at 0 where a Humdrum or MusicXML source
+        states no offset. Floating measures read such an opening by their
+        own convention (see :meth:`QuartersToFloatingMeasures.from_measure_map
+        <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`),
+        and :meth:`with_anacrusis_offsets` writes that reading into a new map.
 
         Args:
             data: Normalized measure-event rows from a score loader.
@@ -279,9 +229,6 @@ class MeasureMap(_OpenObject):
                     ),
                 }
             )
-        _place_anacrusis(
-            expanded, offset_stated=rows[0].get("mc_offset") not in (None, "")
-        )
         return cls.from_expanded_rows(expanded)
 
     @classmethod
@@ -952,6 +899,64 @@ class MeasureMap(_OpenObject):
             if measure_id in ids
         }
         return sliced
+
+    def with_anacrusis_offsets(self, *, seed: int | None = None) -> MeasureMap:
+        """Return the map with the anacrusis offset floating measures infer.
+
+        A measure map holds the offsets its source states. Floating measures
+        read an opening measure that states none by their own convention:
+        a first measure shorter than its nominal length, stating no offset
+        and not the first part of a split bar, is an anacrusis, the closing
+        part of nominal bar 0 at offset ``nominal_length - actual_length``
+        (see :meth:`QuartersToFloatingMeasures.from_measure_map
+        <timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map>`).
+        This standardisation writes that offset into the first measure of a
+        new map, which becomes a :class:`MeasureConstituent`; every other
+        measure, the row keys read with them, the name and ``meta`` are kept.
+        The new map records the change in its ``meta``: ``"changes"`` lists,
+        after any change the map already records there, one line naming the
+        measure and the inferred offset as ``nominal_length -
+        actual_length``. Its floating measures read as the original's.
+
+        Args:
+            seed: The seed of the minter of the new map's id; without one, it
+                is minted from the new map's content. Not stored.
+
+        Returns:
+            The map with the inferred offset, or this map itself when the
+            convention infers none (a stated offset, a thetic opening, a
+            split first bar).
+
+        Examples:
+            >>> bars = MeasureMap.from_rows(
+            ...     [
+            ...         {"count": 1, "time_signature": "4/4", "actual_length": 1},
+            ...         {"count": 2, "actual_length": 4},
+            ...     ]
+            ... )
+            >>> standard = bars.with_anacrusis_offsets()
+            >>> standard[0].offset_within_measure, standard.meta["changes"]
+            (Fraction(3, 1), ["measure '1': offset_within_measure 3 inferred as nominal_length 4 - actual_length 1"])
+        """
+        from timetoalign.maps.interval import QuartersToFloatingMeasures
+
+        first = QuartersToFloatingMeasures._anacrusis_record(self)
+        if first is None:
+            return self
+        changes = list(self._meta.get("changes") or ())
+        changes.append(
+            f"measure {first.id!r}: offset_within_measure {first.offset_within_measure} "
+            f"inferred as nominal_length {first.nominal_length} - actual_length "
+            f"{first.actual_length}"
+        )
+        standard = type(self)(
+            (first, *self._measures[1:]),
+            name=self._name,
+            meta={**self._meta, "changes": changes},
+            seed=seed,
+        )
+        standard._unknown_row_keys = self._unknown_row_keys
+        return standard
 
     def to_rows(self, *, compress: bool = True) -> list[dict[str, Any]]:
         """Return Measure Map rows, omitting entries equal to their default successor.

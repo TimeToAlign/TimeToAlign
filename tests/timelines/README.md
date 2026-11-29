@@ -121,9 +121,11 @@ and after the classifier was unified; the only differences are the ones the
 classifier specifies:
 
 - twelve folded ``.mm.json`` specimens open with a row numbered 0 that is
-  shorter than nominal; that row was an ``IrregularMeasure`` and is now a
-  ``MeasureConstituent`` at ``nominal - actual`` (the loader's anacrusis
-  convention): ``n04op18-4_04`` and its ``_flow``, ``sq8913219`` and its
+  shorter than nominal and states no offset; that row stays an
+  ``IrregularMeasure``, as the file states it, and floating measures read it
+  as an anacrusis at ``nominal - actual`` by their own convention
+  (``MeasureMap.with_anacrusis_offsets()`` gives the ``MeasureConstituent``):
+  ``n04op18-4_04`` and its ``_flow``, ``sq8913219`` and its
   ``_flow``, ``Beethoven_Op018No4-04`` and its ``_flow`` (offset 3 each),
   ``WoO71`` and ``original_file_before_cleaning`` (1), ``c05n05_musete``
   (3/2), ``c11n08_Rondeau`` (1), ``out_of_the_flow_experience-flow_only`` (3),

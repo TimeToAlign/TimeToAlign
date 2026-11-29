@@ -805,7 +805,55 @@ its own, is still that ending's bar.
 **The ordinal rule.** Ordinals count compound measures, never printed labels.
 The first is `0` when it is an anacrusis (its first record's content is offset
 and its records together are shorter than its nominal bar) and `1` otherwise;
-every following compound adds one. Counting runs monotonically through voltas
+every following compound adds one.
+
+**The anacrusis convention is the floating measures' own.** A measure map holds
+the offsets its source states and none inferred: a DCML table states its
+upbeat's `mc_offset`, a Humdrum, MEI or MusicXML upbeat states none and lies at
+offset 0. Floating measures read the opening by their own convention: a first
+compound of ONE record, shorter than its nominal length and stating no offset
+(`offset_within_measure` 0, the Measure Map form of an absent one), is an
+anacrusis at offset `nominal_length - actual_length`, whatever its number, so
+the lattice reads it inside measure 0 and the bar after it at 1.0, as for the
+table that states the offset. A first compound of several records (a first bar
+split into records that adjacency joins) is no anacrusis, a first record that
+fills its bar is thetic and reads 1.0, and a stated offset is read as stated.
+The measure map is never changed by the lattice: the warning lists the
+inferred offset (*anacrusis without offset*, below) and
+`MeasureMap.with_anacrusis_offsets()` returns the map that states it. What
+proves the rule lives in the lattice and not in the map: a map built by
+`MeasureMap.from_rows` from rows the test writes, so that no loader takes
+part. The cases (`TestAnacrusisConvention`):
+
+| Rows (4/4 unless said) | First measure kept | Knots | Readings |
+|---|---|---|---|
+| 1 quarter (number 0), then two bars at 1 and 5 | `IrregularMeasure`, offset 0 | -3, 1, 5, 9 | 0.75 at 0, 1.0 at 1, 2.0 at 5 |
+| the same, the upbeat numbered 1 | `IrregularMeasure`, number 1 | -3, 1, 5, 9 | 0.75, 1.0, 2.0 |
+| the same, stating offset 2 | `MeasureConstituent`, offset 2 | -2, 1, 5, 9 | 0.666, 1.0, 2.0 |
+| a bar of 4 at 0, then one at 4 (thetic) | `RegularMeasure` | 0, 4, 8 | 1.0 at 0, 2.0 at 4 |
+| a bar split into 2 + 2 (both number 1, the second at offset 2), then a bar | `IrregularMeasure`, offset 0 | 0, 4, 8 | 1.0 at 0, 1.5 at 2, 2.0 at 4 |
+
+Each anacrusis without a stated offset warns once, the line reading
+`anacrusis without offset: measure '1' (number 0) lasts 1 quarter of a bar of 4
+and states no offset, so floating measures read it at offset 3 in measure 0
+(MeasureMap.with_anacrusis_offsets() states it)`; the stated offset, the
+thetic opening and the split bar warn nothing. Reading the short opening as a
+floating measure of its own, a quarter long, would put 1 at 2.0 and every
+later bar one higher; inferring the offset for the split first bar would put
+the second record's stated 2 at odds with an invented offset (an offset
+mismatch) and read 0 and 2 as 1.333 and 1.666.
+
+**Standardisation is a step of its own.** `MeasureMap.with_anacrusis_offsets()`
+writes the offset the convention infers into a new map and records it: the
+upbeat map above becomes a map whose first measure is a `MeasureConstituent`
+at offset 3 (its document row `"offset_within_measure": [3, 1]`), whose
+`meta["changes"]` reads `["measure '1': offset_within_measure 3 inferred as
+nominal_length 4 - actual_length 1"]`, whose other measures equal the
+original's, and whose floating measures read exactly the original's (0.75, 1.0,
+2.0) without the warning. A map whose convention infers nothing (the stated
+offset, the thetic opening, the split bar) is returned as itself. A
+standardisation that changed the map without saying so would let a reader
+mistake the inferred offset for one the source states. Counting runs monotonically through voltas
 and never resets. Deriving the ordinal from the label instead would give a
 first and a second ending the same fm, collapsing their music onto one point.
 
@@ -820,8 +868,11 @@ floating measures. No approximate lattice is built in its place.
 `UserWarning` per measure map that lists, in score order and by measure ID
 and number, every place where the measures do not add up to their bars, or
 no warning at all. Each compound is measured against the nominal length of
-its last record, the bar it ends in. Four kinds:
+its last record, the bar it ends in. Five kinds:
 
+- **anacrusis without offset** — the first record, read as an anacrusis by
+  the convention above at the offset it does not state. Listed first; the
+  other kinds then measure the record at that offset.
 - **offset mismatch** — a record inside a compound that states an offset
   (`offset_within_measure` above 0) other than where the records before it
   in the compound end (the first record's offset plus their actual
@@ -862,8 +913,11 @@ The message reads
 per place, each `  <kind>: <detail>`, separated by `;` and a line break; a
 group of records is written `measures 'a', 'b' (number 5)`, a single one
 `measure 'a' (number 5)`, a record without a number `(no number)`. Lengths
-are quarters as exact ratios (`35/4`). The three kinds read:
+are quarters as exact ratios (`35/4`). The kinds read:
 
+- `anacrusis without offset: measure 'A' (number n) lasts L quarters of a bar
+  of N and states no offset, so floating measures read it at offset N - L in
+  measure 0 (MeasureMap.with_anacrusis_offsets() states it)`
 - `offset mismatch: measure 'B' (number n) states offset o, not e where
   'A' ends` (`A` the record before `B` in the compound, `e` where the
   compound ends up to `A`)
@@ -976,13 +1030,15 @@ numbered `5` and `6`, `b` a 2/4 bar at offset `1/2`: `a` ends `0 + 1/2 =
 `1/2`, and `1/2 + 3/2 = 2`. They join by fit: knots `0 → 1` and `2 → 2`,
 `fm(0) = 1.0`, `fm(1) = 1.5`, `fm(2) = 2.0`, and no warning.
 
-*Refusals* — `a` and `b`, `b` at offset `1/2`, both nominal downbeats `0`:
+*Refusals* — after the full 2/4 bar `m` (an `a` opening the map would be
+an anacrusis by the convention above, at its own downbeat `-3/2`), `a` and
+`b`, `b` at offset `1/2`, both nominal downbeats `2`:
 
 - numbered `5` and `6`, `b` sounding `1` quarter instead of `3/2`: `1/2 + 1
   = 3/2` does not complete the bar, so no fit; the numbers differ, the
-  knots coincide, the map raises. Nothing in the measures fails to add up
-  (`a` and `b` are the first and the last compound, and `b` does not
-  complete the bar), so the message lists no places;
+  knots coincide, the map raises. Its message names the knots, `'a' and 'b'
+  have nominal downbeats 2 and 2`, and lists `a` as short (it ends `1/2`
+  into its bar and `b` does not complete it);
 - both without a number: they never join, the map raises;
 - numbered `5` and `5`, `a` under volta 1 and `b` under volta 2: the voltas
   differ, the map raises.
@@ -1171,18 +1227,21 @@ reads `1.002` at quarter `0.007` and fails here.
 message (`pytest.warns(UserWarning, match=re.escape(...))` anchored on the
 complete text), and with the readings the lattice still gives:
 
-*Doubtful split* — `a` and `b` numbered `5` and `6`, `b` at offset `0`
-(no offset stated): `a` ends at `1/2` in a bar of `2`, `b` has the nominal
-length `2` and `1/2 + 3/2 = 2`, but its offset `0` is not `1/2`. Not
-joined: `b` is a knot of its own at `1/2`, ordinal `2`; knots `0 → 1`,
-`1/2 → 2`, `2 → 3`, so `fm(1/4) = 1.5`, `fm(1/2) = 2.0`, `fm(2) = 3.0`.
+*Doubtful split* — after a full 2/4 bar `m` (number 4, at `0`), `a` and `b`
+numbered `5` and `6`, `b` at offset `0` (no offset stated): `a` ends at
+`1/2` in a bar of `2`, `b` has the nominal length `2` and `1/2 + 3/2 = 2`,
+but its offset `0` is not `1/2`. The bar `m` comes first because a short
+`a` opening the map would be an anacrusis by the convention above, which
+gives it the offset `3/2` and leaves no split to doubt. Not joined: `b` is
+a knot of its own at `5/2`, ordinal `3`; knots `0 → 1`, `2 → 2`, `5/2 → 3`,
+`4 → 4`, so `fm(9/4) = 2.5`, `fm(5/2) = 3.0`, `fm(4) = 4.0`.
 Message: `doubtful split, not joined: measure 'a' (number 5) and measure
 'b' (number 6) together fill a bar of 2 quarters, but 'b' states offset 0,
 not 1/2 where 'a' ends`. This is the fit case that must NOT join because
 the offset is missing. The same pair with `b` at offset `1/4` reports
-`states offset 1/4, not 1/2`; `b`'s knot `1/2 - 1/4 = 1/4` follows `a`'s,
-knots `0 → 1`, `1/4 → 2`, `2 → 3`, so `fm(1/4) = 2.0`, `fm(1/2) = 2 +
-(1/4)/(7/4) = 2 + 1/7 → 2.142`, `fm(2) = 3.0`.
+`states offset 1/4, not 1/2`; `b`'s knot `5/2 - 1/4 = 9/4` follows `a`'s,
+knots `0 → 1`, `2 → 2`, `9/4 → 3`, `4 → 4`, so `fm(9/4) = 3.0`, `fm(5/2) = 3 +
+(1/4)/(7/4) = 3 + 1/7 → 3.142`, `fm(4) = 4.0`.
 
 *Overlength* — the Op. 106/IV opening above: bar 1 is records `1` and `2`
 (number 1), `0 + 23/4 + 3 = 35/4 > 4`; bar 2 is records `3`, `4`, `5`
@@ -1238,14 +1297,14 @@ short, but the compound is the first and the last anyway). The lattice is
 built: one compound, knots `0 → 1`, `3/2 → 2`, so `fm(3/4) = 1 +
 (3/4)/(3/2) = 1.5`.
 
-*A doubtful split that has no lattice* — `a` and `b` numbered `5` and `6`,
-`b` at offset `3/4`: `a` ends at `1/2`, `b` has the nominal length `2` and
+*A doubtful split that has no lattice* — after the bar `m`, `a` and `b`
+numbered `5` and `6`, `b` at offset `3/4`: `a` ends at `1/2`, `b` has the nominal length `2` and
 `1/2 + 3/2 = 2`, so it is a doubtful split; `b`'s own reach `3/4 + 3/2 =
-9/4 > 2` is not also reported as overlength. `b`'s nominal downbeat `1/2 -
-3/4 = -1/4` precedes `a`'s `0`, so the map raises; no warning is emitted,
+9/4 > 2` is not also reported as overlength. `b`'s nominal downbeat `5/2 -
+3/4 = 7/4` precedes `a`'s `2`, so the map raises; no warning is emitted,
 and the error reads, in full:
 `The floating measures starting with measures 'a' and 'b' have nominal
-downbeats 0 and -1/4, which do not increase; adjacent measures form one
+downbeats 2 and 7/4, which do not increase; adjacent measures form one
 floating measure only when they share a number or the second completes the
 bar the first leaves incomplete, and endings under different volta brackets
 count through as separate floating measures. Floating measures that do not
@@ -1253,15 +1312,16 @@ add up to their bars:` followed by the line `  doubtful split, not joined:
 measure 'a' (number 5) and measure 'b' (number 6) together fill a bar of 2
 quarters, but 'b' states offset 3/4, not 1/2 where 'a' ends`.
 
-*The loader's word on a score without a lattice* — the same two bars as a
-DCML measures table written to a temporary file: mc 1 (`mn 5`, 2/4,
-`quarterbeats 0`, `act_dur 1/8` = `1/2` quarter, `mc_offset 0`) and mc 2
-(`mn 6`, 2/4, `quarterbeats 1/2`, `act_dur 3/8` = `3/2`, `mc_offset 3/16`
-= `3/4`). The loader names the records by their mc, `'1'` and `'2'`.
-`create_timeline()` returns a timeline whose measure map holds both rows
-and which has no floating-measure unit, and emits exactly one warning:
-`The score '<path>' has no floating measures: ` followed by the refusal
-above with `'1'` and `'2'` for `'a'` and `'b'`.
+*The loader's word on a score without a lattice* — the same three bars as a
+DCML measures table written to a temporary file: mc 1 (`mn 4`, 2/4,
+`quarterbeats 0`, `act_dur 1/2`, `mc_offset 0`), mc 2 (`mn 5`, 2/4,
+`quarterbeats 2`, `act_dur 1/8` = `1/2` quarter, `mc_offset 0`) and mc 3
+(`mn 6`, 2/4, `quarterbeats 5/2`, `act_dur 3/8` = `3/2`, `mc_offset 3/16`
+= `3/4`). The loader names the records by their mc, `'2'` and `'3'` for
+the pair. `create_timeline()` returns a timeline whose measure map holds
+the three rows and which has no floating-measure unit, and emits exactly
+one warning: `The score '<path>' has no floating measures: ` followed by the
+refusal above with `'2'` and `'3'` for `'a'` and `'b'`.
 
 *Who the warning names* — `QuartersToFloatingMeasures.from_measure_map`
 called from the test on the short-`m3` map, and `create_timeline()` of the

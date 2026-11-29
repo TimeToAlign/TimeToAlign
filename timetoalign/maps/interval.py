@@ -627,6 +627,49 @@ def _fills_split_bar(run: Sequence[Measure], record: Measure) -> bool:
     return end < nominal and _offset(record) == end and _makes_up(record, nominal, end)
 
 
+def _anacrusis_of(compounds: Sequence[Sequence[Measure]]) -> Measure | None:
+    """The first record as the floating-measure anacrusis convention reads it.
+
+    Floating measures number an anacrustic opening 0 and a thetic one 1. The
+    first compound measure is anacrustic by this convention, whatever its
+    label, when it is a single record (a first bar split into records that
+    adjacency joins is none), states no offset (an ``offset_within_measure``
+    of 0, the Measure Map form of an absent one) and is shorter than its
+    nominal length: its content is the closing part of nominal bar 0, at
+    offset ``nominal_length - actual_length``. The measure map keeps what its
+    source states; this is the lattice's reading of it.
+
+    Returns:
+        A copy of the first record at that offset (a
+        :class:`~timetoalign.core.events.MeasureConstituent`), or ``None``
+        where the convention infers none: a stated offset, which the lattice
+        reads as stated, a first record that fills its bar or has no nominal
+        length, or a first compound of several records.
+    """
+    from timetoalign.core.events import Measure
+
+    first = compounds[0]
+    if len(first) != 1:
+        return None
+    head = first[0]
+    nominal, actual = head.nominal_length, head.actual_length
+    if _offset(head) or nominal is None or actual is None or actual >= nominal:
+        return None
+    values = {name: getattr(head, name) for name in type(head).model_fields}
+    return Measure.from_values(**values, offset_within_measure=nominal - actual)
+
+
+def _anacrusis_note(record: Measure) -> str:
+    """Describe an anacrusis whose offset the convention infers, as a doubt."""
+    return (
+        f"anacrusis without offset: {_measures_label([record])} lasts "
+        f"{_quarters(record.actual_length or Fraction(0))} of a bar of "
+        f"{record.nominal_length} and states no offset, so floating measures "
+        f"read it at offset {_offset(record)} in measure 0 "
+        "(MeasureMap.with_anacrusis_offsets() states it)"
+    )
+
+
 def _measures_label(records: Sequence[Measure]) -> str:
     """Name records by ID, each group of one number followed by that number."""
     groups: list[tuple[int | None, list[str]]] = []
@@ -899,7 +942,8 @@ class QuartersToFloatingMeasures(TableMap):
 
         Building the lattice emits one ``UserWarning`` per measure map
         listing, by measure ID and number, the places where the measures do
-        not add up to their bars: an *offset mismatch* (a record inside a
+        not add up to their bars: an *anacrusis without offset* (see below);
+        an *offset mismatch* (a record inside a
         compound states an offset other than where the records before it
         end; such a compound is reported for that alone); a *doubtful
         split* (two incomplete records numbered apart, of one nominal
@@ -926,9 +970,23 @@ class QuartersToFloatingMeasures(TableMap):
         reading spreads over the compound's whole extent.
 
         Ordinals count compound measures, never the printed labels: the
-        first is ``0`` when it is an anacrusis (its first record's content
-        is offset and its records are shorter together than its nominal
-        bar) and ``1`` otherwise, and every following compound adds one.
+        first is ``0`` when it is an anacrusis and ``1`` otherwise, and
+        every following compound adds one. The first compound is an
+        anacrusis when its records are shorter together than its nominal
+        bar and its first record's content is offset: by the offset it
+        states, or, where it states none, by the floating measures' own
+        convention. That convention reads a first compound of one record,
+        shorter than its nominal length and stating no offset, as the
+        closing part of nominal bar 0, at offset ``nominal_length -
+        actual_length``, whatever its number: an upbeat of a quarter in 4/4
+        reads 0.75 and the bar after it 1.0. A first bar split into records
+        that adjacency joins is no anacrusis, and a first record filling its
+        bar is thetic and reads 1.0. The measure map is not changed: it
+        keeps what its source states, the warning lists the inferred offset
+        as an *anacrusis without offset*, and
+        :meth:`MeasureMap.with_anacrusis_offsets
+        <timetoalign.timelines.structure.MeasureMap.with_anacrusis_offsets>`
+        returns the map that states it.
         Counting runs monotonically through voltas — a first ending
         ``15a`` that jumps back and the second ending ``15b`` are two bars
         and get two consecutive ordinals — and never resets.
@@ -950,8 +1008,8 @@ class QuartersToFloatingMeasures(TableMap):
 
         Warns:
             UserWarning: Once, for a lattice that is built, listing every
-                offset mismatch, doubtful split, overlength and short
-                compound measure, where there is any.
+                anacrusis without offset, offset mismatch, doubtful split,
+                overlength and short compound measure, where there is any.
         """
         from timetoalign.maps.measures import FloatingMeasureMap
 
@@ -984,6 +1042,16 @@ class QuartersToFloatingMeasures(TableMap):
         return compounds
 
     @staticmethod
+    def _anacrusis_record(measure_map: MeasureMap) -> Measure | None:
+        """The first measure at the offset the anacrusis convention infers.
+
+        Returns:
+            A copy of the map's first measure at that offset, or ``None``
+            where the convention infers none (see :meth:`from_measure_map`).
+        """
+        return _anacrusis_of(QuartersToFloatingMeasures._compound_measures(measure_map))
+
+    @staticmethod
     def _lattice(
         measure_map: MeasureMap, *, warn: bool = True
     ) -> tuple[list[Fraction], list[float]]:
@@ -1014,6 +1082,10 @@ class QuartersToFloatingMeasures(TableMap):
             return record.qstamp - _offset(record)
 
         compounds = QuartersToFloatingMeasures._compound_measures(measure_map)
+        inferred = _anacrusis_of(compounds)
+        if inferred is not None:
+            compounds[0] = [inferred]
+        notes = [] if inferred is None else [_anacrusis_note(inferred)]
         head = compounds[0][0]
         extent = sum(
             (record.actual_length or Fraction(0) for record in compounds[0]),
@@ -1035,7 +1107,7 @@ class QuartersToFloatingMeasures(TableMap):
         labels = [repr(compound[0].id) for compound in compounds] + ["the end"]
         for index, (previous, current) in enumerate(zip(x_values, x_values[1:])):
             if current <= previous:
-                doubts = _lattice_doubts(compounds)
+                doubts = notes + _lattice_doubts(compounds)
                 raise ValueError(
                     f"The floating measures starting with measures {labels[index]} and "
                     f"{labels[index + 1]} have nominal downbeats {previous} and {current}, "
@@ -1047,7 +1119,7 @@ class QuartersToFloatingMeasures(TableMap):
                 )
 
         if warn:
-            doubts = _lattice_doubts(compounds)
+            doubts = notes + _lattice_doubts(compounds)
             if doubts:
                 _warn_at_caller(_doubts_text(doubts))
         return x_values, y_values

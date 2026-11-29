@@ -669,13 +669,14 @@ class TestMusicXMLMeasureStructure:
             )
             for measure in measure_map
         ] == [
-            (1, 1, "1", "3/4", Fraction(1), Fraction(0), Fraction(2)),
+            (1, 1, "1", "3/4", Fraction(1), Fraction(0), Fraction(0)),
             (2, 2, "2", "3/4", Fraction(3), Fraction(1), Fraction(0)),
             (3, 3, "3", "2/4", Fraction(2), Fraction(4), Fraction(0)),
             (4, 4, "4", "2/4", Fraction(2), Fraction(6), Fraction(0)),
         ]
         floating = FloatingMeasureMap(measure_map)
         assert [floating(x) for x in (0, 1, 4, 6, 8)] == [0.666, 1.0, 2.0, 3.0, 4.0]
+        assert measure_map.with_anacrusis_offsets()[0].offset_within_measure == 2
 
     @pytest.mark.parametrize("loader_class", [PartituraLoader, Music21Loader])
     def test_numbers_are_the_file_s_not_the_count(self, tmp_path, loader_class):
@@ -689,7 +690,8 @@ class TestMusicXMLMeasureStructure:
             (3, 2, "2"),
             (4, 3, "3"),
         ]
-        assert measure_map[0].offset_within_measure == Fraction(2)
+        assert getattr(measure_map[0], "offset_within_measure", 0) == 0
+        assert measure_map.with_anacrusis_offsets()[0].offset_within_measure == 2
 
 
 # region Parquet Serialization Tests

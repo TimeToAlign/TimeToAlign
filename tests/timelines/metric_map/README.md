@@ -2,7 +2,8 @@
 
 The tests of `timetoalign/timelines/metric.py` and `metric_plot.py`: the metric
 map value (meters, hypermeters, readings, oscillators, tempo maps), its
-dictionary form, its queries and its text plots.
+dictionary form, its queries and its text plots; and of `metric_check.py`, the
+comparison of a reading with a MeasureMap.
 
 The expected values are the worked examples of the metric map format, copied
 literally: the plots, the tables and the YAML. The YAML lives in
@@ -114,3 +115,79 @@ quarter positions). Exactness: on a fraction axis every position is a
 reading that runs on, measure 300 past an `until`) resolves to its exact
 position, which a fixed generated window could not reach. A position between
 the ticks of the lowest named layer has no address and raises.
+
+### 7. Comparison with a MeasureMap (`test_metric_check.py`)
+
+The comparison sets the measure layer of a reading against a timeline's
+MeasureMap. What it compares is fixed by the format's rules, not by the code:
+
+- **Which measures of the reading.** The chain of meter oscillators that
+  succeed one another: the reading's first oscillator, then the oscillator
+  with a meter that starts where the previous one's `until` lies, and so on.
+  An oscillator overlapping the chain (a hemiola, a second meter at once) and
+  a hypermeter are not compared. The chain's barlines are the ticks of each
+  oscillator's `measure` layer; a reading measure is the stretch from one
+  barline to the next, the stretch before an oscillator's first barline
+  included (measure 0, the pickup) and its last measure ended by its
+  `until`. A chain whose last oscillator runs on is compared up to the end
+  of the MeasureMap.
+- **Pairing.** Measures are paired in order, the first of the MeasureMap
+  with the first of the reading. A pair matches when the two start at the
+  same position and have the same length, both exact; anything else is a
+  difference stating the MeasureMap's measure (its count and number), the
+  reading's address of the measure, and start and length on both sides. A
+  measure without a counterpart (one side has more measures) is a
+  difference with the other side empty: that is the count.
+- **Not checked.** A measure of the MeasureMap whose length differs from
+  its nominal length (a split bar's halves, a final bar, an odd bar of
+  19/16 in a 4/4), a part of a split measure and a cadenza are listed as
+  not checked with the reason, and never count as differences. The one
+  exception is the first measure shorter than its nominal length: the
+  pickup, which is compared with the reading's measure 0. After a measure
+  not checked, the comparison resumes at the first measure of the
+  MeasureMap that starts on a barline of the reading; the measures before
+  it are listed as not checked because the two do not meet.
+
+The expected values are written by hand from the bars of each case (a 4/4
+bar is 4 quarters, a 3/4 bar 3, a pickup of one quarter 1) and from the
+corpus facts of `tests/loader/metric/README.md`, case 5; none is computed
+by the code under test. The cases:
+
+1. **Agreement.** A MeasureMap of a one-quarter pickup, two bars of 4/4 and
+   three of 3/4 (`MeasureMap.from_rows`) against the reading of a change of
+   meter, the 4/4 entered on beat 4: six matches, every start (0, 1, 5, 9,
+   12, 15 quarters), length (1, 4, 4, 3, 3, 3) and address (measures 0, 1,
+   2 of the 4/4, 1, 2, 3 of the 3/4) as stated; no difference, nothing
+   unchecked, consistent. Neither object is changed by the comparison.
+2. **The pickup is compared.** The same reading without `start_beat`: the
+   reading's first measure is a whole 4/4 bar, so the first pair differs in
+   length (1 against 4 quarters), and the pairs after it in start; the 3/4
+   running on to the MeasureMap's end leaves a last measure of 1 quarter.
+3. **A wrong count.** The 3/4 oscillator stops after two bars: the last
+   measure of the MeasureMap (count 6, number 5, at 15 quarters, 3 long)
+   has no counterpart; five measures against six.
+   Conversely, a reading whose explicit `until` lies past the MeasureMap's
+   end has measures without counterpart there.
+4. **A wrong length.** A 3/4 reading against three bars of 4/4: every pair
+   differs, each with its exact starts and lengths (0/4 against 0/3, 4/4
+   against 3/3, 8/4 against 6/3), and the reading's fourth measure (9, 3)
+   has no counterpart.
+5. **Irregular measures.** A 4/4 MeasureMap whose third bar is split into
+   two halves of 2 quarters (an irregular measure and its constituent at
+   offset 2): both are not checked, with their reasons, and the comparison
+   resumes at the fifth measure, which starts on the reading's barline at
+   12 quarters; consistent. A bar of 19/16 inside the 4/4 is not checked,
+   and since the 4/4 reading never meets the MeasureMap's barlines after
+   it, every later measure is listed as not met.
+6. **Overlap and hypermeter.** A 3/2 overlapping the second and third bars
+   of a 3/4, and a hypermeter over the whole, against bars of 3/4: the
+   chain is the first oscillator alone, and the comparison is consistent.
+   Where two meters start at a 4/4's `until` (a 3/4 and an overlapping
+   3/2), the one listed first continues the chain.
+7. **Performance Precision, Chopin Op. 9 No. 2.** The MeasureMap the loader
+   builds from the Verovio timemap against the hand-written reading
+   `0 12/8` (entered two thirds through beat 4, `start_beat: [14, 3]`),
+   `33 3/4`, `35 2/4`, `36 12/8`: 38 matches, measure 0 of 1/2 quarter, 32
+   of 6, two of 3, one of 2, two of 6, the addresses measures 0 to 32 of
+   the first oscillator and from 1 on each later one; no difference.
+8. **A recording's axis is refused**: a MeasureMap is in quarters.

@@ -112,8 +112,8 @@ UNKNOWN_PULSE = "unknown"
 
 ExactValue: TypeAlias = int | Fraction
 """An exact number of the format: a JSON integer or a ``[n, d]`` pair."""
-Weight: TypeAlias = int | Fraction | float
-"""A layer's weight, any number."""
+Weight: TypeAlias = int | float
+"""A layer's weight: a number of the format, an integer or a float."""
 
 _KINDS: tuple[DefinitionKind, ...] = ("meter", "hypermeter")
 
@@ -135,11 +135,13 @@ def _read_exact(value: object, what: str) -> ExactValue:
     return read if isinstance(read, int) else Fraction(read)
 
 
-def _read_number(value: object, what: str) -> Weight:
-    """Read any JSON number of the format (an integer, a pair or a float)."""
-    if isinstance(value, bool) or not isinstance(value, int | float | list):
-        raise ValueError(f"{what} must be a number, not {spell(value)}")
-    return number_from_json(value)
+def _check_weight(value: object) -> None:
+    """Refuse a weight that is no JSON number: a pair, a Fraction, a boolean."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        shown = repr(value) if isinstance(value, Fraction) else spell(value)
+        raise ValueError(
+            f"a weight must be a number (an integer or a float), not {shown}"
+        )
 
 
 def _write_rate(value: Fraction) -> int | list[int]:
@@ -216,7 +218,9 @@ class MetricLayer(_MetricValue):
             ``measure`` in a meter, ``hyperbeat`` and ``hypermeasure`` in a
             hypermeter.
         name: A free name; a layer without a role is addressed by it.
-        weight: The layer's weight where it ticks, 1 unless stated.
+        weight: The layer's weight where it ticks, 1 unless stated: an
+            integer or a float, never a Fraction (the format writes a
+            number).
         phase_shift: Moves this layer's ticks by a note value, in whole notes
             (in pulses under an unknown pulse); the layers above still group
             the unshifted units.
@@ -272,7 +276,7 @@ class MetricLayer(_MetricValue):
         if "name" in data:
             values["name"] = read_name(data, "a layer")
         if "weight" in data:
-            values["weight"] = _read_number(data["weight"], "a weight")
+            values["weight"] = data["weight"]
         if "phase_shift" in data:
             values["phase_shift"] = _read_exact(data["phase_shift"], "a phase_shift")
         return cls(**values)._keep_unknown(data)
@@ -284,6 +288,12 @@ class MetricLayer(_MetricValue):
             return (value,)
         if isinstance(value, list):
             return tuple(value)
+        return value
+
+    @field_validator("weight", mode="before")
+    @classmethod
+    def _number_weight(cls, value: object) -> object:
+        _check_weight(value)
         return value
 
     @field_validator("grouping", mode="before")
@@ -318,8 +328,6 @@ class MetricLayer(_MetricValue):
                     )
         if len(set(self.role)) != len(self.role):
             raise ValueError(f"a layer states each role once, not {list(self.role)}")
-        if isinstance(self.weight, bool):
-            raise ValueError("a weight must be a number, not a boolean")
         if self.phase_shift is not None:
             _check_exact(self.phase_shift, "a phase_shift")
         return self
@@ -465,8 +473,28 @@ class MetricDefinition(_MetricValue):
                 f"only the first layer of a definition states a pulse; layer {later[0]} "
                 "states one too"
             )
+        self._check_keys()
         _check_phase_keys(self.start_beat, self.cycle_shift)
         return self
+
+    def _check_keys(self) -> None:
+        """Refuse two layers answering to one address key (a role or a name).
+
+        An address counts on a layer by role, else by name, and ``pulse``
+        names the first layer; a key that two layers answer to would leave
+        the address ambiguous.
+        """
+        owner: dict[str, int] = {"pulse": 1}
+        for index, layer in enumerate(self.layers, 1):
+            keys = [*layer.role, *([] if layer.name is None else [layer.name])]
+            for key in dict.fromkeys(keys):
+                held = owner.setdefault(key, index)
+                if held != index:
+                    raise ValueError(
+                        f"layers {held} and {index} of a definition both answer to "
+                        f"{key!r}, which would make an address counting on it "
+                        "ambiguous: give each role and each name to one layer"
+                    )
 
     @property
     def roles(self) -> tuple[MetricRole, ...]:
@@ -593,19 +621,32 @@ class DefinitionReference(_MetricValue):
         )
 
 
-DefinitionUse: TypeAlias = str | DefinitionReference | MetricDefinition
-"""How an oscillator states a meter or hypermeter: a definition's name, a
-reference with changes, or a definition written in place."""
+DefinitionUse: TypeAlias = str | DefinitionReference
+"""How an oscillator states a meter or hypermeter: a definition's name, or a
+reference to one with changes. A definition is always named, under the map's
+``meters`` or ``hypermeters``."""
+
+
+def _refuse_in_place(value: object, what: str) -> None:
+    """Refuse a definition written in place of a definition's name."""
+    if isinstance(value, MetricDefinition) or (
+        isinstance(value, Mapping) and "use" not in value
+    ):
+        raise ValueError(
+            f"{what} states a definition in place; it names one of the map's "
+            "definitions, or refers to one as {use: name, …}"
+        )
 
 
 def _read_use(value: object, what: str) -> DefinitionUse:
     if isinstance(value, str):
         return value
+    _refuse_in_place(value, what)
     if isinstance(value, dict):
-        if "use" in value:
-            return DefinitionReference.from_dict(value)
-        return MetricDefinition.from_dict(value)
-    raise ValueError(f"{what} is a definition's name or an object, not {spell(value)}")
+        return DefinitionReference.from_dict(value)
+    raise ValueError(
+        f"{what} is a definition's name or {{use: name, …}}, not {spell(value)}"
+    )
 
 
 def _write_use(value: DefinitionUse | None) -> Any:
@@ -751,8 +792,8 @@ class Oscillator(_MetricValue):
     Attributes:
         id: The oscillator's ID, unique in the manifest; minted from the
             content (prefix ``oscillator``) when none is given.
-        meter: The meter: a definition's name, a reference with changes or
-            a definition written in place.
+        meter: The meter: a definition's name, or a reference with changes
+            (:class:`DefinitionReference`).
         hypermeter: The hypermeter, stated alike. At least one of the two.
         from_: Where it starts (written ``from``): an address on an earlier
             oscillator; on the first oscillator of a reading absent (where
@@ -814,18 +855,20 @@ class Oscillator(_MetricValue):
     def _entries(cls, value: object, info: ValidationInfo) -> object:
         return _held_provenance(value, "oscillator", info)
 
+    @field_validator("meter", "hypermeter", mode="before")
+    @classmethod
+    def _named(cls, value: object, info: ValidationInfo) -> object:
+        element_id = info.data.get("id")
+        owner = f"oscillator {quote_id(element_id)}" if element_id else "an oscillator"
+        _refuse_in_place(value, f"the {info.field_name} of {owner}")
+        return value
+
     @model_validator(mode="after")
     def _check(self) -> Oscillator:
         if self.meter is None and self.hypermeter is None:
             raise ValueError(
                 f"oscillator {quote_id(self.id)} states neither a meter nor a hypermeter"
             )
-        for kind in _KINDS:
-            use = self.uses(kind)
-            if isinstance(use, MetricDefinition):
-                use.check_roles(
-                    kind, f"the {kind} written in oscillator {quote_id(self.id)}"
-                )
         if not self.id:
             object.__setattr__(self, "id", _mint(OSCILLATOR_PREFIX, self._fields()))
         else:
@@ -1281,7 +1324,9 @@ class MetricMap(_MetricValue):
     circle), an address naming no oscillator of the reading and its varied
     chain or one listed later than the oscillator using it, an address
     counting on a layer its oscillator does not have, a later oscillator
-    without an address ``from``, and two elements holding one ID.
+    without an address ``from`` (a coordinate ``from`` included), an
+    ``until`` at or before its oscillator's ``from``, and two elements
+    holding one ID.
 
     Attributes:
         id: The map's ID; minted (prefix ``metric_map``) when none is given.
@@ -1557,6 +1602,7 @@ class MetricMap(_MetricValue):
         layers_of: dict[str, set[str]] = {}
         for reading in self.readings:
             self._check_reading(reading, layers_of)
+        self._check_stretches()
         for tempo_map in self.tempo_maps:
             for entry in tempo_map.entries:
                 self._check_place(
@@ -1670,6 +1716,17 @@ class MetricMap(_MetricValue):
             earlier[oscillator.id] = own
             layers_of[oscillator.id] = own
 
+    def _check_stretches(self) -> None:
+        """Refuse an ``until`` at or before its oscillator's ``from``.
+
+        Where an address lies is known only once the reading is placed, so
+        every reading is placed here, with the readings it varies.
+        """
+        from timetoalign.timelines.metric_reading import _Engine
+
+        for reading in self.readings:
+            _Engine(self.meters, self.hypermeters, self.varied_chain(reading))
+
     def _check_use(
         self, use: DefinitionUse | None, kind: DefinitionKind, what: str
     ) -> None:
@@ -1736,9 +1793,9 @@ class MetricMap(_MetricValue):
     def definition(
         self, use: DefinitionUse | None, kind: DefinitionKind
     ) -> MetricDefinition | None:
-        """The definition *use* states: named, referenced or written in place."""
-        if use is None or isinstance(use, MetricDefinition):
-            return use
+        """The definition *use* names, directly or through a reference."""
+        if use is None:
+            return None
         return self.named(kind).get(use if isinstance(use, str) else use.use)
 
     def named(self, kind: DefinitionKind) -> dict[str, MetricDefinition]:

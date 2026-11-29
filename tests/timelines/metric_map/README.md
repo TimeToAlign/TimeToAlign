@@ -24,7 +24,7 @@ written as a pair or a reference expanded into its definition all break it.
 The examples cover every key: layers with `pulse` (a fraction and `unknown`),
 integer, cycling and fractional `grouping`, one role and a list of roles,
 `name`, `weight`, `phase_shift`; `start_beat` and `cycle_shift` on a definition
-and on a reference; inline definitions; readings with `name`, `provenance`,
+and on a reference; readings with `name`, `provenance`,
 `varies`; oscillators with `meter`, `hypermeter`, both, `from` as a coordinate
 and as an address, `until` with and without an oscillator ID, `overrides` as
 `true` and as a definition's name; tempo maps of the four kinds. The one
@@ -36,7 +36,17 @@ format writes it as an array of provenance entries, so the examples' prose
 provenance is written as one entry each, a source file in `basis` and the
 words in `note` (as the format's fixture of these maps writes them), and an
 entry stating an actor by a bare name, which is no IRI, leaves the actor out.
-An object instead of the array is refused.
+An object instead of the array is refused. The third change: the format
+names every definition (an oscillator states a definition's name or
+`{use: name, …}`), so the plot cases whose examples write a definition in
+place under `meter:` hold it as a named meter instead; the plots do not name
+definitions and stay as copied.
+
+A score's tempo indication may be words alone: an entry of a
+`tempo_indication` map stating only `text: Allegro` (no `bpm`, no `per`) is
+read and written back unchanged, and asking it for seconds is refused, since
+it states no rate; a `steady` or `modelled` entry without `bpm` or without
+`per` is refused on reading (section 2).
 
 Positions on the timeline's axis keep the axis's number type: a recording's
 `0.061` is a float and written back as the same JSON number, a score's
@@ -52,7 +62,17 @@ an oscillator that does not exist, one in a reading outside the varied chain,
 one listed later than the oscillator using it, and a layer the oscillator does
 not have; `varies` naming no reading; `use` and `overrides` naming no
 definition; two elements with one ID; a provenance that is no array of
-entries, or an empty one. A rejection test that passes on a
+entries, or an empty one. And what the format rules out: a later oscillator
+whose `from` is a coordinate (only the first oscillator may state a place on
+the axis); a definition written in place under `meter:` or `hypermeter:`,
+given as an object and as a value (the format admits a name or `{use: …}`);
+two layers of one definition answering to one address key (the same role,
+the same name, a name that is another layer's role, or `pulse` naming a layer
+above the first), which would make an address ambiguous; an `until` at or
+before its oscillator's `from`, both as the same unit and as an earlier one
+(on construction of the map, since only the placed reading knows where an
+address lies); a weight written as a fraction `[n, d]` or given as a
+`Fraction` (the format writes a number). A rejection test that passes on a
 different error would prove nothing, so each pins the message.
 
 ### 3. Ticks, weights, labels and cycle starts (`test_metric_plots.py`)

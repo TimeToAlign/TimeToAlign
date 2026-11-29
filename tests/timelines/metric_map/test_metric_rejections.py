@@ -6,12 +6,19 @@ The test strategy is in this folder's README, section 2.
 from __future__ import annotations
 
 import copy
+import re
+from fractions import Fraction
 from typing import Any
 
 import pytest
 
 from tests.timelines.metric_map.examples import SCORE
-from timetoalign.timelines.metric import MetricDefinition, MetricMap
+from timetoalign.timelines.metric import (
+    MetricDefinition,
+    MetricLayer,
+    MetricMap,
+    Oscillator,
+)
 
 FOUR_FOUR = {
     "layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 4, "role": "measure"}]
@@ -123,15 +130,135 @@ def test_a_hyperbeat_role_in_a_meter_is_refused() -> None:
         _read(_changed(change))
 
 
-def test_a_role_in_a_definition_written_in_place_is_checked_too() -> None:
+@pytest.mark.parametrize(("position", "kind"), [(0, "meter"), (1, "hypermeter")])
+def test_a_definition_written_in_place_is_refused(position: int, kind: str) -> None:
     def change(data: dict[str, Any]) -> None:
-        data["readings"][0]["oscillators"][0]["meter"] = FOUR_BARS
+        data["readings"][0]["oscillators"][position][kind] = (
+            FOUR_FOUR if kind == "meter" else FOUR_BARS
+        )
 
     with pytest.raises(
         ValueError,
-        match=r"the meter written in oscillator 'oscillator_1' is a meter, .* not 'hyperbeat'",
+        match=rf"the {kind} of oscillator 'oscillator_{position + 1}' states a "
+        r"definition in place; it names one of the map's definitions, or refers to "
+        r"one as \{use: name, …\}",
     ):
         _read(_changed(change))
+
+
+def test_a_definition_value_in_place_of_a_name_is_refused() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"the meter of oscillator 'oscillator_1' states a definition in place",
+    ):
+        Oscillator(id="oscillator_1", meter=MetricDefinition.from_dict(FOUR_FOUR))
+
+
+@pytest.mark.parametrize(
+    ("layers", "held", "index", "key"),
+    [
+        (
+            [
+                {"pulse": [1, 8], "role": "beat"},
+                {"grouping": 2, "role": "beat"},
+                {"grouping": 2, "role": "measure"},
+            ],
+            1,
+            2,
+            "beat",
+        ),
+        (
+            [
+                {"pulse": [1, 8], "name": "eighth"},
+                {"grouping": 2, "role": "beat", "name": "eighth"},
+            ],
+            1,
+            2,
+            "eighth",
+        ),
+        (
+            [
+                {"pulse": [1, 8], "name": "measure"},
+                {"grouping": 2, "role": "beat"},
+                {"grouping": 2, "role": "measure"},
+            ],
+            1,
+            3,
+            "measure",
+        ),
+        (
+            [{"pulse": [1, 8]}, {"grouping": 2, "role": "beat", "name": "pulse"}],
+            1,
+            2,
+            "pulse",
+        ),
+    ],
+)
+def test_two_layers_answering_to_one_key_are_refused(
+    layers: list[Any], held: int, index: int, key: str
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match=rf"layers {held} and {index} of a definition both answer to '{key}', "
+        r"which would make an address counting on it ambiguous: give each role and "
+        r"each name to one layer",
+    ):
+        MetricDefinition.from_dict({"layers": layers})
+
+
+def test_one_layer_with_a_role_and_the_same_name_is_accepted() -> None:
+    definition = MetricDefinition.from_dict(
+        {"layers": [{"pulse": [1, 4], "role": "beat", "name": "beat"}]}
+    )
+    assert definition.layers[0].name == "beat"
+
+
+@pytest.mark.parametrize(
+    ("until", "position"),
+    [({"hypermeasure": 0}, "1"), ({"oscillator_1": {"measure": 1}}, "0")],
+)
+def test_an_until_at_or_before_its_from_is_refused(
+    until: dict[str, Any], position: str
+) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["readings"][0]["oscillators"][1]["until"] = until
+
+    with pytest.raises(
+        ValueError,
+        match=r"the until of oscillator 'oscillator_2', "
+        + re.escape(str(until))
+        + rf", lies at or before its from \(whole note {position}, from 1, counted "
+        r"from where the reading begins\)",
+    ):
+        _read(_changed(change))
+
+
+@pytest.mark.parametrize(
+    ("weight", "spelled"), [([1, 2], r"\[1, 2\]"), ("half", '"half"'), (True, "true")]
+)
+def test_a_weight_that_is_no_number_is_refused(weight: Any, spelled: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match=rf"a weight must be a number \(an integer or a float\), not {spelled}",
+    ):
+        MetricLayer.from_dict({"grouping": 2, "weight": weight})
+
+
+def test_a_fraction_weight_is_refused() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"a weight must be a number \(an integer or a float\), not "
+        r"Fraction\(1, 2\)",
+    ):
+        MetricLayer(grouping=2, weight=Fraction(1, 2))
+
+
+@pytest.mark.parametrize("weight", [2, 0.5])
+def test_an_integer_or_float_weight_is_accepted(weight: int | float) -> None:
+    layer = MetricLayer.from_dict({"grouping": 2, "weight": weight})
+    assert layer.weight == weight
+    assert type(layer.weight) is type(weight)
+    assert layer.to_dict() == {"grouping": 2, "weight": weight}
 
 
 def test_an_address_naming_no_oscillator_is_refused() -> None:
@@ -320,6 +447,11 @@ def test_overrides_naming_no_definition_is_refused() -> None:
             r"an address naming an earlier oscillator",
         ),
         ("own", r"oscillator 'oscillator_2' does not begin reading 'reading_1'"),
+        (
+            "coordinate",
+            r"oscillator 'oscillator_2' does not begin reading 'reading_1': its from must "
+            r"be an address naming an earlier oscillator",
+        ),
     ],
 )
 def test_a_from_out_of_its_place_is_refused(place: str, message: str) -> None:
@@ -329,6 +461,8 @@ def test_a_from_out_of_its_place_is_refused(place: str, message: str) -> None:
             oscillators[0]["from"] = {"oscillator_1": {"measure": 2}}
         elif place == "later":
             del oscillators[1]["from"]
+        elif place == "coordinate":
+            oscillators[1]["from"] = [4, 1]
         else:
             oscillators[1]["from"] = {"measure": 2}
 
@@ -458,5 +592,24 @@ def test_an_empty_provenance_is_refused() -> None:
         ValueError,
         match="the provenance of oscillator 'oscillator_1' lists no entry: leave "
         "`provenance` out for an element that states none",
+    ):
+        _read(_changed(change))
+
+
+@pytest.mark.parametrize("kind", ["steady", "modelled"])
+def test_a_rate_entry_of_words_alone_is_refused(kind: str) -> None:
+    def change(data: dict[str, Any]) -> None:
+        data["tempo_maps"] = [
+            {
+                "id": "tempo_map_1",
+                "kind": kind,
+                "entries": [
+                    {"at": {"oscillator_1": {"measure": 1}}, "text": "Allegro"}
+                ],
+            }
+        ]
+
+    with pytest.raises(
+        ValueError, match=r"every entry of tempo map 'tempo_map_1' states bpm and per"
     ):
         _read(_changed(change))

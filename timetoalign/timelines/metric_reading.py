@@ -329,6 +329,13 @@ class _Engine:
         self.by_id[oscillator.id] = placed
         if oscillator.until is not None:
             placed.until = self.resolve(oscillator.until, own=placed)
+            if placed.until <= start:
+                raise ValueError(
+                    f"the until of oscillator {quote_id(oscillator.id)}, "
+                    f"{oscillator.until.to_dict()}, lies at or before its from (whole "
+                    f"note {format_number(placed.until)}, from {format_number(start)}, "
+                    "counted from where the reading begins)"
+                )
         for hyper, flag in overriding.items():
             if flag is False:
                 continue
@@ -341,9 +348,7 @@ class _Engine:
     def _definition(
         self, use: DefinitionUse, hyper: bool
     ) -> tuple[MetricDefinition, ExactValue | None, ExactValue | None]:
-        """The definition a use states, with the phase keys that apply."""
-        if isinstance(use, MetricDefinition):
-            return use, use.start_beat, use.cycle_shift
+        """The definition a use names, with the phase keys that apply."""
         definition = self._named[hyper][use if isinstance(use, str) else use.use]
         start_beat, cycle_shift = definition.start_beat, definition.cycle_shift
         if isinstance(use, DefinitionReference):
@@ -1056,12 +1061,17 @@ def plot_definition(
     :meth:`MetricDefinition.plot <timetoalign.timelines.metric.MetricDefinition.plot>`).
     """
     hyper = any(role in ("hyperbeat", "hypermeasure") for role in definition.roles)
+    named = {"definition": definition}
     oscillator = (
-        Oscillator(id="oscillator", hypermeter=definition)
+        Oscillator(id="oscillator", hypermeter="definition")
         if hyper
-        else Oscillator(id="oscillator", meter=definition)
+        else Oscillator(id="oscillator", meter="definition")
     )
-    engine = _Engine({}, {}, [Reading(id="reading", oscillators=(oscillator,))])
+    engine = _Engine(
+        {} if hyper else named,
+        named if hyper else {},
+        [Reading(id="reading", oscillators=(oscillator,))],
+    )
     return _plot(engine, Fraction(length), by, Fraction(start))
 
 

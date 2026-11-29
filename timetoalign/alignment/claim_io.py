@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import os
 import warnings
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -138,55 +138,81 @@ def _timeline_cells(
     return cells.take(pc.sort_indices(pa.concat_arrays(rows)))
 
 
-def _coordinate_paths(
-    struct_type: pa.StructType, prefix: tuple[str, ...] = ()
-) -> Iterator[tuple[str, ...]]:
-    """Yield the path of every claim coordinate cell in *struct_type*."""
-    for sub_field in struct_type:
-        path = (*prefix, sub_field.name)
-        if sub_field.type == COORDINATE_CELL_TYPE:
-            yield path
-        elif pa.types.is_struct(sub_field.type):
-            yield from _coordinate_paths(sub_field.type, path)
+#: The coordinate members of a MatchClaim node, each a claim coordinate cell.
+_NODE_CELLS: tuple[str, ...] = ("start", "end")
 
 
-def _holder(row: dict[str, Any] | None, path: tuple[str, ...]) -> dict[str, Any] | None:
-    """The mapping holding the last key of *path* in *row*, or ``None``.
+def _with_node_members(
+    nodes: pa.ListArray, members: Mapping[str, pa.Array]
+) -> pa.ListArray:
+    """*nodes* with the named members of every node replaced.
 
-    ``None`` where a mapping on the way is null (an absent end anchor), or
-    where *row* itself is null, which :class:`MatchClaimField` refuses at
-    construction, so its rows never reach here null.
+    The list's offsets and nulls and every node's validity are kept; a
+    member's type may change (a cell into its package form).
     """
-    holder: Any = row
-    if holder is None:
-        return None
-    for key in path[:-1]:
-        holder = holder[key]
-        if holder is None:
-            return None
-    return holder
+    values = _struct_array(nodes.values)
+    arrays = [
+        (
+            members[sub_field.name]
+            if sub_field.name in members
+            else _struct_child(values, sub_field.name)
+        )
+        for sub_field in values.type
+    ]
+    rebuilt = pa.StructArray.from_arrays(
+        arrays,
+        fields=[
+            pa.field(sub_field.name, array.type)
+            for sub_field, array in zip(values.type, arrays, strict=True)
+        ],
+        mask=values.is_null() if values.null_count else None,
+    )
+    return pa.ListArray.from_arrays(
+        nodes.offsets, rebuilt, mask=nodes.is_null() if nodes.null_count else None
+    )
+
+
+def _node_cells_converted(table: pa.Table, convert: Any) -> pa.Table:
+    """*table* with every node's coordinate cells passed through *convert*.
+
+    *convert* takes a column of cells and the name of the member it is
+    (``nodes.start``) and returns the converted column; a null cell stays
+    null. A table without a ``nodes`` column, or whose ``nodes`` column is
+    no list of nodes holding both cells, is returned as it stands, for the
+    reader's check of the columns to refuse.
+    """
+    if "nodes" not in table.column_names:
+        return table
+    column_type = table.schema.field("nodes").type
+    if not (
+        pa.types.is_list(column_type)
+        and pa.types.is_struct(column_type.value_type)
+        and all(name in column_type.value_type.names for name in _NODE_CELLS)
+    ):
+        return table
+    nodes = table.column("nodes").combine_chunks()
+    values = _struct_array(nodes.values)
+    written = _with_node_members(
+        nodes,
+        {
+            name: convert(_struct_child(values, name), f"nodes.{name}")
+            for name in _NODE_CELLS
+        },
+    )
+    return table.set_column(
+        table.schema.get_field_index("nodes"), pa.field("nodes", written.type), written
+    )
 
 
 def _with_children(
     array: pa.StructArray,
-    children: Mapping[tuple[str, ...], pa.Array],
-    prefix: tuple[str, ...] = (),
+    children: Mapping[str, pa.Array],
 ) -> pa.StructArray:
-    """Return *array* with the children at the given paths replaced.
-
-    Every struct on a path is rebuilt with its own validity, so a null end
-    anchor stays null.
-    """
-    arrays: list[pa.Array] = []
-    for sub_field in array.type:
-        path = (*prefix, sub_field.name)
-        child = _struct_child(array, sub_field.name)
-        if path in children:
-            child = children[path]
-        elif any(key[: len(path)] == path for key in children):
-            # A path leading further passes through a struct child.
-            child = _with_children(_struct_array(child), children, path)
-        arrays.append(child)
+    """Return *array* with the named top-level children replaced, its nulls kept."""
+    arrays = [
+        children.get(sub_field.name, _struct_child(array, sub_field.name))
+        for sub_field in array.type
+    ]
     return pa.StructArray.from_arrays(
         arrays,
         fields=list(array.type),
@@ -194,57 +220,80 @@ def _with_children(
     )
 
 
-#: The MatchClaim table's anchor columns, each a struct of two coordinate cells.
-_ANCHOR_COLUMNS = ("start_anchor", "end_anchor")
-
-
-_ANCHOR_SIDES = ("coordinate_a", "coordinate_b")
-
-
-def _anchors_converted(table: pa.Table, convert: Any) -> pa.Table:
-    """*table* with each anchor's two coordinate cells passed through *convert*.
-
-    *convert* takes a column of cells and the name of the column it is
-    (``start_anchor.coordinate_a``) and returns the converted column; a null
-    anchor stays null. A table without an anchor column, or whose anchor
-    column is no struct of the two cells, is returned as it stands, for the
-    reader's check of the columns to refuse.
-    """
-    for name in _ANCHOR_COLUMNS:
-        if name not in table.column_names:
-            continue
-        anchors = table.column(name).combine_chunks()
-        if not isinstance(anchors, pa.StructArray) or sorted(
-            field.name for field in anchors.type
-        ) != sorted(_ANCHOR_SIDES):
-            continue
-        sides = dict(
-            zip(
-                (field.name for field in anchors.type),
-                _struct_members(anchors),
-                strict=True,
-            )
-        )
-        converted = [convert(sides[side], f"{name}.{side}") for side in _ANCHOR_SIDES]
-        written = pa.StructArray.from_arrays(
-            converted,
-            fields=[
-                pa.field(side, cells.type)
-                for side, cells in zip(_ANCHOR_SIDES, converted, strict=True)
-            ],
-            mask=anchors.is_null(),
-        )
-        table = table.set_column(
-            table.schema.get_field_index(name), pa.field(name, written.type), written
-        )
-    return table
-
-
 def _leaf_columns(table: pa.Table) -> pa.Table:
     """*table* with every struct column flattened into its leaves."""
     while any(pa.types.is_struct(field.type) for field in table.schema):
         table = table.flatten()
     return table
+
+
+def _offsets(lengths: np.ndarray) -> pa.Array:
+    """The int32 list offsets of lists of the given lengths."""
+    return pa.array(
+        np.concatenate(
+            [np.zeros(1, dtype=np.int64), np.cumsum(lengths, dtype=np.int64)]
+        ),
+        type=pa.int32(),
+    )
+
+
+def _taken(
+    values: Sequence[int | float | Fraction | None] | pa.Array | pa.ChunkedArray,
+    order: np.ndarray,
+) -> pa.Array | np.ndarray:
+    """*values* as :func:`_number_column` holds them, reordered by *order*."""
+    column = _number_column(values)
+    if isinstance(column, pa.Array):
+        return column.take(pa.array(order, type=pa.int64()))
+    return column[order]
+
+
+def _from_node_cells(
+    cls: type[MatchClaimField],
+    offsets: pa.Array,
+    nodes: Mapping[str, pa.Array],
+    *,
+    given_start: pa.Array,
+    given_end: pa.Array,
+    is_synchronous: bool,
+    certainty: float,
+    provenance: Provenance | None,
+    minter: IdMinter | None,
+    axes: dict[str, _Axis],
+) -> "MatchClaimField":
+    """Read rows whose nodes are given as flat columns, one entry per node."""
+    n = len(offsets) - 1
+    struct_array = cls._assemble(
+        n,
+        {
+            "is_synchronous": pa.array(np.full(n, bool(is_synchronous)), pa.bool_()),
+            "certainty": pa.array(np.full(n, float(certainty)), pa.float64()),
+            "nodes": cls._node_array(offsets, nodes),
+        },
+    )
+    # A number no cell can hold (a non-finite one) leaves its cell null.
+    cls._refuse_null_coordinates(struct_array, given_start, given_end)
+    return cls._read(
+        struct_array,
+        provenance,
+        source="column set",
+        where="as provenance=",
+        minter=minter,
+    ).check_on_timelines(axes)
+
+
+def _refuse_nameless_nodes(
+    events: pa.Array, parents: np.ndarray, offsets: pa.Array
+) -> None:
+    """Refuse a node given without an event ID or sentinel, naming the first."""
+    if events.null_count:
+        index = pc.index(pc.is_null(events), True).as_py()
+        row = int(parents[index])
+        raise ValueError(
+            f"Row {row} names nothing on node {index - offsets[row].as_py()}: a "
+            f"node of a MatchClaim names an event, or {CHUNK} for a position on "
+            f"a timeline holding no event for it, or {NOMATCH}."
+        )
 
 
 def _from_columns(
@@ -297,53 +346,139 @@ def _from_columns(
             f"from_columns requires equal-length columns; got lengths {described}."
         )
     n = len(tl_a)
-    for side, events in (("a", ev_a), ("b", ev_b)):
-        if events.null_count:
-            row = pc.index(pc.is_null(events), True).as_py()
-            raise ValueError(
-                f"Row {row} names nothing on side {side}: a side of a "
-                f"MatchClaim names an event, or {CHUNK} for a position on a "
-                f"timeline holding no event for it."
-            )
-    anchors = {
-        "start_anchor": cls._anchor_array(
+    # Node 2i is row i's node on timeline A, node 2i + 1 its node on B.
+    interleaved = pa.array(
+        np.column_stack([np.arange(n), np.arange(n) + n]).ravel(), type=pa.int64()
+    )
+
+    def both(a: pa.Array, b: pa.Array) -> pa.Array:
+        """Row i's A and B entries as nodes 2i and 2i + 1."""
+        return pa.concat_arrays([a, b]).take(interleaved)
+
+    offsets = _offsets(np.full(n, 2, dtype=np.int64))
+    parents = np.repeat(np.arange(n), 2)
+    events = both(ev_a, ev_b)
+    _refuse_nameless_nodes(events, parents, offsets)
+    nodes: dict[str, pa.Array] = {
+        "timeline_id": both(tl_a, tl_b),
+        "event_id": events,
+        "start": both(
             _timeline_cells(coordinate_a, tl_a, axes),
             _timeline_cells(coordinate_b, tl_b, axes),
-        )
+        ),
     }
+    given_start = both(_given(coordinate_a), _given(coordinate_b))
     if end_coordinate_a is not None and end_coordinate_b is not None:
-        # Only a row without an end on either side is an instant claim:
-        # an end given on one side alone, or one no cell can hold (a
-        # non-finite number), leaves a null coordinate in the end
-        # anchor, which the reader refuses.
-        anchors["end_anchor"] = cls._anchor_array(
+        # A row with an end on one node alone is refused by the reader.
+        nodes["end"] = both(
             _timeline_cells(end_coordinate_a, tl_a, axes),
             _timeline_cells(end_coordinate_b, tl_b, axes),
-            mask=pc.and_(
-                pc.invert(_given(end_coordinate_a)),
-                pc.invert(_given(end_coordinate_b)),
-            ),
         )
-    true_column = pa.array(np.ones(n, dtype=bool), type=pa.bool_())
-    struct_array = cls._assemble(
-        n,
-        {
-            "timeline_a_id": tl_a,
-            "timeline_b_id": tl_b,
-            "event_a_id": ev_a,
-            "event_b_id": ev_b,
-            "is_synchronous": true_column,
-            "certainty": pa.array(np.full(n, float(certainty)), pa.float64()),
-            **anchors,
-        },
-    )
-    return cls._read(
-        struct_array,
-        provenance,
-        source="column set",
-        where="as provenance=",
+        given_end = both(_given(end_coordinate_a), _given(end_coordinate_b))
+    else:
+        given_end = pa.array(np.zeros(2 * n, dtype=bool), type=pa.bool_())
+    return _from_node_cells(
+        cls,
+        offsets,
+        nodes,
+        given_start=given_start,
+        given_end=given_end,
+        is_synchronous=True,
+        certainty=certainty,
+        provenance=provenance,
         minter=given,
-    ).check_on_timelines(axes)
+        axes=axes,
+    )
+
+
+def _from_node_columns(
+    cls: type[MatchClaimField],
+    rows: Sequence[int] | pa.Array | pa.ChunkedArray,
+    timeline_ids: Sequence[str] | pa.Array | pa.ChunkedArray,
+    event_ids: Sequence[str] | pa.Array | pa.ChunkedArray,
+    starts: Sequence[int | float | Fraction | None] | pa.Array | pa.ChunkedArray,
+    *,
+    timelines: Iterable[Any] | Mapping[str, Any],
+    ends: (
+        Sequence[int | float | Fraction | None] | pa.Array | pa.ChunkedArray | None
+    ) = None,
+    event_names: Sequence[str | None] | pa.Array | pa.ChunkedArray | None = None,
+    parse_ids: Sequence[str | None] | pa.Array | pa.ChunkedArray | None = None,
+    is_synchronous: bool = True,
+    certainty: float = 1.0,
+    provenance: Provenance | None = None,
+    seed: int | None = None,
+    minter: IdMinter | None = None,
+) -> "MatchClaimField":
+    """Implement :meth:`MatchClaimField.from_node_columns`."""
+    given = given_minter(seed, minter)
+    axes = _axes(timelines)
+    columns: dict[str, Any] = {
+        "rows": rows,
+        "timeline_ids": timeline_ids,
+        "event_ids": event_ids,
+        "starts": starts,
+    }
+    for name, column in (
+        ("ends", ends),
+        ("event_names", event_names),
+        ("parse_ids", parse_ids),
+    ):
+        if column is not None:
+            columns[name] = column
+    lengths = {name: len(column) for name, column in columns.items()}
+    if len(set(lengths.values())) != 1:
+        described = ", ".join(f"{name}={length}" for name, length in lengths.items())
+        raise ValueError(
+            f"from_node_columns requires equal-length columns; got lengths "
+            f"{described}."
+        )
+    row_column = _number_column(rows)
+    if isinstance(row_column, pa.Array):
+        if row_column.null_count or not pa.types.is_integer(row_column.type):
+            raise ValueError("from_node_columns takes an integer row per node.")
+        row_values = row_column.to_numpy(zero_copy_only=False).astype(np.int64)
+    elif len(row_column):
+        raise ValueError("from_node_columns takes an integer row per node.")
+    else:
+        row_values = np.zeros(0, dtype=np.int64)
+    distinct, dense = np.unique(row_values, return_inverse=True)
+    order = np.argsort(dense, kind="stable")
+    offsets = _offsets(np.bincount(dense, minlength=len(distinct)))
+    parents = dense[order]
+    take = pa.array(order, type=pa.int64())
+    tl = cls._string_array(timeline_ids).take(take)
+    events = cls._string_array(event_ids).take(take)
+    _refuse_nameless_nodes(events, parents, offsets)
+    start_values = _taken(starts, order)
+    nodes: dict[str, pa.Array] = {
+        "timeline_id": tl,
+        "event_id": events,
+        "start": _timeline_cells(start_values, tl, axes),
+    }
+    given_start = _given(start_values)
+    if ends is not None:
+        end_values = _taken(ends, order)
+        nodes["end"] = _timeline_cells(end_values, tl, axes)
+        given_end = _given(end_values)
+    else:
+        given_end = pa.array(np.zeros(len(tl), dtype=bool), type=pa.bool_())
+    if event_names is not None:
+        nodes["event_name"] = cls._string_array(event_names).take(take)
+    if parse_ids is not None:
+        nodes["parse_id"] = cls._string_array(parse_ids).take(take)
+    return _from_node_cells(
+        cls,
+        offsets,
+        nodes,
+        given_start=given_start,
+        given_end=given_end,
+        is_synchronous=is_synchronous,
+        certainty=certainty,
+        provenance=provenance,
+        minter=given,
+        axes=axes,
+    )
 
 
 def _from_claims(
@@ -362,21 +497,32 @@ def _from_claims(
             [getattr(claim, name) for claim in claims],
             type=schema.field(name).type,
         )
-        for name in ("timeline_a_id", "timeline_b_id", *cls._ROW_VALUES)
+        for name in cls._ROW_VALUES
     }
-    for anchor_name in ("start_anchor", "end_anchor"):
-        anchors = [getattr(claim, anchor_name) for claim in claims]
-        columns[anchor_name] = cls._anchor_array(
-            coordinate_cells([a and a.coordinate_a for a in anchors]),
-            coordinate_cells([a and a.coordinate_b for a in anchors]),
-            mask=pa.array([a is None for a in anchors], type=pa.bool_()),
-        )
+    flat = [node for claim in claims for node in claim.nodes]
+    starts = [node.start for node in flat]
+    ends = [node.end for node in flat]
+    columns["nodes"] = cls._node_array(
+        _offsets(np.array([len(claim.nodes) for claim in claims], dtype=np.int64)),
+        {
+            "timeline_id": pa.array([node.timeline_id for node in flat], pa.string()),
+            "event_id": pa.array([node.event_id for node in flat], pa.string()),
+            "event_name": pa.array([node.event_name for node in flat], pa.string()),
+            "start": coordinate_cells(starts),
+            "end": coordinate_cells(ends),
+            "parse_id": pa.array([node.parse_id for node in flat], pa.string()),
+        },
+    )
     if provenance is None:
         columns["provenance"] = provenance_array([claim.provenance for claim in claims])
     # Each claim holds the scalar's rules; a coordinate no cell can hold
     # (a non-finite number) shows only once the cells are written.
     struct_array = cls._assemble(len(claims), columns)
-    cls._refuse_null_coordinates(struct_array)
+    cls._refuse_null_coordinates(
+        struct_array,
+        pa.array([start is not None for start in starts], type=pa.bool_()),
+        pa.array([end is not None for end in ends], type=pa.bool_()),
+    )
     return cls._admitted(struct_array, provenance=provenance)
 
 
@@ -400,26 +546,38 @@ def _from_dict(
     rows = copy.deepcopy(data["rows"])
     for index, row in enumerate(rows):
         cls._refuse_other_keys(row, cls.struct_schema(), index)
-    cells: dict[tuple[str, ...], pa.StructArray] = {}
-    for path in _coordinate_paths(cls.struct_schema()):
-        coordinates: list[Coordinate | None] = []
-        for index, row in enumerate(rows):
-            holder = _holder(row, path)
-            if holder is None or holder[path[-1]] is None:
-                coordinates.append(None)
-                continue
-            try:
-                coordinate = coordinate_from_dict(holder[path[-1]])
-            except ValueError as error:
-                raise ValueError(
-                    f"In a MatchClaimField dictionary, row {index} "
-                    f"{'.'.join(path)}: {error}"
-                ) from error
-            coordinates.append(coordinate)
-            holder[path[-1]] = None
-        cells[path] = coordinate_cells(coordinates)
+    coordinates: dict[str, list[Coordinate | None]] = {name: [] for name in _NODE_CELLS}
+    for index, row in enumerate(rows):
+        for position, node in enumerate(row["nodes"] or ()):
+            for name in _NODE_CELLS:
+                value = None if node is None else node[name]
+                if value is None:
+                    coordinates[name].append(None)
+                    continue
+                try:
+                    coordinate = coordinate_from_dict(value)
+                except ValueError as error:
+                    raise ValueError(
+                        f"In a MatchClaimField dictionary, row {index} "
+                        f"nodes.{position}.{name}: {error}"
+                    ) from error
+                coordinates[name].append(coordinate)
+                node[name] = None
+    struct_array = _struct_array_of(rows, cls.struct_schema())
+    nodes = _with_node_members(
+        struct_array.field("nodes"),
+        {name: coordinate_cells(values) for name, values in coordinates.items()},
+    )
+    struct_array = _with_children(struct_array, {"nodes": nodes})
+    cls._refuse_null_coordinates(
+        struct_array,
+        *(
+            pa.array([value is not None for value in coordinates[name]], pa.bool_())
+            for name in _NODE_CELLS
+        ),
+    )
     return cls._read(
-        _with_children(_struct_array_of(rows, cls.struct_schema()), cells),
+        struct_array,
         provenance,
         source="dictionary",
         where="under its key 'provenance'",
@@ -524,7 +682,7 @@ def _from_table(
     )
     # Memory holds one spelling of a value (2/4 is held as 1/2), so the
     # cells compare by value wherever they are compared.
-    table = _anchors_converted(
+    table = _node_cells_converted(
         table.select(columns), lambda cells, _name: in_lowest_terms(cells)
     )
     struct_array = pa.StructArray.from_arrays(
@@ -536,126 +694,201 @@ def _from_table(
     return cls._admitted(struct_array, provenance=None, further=further, minter=given)
 
 
+def _first_row(
+    mask: pa.Array, parents: pa.Array | None
+) -> tuple[int, int | None] | None:
+    """The first row *mask* holds, and the node's position in it for a node mask."""
+    filled = _filled(mask, pa.scalar(False))
+    if not pc.any(filled).as_py():
+        return None
+    index = pc.index(filled, True).as_py()
+    if parents is None:
+        return index, None
+    row = parents[index].as_py()
+    return row, index - pc.index(parents, pa.scalar(row, parents.type)).as_py()
+
+
+def _repeated_rows(table: pa.Table, keys: list[str]) -> tuple[int, str] | None:
+    """The first row holding two nodes equal in *keys*, and their timeline.
+
+    *table* holds a ``row`` column, ``timeline_id`` and the *keys*.
+    """
+    if table.num_rows == 0:
+        return None
+    counts = table.group_by(["row", *keys], use_threads=False).aggregate(
+        [("row", "count")]
+    )
+    repeated = counts.filter(pc.greater(counts.column("row_count"), pa.scalar(1)))
+    if repeated.num_rows == 0:
+        return None
+    first = repeated.take(pc.sort_indices(repeated, [("row", "ascending")])).slice(0, 1)
+    return first.column("row")[0].as_py(), first.column("timeline_id")[0].as_py()
+
+
 def _refuse_malformed(data: pa.StructArray) -> None:
     """Implement :meth:`MatchClaimField._refuse_malformed`."""
-    from timetoalign.alignment.claims import MatchClaimField
+    from timetoalign.alignment.claims import MatchClaimField, _flat_nodes
 
-    if len(data) == 0:
+    n = len(data)
+    if n == 0:
         return
     synchronous = data.field("is_synchronous")
-    start = data.field("start_anchor")
-    end = data.field("end_anchor")
-    ev_a = _struct_child(data, "event_a_id")
-    ev_b = _struct_child(data, "event_b_id")
-
-    def on_a_side(sentinel: str) -> pa.Array:
-        """Whether a row names *sentinel* on either side."""
-        return pc.or_(
-            _compared("equal", ev_a, sentinel), _compared("equal", ev_b, sentinel)
-        )
-
-    def named_nomatch(events: pa.Array, names: pa.Array) -> pa.Array:
-        """Whether a side is NOMATCH holding a name."""
-        return pc.and_(_compared("equal", events, NOMATCH), pc.is_valid(names))
-
-    tl_a = data.field("timeline_a_id")
-    tl_b = data.field("timeline_b_id")
     certainty = data.field("certainty")
-    checks: tuple[tuple[pa.BooleanArray, str], ...] = (
+    lists = data.field("nodes")
+    lengths = _filled(pc.list_value_length(lists), pa.scalar(0, pa.int32()))
+    flat, parents = _flat_nodes(data)
+    parents = pc.cast(parents, pa.int64())
+    node_sync = _filled(synchronous.take(parents), pa.scalar(False))
+    events = _struct_child(flat, "event_id")
+    timelines = _struct_child(flat, "timeline_id")
+    start = _struct_child(flat, "start")
+    end = _struct_child(flat, "end")
+    nomatch = _filled(_compared("equal", events, NOMATCH), pa.scalar(False))
+
+    def rows_with(node_mask: pa.Array) -> pa.Array:
+        """Per row whether a node *node_mask* keeps is among its nodes."""
+        kept = pc.filter(parents, _filled(node_mask, pa.scalar(False)))
+        return pc.is_in(pa.array(np.arange(n, dtype=np.int64)), value_set=kept)
+
+    def repeated(mask: pa.Array, keys: list[str]) -> tuple[int, str] | None:
+        """The first row holding two nodes of *mask* equal in *keys*."""
+        leaves = _leaf_columns(
+            pa.Table.from_arrays(
+                [parents, *(_struct_child(flat, key) for key in keys)],
+                names=["row", *keys],
+            )
+        )
+        return _repeated_rows(leaves.filter(mask), leaves.column_names[1:])
+
+    row_checks: list[tuple[pa.Array, str]] = [
+        (pc.is_null(lists), "holds no nodes"),
         (
-            pc.or_(pc.is_null(tl_a), pc.is_null(tl_b)),
-            "names no timeline_a_id or no timeline_b_id",
+            pc.and_(pc.is_valid(lists), pc.less(lengths, pa.scalar(2, pa.int32()))),
+            "holds fewer than two nodes; a MatchClaim has at least two",
         ),
-        (pc.equal(tl_a, tl_b), "connects a timeline with itself"),
+    ]
+    for mask, reason in row_checks:
+        found = _first_row(mask, None)
+        if found is not None:
+            raise ValueError(f"MatchClaim table row {found[0]} {reason}.")
+    checks: tuple[tuple[pa.Array, pa.Array | None, str], ...] = (
+        (flat.is_null(), parents, "node {j} is null"),
+        (pc.is_null(timelines), parents, "node {j} names no timeline_id"),
         (
-            pc.or_(pc.is_null(ev_a), pc.is_null(ev_b)),
-            "names no event_a_id or no event_b_id (a side without an event "
-            f"holds {NOMATCH} or {CHUNK})",
+            pc.is_null(events),
+            parents,
+            f"node {{j}} names no event_id (a node without an event holds "
+            f"{NOMATCH} or {CHUNK})",
         ),
-        (pc.is_null(synchronous), "states no is_synchronous"),
+        (pc.is_null(synchronous), None, "states no is_synchronous"),
         (
-            pc.and_(pc.invert(synchronous), on_a_side(CHUNK)),
-            f"is not synchronous and names {CHUNK}, which stands only on a "
-            "synchronous MatchClaim",
-        ),
-        (
-            pc.and_(synchronous, on_a_side(NOMATCH)),
-            f"is synchronous and names {NOMATCH}, which stands only on a "
-            "MatchClaim that is not synchronous",
+            pc.and_(node_sync, nomatch),
+            parents,
+            f"is synchronous and node {{j}} names {NOMATCH}, which stands only "
+            f"on a MatchClaim that is not synchronous",
         ),
         (
             pc.and_(
-                _compared("equal", ev_a, NOMATCH), _compared("equal", ev_b, NOMATCH)
+                pc.invert(_filled(synchronous, pa.scalar(True))),
+                pc.invert(rows_with(pc.invert(nomatch))),
             ),
-            f"names {NOMATCH} on both sides; a NOMATCH MatchClaim names an "
-            "event on its other side",
+            None,
+            f"names {NOMATCH} on every node; a NOMATCH MatchClaim names an event "
+            f"on at least one node",
         ),
         (
-            pc.or_(
-                named_nomatch(ev_a, data.field("event_a_name")),
-                named_nomatch(ev_b, data.field("event_b_name")),
+            pc.and_(nomatch, pc.is_valid(_struct_child(flat, "event_name"))),
+            parents,
+            f"node {{j}} is {NOMATCH} and has a name; a NOMATCH node has no name",
+        ),
+        (
+            pc.and_(nomatch, pc.or_(start.is_valid(), end.is_valid())),
+            parents,
+            f"node {{j}} is {NOMATCH} and holds a coordinate; a NOMATCH node "
+            f"holds none",
+        ),
+        (
+            pc.and_(end.is_valid(), start.is_null()),
+            parents,
+            "node {j} has an end but no start",
+        ),
+        (
+            pc.and_(node_sync, start.is_null()),
+            parents,
+            "is synchronous and node {j} holds no start",
+        ),
+        (
+            pc.and_(
+                _filled(synchronous, pa.scalar(False)),
+                pc.and_(rows_with(end.is_valid()), rows_with(end.is_null())),
             ),
-            "has a name on a NOMATCH side; a NOMATCH side has no name",
-        ),
-        (
-            pc.and_(synchronous, start.is_null()),
-            "is synchronous and holds no start anchor",
-        ),
-        (
-            pc.and_(pc.invert(synchronous), pc.or_(start.is_valid(), end.is_valid())),
-            "is not synchronous and holds an anchor",
+            None,
+            "is synchronous and holds an end on some of its nodes only; every "
+            "node has an end, or none (an interval or an instant as a whole)",
         ),
         (
             pc.or_(
                 pc.less(certainty, pa.scalar(0.0)),
                 pc.greater(certainty, pa.scalar(1.0)),
             ),
+            None,
             "has a certainty outside [0, 1]",
         ),
     )
-    for check, reason in checks:
-        mask = _filled(check, pa.scalar(False))
-        if pc.any(mask).as_py():
-            row = pc.index(mask, True).as_py()
-            raise ValueError(f"MatchClaim table row {row} {reason}.")
-    MatchClaimField._refuse_null_coordinates(data)
+    for mask, node_parents, reason in checks:
+        found = _first_row(mask, node_parents)
+        if found is not None:
+            row, j = found
+            raise ValueError(f"MatchClaim table row {row} {reason.format(j=j)}.")
+    twice = repeated(nomatch, ["timeline_id"])
+    if twice is not None:
+        raise ValueError(
+            f"MatchClaim table row {twice[0]} names {NOMATCH} twice on timeline "
+            f"{quote_id(twice[1])}; at most one NOMATCH node per timeline."
+        )
+    identical = repeated(
+        pa.array(np.ones(len(flat), dtype=bool), type=pa.bool_()),
+        ["timeline_id", "event_id", "start", "end"],
+    )
+    if identical is not None:
+        raise ValueError(
+            f"MatchClaim table row {identical[0]} holds two identical nodes on "
+            f"timeline {quote_id(identical[1])} (same event, start and end)."
+        )
     MatchClaimField._refuse_two_axes(data)
 
 
-def _refuse_null_coordinates(data: pa.StructArray) -> None:
+def _refuse_null_coordinates(
+    data: pa.StructArray, given_start: pa.Array, given_end: pa.Array
+) -> None:
     """Implement :meth:`MatchClaimField._refuse_null_coordinates`."""
-    for anchor_name in ("start_anchor", "end_anchor"):
-        anchor = _struct_array(data.field(anchor_name))
-        for side in ("a", "b"):
-            missing = pc.and_(
-                anchor.is_valid(),
-                anchor.field(f"coordinate_{side}").is_null(),
+    from timetoalign.alignment.claims import _flat_nodes
+
+    flat, parents = _flat_nodes(data)
+    parents = pc.cast(parents, pa.int64())
+    for name, given in (("start", given_start), ("end", given_end)):
+        found = _first_row(pc.and_(given, _struct_child(flat, name).is_null()), parents)
+        if found is not None:
+            raise ValueError(
+                f"MatchClaim table row {found[0]} nodes[{found[1]}].{name}: the "
+                f"coordinate is null."
             )
-            if pc.any(missing).as_py():
-                row = pc.index(missing, True).as_py()
-                raise ValueError(
-                    f"MatchClaim table row {row} {anchor_name}.coordinate_{side}: "
-                    f"the coordinate is null."
-                )
 
 
 def _refuse_two_axes(data: pa.StructArray) -> None:
     """Implement :meth:`MatchClaimField._refuse_two_axes`."""
-    timelines: list[pa.Array] = []
-    cells: list[pa.Array] = []
-    for anchor_name in ("start_anchor", "end_anchor"):
-        # ``flatten`` carries a null anchor over to its coordinates.
-        anchor = _struct_members(_struct_array(data.field(anchor_name)))
-        names = data.type.field(anchor_name).type.names
-        for side in ("a", "b"):
-            timelines.append(data.field(f"timeline_{side}_id"))
-            cells.append(anchor[names.index(f"coordinate_{side}")])
-    cell = _struct_array(pa.concat_arrays(cells))
+    from timetoalign.alignment.claims import _flat_nodes
+
+    flat, _parents = _flat_nodes(data)
+    timeline = _struct_child(flat, "timeline_id")
+    cell = _struct_array(
+        pa.concat_arrays([_struct_child(flat, name) for name in _NODE_CELLS])
+    )
     axes = pa.table(
         {
-            "timeline": pa.concat_arrays(timelines),
-            "unit": cell.field("unit"),
-            "number_type": cell.field("number_type"),
+            "timeline": pa.concat_arrays([timeline, timeline]),
+            "unit": _struct_child(cell, "unit"),
+            "number_type": _struct_child(cell, "number_type"),
         }
     ).filter(cell.is_valid())
     distinct = axes.group_by(["timeline", "unit", "number_type"]).aggregate([])
@@ -676,24 +909,27 @@ def _refuse_two_axes(data: pa.StructArray) -> None:
         )
 
 
-def _anchor_array(
+def _node_array(
     cls: type[MatchClaimField],
-    coordinate_a: pa.StructArray,
-    coordinate_b: pa.StructArray,
-    *,
-    mask: pa.Array | None = None,
-) -> pa.StructArray:
-    """Implement :meth:`MatchClaimField._anchor_array`."""
-    anchor_type = cls.struct_schema().field("start_anchor").type
-    sources: dict[str, pa.Array] = {
-        "coordinate_a": coordinate_a,
-        "coordinate_b": coordinate_b,
-    }
-    return pa.StructArray.from_arrays(
-        [sources[field.name] for field in anchor_type],
-        fields=list(anchor_type),
-        mask=mask,
+    offsets: pa.Array,
+    nodes: Mapping[str, pa.Array],
+) -> pa.ListArray:
+    """Implement :meth:`MatchClaimField._node_array`."""
+    list_type = cls.struct_schema().field("nodes").type
+    node_type = list_type.value_type
+    count = len(next(iter(nodes.values())))
+    values = pa.StructArray.from_arrays(
+        [
+            (
+                nodes[sub_field.name]
+                if sub_field.name in nodes
+                else pa.nulls(count, type=sub_field.type)
+            )
+            for sub_field in node_type
+        ],
+        fields=list(node_type),
     )
+    return pa.ListArray.from_arrays(offsets, values, type=list_type)
 
 
 def _used_prefixes(self: MatchClaimField) -> list[str]:
@@ -741,15 +977,11 @@ def _used_prefixes(self: MatchClaimField) -> list[str]:
 def _to_dict(self: MatchClaimField) -> dict[str, Any]:
     """Implement :meth:`MatchClaimField.to_dict`."""
     rows = _struct_array_rows(self._struct_array())
-    paths = list(_coordinate_paths(self.struct_schema()))
     for row in rows:
-        for path in paths:
-            holder = _holder(row, path)
-            if holder is None:
-                continue
-            cell: dict[str, Any] | None = holder[path[-1]]
-            if cell is not None:
-                holder[path[-1]] = _coordinate_to_dict(cell_coordinate(cell))
+        for node in (row or {}).get("nodes") or ():
+            for name in _NODE_CELLS:
+                if node is not None and node[name] is not None:
+                    node[name] = _coordinate_to_dict(cell_coordinate(node[name]))
     return {
         "provenance": (
             self._provenance.to_dict() if self._provenance is not None else None
@@ -782,6 +1014,22 @@ def _to_parquet(self: MatchClaimField, path: str | os.PathLike[str]) -> Path:
     return target
 
 
+def _first_difference(before: pa.Table, after: pa.Table) -> tuple[int, str] | None:
+    """The first index and leaf column where two equally long tables differ."""
+    before = _leaf_columns(before)
+    after = _leaf_columns(after)
+    for name in before.column_names:
+        old = before.column(name).combine_chunks()
+        new = after.column(name).combine_chunks()
+        same = pc.or_(
+            _filled(_compared("equal", old, new), pa.scalar(False)),
+            pc.and_(pc.is_null(old), pc.is_null(new)),
+        )
+        if not pc.all(same).as_py():
+            return pc.index(same, False).as_py(), name
+    return None
+
+
 def _refuse_unless_succeeding(
     self: MatchClaimField, existing: "MatchClaimField"
 ) -> None:
@@ -798,26 +1046,35 @@ def _refuse_unless_succeeding(
             f"MatchClaim is never removed; record the belief 'false' in it "
             f"instead (AlignmentBundle.add_match_claim_belief)."
         )
-
-    def compared(field: "MatchClaimField") -> pa.Table:
-        """Return *field*'s MatchClaim rows as a table without their provenance."""
-        rows = pa.Table.from_struct_array(field._struct_array())
-        return rows.drop_columns(["provenance"])
-
-    old = _leaf_columns(compared(existing))
-    new = _leaf_columns(compared(self).take(positions))
-    for name in old.column_names:
-        before = old.column(name).combine_chunks()
-        after = new.column(name).combine_chunks()
-        same = pc.or_(
-            _filled(_compared("equal", before, after), pa.scalar(False)),
-            pc.and_(pc.is_null(before), pc.is_null(after)),
+    old = pa.Table.from_struct_array(existing._struct_array())
+    new = pa.Table.from_struct_array(self._struct_array()).take(positions)
+    old_nodes = old.column("nodes").combine_chunks()
+    new_nodes = new.column("nodes").combine_chunks()
+    changed = _first_difference(
+        old.drop_columns(["provenance", "nodes"]).append_column(
+            "nodes", pc.list_value_length(old_nodes)
+        ),
+        new.drop_columns(["provenance", "nodes"]).append_column(
+            "nodes", pc.list_value_length(new_nodes)
+        ),
+    )
+    if changed is None:
+        # Each row holds as many nodes in both, so the nodes pair up.
+        node_changed = _first_difference(
+            pa.Table.from_struct_array(_struct_array(pc.list_flatten(old_nodes))),
+            pa.Table.from_struct_array(_struct_array(pc.list_flatten(new_nodes))),
         )
-        if not pc.all(same).as_py():
-            row = pc.index(same, False).as_py()
-            raise ValueError(
-                f"The new MatchClaim table changes the MatchClaim "
-                f"{quote_id(old_ids[row].as_py())} of the existing one in "
-                f"{name!r}: only a MatchClaim's provenance may change; a "
-                f"correction is a new MatchClaim under a new id."
+        if node_changed is not None:
+            parents = pc.list_parent_indices(old_nodes)
+            changed = (
+                parents[node_changed[0]].as_py(),
+                f"nodes.{node_changed[1]}",
             )
+    if changed is not None:
+        row, name = changed
+        raise ValueError(
+            f"The new MatchClaim table changes the MatchClaim "
+            f"{quote_id(old_ids[row].as_py())} of the existing one in "
+            f"{name!r}: only a MatchClaim's provenance may change; a "
+            f"correction is a new MatchClaim under a new id."
+        )

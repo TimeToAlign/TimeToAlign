@@ -86,6 +86,7 @@ from timetoalign.alignment.claim_events import (  # noqa: F401
     _held_events,
     _is_projection,
     _kept_names,
+    _node_id,
     _placed,
     _projection_values,
     _recorded_names,
@@ -95,18 +96,14 @@ from timetoalign.alignment.claim_events import (  # noqa: F401
     _refuse_unstorable,
     _resolved_side,
     _Side,
-    _side_id,
     _side_text,
 )
 from timetoalign.alignment.claim_io import (  # noqa: F401
-    _ANCHOR_COLUMNS,
-    _ANCHOR_SIDES,
     _COORDINATE_DICT_KEYS,
-    _anchors_converted,
-    _coordinate_paths,
+    _NODE_CELLS,
     _given,
-    _holder,
     _leaf_columns,
+    _node_cells_converted,
     _number_column,
     _timeline_cells,
     _with_children,
@@ -263,23 +260,6 @@ def _node_position(node: "ClaimNode", *, separator: str = "--") -> str:
     )
 
 
-def _refuse_chunk_unsynchronous(nodes: Sequence["ClaimNode"]) -> None:
-    """Refuse :data:`CHUNK` on a MatchClaim that is not synchronous.
-
-    The one place of this rule: a CHUNK node states a position its timeline
-    holds no event for, which only a synchronous claim states.
-
-    Raises:
-        ValueError: Naming the first CHUNK node.
-    """
-    for index, node in enumerate(nodes):
-        if node.event_id == CHUNK:
-            raise ValueError(
-                f"Node {index} of the MatchClaim is {CHUNK}, which stands only "
-                f"on a synchronous MatchClaim."
-            )
-
-
 class ClaimNode(BaseModel):
     """One node of a :class:`MatchClaim`: an event, or a sentinel, on one timeline.
 
@@ -421,8 +401,7 @@ class MatchClaim(BaseModel):
     - A claim that is not synchronous is conceptual (every node an event)
       or states absence: one or more NOMATCH nodes, at most one per
       timeline, each without a coordinate, and at least one node naming an
-      event. Its event nodes may hold coordinates. CHUNK stands only on a
-      synchronous claim.
+      event. Its event nodes may hold coordinates.
 
     Every coordinate is on its node's timeline's own axis, in the
     timeline's unit and declared number type (:meth:`check_on_timelines`).
@@ -551,7 +530,6 @@ class MatchClaim(BaseModel):
                     f"or none (an interval or an instant as a whole)."
                 )
         else:
-            _refuse_chunk_unsynchronous(nodes)
             nomatch_timelines: set[str] = set()
             for index, node in enumerate(nodes):
                 if node.event_id != NOMATCH:
@@ -1209,11 +1187,10 @@ class MatchClaim(BaseModel):
         node, at least two: ``from_events(event_a, timeline_a, event_b,
         timeline_b, ...)``. Two or more nodes may lie on one timeline.
 
-        On a synchronous claim each node is an event or :data:`CHUNK`: an
-        event dict without ``id`` states a position where its timeline holds
-        no event, and the node names CHUNK there. A claim that is not
-        synchronous (conceptual) names an event on every node and holds no
-        coordinate.
+        An event dict without ``id`` states a position where its timeline
+        holds no event, and the node names :data:`CHUNK` there. A claim that
+        is not synchronous holds the coordinates its event dicts give under
+        the coordinate keys, and none where they give none.
 
         Each node's coordinate is placed on its timeline's axis: a number is
         a position on the timeline, in its unit and declared number type; a
@@ -1225,16 +1202,15 @@ class MatchClaim(BaseModel):
         Args:
             *nodes: Per node an event dict, then its timeline. An event dict
                 holds ``coord_key`` (and ``end_coord_key`` for an interval
-                match) on a synchronous claim, and the event's ``id``
-                (without one, the node is CHUNK, which only a synchronous
-                claim names); it may hold ``name`` (the event's, or on a
+                match) on a synchronous claim, where a claim that is not
+                synchronous may hold them, and the event's ``id`` (without
+                one, the node is CHUNK); it may hold ``name`` (the event's, or on a
                 CHUNK node the stated position's) and ``parse_id`` (the
                 parse of the file the event was read from).
             coord_key: Key for the start coordinate in event dicts.
             end_coord_key: Key for the end coordinate (creates an interval
                 match).
-            is_synchronous: Whether the events are temporally synchronous; a
-                non-synchronous (conceptual) claim holds no coordinates.
+            is_synchronous: Whether the events are temporally synchronous.
             certainty: How certain the claim is, in [0, 1].
             provenance: How the claim was made and who believes it.
             id: The claim's id; without one, it is minted (:class:`MatchClaim`).
@@ -1247,8 +1223,7 @@ class MatchClaim(BaseModel):
             TypeError: If *nodes* is not pairs of an event dict and a
                 timeline, or names fewer than two nodes.
             ValueError: If an event dict's ``id`` is :data:`NOMATCH` or
-                :data:`CHUNK` (a sentinel is no event), an event dict names
-                no id on a claim that is not synchronous, or a coordinate
+                :data:`CHUNK` (a sentinel is no event), or a coordinate
                 cannot be placed on its timeline's axis.
         """
         if len(nodes) % 2 or len(nodes) < 4:
@@ -1266,17 +1241,19 @@ class MatchClaim(BaseModel):
                 )
             where = f"nodes[{index}]"
             coordinates: dict[str, Coordinate | None] = {"start": None, "end": None}
-            if is_synchronous:
-                for name, key in (("start", coord_key), ("end", end_coord_key)):
-                    if key is not None:
-                        coordinates[name] = _on_timeline(
-                            _event_coordinate(event[key]), timeline, f"{where}.{name}"
-                        )
+            for name, key in (("start", coord_key), ("end", end_coord_key)):
+                # A synchronous claim requires the key; one that is not
+                # records the coordinate where the event dict gives it.
+                if key is None or (not is_synchronous and event.get(key) is None):
+                    continue
+                coordinates[name] = _on_timeline(
+                    _event_coordinate(event[key]), timeline, f"{where}.{name}"
+                )
             parse_id = event.get("parse_id")
             made.append(
                 ClaimNode(
                     timeline_id=timeline.id,
-                    event_id=_side_id(dict(event), where, synchronous=is_synchronous),
+                    event_id=_node_id(dict(event), where),
                     event_name=_event_name(dict(event)),
                     parse_id=None if parse_id is None else str(parse_id),
                     **coordinates,
@@ -1629,11 +1606,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
     scalar. It holds a large set of MatchClaims (millions of rows) as Arrow
     columns instead of one frozen :class:`MatchClaim` per claim; individual
     claims are materialised lazily, only when a row is indexed or iterated.
-    Every kind of MatchClaim is a row like any other: synchronous claims
-    with their anchors, NOMATCH and conceptual claims without. The event ID
-    columns are never null: a side without an event holds its sentinel,
-    :data:`NOMATCH` or :data:`CHUNK`; a NOMATCH side's name is null, a
-    CHUNK side's names the stated position where one is given.
+    Every kind of MatchClaim is a row like any other, its ``nodes`` a list
+    of node structs (:class:`ClaimNode`). A node's event ID is never null:
+    a node without an event holds its sentinel, :data:`NOMATCH` or
+    :data:`CHUNK`; a NOMATCH node's name and coordinates are null, a CHUNK
+    node's name names the stated position where one is given.
 
     Like every paired Field, its struct schema is derived from the scalar by
     :func:`~timetoalign.core.fields.derive_arrow_struct` — so a row's type is
@@ -1680,24 +1657,16 @@ class MatchClaimField(SemanticField[MatchClaim]):
         ... )
         >>> len(field)
         3
-        >>> field[0].timeline_a_id, field[0].timeline_b_id
+        >>> field[0].timelines
         ('A', 'B')
     """
 
     #: The file name of the MatchClaim table beside a manifest.
     file_name: ClassVar[str] = "match_claims.parquet"
-    #: The per-row values beside the anchors and the provenance that
+    #: The per-row values beside the nodes and the provenance that
     #: :meth:`from_claims` reads from each claim under its own name; the
     #: types are the derived struct's.
-    _ROW_VALUES: ClassVar[tuple[str, ...]] = (
-        "id",
-        "is_synchronous",
-        "certainty",
-        "event_a_id",
-        "event_a_name",
-        "event_b_id",
-        "event_b_name",
-    )
+    _ROW_VALUES: ClassVar[tuple[str, ...]] = ("id", "is_synchronous", "certainty")
 
     # ── construction ──────────────────────────────────────────────────────
 
@@ -1730,16 +1699,17 @@ class MatchClaimField(SemanticField[MatchClaim]):
         from the parallel inputs and **never** materialises a single
         :class:`MatchClaim` Python object, so it scales to millions of rows.
 
-        Each row is a synchronous claim between two sides: the timeline
-        and event ids are filled from the inputs, a side an event ID or
-        :data:`CHUNK` (a position on a timeline holding no event for it),
-        and every coordinate is a position on its row's timeline, written in that timeline's unit and
-        declared number type. With the two end columns, every row with an
-        end on both sides is an interval claim. The ids are minted, in row
-        order (:class:`MatchClaimField`). Names are left null,
-        and so is the ``provenance`` column (the shared provenance is
-        injected on read). The field is checked against the timelines
-        (:meth:`check_on_timelines`).
+        Each row is a synchronous claim of two nodes, the first on the
+        row's timeline A, the second on its timeline B: each node an event
+        ID or :data:`CHUNK` (a position on a timeline holding no event for
+        it), and every coordinate a position on its node's timeline, written
+        in that timeline's unit and declared number type. With the two end
+        columns, every row with an end on both nodes is an interval claim.
+        Claims of more than two nodes are built by :meth:`from_node_columns`.
+        The ids are minted, in row order (:class:`MatchClaimField`). Names
+        and parses are left null, and so is the ``provenance`` column (the
+        shared provenance is injected on read). The field is checked against
+        the timelines (:meth:`check_on_timelines`).
 
         Args:
             timeline_a_ids: Timeline-A ids, one per claim.
@@ -1767,11 +1737,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
         Raises:
             TypeError: If both *seed* and *minter* are given.
             ValueError: If the inputs do not all have the same length, a row
-                names no event ID or sentinel on a side (a null), names
+                names no event ID or sentinel on a node (a null), names
                 :data:`NOMATCH` (a synchronous claim names an event or
                 :data:`CHUNK`), a row names a timeline not among
                 *timelines*, the end columns are given one without the
-                other, a row gives an end on one side only, or a coordinate
+                other, a row gives an end on one node only, or a coordinate
                 is a number no cell holds (a NaN).
         """
         return claim_io._from_columns(
@@ -1792,6 +1762,101 @@ class MatchClaimField(SemanticField[MatchClaim]):
         )
 
     @classmethod
+    def from_node_columns(
+        cls,
+        rows: Sequence[int] | pa.Array | pa.ChunkedArray,
+        timeline_ids: Sequence[str] | pa.Array | pa.ChunkedArray,
+        event_ids: Sequence[str] | pa.Array | pa.ChunkedArray,
+        starts: Sequence[int | float | Fraction | None] | pa.Array | pa.ChunkedArray,
+        *,
+        timelines: Iterable[Any] | Mapping[str, Any],
+        ends: (
+            Sequence[int | float | Fraction | None] | pa.Array | pa.ChunkedArray | None
+        ) = None,
+        event_names: Sequence[str | None] | pa.Array | pa.ChunkedArray | None = None,
+        parse_ids: Sequence[str | None] | pa.Array | pa.ChunkedArray | None = None,
+        is_synchronous: bool = True,
+        certainty: float = 1.0,
+        provenance: Provenance | None = None,
+        seed: int | None = None,
+        minter: IdMinter | None = None,
+    ) -> "MatchClaimField":
+        """Build a field of claims of any number of nodes from columns, one entry per node.
+
+        The vectorized constructor of claims with more than two nodes: each
+        entry of the columns is one node, and *rows* names the claim it
+        belongs to. Nodes naming the same row form one claim, in the order
+        given; the claims follow in ascending order of their row numbers,
+        which need not be consecutive. Every coordinate is a position on its
+        node's timeline, written in that timeline's unit and declared number
+        type; a null start (or end) is a node without one. The ids are
+        minted, in row order (:class:`MatchClaimField`); the ``provenance``
+        column is left null (the shared provenance is injected on read). The
+        field is checked against the timelines (:meth:`check_on_timelines`).
+
+        Args:
+            rows: The claim of each node, an integer.
+            timeline_ids: The timeline of each node.
+            event_ids: The event of each node, or a sentinel
+                (:data:`CHUNK`, :data:`NOMATCH`).
+            starts: The position of each node on its timeline (null for
+                none).
+            timelines: Every timeline the nodes name: timelines, or a
+                mapping from a timeline id to a timeline or its ``(unit,
+                number_type)`` pair.
+            ends: The end of each node (null for none).
+            event_names: The name of each node's event (null for none).
+            parse_ids: The parse each node was read from (null for none).
+            is_synchronous: Whether every claim is synchronous.
+            certainty: How certain every claim is, in [0, 1].
+            provenance: Shared provenance for every claim in the field.
+            seed: The seed of the minter of the ids.
+            minter: The minter of the ids (a loader's).
+
+        Returns:
+            A new :class:`MatchClaimField`.
+
+        Raises:
+            TypeError: If both *seed* and *minter* are given.
+            ValueError: If the columns do not all have the same length, a
+                row number is not an integer, a node names no event ID or
+                sentinel, a node names a timeline not among *timelines*, a
+                coordinate is a number no cell holds (a NaN), or a claim
+                breaks a rule of :class:`MatchClaim` (:meth:`_refuse_malformed`).
+
+        Examples:
+            >>> field = MatchClaimField.from_node_columns(
+            ...     rows=[0, 0, 0],
+            ...     timeline_ids=["score", "take_1", "take_2"],
+            ...     event_ids=["m1", CHUNK, CHUNK],
+            ...     starts=[0, 1.5, 2.0],
+            ...     timelines={
+            ...         "score": ("quarters", "fraction"),
+            ...         "take_1": ("seconds", "float"),
+            ...         "take_2": ("seconds", "float"),
+            ...     },
+            ... )
+            >>> field[0].timelines
+            ('score', 'take_1', 'take_2')
+        """
+        return claim_io._from_node_columns(
+            cls,
+            rows,
+            timeline_ids,
+            event_ids,
+            starts,
+            timelines=timelines,
+            ends=ends,
+            event_names=event_names,
+            parse_ids=parse_ids,
+            is_synchronous=is_synchronous,
+            certainty=certainty,
+            provenance=provenance,
+            seed=seed,
+            minter=minter,
+        )
+
+    @classmethod
     def from_claims(
         cls,
         claims: Sequence[MatchClaim],
@@ -1800,9 +1865,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
     ) -> "MatchClaimField":
         """Build a field from existing :class:`MatchClaim` objects.
 
-        Every kind of claim is a row: synchronous claims with their anchors
-        (interval claims with both), NOMATCH and conceptual claims without.
-        Each row keeps every property of its claim, so every claim
+        Every kind of claim is a row, its nodes in its ``nodes`` list. Each
+        row keeps every property of its claim, so every claim
         materialises equal to the one stored. A MatchClaim is addressed by
         its id alone: two claims under one id are refused (an id is never
         renamed); every claim holds its id from construction.
@@ -1822,7 +1886,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
             A new :class:`MatchClaimField`.
 
         Raises:
-            ValueError: If two claims hold the same id, or an anchor holds a
+            ValueError: If two claims hold the same id, or a node holds a
                 coordinate no cell can hold (a non-finite number), which
                 every reader of the MatchClaim table refuses.
         """
@@ -1860,7 +1924,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
         Raises:
             TypeError: If both *seed* and *minter* are given.
             ValueError: If a mapping, at any depth, lacks a key it must hold
-                or holds an unknown one (the mapping itself, row, anchor,
+                or holds an unknown one (the mapping itself, row, node,
                 provenance, belief, coordinate), or a coordinate dict is
                 invalid; if a row is not a MatchClaim (:meth:`_read`); if the
                 mapping carries provenance both under its key ``provenance``
@@ -1880,7 +1944,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
         A coordinate cell must hold the keys of a coordinate dict, any other
         struct its fields; the check descends into every nested struct and
-        every item of a list of structs (the beliefs), since Arrow would fill
+        every item of a list of structs (the nodes, the beliefs), since Arrow would fill
         a missing key with null and drop an unknown one.
 
         Args:
@@ -1949,7 +2013,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
     ) -> "MatchClaimField":
         """Read a field from a MatchClaim table in the package form.
 
-        The inverse of :attr:`package_table`: every anchor coordinate cell is
+        The inverse of :attr:`package_table`: every node's coordinate cell is
         read back from the package form, then the table is read as
         :meth:`from_table` reads one. A cell whose numbers do not stand as
         its ``number_type`` says (an int ``(n, null, null)``, a fraction
@@ -1973,8 +2037,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
     @staticmethod
     def _memory_table(table: pa.Table) -> pa.Table:
-        """A package-form MatchClaim table with its anchor cells as memory holds them."""
-        return _anchors_converted(
+        """A package-form MatchClaim table with its node cells as memory holds them."""
+        return _node_cells_converted(
             table,
             lambda cells, name: cells_from_package(
                 cells, where=f"MatchClaim table {name}"
@@ -2060,18 +2124,18 @@ class MatchClaimField(SemanticField[MatchClaim]):
     def _refuse_malformed(data: pa.StructArray) -> None:
         """Refuse a row no :class:`MatchClaim` could be, naming the first.
 
-        The rules of the scalar, vectorized, which are the rules of
-        TimeToShare's MatchClaim table: both timelines named, and not the
-        same one; both event IDs written (an event's, or a sentinel);
-        ``is_synchronous`` stated; :data:`CHUNK` only on a synchronous row,
-        :data:`NOMATCH` only on one that is not, and never on both sides; a
-        NOMATCH side has no name; a synchronous row holds a start anchor, a
-        non-synchronous one no anchor; a stated certainty lies in [0, 1]; an anchor holds both its
-        coordinates (:meth:`_refuse_null_coordinates`). Across rows, every
-        coordinate of one timeline is in one unit and number type
-        (:meth:`_refuse_two_axes`).
-        An anchor's coordinates are on the row's timelines, ``coordinate_a``
-        on timeline A and ``coordinate_b`` on timeline B.
+        The rules of the scalar, vectorized over the flattened nodes, which
+        are the rules of TimeToShare's MatchClaim table: at least two nodes;
+        every node names its timeline and an event ID (an event's, or a
+        sentinel); ``is_synchronous`` stated; :data:`NOMATCH` only on a row
+        that is not synchronous, never on every node, at most once per
+        timeline, without a name or a coordinate; an end only beside a
+        start; on a synchronous row every node has a start, and an end on
+        every node or on none; no two identical nodes (same timeline,
+        event, start and end); a stated certainty lies in [0, 1]. Across
+        rows, every coordinate of one timeline is in one unit and number
+        type (:meth:`_refuse_two_axes`). Each node's coordinates are on its
+        own timeline.
 
         Raises:
             ValueError: Naming the first offending row and what it lacks.
@@ -2079,27 +2143,35 @@ class MatchClaimField(SemanticField[MatchClaim]):
         return claim_io._refuse_malformed(data)
 
     @staticmethod
-    def _refuse_null_coordinates(data: pa.StructArray) -> None:
-        """Refuse an anchor holding a null coordinate, naming the first.
+    def _refuse_null_coordinates(
+        data: pa.StructArray, given_start: pa.Array, given_end: pa.Array
+    ) -> None:
+        """Refuse a node whose coordinate was given but whose cell is null.
 
-        An anchor joins two coordinates; a null one (a non-finite number
-        written into a cell, say) is TimeToShare's ``invalid_coordinate``,
-        and a claim could not be made of the row.
+        A number no cell can hold (a non-finite one) is written as a null
+        cell, TimeToShare's ``invalid_coordinate``, which would read as a
+        node without the coordinate; the writers refuse it, naming the
+        first.
+
+        Args:
+            data: The rows written.
+            given_start: Per flattened node, whether a start was given.
+            given_end: Per flattened node, whether an end was given.
 
         Raises:
-            ValueError: ``MatchClaim table row {i} start_anchor.coordinate_a:
-                the coordinate is null.``
+            ValueError: ``MatchClaim table row {i} nodes[{j}].start: the
+                coordinate is null.``
         """
-        return claim_io._refuse_null_coordinates(data)
+        return claim_io._refuse_null_coordinates(data, given_start, given_end)
 
     @staticmethod
     def _refuse_two_axes(data: pa.StructArray) -> None:
         """Refuse a table holding one timeline's coordinates on two axes.
 
         Every coordinate cell names its axis (unit and number type); the
-        cells of one timeline, wherever they are (either side of either
-        anchor, each on its row's timeline of that side), name one axis, or
-        one position could be written two ways. Vectorized: the cells are
+        cells of one timeline, wherever they are (the start or end of any
+        node on it, in any row), name one axis, or one position could be
+        written two ways. Vectorized: the cells are
         gathered once and grouped by timeline.
 
         Raises:
@@ -2214,19 +2286,15 @@ class MatchClaimField(SemanticField[MatchClaim]):
         return pa.StructArray.from_arrays(arrays, fields=list(cls.struct_schema()))
 
     @classmethod
-    def _anchor_array(
-        cls,
-        coordinate_a: pa.StructArray,
-        coordinate_b: pa.StructArray,
-        *,
-        mask: pa.Array | None = None,
-    ) -> pa.StructArray:
-        """Build one anchor struct from its two coordinate columns (null where *mask*).
+    def _node_array(
+        cls, offsets: pa.Array, nodes: Mapping[str, pa.Array]
+    ) -> pa.ListArray:
+        """Build the ``nodes`` column from flat node columns and list offsets.
 
-        The anchor's timelines are its row's, so the struct holds the two
-        coordinates alone.
+        *nodes* maps node members to one entry per node (a member not given
+        is all null); *offsets* (int32) delimit each row's nodes.
         """
-        return claim_io._anchor_array(cls, coordinate_a, coordinate_b, mask=mask)
+        return claim_io._node_array(cls, offsets, nodes)
 
     @staticmethod
     def _string_array(
@@ -2351,8 +2419,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
         The columns are the top-level properties of :class:`MatchClaim`, the
         fields of the derived struct ``MatchClaimField.pa_schema`` in its
-        order, each nested as the property is (``start_anchor`` a struct of
-        two coordinate structs, ``provenance`` a struct holding its list of
+        order, each nested as the property is (``nodes`` a list of node
+        structs holding their coordinate structs, ``provenance`` a struct holding its list of
         beliefs). Every row states its own provenance in its ``provenance``
         cell: a provenance the field holds once is written into each row,
         and the table carries no schema metadata, so the table (and the
@@ -2372,7 +2440,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
     def package_table(self) -> pa.Table:
         """The claims as a package writes them: :attr:`table` in the package form.
 
-        The columns of :attr:`table`, every anchor
+        The columns of :attr:`table`, every node's
         coordinate cell written in the package form
         (:data:`~timetoalign.core.time.PACKAGE_COORDINATE_CELL_TYPE`): its
         number once, in the member its ``number_type`` names, the others
@@ -2381,7 +2449,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
         :meth:`from_package_table` reads; in memory the cells keep both sides
         of every number.
         """
-        return _anchors_converted(self.table, lambda cells, _name: package_cells(cells))
+        return _node_cells_converted(
+            self.table, lambda cells, _name: package_cells(cells)
+        )
 
     @property
     def provenance(self) -> Provenance | None:
@@ -2779,11 +2849,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
             ...     seed=0,
             ... )
             >>> row = field.to_dict()["rows"][0]
-            >>> row["start_anchor"]["coordinate_a"]
+            >>> row["nodes"][0]["start"]
             {'unit': 'quarters', 'number_type': 'fraction', 'value': [1, 3]}
-            >>> row["start_anchor"]["coordinate_b"]
+            >>> row["nodes"][1]["start"]
             {'unit': 'seconds', 'number_type': 'float', 'value': 0.5}
-            >>> row["id"], row["end_anchor"]
+            >>> row["id"], row["nodes"][0]["end"]
             ('claim_1be6k8ij6dzad', None)
         """
         return claim_io._to_dict(self)
@@ -2791,13 +2861,13 @@ class MatchClaimField(SemanticField[MatchClaim]):
     def to_parquet(self, path: str | os.PathLike[str]) -> Path:
         """Write the MatchClaim table to its Parquet file.
 
-        The file holds :attr:`package_table` (each anchor coordinate's
+        The file holds :attr:`package_table` (each node coordinate's
         number written once, by its number type), every row's provenance
         in its own cell, so :meth:`from_parquet` reads back every value
         exactly; further columns of a table read follow
         the properties (:meth:`from_table`). Where the file exists, the new
         table must succeed it: every MatchClaim of the existing table, by
-        its id, is in this one, with the same timelines, events, anchors and
+        its id, is in this one, with the same nodes and
         every other value; only its provenance may differ (a MatchClaim is
         never removed and never changed, only believed or disbelieved). The
         file is replaced whole, never in part: a write that fails leaves the

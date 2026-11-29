@@ -92,27 +92,18 @@ def _event_id(event: dict[str, Any], where: str) -> str:
     return str(event_id)
 
 
-def _side_id(event: dict[str, Any], where: str, *, synchronous: bool) -> str:
-    """The id a MatchClaim names on a side: the event's, or :data:`CHUNK`.
+def _node_id(event: dict[str, Any], where: str) -> str:
+    """The id a MatchClaim names on a node: the event's, or :data:`CHUNK`.
 
-    A synchronous claim's side stating its position without an ``id`` is
-    CHUNK: the anchor holds its coordinate and no event stands there. A
-    claim that is not synchronous holds no anchor, so it names two events.
+    A node stating its position without an ``id`` is CHUNK: it holds its
+    coordinate and no event stands there.
 
     Raises:
-        ValueError: If the ``id`` is a sentinel, or the side names no event
-            on a claim that is not synchronous.
+        ValueError: If the ``id`` is a sentinel.
     """
     event_id = event.get("id")
     _refuse_sentinel_id(event_id, where)
-    if event_id is not None:
-        return str(event_id)
-    if synchronous:
-        return CHUNK
-    raise ValueError(
-        f"{where} names no event id: a conceptual MatchClaim names two events. "
-        f"Give a position without an event of its own a Projection event first."
-    )
+    return CHUNK if event_id is None else str(event_id)
 
 
 def _side_text(event_id: str) -> str:
@@ -121,7 +112,7 @@ def _side_text(event_id: str) -> str:
 
 
 def _event_name(event: dict[str, Any]) -> str | None:
-    """The name a side states (an event's, or a CHUNK position's), if any."""
+    """The name a node states (an event's, or a CHUNK position's), if any."""
     name = event.get("name")
     return None if name is None else str(name)
 

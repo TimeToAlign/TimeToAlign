@@ -292,7 +292,7 @@ def _upbeat_table(first_row: str) -> str:
         ("1\t0\t0\t1/4\t\t4/4\n", MeasureConstituent, 0, "0", 3, [0.75, 1, 2, 3]),
         ("1\t\t0\t1/4\t\t4/4\n", MeasureConstituent, None, None, 3, [0.75, 1, 2, 3]),
         ("1\t0\t0\t1/4\t1/2\t4/4\n", MeasureConstituent, 0, "0", 2, [0.666, 1, 2, 3]),
-        ("1\t1\t0\t1/4\t\t4/4\n", IrregularMeasure, 1, "1", 0, [1, 2, 3, 4]),
+        ("1\t1\t0\t1/4\t\t4/4\n", MeasureConstituent, 1, "1", 3, [0.75, 1, 2, 3]),
     ],
     ids=["numbered-0", "unnumbered", "stated-offset", "numbered-1"],
 )

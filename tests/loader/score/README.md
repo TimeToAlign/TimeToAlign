@@ -426,32 +426,36 @@ state).
 ## A short first measure is an anacrusis
 
 A first measure shorter than its time signature that states no `mc_offset` is an anacrusis,
-the closing part of bar 0: its offset is its nominal length minus its actual length, inferred
-where the table states none, so floating measures read it inside measure 0 and the measure
-after it at 1, the reading DCML states with `mc_offset` and the Measure Map standard defines for
-a short first row numbered 0. `MeasureMap.from_measure_data` applies the rule, so every loader
-that builds its map from measure rows reads it alike (Verovio's Humdrum and MEI upbeats among
-them; the `.mm.json` loader applies the same function to its rows). What proves it: a measures
-TSV in `tmp_path` of an upbeat of one quarter in 4/4 (`act_dur` 1/4, `quarterbeats` 0) and two
-whole 4/4 bars (at 1 and 5, numbered on from the upbeat: 1 and 2 after an `mn` 0 or empty, 2 and
-3 after an `mn` 1), the first row varied:
+whatever its number: the closing part of bar 0, its offset its nominal length minus its actual
+length, inferred where the table states none, so floating measures read it inside measure 0 and
+the measure after it at 1, the reading DCML states with `mc_offset`. Whether a score's first
+measure is an upbeat is a matter of its length against its time signature, not of its label: a
+score may number its upbeat 0, leave it unnumbered, or number it 1 (as Sibelius exports it), and
+floating measures count through regardless of labels. `MeasureMap.from_measure_data` applies the
+rule, so every loader that builds its map from measure rows reads it alike (Verovio's Humdrum
+and MEI upbeats and the MusicXML upbeats of Partitura and music21 among them). The `.mm.json`
+loader keeps the Measure Map standard's own convention, a short first row numbered 0 (see
+`TestAnacrusisConvention` in `test_measuremap_loader.py`: a short first row numbered 1 is left
+as stated there). What proves it: a measures TSV in `tmp_path` of an upbeat of one quarter in
+4/4 (`act_dur` 1/4, `quarterbeats` 0) and two whole 4/4 bars (at 1 and 5, numbered on from the
+upbeat: 1 and 2 after an `mn` 0 or empty, 2 and 3 after an `mn` 1), the first row varied:
 
 | First row | First measure | Floating measures at 0, 1, 5, 9 |
 |---|---|---|
 | `mn` 0, no `mc_offset` | `MeasureConstituent`, number 0, offset 3 | 0.75, 1.0, 2.0, 3.0 |
 | `mn` empty, no `mc_offset` | `MeasureConstituent`, number and name `None`, offset 3 | 0.75, 1.0, 2.0, 3.0 |
 | `mn` 0, `mc_offset` 1/2 | `MeasureConstituent`, offset 2, the stated one | 0.666, 1.0, 2.0, 3.0 |
-| `mn` 1, no `mc_offset` | `IrregularMeasure`, number 1, no offset | 1.0, 2.0, 3.0, 4.0 |
+| `mn` 1, no `mc_offset` | `MeasureConstituent`, number 1 and name `"1"` kept, offset 3 | 0.75, 1.0, 2.0, 3.0 |
 
 The inferred offset makes the knot of measure 0 lie at -3, three quarters before the upbeat,
 so the upbeat reads 0.75 and the bar after it exactly 1.0; without it the upbeat was a floating
 measure of its own, a quarter long, and every later bar read one higher (2.0 at 1). The
 stated offset is kept, not replaced by the inferred one: its knot lies at -2, so the upbeat
-reads 2/3 of the way to 1, truncated to 0.666 (3 would read 0.75). A short first measure
-numbered 1 claims to be bar 1, so it is left as stated, as the `.mm.json` loader leaves a short
-first row numbered 1. Only the first measure is read so: in a table of a whole bar `mn` 1 and a
-second, last row with `mn` empty and `act_dur` 1/4, the second measure is an
-`IrregularMeasure` without offset.
+reads 2/3 of the way to 1, truncated to 0.666 (3 would read 0.75). The number is never changed:
+the upbeat numbered 1 keeps its label and the bar after it its 2, while floating measures read
+1.0 there. Only the first measure is read so: in a table of a whole bar `mn` 1 and a second,
+last row with `mn` empty and `act_dur` 1/4, the second measure is an `IrregularMeasure` without
+offset.
 
 The last case states a length the loader cannot read: the cell holds a value, so the row is
 not "without a length", but no number can be read from it. Reading it as anything (`0`, the

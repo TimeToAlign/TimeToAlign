@@ -98,31 +98,36 @@ def _signature_length(signature: str | None) -> Fraction | None:
     return BeatPolicy.from_time_signature(str(signature)).span
 
 
-def _place_anacrusis(rows: list[dict[str, Any]]) -> None:
+def _place_anacrusis(
+    rows: list[dict[str, Any]], *, numbered_only: bool = False
+) -> None:
     """Give a short opening measure that states no offset its place in bar 0.
 
     The first of *rows* is an anacrusis, the closing part of nominal bar 0,
-    when it is numbered 0 or not numbered at all (an upbeat its source
-    leaves unnumbered), its actual length is shorter than its nominal
-    length, and it states no ``offset_within_measure``. Its offset within
-    that bar is then ``nominal_length - actual_length``, so floating
-    measures read it inside measure 0 and the measure after it at 1. The
-    offset is inferred, yet a measure map records no provenance of an
+    when its actual length is shorter than its nominal length and it states
+    no ``offset_within_measure``. Its offset within that bar is then
+    ``nominal_length - actual_length``, so floating measures read it inside
+    measure 0 and the measure after it at 1. Whether a score's first
+    measure is an anacrusis is a matter of its length against its time
+    signature, not of its label: a score numbering its upbeat 1 (as
+    Sibelius exports it) states an anacrusis as much as one numbering it 0.
+    The offset is inferred, yet a measure map records no provenance of an
     offset: the measure reads as one whose source states it. A stated
     offset is kept, the row's number and name are never changed, and no
-    other row is ever read as an anacrusis. This is the Measure Map
-    standard's convention for a short first row numbered 0, which an
-    unnumbered upbeat follows as well.
+    other row is ever read as an anacrusis.
 
     Args:
         rows: Full rows with the keys :meth:`MeasureMap.expand_rows`
             returns, updated in place.
+        numbered_only: Read only a first row numbered 0 or not numbered at
+            all as an anacrusis: the Measure Map standard's convention, by
+            which a short first row numbered 1 claims to be bar 1.
     """
     first = rows[0]
     nominal = first["nominal_length"]
     actual = first["actual_length"]
     if (
-        first["number"] in (None, 0)
+        (not numbered_only or first["number"] in (None, 0))
         and not first["offset_within_measure"]
         and nominal is not None
         and actual is not None
@@ -198,10 +203,10 @@ class MeasureMap(_OpenObject):
         (``number`` and ``name`` ``None``), as a measure its source leaves
         unnumbered (an MEI ``<measure>`` without ``@n``), never one numbered
         by its count. A row's ``mc_offset`` is its offset in whole notes; a
-        short first row numbered 0 or unnumbered that states none is an
-        anacrusis, at offset ``nominal_length - actual_length`` within bar 0
-        (a Humdrum or MEI upbeat of an eighth in 2/2 lies at 7/2 quarters, as
-        a DCML measures table states it).
+        short first row that states none is an anacrusis, whatever its
+        number, at offset ``nominal_length - actual_length`` within bar 0 (an
+        upbeat of an eighth in 2/2 lies at 7/2 quarters, as a DCML measures
+        table states it).
 
         Args:
             data: Normalized measure-event rows from a score loader.

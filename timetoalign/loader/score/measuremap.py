@@ -64,8 +64,9 @@ class MeasureMapLoader(ScoreLoader):
     - The standard's anacrusis convention: a first row numbered 0 that is
       shorter than its nominal length is the closing part of nominal bar 0,
       at offset ``nominal_length - actual_length`` within it, unless the
-      row states an offset of its own (the rule
-      :meth:`MeasureMap.from_measure_data` applies to every score)
+      row states an offset of its own; a short first row numbered 1 is
+      left as stated (:meth:`MeasureMap.from_measure_data` reads a score's
+      short first measure as an anacrusis whatever its number)
     - ``-1`` in ``next``, the measure-table spelling of the end of the piece:
       the rows are read without it (it names no row) and the measure map
       leaves it out, while ``expanded_data`` and the measure table keep it
@@ -168,7 +169,7 @@ class MeasureMapLoader(ScoreLoader):
         for bar in expanded:
             if bar["count"] in ends:
                 bar["next"] = [*bar["next"], -1]
-        _place_anacrusis(expanded)
+        _place_anacrusis(expanded, numbered_only=True)
         incomplete = next(
             (
                 row

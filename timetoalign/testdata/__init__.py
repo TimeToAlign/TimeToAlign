@@ -111,7 +111,7 @@ except ImportError as exc:  # pragma: no cover - tested via integration
 # ---------------------------------------------------------------------------
 
 #: GitHub release tag in the ``tta_test_data`` repository.
-RELEASE_TAG = "testdata-v8"
+RELEASE_TAG = "testdata-v9"
 
 #: Base URL where the release assets are hosted.
 BASE_URL = (
@@ -126,24 +126,25 @@ BASE_URL = (
 #: the gzip bytes), so a local rebuild will not match the CI-produced
 #: archives — always use the digests emitted by the workflow.
 REGISTRY = {
-    "audio.tar.gz": "sha256:1c381e6c0626ec730b6fdf480130c52b34f68c254fee4bd82771a674c977e340",
-    "audiolabs_omr.tar.gz": "sha256:a844751338a68220614aedd909fe14c57b5e35efbbceaf2647a201afeed93ec3",
-    "audiveris.tar.gz": "sha256:bb45c3d891cd52e4b1e555219835693d6c41c92febff335740975e4add703d41",
-    "fixtures.tar.gz": "sha256:9cb35f104f8f9276f81c96ad1d54be30589b8281f895c4f2903ef1329e4ee8f5",
-    "hendrix.tar.gz": "sha256:dcf9c03d8e7028627af1a2f28b0ef8c217ab6e0aa4138ddd7dee803a89e42f02",
-    "ieee1599.tar.gz": "sha256:566ba8d5b017875ea01dd311e58b6d3ce0b56715606128b858eea2fd69b87133",
-    "layerit_clair_de_lune.tar.gz": "sha256:97ac1fb89d780eb56f28c277a69ef835c2f92184940c7dce130527c974d6ded7",
-    "midi.tar.gz": "sha256:5c7b8557222de90d30d9b235daeaaedb974fe24761dcab76918f74c4631cf726",
-    "mpm_toolbox.tar.gz": "sha256:18d8dffde99262d65e729745e92de15002ae659f74f574e258fc874d3d6af981",
-    "mtd.tar.gz": "sha256:1b3af497f44ee85a88d5cde27dca05d4dff56dc078922a81379856c201111add",
-    "parangonar.tar.gz": "sha256:a6e3fd60fadd7dffb40951f2995db490d681b785c04ba290f006db66083e7e52",
-    "performance_precision.tar.gz": "sha256:6af3d7e4cd958c7fd9e37b33db3e251b8fa4a57fc55a0c723466e9bd7a1b6b1f",
-    "score.tar.gz": "sha256:da2cc955841334dc9dda3129fb30b293fc4088b93e4decf8986340e1fa315f9a",
-    "supra.tar.gz": "sha256:7656b11612448be0e8031ecbea7556004f6810032c5ab12415dd3c6451f2fb1c",
-    "tabular.tar.gz": "sha256:238a35c00d0ff7837e2a76132567b17db234621d47274f2f8b98895779336ae9",
-    "target_flows.tar.gz": "sha256:9c7d3a7966f315409c46b946d4c0d6496d02e0cf703e238d81fa943ae9b54ba3",
-    "thoresen.tar.gz": "sha256:0a0f0e9166871bce82bd4936e1642ed85e8763dbc97db6c6e0df1ad922fcf12b",
-    "vienna_1x22.tar.gz": "sha256:8bba19a7ecadd88d89047081ddaa44c81602559efb788bf4fa8c5d4cbb69400c",
+    "audio.tar.gz": "sha256:188eaaf08164f7317374a53a7eec716a82e135de312a166ee16895f25b8cca99",
+    "audiolabs_omr.tar.gz": "sha256:887015e3d3fe4db0078f0316251b580c4a13015934980b36aa5267cd2527e124",
+    "audiveris.tar.gz": "sha256:8c070b77011b37a842c1595980dfc21f61e87386195c563c85c92e62c8ae45ff",
+    "fixtures.tar.gz": "sha256:c3c3939d2861edb40eabd14e0b1f42cdbceb11d37342acdc29432659eef2e38a",
+    "hendrix.tar.gz": "sha256:cdea178ba3b45ee194705d51361474a621bc8343d5ad747090f3547f6f93a37c",
+    "ieee1599.tar.gz": "sha256:de31c34a87856a1f672b623a82fe128c2dd1b8e8b1863cf21f9fdd4aee90d406",
+    "layerit_clair_de_lune.tar.gz": "sha256:61607ad4cd55d9d75dd130121a591adbdfa069b24a0b3246f2a0b2ef33cbcc16",
+    "metric.tar.gz": "sha256:f157c664695e9545424aa4d8ec4493ecf3fba346f168bb04e5454b5dd4905bdd",
+    "midi.tar.gz": "sha256:6114b3bd5a46a91ef4e0946a31a09c067b46b23ad42290c5bc68770d0f65ca40",
+    "mpm_toolbox.tar.gz": "sha256:da10ed592788b8579bd0a12cea841a221e6c55de8257f7321cf51c167c0790dc",
+    "mtd.tar.gz": "sha256:f01c12790750caf2f4adb00591868a7f208312e85b09b803e01e40dc7fe284f7",
+    "parangonar.tar.gz": "sha256:037ad87126d460389610d1b8d7eafeb7704b2e72c5711fdecb7dd327458bf2f3",
+    "performance_precision.tar.gz": "sha256:f5b4af2b5ffc9b04d7a0b7dcb38afe7baeca0ccef422a737e72c6850b4ac4ab5",
+    "score.tar.gz": "sha256:1db83f98c49308dd33b2e6b61a005a8ebf6ea586111080e2fb4dd68a3817b1ce",
+    "supra.tar.gz": "sha256:c46d6558e327ecf2ffd269cc8534e43619bbf82675dbc89b56aaf92e8deb4c7d",
+    "tabular.tar.gz": "sha256:3f69a8ef8ffaddd125c6b90ebea4bdbbc056c6a0f966b6524e7b5528edbe77b5",
+    "target_flows.tar.gz": "sha256:ff5c27cb55082c11598dd5b79911e07a5f7e01e18d6c9dcfee67a82fbc772ff2",
+    "thoresen.tar.gz": "sha256:9ff56da8e4d4fb8c06e8dec02076b8ba2803d8f631f46125e553d26a9c38396d",
+    "vienna_1x22.tar.gz": "sha256:a29fbf095fdf1ebb68ab7eb3931ee42e6c7e4e8553d2bfb0696a8e08138b3abd",
 }
 
 

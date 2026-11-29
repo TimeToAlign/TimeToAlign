@@ -327,7 +327,7 @@ class TestFileTimelines:
         found = by_label(timelines)
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI"):
             table = found[label].get_events().table
-            assert table.column("pitch").to_pylist() == PITCHES_0807, label
+            assert table.column("midi_pitch").to_pylist() == PITCHES_0807, label
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI"):
             table = found[label].get_events().table
             assert exact(table.column("start")) == TICKS_0807, label
@@ -846,7 +846,7 @@ class TestNotes:
             3359,
             3839,
         ]
-        assert table.column("pitch").to_pylist() == PITCHES_0807
+        assert table.column("midi_pitch").to_pylist() == PITCHES_0807
         assert table.column("velocity").to_pylist() == [60] * 10
         assert table.column("event_type").to_pylist() == ["MidiNote"] * 10
         rows = claims_of(loader)
@@ -1105,7 +1105,7 @@ class TestClaims:
         assert [row["event_a_id"] for row in rows] == notes.column("id").to_pylist()
         triplet = rows[7]
         note = notes.filter(pc.equal(notes.column("id"), triplet["event_a_id"]))
-        assert note.column("pitch").to_pylist() == [77]
+        assert note.column("midi_pitch").to_pylist() == [77]
 
     def test_the_score_midi_when_chosen(self, archive: Path) -> None:
         loader = MtdLoader.from_file(

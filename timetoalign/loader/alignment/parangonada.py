@@ -11,7 +11,8 @@ subdirectory of ``match/match_transkun/``:
   performance in the dataset, so it is parsed once.  ``onset_quarter``
   is an exact rational (parsed as a :class:`~fractions.Fraction`),
   ``onset_div`` an integer in the score's division grid, and ``pitch``
-  a MIDI integer.  Two arithmetic invariants tie the two grids:
+  a MIDI integer, stored as the note's ``midi_pitch`` (the library's one
+  name for a MIDI pitch column).  Two arithmetic invariants tie the two grids:
   ``onset_div == 32 * onset_quarter + 16`` and
   ``duration_div == 32 * duration_quarter``.
 * ``ppart.csv`` — the performed notes, timed in seconds.  Header
@@ -338,9 +339,9 @@ class ParangonadaLoader(AlignmentLoader):
                     # part.csv states a MIDI pitch and a voice, no spelling.
                     "event_type": MidiNote.__name__,
                     # Number-only source: the most-expressive faithful pitch
-                    # type is EnharmonicPitch, carried as its {midi_number}
-                    # struct so the timeline affords the EP semantic field.
-                    "pitch": {"midi_number": int(row["pitch"])},
+                    # type is EnharmonicPitch, which the bare MIDI pitch
+                    # affords.
+                    "midi_pitch": int(row["pitch"]),
                     "voice": int(row["voice"]),
                     **self._stamp(part, [("row", i)], row["id"]),
                 }
@@ -361,7 +362,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": int(row["onset_div"]),
                     "event_type": MidiNote.__name__,
-                    "pitch": {"midi_number": int(row["pitch"])},
+                    "midi_pitch": int(row["pitch"]),
                     "voice": int(row["voice"]),
                     **self._stamp(part, [("row", i)], row["id"]),
                 }
@@ -432,7 +433,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": float(row["onset_sec"]),
                     "event_type": MidiNote.__name__,
-                    "pitch": {"midi_number": int(row["pitch"])},
+                    "midi_pitch": int(row["pitch"]),
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, [("row", i)], row["id"]),
                 }
@@ -459,7 +460,7 @@ class ParangonadaLoader(AlignmentLoader):
                     "id": row["id"],
                     "start": int(round(float(row["onset_sec"]) * sample_rate)),
                     "event_type": MidiNote.__name__,
-                    "pitch": {"midi_number": int(row["pitch"])},
+                    "midi_pitch": int(row["pitch"]),
                     "velocity": int(row["velocity"]),
                     **self._stamp(ppart, [("row", i)], row["id"]),
                 }

@@ -38,7 +38,14 @@ import pytest
 from tests.loader.minting import shape, shapes
 from timetoalign.alignment.bundle import AlignmentBundle
 from timetoalign.alignment.claims import MatchClaim
-from timetoalign.core import CHUNK, NOMATCH, Coordinate, Provenance, TimeUnit
+from timetoalign.core import (
+    CHUNK,
+    NOMATCH,
+    Coordinate,
+    EnharmonicPitch,
+    Provenance,
+    TimeUnit,
+)
 from timetoalign.core.time import struct_to_rational
 from timetoalign.loader.alignment import PerformancePrecisionLoader
 from timetoalign.loader.tabular.solo import SoloLoader
@@ -201,18 +208,21 @@ def test_score_carries_pitch(loader: PerformancePrecisionLoader) -> None:
     """The EnharmonicPitch view is carried through from the SoloLoader.
 
     A ``.solo`` file is number-only, so its most-expressive faithful
-    pitch type is EnharmonicPitch, carried as a ``{midi_number}`` struct.
-    The loader keeps that view on the score timeline (rather than
-    degrading it to a raw int), and the keystone preserves it as a real
-    struct column.  The pickup note's MIDI pitch is 70 in the ``.solo``
-    file.
+    pitch type is EnharmonicPitch, afforded by the ``midi_pitch``
+    integer the SoloLoader names its MIDI pitch column, which the score
+    timeline keeps under that name.  The pickup note's MIDI pitch is 70
+    in the ``.solo`` file.
     """
     score = loader.create_timeline("score")
     table = score.events._table
     note_ids = table.column("note_id").to_pylist()
-    pitches = table.column("pitch").to_pylist()
+    pitches = table.column("midi_pitch").to_pylist()
     idx = note_ids.index("n1b8xktz")
-    assert pitches[idx] == {"midi_number": 70}
+    assert "pitch" not in table.column_names
+    assert pitches[idx] == 70
+    assert score.events.get_field(EnharmonicPitch)[idx] == EnharmonicPitch(
+        midi_number=70
+    )
 
 
 # endregion

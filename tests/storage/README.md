@@ -413,16 +413,17 @@ where the table holds the type's data"); nothing in it names a type.
 
 **Purpose:** A Note is read back by the call that reads every event type,
 `get_field(Note)`, though its pitch is represented once, in a column of its
-own (`specific_pitch` on a spelled score, a bare `pitch` number, an
-`EnharmonicPitch` struct), which `NoteField`'s struct leaves out. One rule,
-stated for fields in general: a property the field's struct leaves out is
-read from the columns holding a field of the property's type (each arm of
-its annotation with a paired field, by every discovery strategy), else from
-the column of the property's own name where its type is one the scalar
-reads (a struct casting to the struct of one of the arms, or a number
-standing for an arm whose struct holds one number); those columns ride in
-the composed struct under their own names, so the scalar's `from_row` reads
-them, and the stored table still holds the pitch once. Such a property
+own (`specific_pitch` on a spelled score, the `midi_pitch` number every MIDI
+pitch column of the library holds, ms3's `midi`), which `NoteField`'s struct
+leaves out. One rule, stated for fields in general: a property the field's
+struct leaves out is read from the columns holding a field of the
+property's type (each arm of its annotation with a paired field, by every
+discovery strategy), and where the scalar names the columns it reads the
+property from (a Note: `specific_pitch`, `midi_pitch`, `midi`) only from
+those, since a column of another name would be carried and never read;
+those columns ride in the composed struct under their own names, so the
+scalar's `from_row` reads them, and the stored table still holds the pitch
+once. A column of the property's own name (`pitch`) is no such column. Such a property
 needs a representing column whether the scalar requires it or not: a table
 of Notes without one states its pitches in a form the scalar cannot read
 (a pitch name string, a spelling split over raw columns) or not at all,
@@ -441,15 +442,15 @@ rule names a type.
 
 - **The pitch from its own column, the positions on the table's axis.** A
   `seconds`/`float` table of three rows (`from_dicts`): a Note at 0.5
-  lasting 0.25 with the pitch `{midi_number: 60}`, a Rest at 0.75, a Note
-  at 1.0 lasting 0.5 with `{midi_number: 62}`. `get_field(Note)` is a
+  lasting 0.25 with `midi_pitch` 60, a Rest at 0.75, a Note
+  at 1.0 lasting 0.5 with `midi_pitch` 62. `get_field(Note)` is a
   `NoteField` on `seconds`/`float`, `[Note(0.5, end 0.75, duration 0.25,
   EnharmonicPitch(60)), None, Note(1.0, end 1.5, duration 0.5,
   EnharmonicPitch(62))]`, every position a `float` in `seconds` (a reader
   assuming quarters gives `quarters`; one that dropped the pitch gives
   rests). The table's columns are the same before and after the call (no
-  second pitch column is stored), the field's struct holds `pitch` once,
-  after the Note's members.
+  second pitch column is stored), the field's struct holds `midi_pitch`
+  once, after the Note's members.
 - **No column the scalar reads a pitch from: no field.** Each table below
   answers `get_field(Note)` with the `KeyError` every field the table
   cannot give raises (`No field matching 'NoteField' found in table.
@@ -461,15 +462,17 @@ rule names a type.
   with a bare `midi` integer on a base `EventData`, which declares no view
   of a `midi` column (only a score's `NoteEventData` does); one Note row
   spelling its pitch in raw `step`, `octave` and `actual_accidental`
-  columns (as IEEE 1599 states it). What would show it broken: a
-  `NoteField` whose items are all rests. The same row with `pitch` the
-  integer 63 gives `[Note(..., EnharmonicPitch(63))]`: the own-name
-  column counts where it is a number. The corpus tables these shapes come
+  columns; one Note row whose `pitch` is the integer 63, and one whose
+  `pitch` is the struct `{midi_number: 63}` (a column of the property's own
+  name is not read: only `midi_pitch` names a MIDI pitch). What would show
+  it broken: a `NoteField` whose items are all rests. The same row with
+  `midi_pitch` the integer 63 gives `[Note(..., EnharmonicPitch(63))]`, as
+  does `midi_pitch` the struct `{midi_number: 63}`. The corpus tables these shapes come
   from are read in `tests/timelines/README.md`, "A field only where the
   table holds the type's data".
 - **A ScoreNote on its rows, a Note on the same.** A `quarters`/`fraction`
-  table of one ScoreNote row (start 0, duration 1/2, pitch `{midi_number:
-  60}`, `staff` 1, `voice` 2): `get_field(ScoreNote)` is a `ScoreNoteField`
+  table of one ScoreNote row (start 0, duration 1/2, `midi_pitch` 60,
+  `staff` 1, `voice` 2): `get_field(ScoreNote)` is a `ScoreNoteField`
   holding `ScoreNote(..., voice=2, staff=1)`; `get_field(Note)` on the same
   table the plain `Note` (staff and voice not read, as `from_row` ignores
   the columns a type does not declare): a reader of the literal name `Note`

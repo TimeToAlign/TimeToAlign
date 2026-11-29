@@ -401,11 +401,10 @@ class PerformancePrecisionLoader(AlignmentLoader):
             Fraction(r["numerator"], r["denominator"])
             for r in table.column("mn_onset").to_pylist()
         ]
-        # ``pitch`` is the SoloLoader's EnharmonicPitch struct {midi_number}.
-        # Carry it through verbatim so the score timeline keeps the
-        # EnharmonicPitch affordance (a number-only source's most-expressive
-        # faithful pitch type) instead of degrading it to a raw int.
-        pitches = table.column("pitch").to_pylist()
+        # ``midi_pitch`` is the SoloLoader's MIDI pitch integer; carried
+        # through under the same name, it affords EnharmonicPitch (a
+        # number-only source's most-expressive faithful pitch type).
+        pitches = table.column("midi_pitch").to_pylist()
         velocities = table.column("velocity").to_pylist()
         note_ids = [r["value"] for r in table.column("note_id").to_pylist()]
 
@@ -428,7 +427,7 @@ class PerformancePrecisionLoader(AlignmentLoader):
                     "start": q,
                     # The .solo states a MIDI pitch and velocity, no spelling.
                     "event_type": MidiNote.__name__,
-                    "pitch": pitches[i],
+                    "midi_pitch": pitches[i],
                     "velocity": velocities[i],
                     "note_id": note_ids[i],
                     "measure_number": measures[i],

@@ -366,8 +366,9 @@ appear as `14.25`.
   them to `1`), while `Fraction(num, den)` is the exact notated value.
 * **`<undefined/>` accidentals** (pazzariello, exactly 2) are stored as the
   string `"undefined"` on the note that carries them, never dropped and never
-  inferred; both notes keep their `actual_accidental` (`double_sharp`,
-  `natural`) alongside.
+  inferred; both notes keep their sounding pitch alongside, as their names
+  `F4 double_sharp` and `A4 natural` and their spelled pitches `{fifths: 13,
+  octave: 4}` and `{fifths: 3, octave: 4}`.
 * **Ties** (bach, exactly 140) set `tie=True` on the notehead that carries the
   `<tie/>`.
 * **Tuplets** (pazzariello, exactly 51) keep all four `tuplet_ratio` integers.
@@ -385,6 +386,56 @@ appear as `14.25`.
 * **Column pruning**: a layer's table carries only the columns the specimen
   populates, so `text` is absent from the gymnopédie LOS table and
   `tuplet_enter_num` appears only for pazzariello.
+
+### Spelled pitch
+
+A `<notehead>`'s `<pitch step octave actual_accidental>` states a spelled pitch: a letter, the
+accidental the note sounds with, and an octave. It is stored as every spelled pitch of the
+library is, `specific_pitch` `{fifths, octave}` (C = 0 on the line of fifths), a quarter tone as
+the note's `cents`; the raw `step` and `actual_accidental` columns are gone, and the note's
+`name` is the document's own spelling, `<step><octave> <actual_accidental>` as written. The
+verbatim `octave` stays. What proves it, with values worked out by hand from the XML, never
+from the loader:
+
+* **The first notes** of each specimen's LOS table (`ScoreNote` rows, document order), as
+  `(name, fifths, octave)`: gymnopédie `("F6 sharp", 6, 6)`, `("A6 natural", 3, 6)`,
+  `("G6 natural", 1, 6)`; khomus `("B5 natural", 5, 5)` three times; pazzariello
+  `("E4 natural", 4, 4)` three times; serie `("F5 sharp", 6, 5)`, `("E5 natural", 4, 5)`,
+  `("A5 natural", 3, 5)`; bach `("A5 natural", 3, 5)`, `("D6 natural", 2, 6)`,
+  `("C6 natural", 0, 6)`. The letters' positions are F −1, C 0, G 1, D 2, A 3, E 4, B 5, a
+  sharp +7.
+* **Every accidental is counted.** Per specimen, the accidental words of the notes' names
+  equal the `actual_accidental` attributes counted in the file's text by a regular
+  expression, and the literals: gymnopédie natural 369, sharp 100; khomus natural 36;
+  pazzariello natural 452, sharp 357, double_sharp 1; serie natural 1,337, sharp 1,143; bach
+  natural 871, sharp 83, flat 84 (3,065 natural, 1,683 sharp, 84 flat, 1 double sharp in
+  all); animals holds no note. Every note of these files states its accidental, so every one
+  has a `specific_pitch` (the null counts of `name` and `specific_pitch` over the `ScoreNote`
+  rows are 0).
+* **No quarter tone, no `cents`.** None of the specimens states one, so no LOS table holds a
+  `cents` column, and none holds `step` or `actual_accidental`.
+* **Read back.** The gymnopédie LOS timeline's `get_field(SpecificPitch)` gives
+  `SpecificPitch(fifths=6, octave=6)` for its first note, and `get_field(Note)` reads that
+  note's pitch as the same `SpecificPitch`: the pitch reaches the event type.
+* **Every value the DTD allows.** The IEEE 1599 DTD's `%accidental;` entity lists `none`,
+  `double_flat`, `flat_and_a_half`, `flat`, `demiflat`, `natural`, `demisharp`, `sharp`,
+  `sharp_and_a_half`, `double_sharp`; each is an accidental count and, for the half and
+  three-half steps, a deviation of ±50 cents. A document written in the test holds one chord
+  per case, and the LOS rows read `(name, specific_pitch, cents)`:
+  `C4 demisharp` `{0, 4}` 50.0, `B3 flat_and_a_half` `{-2, 3}` −50.0, `E4 sharp_and_a_half`
+  `{11, 4}` 50.0, `D5 demiflat` `{2, 5}` −50.0, `G2 double_flat` `{-13, 2}` none,
+  `A4 none` `{3, 4}` none (`none` states an unaltered note). Where the attribute is absent
+  (`step="F" octave="4"`) the name is `F4` and there is no `specific_pitch`: the sounding
+  alteration is not stated, and none is assumed. `step="none"` states no pitch: no name and
+  no `specific_pitch`, the `octave` kept. A notehead without `<pitch>` has neither. The
+  `cents` of the first note reads back on its `Note` (`get_field(Note)[0].cents == 50.0`).
+* **A value the DTD does not define is refused**, the message naming the value and the
+  element's place: `actual_accidental="triple_sharp"`, `step="H"` and, where an accidental
+  is stated, `octave="x"` each raise `ValueError` with the exact text (for the first: `The
+  <pitch> element /ieee1599[1]/logic[1]/los[1]/part[1]/measure[1]/voice[1]/chord[1]/
+  notehead[1]/pitch[1] states actual_accidental 'triple_sharp', which IEEE 1599 does not
+  define (none, natural, sharp, flat, double_sharp, double_flat, demisharp, demiflat,
+  sharp_and_a_half, flat_and_a_half).`).
 
 ### Loader contract
 
@@ -404,7 +455,7 @@ field, anything else raises `TypeError`, and calling it before `load()` raises
 
 ### Note types
 
-The LOS of an IEEE 1599 document spells each notehead (`step`, `octave`, `actual_accidental`) on
+The LOS of an IEEE 1599 document spells each notehead (`specific_pitch`, see "Spelled pitch") on
 a staff and in a voice: its note rows are `ScoreNote`, never the abstract `Note`. The event
 census counts `ScoreNote`, `Rest` and `Syllable` rows exactly (469, 88, 0 for the Gymnopédie;
 36, 2, 0 for Khomus) and the table holds no row of any other type, so a notehead typed `Note`
@@ -843,7 +894,7 @@ equal length) changes one file in a copy of the extracted archive.
   MIDI timeline holds 10 notes, onsets `0, 480, 960, 1440, 1920, 2400,
   3120, 3200, 3280, 3360` ticks (`0, 1, 2, 3, 4, 5, 13/2, 20/3, 41/6, 7`
   quarters through the C-Map), pitches `60, 65, 68, 72, 77, 80, 79, 77,
-  76, 77` in the MIDI loader's `pitch` column (MIDI pitches as ints, as
+  76, 77` in the MIDI loader's `midi_pitch` column (MIDI pitches as ints, as
   `ScoreMidiLoader` writes them, the file's own values), velocity 60, the
   ends `479 … 3839` (each a tick before the next
   onset), the timeline `3840` ticks long; the ten claims name these notes

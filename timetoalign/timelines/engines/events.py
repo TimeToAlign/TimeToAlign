@@ -1203,8 +1203,8 @@ class EventsMixin(_Host):
             >>> events = tl.get_events(min_coord=coord)
 
             >>> # Arbitrary field filters
-            >>> events = tl.get_events(pitch=60)  # Only middle C
-            >>> events = tl.get_events(pitch=[60, 62, 64])  # C, D, E
+            >>> events = tl.get_events(midi_pitch=60)  # Only middle C
+            >>> events = tl.get_events(midi_pitch=[60, 62, 64])  # C, D, E
         """
         # Bounds on this timeline's axis, as written: a float compares as a
         # key, an exact bound exactly (``compare_number_column``).

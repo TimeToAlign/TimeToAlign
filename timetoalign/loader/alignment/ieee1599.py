@@ -75,6 +75,14 @@ Petri-net modelling is incomplete.
 ``den`` integer pair (``duration_num`` / ``duration_den``) rather than a
 reduced :class:`~fractions.Fraction`, so that ``4/4`` does not silently become
 ``1``; the exact rational is ``Fraction(duration_num, duration_den)``.
+A notehead's ``<pitch>`` is stored as its spelled pitch, ``specific_pitch``
+``{fifths, octave}`` derived from ``step``, ``actual_accidental`` and
+``octave``, with a quarter-tone accidental's ``cents`` (±50); the note's
+``name`` is the document's own spelling, ``<step><octave> <actual_accidental>``
+as written (``F6 sharp``), and the verbatim ``octave`` is kept. A value the
+DTD does not define is refused, naming the element; a ``<pitch>`` without
+``actual_accidental`` gets its name only, since the sounding alteration is
+not stated.
 ``<undefined/>`` accidental placeholders are recorded as the string
 ``"undefined"``, never dropped and never inferred.  Media files are never
 opened: ``file_name`` and ``file_format`` are recorded verbatim even when the
@@ -138,7 +146,7 @@ from timetoalign.core import (
     TimeUnit,
     resolve_id,
 )
-from timetoalign.core.events import ScoreNote
+from timetoalign.core.events import ScoreNote, SpecificPitchField, spelled_pitch
 from timetoalign.core.fields import SemanticField
 from timetoalign.core.ids import CMAP_PREFIX
 from timetoalign.display.html import code
@@ -245,6 +253,100 @@ def _int_or_none(value: str | None) -> int | None:
         return int(value)
     except ValueError:
         return None
+
+
+#: Each ``actual_accidental`` value the IEEE 1599 DTD allows (its
+#: ``%accidental;`` entity), as the accidentals it adds to the step (sharps
+#: positive) and the deviation in cents a quarter tone adds (``None`` where
+#: there is none). ``none`` states that the note is not altered.
+_ACTUAL_ACCIDENTALS: dict[str, tuple[int, float | None]] = {
+    "none": (0, None),
+    "natural": (0, None),
+    "sharp": (1, None),
+    "flat": (-1, None),
+    "double_sharp": (2, None),
+    "double_flat": (-2, None),
+    "demisharp": (0, 50.0),
+    "demiflat": (0, -50.0),
+    "sharp_and_a_half": (1, 50.0),
+    "flat_and_a_half": (-1, -50.0),
+}
+
+#: The ``step`` values of a pitched note; the DTD also allows ``none``.
+_STEPS = frozenset("ABCDEFG")
+
+
+def _element_path(steps: Sequence[tuple[str, int]]) -> str:
+    """An element's place in its document as a path, ``/ieee1599[1]/logic[1]/…``."""
+    return "".join(f"/{name}[{position}]" for name, position in steps)
+
+
+def _spelled_pitch_fields(
+    pitch: ET.Element, place: Sequence[tuple[str, int]]
+) -> dict[str, Any]:
+    """The pitch of one ``<pitch>`` element, as the LOS row stores it.
+
+    ``name`` is the document's own spelling as written, ``<step><octave>``
+    and, where ``actual_accidental`` is stated, a space and its value
+    (``C4 sharp``, ``E4 natural``). ``specific_pitch`` (``{fifths,
+    octave}``) is derived from the step, the accidental and the octave
+    through :func:`~timetoalign.core.events.spelled_pitch`; a quarter-tone
+    accidental adds its deviation as ``cents`` (±50). The verbatim
+    ``octave`` is kept. Where the document states no ``actual_accidental``
+    the sounding alteration is not stated, so no ``specific_pitch`` is
+    derived; a ``step`` of ``none`` states no pitch at all, so neither a
+    name nor a ``specific_pitch`` is given.
+
+    Args:
+        pitch: The ``<pitch>`` element.
+        place: Its place in the document (locator steps), for messages.
+
+    Returns:
+        The keys ``name``, ``specific_pitch``, ``octave`` and ``cents``,
+        each ``None`` where the element does not state it.
+
+    Raises:
+        ValueError: If the element states a ``step`` or an
+            ``actual_accidental`` the DTD does not allow, or an ``octave``
+            that is no integer where a pitch is derived from it.
+    """
+    step = pitch.get("step")
+    octave_text = pitch.get("octave")
+    accidental = pitch.get("actual_accidental")
+    octave = _int_or_none(octave_text)
+    fields: dict[str, Any] = {
+        "name": None,
+        "specific_pitch": None,
+        "octave": octave,
+        "cents": None,
+    }
+    if step == "none":
+        return fields
+    if step not in _STEPS:
+        raise ValueError(
+            f"The <pitch> element {_element_path(place)} states step {step!r}, "
+            f"which IEEE 1599 does not define (A to G, or none)."
+        )
+    fields["name"] = f"{step}{octave_text or ''}" + (
+        "" if accidental is None else f" {accidental}"
+    )
+    if accidental is None:
+        return fields
+    if accidental not in _ACTUAL_ACCIDENTALS:
+        raise ValueError(
+            f"The <pitch> element {_element_path(place)} states actual_accidental "
+            f"{accidental!r}, which IEEE 1599 does not define "
+            f"({', '.join(_ACTUAL_ACCIDENTALS)})."
+        )
+    if octave is None:
+        raise ValueError(
+            f"The <pitch> element {_element_path(place)} states octave "
+            f"{octave_text!r}, which is no integer."
+        )
+    accidentals, cents = _ACTUAL_ACCIDENTALS[accidental]
+    fields["specific_pitch"] = spelled_pitch(step, accidentals, octave)
+    fields["cents"] = cents
+    return fields
 
 
 def _float_or_none(value: str | None) -> float | None:
@@ -393,9 +495,10 @@ _EMPTY_CURATED_SCHEMAS = {
             pa.field("tuplet_in_num", pa.int64()),
             pa.field("tuplet_in_den", pa.int64()),
             pa.field("augmentation_dots", pa.int64()),
-            pa.field("step", pa.string()),
+            pa.field("name", pa.string()),
+            pa.field("specific_pitch", SpecificPitchField.struct_schema()),
             pa.field("octave", pa.int64()),
-            pa.field("actual_accidental", pa.string()),
+            pa.field("cents", pa.float64()),
             pa.field("printed_accidental", pa.string()),
             pa.field("tie", pa.bool_()),
             pa.field("text", pa.string()),
@@ -792,9 +895,7 @@ class Ieee1599Loader(XmlLoader):
             row["notehead_index"] = index
             pitch = notehead.find("pitch")
             if pitch is not None:
-                row["step"] = pitch.get("step")
-                row["octave"] = _int_or_none(pitch.get("octave"))
-                row["actual_accidental"] = pitch.get("actual_accidental")
+                row.update(_spelled_pitch_fields(pitch, self._places[pitch]))
             printed = notehead.find("printed_accidentals")
             if printed is not None:
                 # A ``<undefined/>`` placeholder is recorded as such: the
@@ -837,9 +938,10 @@ class Ieee1599Loader(XmlLoader):
             "tuplet_in_num": None,
             "tuplet_in_den": None,
             "augmentation_dots": None,
-            "step": None,
+            "name": None,
+            "specific_pitch": None,
             "octave": None,
-            "actual_accidental": None,
+            "cents": None,
             "printed_accidental": None,
             "tie": None,
             "text": None,

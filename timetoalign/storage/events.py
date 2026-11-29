@@ -50,6 +50,7 @@ from timetoalign.core import (
     Coordinate,
     CoordinateSpec,
     Duration,
+    EnharmonicPitchField,
     Event,
     EventReferenceField,
     IntervalPolicy,
@@ -1429,6 +1430,13 @@ class EventData(SemanticFieldAccessMixin):
 
     # Class-level schema configuration (subclasses can extend)
     _extra_fields: ClassVar[list[pa.Field]] = []
+
+    # ``midi_pitch`` is the one name of a MIDI pitch column, whoever writes
+    # it: a bare integer that affords the EnharmonicPitch view on request,
+    # on every table that holds one.
+    _afforded_fields: dict[str, type[SemanticField[Any]]] = {
+        "midi_pitch": EnharmonicPitchField,
+    }
 
     def __init__(
         self,

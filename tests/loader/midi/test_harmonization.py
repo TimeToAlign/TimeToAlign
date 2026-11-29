@@ -109,12 +109,12 @@ class TestMidiHarmonization:
         # Pitch histograms must be identical
         mido_pitches: dict[int, int] = {}
         for n in mido_notes:
-            p = n["pitch"]
+            p = n["midi_pitch"]
             mido_pitches[p] = mido_pitches.get(p, 0) + 1
 
         part_pitches: dict[int, int] = {}
         for n in part_notes:
-            p = n["pitch"]
+            p = n["midi_pitch"]
             part_pitches[p] = part_pitches.get(p, 0) + 1
 
         assert mido_pitches == part_pitches, "Pitch histograms differ between loaders"

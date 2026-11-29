@@ -13,7 +13,7 @@ event in a polyphonic performance, with six columns:
 1   ``duration`` — quarter-note duration as a fraction
     (``"3/4"``, ``"0/1"`` for note-off).
 2   ``channel`` — MIDI channel (integer).
-3   ``pitch`` — MIDI pitch (integer 0–127).
+3   ``midi_pitch`` — MIDI pitch (integer 0–127).
 4   ``velocity`` — MIDI velocity (integer 0–127; 0 marks a
     note-off in this format).
 5   ``note_id`` — opaque alphanumeric note identifier
@@ -33,10 +33,14 @@ Example::
   struct via :class:`CompositeFieldParser`; the ``duration`` column is parsed by
   a :class:`DenominateNumberField` blueprint bound to
   ``TimeUnit.quarters``.
-* Step 2 promotes the integer ``pitch`` column to an
-  :class:`EnharmonicPitchField` and the string ``note_id`` column to a
-  paired :class:`IdField`, using the blueprint-mode
-  ``source_fields=<name>`` shorthand.
+* Step 2 promotes the string ``note_id`` column to a paired
+  :class:`IdField`, using the blueprint-mode ``source_fields=<name>``
+  shorthand.
+
+The file has no header, so the loader names the columns; the MIDI pitch is
+named ``midi_pitch``, as every MIDI pitch column of the library, a plain
+integer that affords the :class:`~timetoalign.core.events.EnharmonicPitch`
+view on request.
 """
 
 from __future__ import annotations
@@ -45,7 +49,6 @@ from typing import ClassVar
 
 from timetoalign.core import (
     DenominateNumberField,
-    EnharmonicPitchField,
     IdField,
     IntField,
     MeasureNumberField,
@@ -124,14 +127,12 @@ class SoloLoader(CsvLoader):
         DenominateNumberField(name="duration", unit=TimeUnit.quarters),
         # cols 2–5: simple typed columns.
         IntField(name="channel"),
-        IntField(name="pitch"),
+        IntField(name="midi_pitch"),
         IntField(name="velocity"),
         StringField(name="note_id"),
     ]
 
     field_specs = [
-        # Promote raw pitch int → MIDI-style EnharmonicPitchField.
-        EnharmonicPitchField(source_fields="pitch"),
         # Promote raw note_id string → paired IdField.
         IdField(source_fields="note_id"),
     ]
@@ -152,7 +153,7 @@ class SoloLoader(CsvLoader):
         import pandas as pd
 
         # Positional names matched to column_specs declaration order.
-        names = ["position", "duration", "channel", "pitch", "velocity", "note_id"]
+        names = ["position", "duration", "channel", "midi_pitch", "velocity", "note_id"]
         with readable(source) as table:
             return pd.read_csv(
                 table,

@@ -16,10 +16,28 @@ from timetoalign.loader.midi import (
     MidiEventData,
     MidiEventType,
     PerformanceMidiLoader,
-    ScoreMidiEventData,
     ScoreMidiLoader,
 )
 
+#: The columns of every MIDI store, whichever parser reads the file.
+MIDI_COLUMNS = [
+    "id",
+    "name",
+    "temporal_type",
+    "event_type",
+    "start",
+    "end",
+    "duration",
+    "midi_pitch",
+    "velocity",
+    "channel",
+    "track",
+    "control",
+    "value",
+    "program",
+    "locator",
+    "parse_id",
+]
 SUPRA_RAW_NOTE_COUNT = 30092
 SUPRA_RAW_FIRST_NOTE_START = 741.0
 SUPRA_RAW_LAST_NOTE_START = 277754.0
@@ -160,10 +178,11 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
             asks of Partitura.
 
     Returns:
-        The multiset of ``(start tick, pitch, duration in ticks, velocity)``.
+        The multiset of ``(start tick, pitch, duration in ticks, velocity,
+        channel, track)``.
     """
     notes: Counter = Counter()
-    for track in mido.MidiFile(path).tracks:
+    for track_number, track in enumerate(mido.MidiFile(path).tracks):
         time = 0
         sounding: dict[tuple[int, int], tuple[int, int]] = {}
         for message in track:
@@ -176,12 +195,21 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
                 sounding[key] = (tick, message.velocity)
             elif key in sounding:
                 start, velocity = sounding.pop(key)
-                notes[(start, message.note, tick - start, velocity)] += 1
+                notes[
+                    (
+                        start,
+                        message.note,
+                        tick - start,
+                        velocity,
+                        message.channel,
+                        track_number,
+                    )
+                ] += 1
     return notes
 
 
 def _notes_loaded(loader: ScoreMidiLoader) -> Counter:
-    """The loader's notes as ``(start, pitch, duration, velocity)``, ticks exact."""
+    """The loader's notes as ``(start, pitch, duration, velocity, channel, track)``."""
     rows = loader.events.table.to_pylist()
     assert MidiEventType.NOTE == "MidiNote"
     assert {row["event_type"] for row in rows} == {"MidiNote"}
@@ -191,11 +219,26 @@ def _notes_loaded(loader: ScoreMidiLoader) -> Counter:
     return Counter(
         (
             row["start"]["numerator"],
-            row["pitch"],
+            row["midi_pitch"],
             row["duration"]["numerator"],
             row["velocity"],
+            row["channel"],
+            row["track"],
         )
         for row in rows
+    )
+
+
+#: The ``(channel, track)`` of the Beethoven quartet's notes, counted from
+#: the file's bytes (one channel per track, tracks 1 to 4).
+BEETHOVEN_CHANNELS_AND_TRACKS = {(0, 1): 1230, (1, 2): 1039, (2, 3): 840, (3, 4): 642}
+
+
+def _channels_and_tracks(loader: ScoreMidiLoader) -> Counter:
+    """How many of the loader's notes lie on each ``(channel, track)``."""
+    table = loader.events.table
+    return Counter(
+        zip(table.column("channel").to_pylist(), table.column("track").to_pylist())
     )
 
 
@@ -219,7 +262,7 @@ class TestScoreMidiVelocities:
         assert Counter(loader.events.table.column("velocity").to_pylist()) == velocities
         stated = _notes_in_the_file(path)
         stated_velocities: Counter = Counter()
-        for (_, _, _, velocity), count in stated.items():
+        for (_, _, _, velocity, _, _), count in stated.items():
             stated_velocities[velocity] += count
         assert stated_velocities == velocities
         assert _notes_loaded(loader) == stated
@@ -233,6 +276,15 @@ class TestScoreMidiVelocities:
             100: 3751
         }
         assert _notes_loaded(loader) == _notes_in_the_file(beethoven_score_path)
+        assert _channels_and_tracks(loader) == BEETHOVEN_CHANNELS_AND_TRACKS
+
+    @pytest.mark.slow
+    def test_the_default_parser_reads_the_stated_channels_and_tracks(
+        self, beethoven_score_path: Path
+    ) -> None:
+        loader = ScoreMidiLoader().load(beethoven_score_path)
+
+        assert _channels_and_tracks(loader) == BEETHOVEN_CHANNELS_AND_TRACKS
 
     def test_quantized_notes_keep_their_velocities(self, score_midi_dir: Path) -> None:
         path = score_midi_dir / "rachmaninoff_piano.mid"
@@ -256,49 +308,47 @@ class TestScoreMidiVelocities:
         messages = [str(w.message) for w in caught if w.category is UserWarning]
         assert len(messages) == 1
         assert messages[0].startswith(
-            f"288 of 451 notes of '{chopin_perf_path}' are left without a velocity: "
+            f"288 of 451 notes of '{chopin_perf_path}' are left without a velocity, "
+            "channel and track: "
         )
 
     def test_a_note_that_cannot_be_joined_keeps_an_empty_velocity(
         self, score_midi_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         path = score_midi_dir / "rachmaninoff_piano.mid"
-        read = score_module._partitura_note_velocities
+        read = score_module._partitura_stated_notes
 
         def renumbered(mid: mido.MidiFile, quantization_unit: int | None) -> list:
             notes = read(mid, quantization_unit)
             return notes[1:] + notes[:1]
 
-        monkeypatch.setattr(score_module, "_partitura_note_velocities", renumbered)
+        monkeypatch.setattr(score_module, "_partitura_stated_notes", renumbered)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             loader = ScoreMidiLoader().load(path)
 
         rows = loader.events.table.to_pylist()
         assert [row["velocity"] for row in rows] == [None] * 111
+        assert [(row["channel"], row["track"]) for row in rows] == [(None, None)] * 111
         assert Counter(
-            (start, pitch, duration)
-            for start, pitch, duration, _ in _notes_loaded(loader).elements()
-        ) == Counter(
-            (start, pitch, duration)
-            for start, pitch, duration, _ in _notes_in_the_file(path).elements()
-        )
+            note[:3] for note in _notes_loaded(loader).elements()
+        ) == Counter(note[:3] for note in _notes_in_the_file(path).elements())
         # Partitura's note n0 is the first row: rows keep Partitura's order,
         # and their IDs are minted, never Partitura's numbering.
         first = rows[0]
         assert all(shape(row["id"]) == "midinote" for row in rows)
         assert (
             first["start"]["numerator"],
-            first["pitch"],
+            first["midi_pitch"],
             first["duration"]["numerator"],
         ) == (0, 24, 106)
         assert [(w.category, str(w.message)) for w in caught] == [
             (
                 UserWarning,
-                f"111 of 111 notes of '{path}' are left without a velocity: "
-                "Partitura's note 'n0' (onset 0, pitch 24, duration 106) is the first "
-                "that is not the file's note of that number. parser='mido' reads "
-                "every velocity.",
+                f"111 of 111 notes of '{path}' are left without a velocity, channel "
+                "and track: Partitura's note 'n0' (onset 0, pitch 24, duration 106) is "
+                "the first that is not the file's note of that number. parser='mido' "
+                "reads every one.",
             )
         ]
 
@@ -309,7 +359,7 @@ class TestScoreMidiLoader:
     @pytest.mark.slow
     def test_load_beethoven_quartet(self, beethoven_score_path: Path) -> None:
         """Can load multi-part score MIDI."""
-        loader = ScoreMidiLoader(part_voice_assign_mode=0)
+        loader = ScoreMidiLoader()
         loader.load(beethoven_score_path)
 
         assert len(loader) == 3751  # beethoven_op18.mid has 3751 events
@@ -324,7 +374,7 @@ class TestScoreMidiLoader:
 
         # Check events have score info
         df = loader.events.to_dataframe()
-        assert not df["pitch"].isnull().all()
+        assert not df["midi_pitch"].isnull().all()
         # The file states velocity 100 on every note.
         assert loader.events.table.column("velocity").to_pylist() == [100] * 3751
 
@@ -341,35 +391,18 @@ class TestScoreMidiLoader:
             loader.load(empty_file)
 
     @pytest.mark.slow
-    def test_score_emits_wide_schema(self, beethoven_score_path: Path) -> None:
-        """Score MIDI emits the wider 10-extra-column schema.
+    def test_partitura_states_no_voice_staff_or_part(
+        self, beethoven_score_path: Path
+    ) -> None:
+        """Partitura's voices, staves and parts are its own, not the file's.
 
-        Partitura supplies ``voice``, ``staff`` and ``part_id`` per
-        note, so the storage class is :class:`ScoreMidiEventData`
-        (not the narrower performance-side :class:`MidiEventData`).
+        The default path stores exactly the columns the mido path stores
+        (see README, "No guess of Partitura's reaches the store").
         """
-        loader = ScoreMidiLoader(part_voice_assign_mode=0)
-        loader.load(beethoven_score_path)
+        loader = ScoreMidiLoader().load(beethoven_score_path)
 
-        # Concrete class is the wider subclass.
-        assert type(loader.events) is ScoreMidiEventData
-        # Subclass relationship is preserved.
-        assert isinstance(loader.events, MidiEventData)
-
-        columns = set(loader.events.table.column_names)
-        for required in (
-            "pitch",
-            "velocity",
-            "channel",
-            "track",
-            "control",
-            "value",
-            "program",
-            "voice",
-            "staff",
-            "part_id",
-        ):
-            assert required in columns, f"missing {required} column"
+        assert type(loader.events) is MidiEventData
+        assert loader.events.to_dataframe().columns.tolist() == MIDI_COLUMNS
 
     @pytest.mark.slow
     def test_mido_fast_path_matches_performance_on_supra_raw(
@@ -399,13 +432,13 @@ class TestScoreMidiLoader:
             len(score_notes),
             score_notes[0]["start"]["value"],
             score_notes[-1]["start"]["value"],
-            sum(event["pitch"] for event in score_notes),
+            sum(event["midi_pitch"] for event in score_notes),
         )
         performance_metrics = (
             len(performance_notes),
             performance_notes[0]["start"]["value"],
             performance_notes[-1]["start"]["value"],
-            sum(event["pitch"] for event in performance_notes),
+            sum(event["midi_pitch"] for event in performance_notes),
         )
 
         assert score_metrics == (
@@ -442,10 +475,10 @@ class TestScoreMidiLoader:
             if event["event_type"] == MidiEventType.NOTE
         ]
         mido_pitch_multiset = tuple(
-            sorted(Counter(event["pitch"] for event in mido_notes).items())
+            sorted(Counter(event["midi_pitch"] for event in mido_notes).items())
         )
         partitura_pitch_multiset = tuple(
-            sorted(Counter(event["pitch"] for event in partitura_notes).items())
+            sorted(Counter(event["midi_pitch"] for event in partitura_notes).items())
         )
         mido_coordinates = tuple(
             mido_notes[0][field]["value"] for field in ("start", "end", "duration")
@@ -471,27 +504,10 @@ class TestScoreMidiLoader:
         mido_loader.load(beethoven_score_path)
         partitura_loader.load(beethoven_score_path)
 
-        assert isinstance(mido_loader.events, MidiEventData)
-        assert not isinstance(mido_loader.events, ScoreMidiEventData)
-        assert isinstance(partitura_loader.events, ScoreMidiEventData)
-        assert mido_loader.events.to_dataframe().columns.tolist() == [
-            "id",
-            "name",
-            "temporal_type",
-            "event_type",
-            "start",
-            "end",
-            "duration",
-            "pitch",
-            "velocity",
-            "channel",
-            "track",
-            "control",
-            "value",
-            "program",
-            "locator",
-            "parse_id",
-        ]
+        assert type(mido_loader.events) is MidiEventData
+        assert type(partitura_loader.events) is MidiEventData
+        assert mido_loader.events.to_dataframe().columns.tolist() == MIDI_COLUMNS
+        assert partitura_loader.events.to_dataframe().columns.tolist() == MIDI_COLUMNS
         assert "voice" not in mido_loader.events.to_dataframe().columns
         assert "staff" not in mido_loader.events.to_dataframe().columns
         assert "part_id" not in mido_loader.events.to_dataframe().columns
@@ -505,19 +521,10 @@ class TestScoreMidiLoader:
 
         assert loader.ticks_per_beat == 480
 
-    @pytest.mark.parametrize(
-        "options",
-        [
-            {"part_voice_assign_mode": 1},
-            {"quantization_unit": 16},
-            {"estimate_voice_info": True},
-            {"estimate_key": True},
-        ],
-    )
-    def test_mido_fast_path_rejects_structural_options(self, options: dict) -> None:
-        """Structural score options require partitura's parser."""
-        with pytest.raises(ValueError, match="need partitura"):
-            ScoreMidiLoader(parser="mido", **options)
+    def test_mido_fast_path_rejects_quantization(self) -> None:
+        """Only Partitura quantizes."""
+        with pytest.raises(ValueError, match="quantization_unit needs partitura"):
+            ScoreMidiLoader(parser="mido", quantization_unit=16)
 
     def test_unknown_parser_raises(self) -> None:
         """Only the two supported parser names are accepted."""

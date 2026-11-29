@@ -44,7 +44,7 @@ from lxml import etree
 
 from tests.loader.minting import shape, shapes
 from timetoalign.core import Domain, TimeUnit
-from timetoalign.core.events import SpecificPitchClass
+from timetoalign.core.events import EnharmonicPitch, SpecificPitchClass
 from timetoalign.loader._xml import XML_ID
 from timetoalign.loader.alignment import MpmLoader
 from timetoalign.maps.linear import ScalarMap
@@ -283,9 +283,9 @@ def test_beethoven_note_pitch_spot_check() -> None:
     """Beethoven ``nbwxzb1`` carries the MSM number + verbatim spelling on the dlt.
 
     A number-only-plus-inconsistent-spelling source represents pitch as
-    its most-expressive faithful type, EnharmonicPitch, carried as a
-    ``{midi_number}`` struct; the keystone preserves it as a real struct
-    column.  The verbatim ``pitchname`` / ``accidentals`` / ``octave``
+    its most-expressive faithful type, EnharmonicPitch, afforded by the
+    ``midi_pitch`` integer every MIDI pitch column of the library holds.
+    The verbatim ``pitchname`` / ``accidentals`` / ``octave``
     survive as non-default raw columns keeping their native PyArrow types
     (a string and two ints), no longer JSON-stringified.  ``start`` is a
     coordinate, so it round-trips numerically.
@@ -293,7 +293,8 @@ def test_beethoven_note_pitch_spot_check() -> None:
     loader = _loaded(BEETHOVEN_MPR)
     dlt = _timeline(loader, SCORE_DLT)
     note = next(r for r in _event_rows(dlt) if r["id"] == "nbwxzb1")
-    assert note["pitch"] == {"midi_number": 75}
+    assert note["midi_pitch"] == 75
+    assert "pitch" not in note
     assert note["pitchname"] == "e"
     assert note["accidentals"] == -1
     assert note["octave"] == 4
@@ -303,6 +304,8 @@ def test_beethoven_note_pitch_spot_check() -> None:
     spc = dlt.events.get_field(SpecificPitchClass)
     ids = dlt.events.column_values("id")
     assert spc[ids.index("nbwxzb1")] == SpecificPitchClass(fifths=-3)
+    ep = dlt.events.get_field(EnharmonicPitch)
+    assert ep[ids.index("nbwxzb1")] == EnharmonicPitch(midi_number=75)
 
 
 # endregion

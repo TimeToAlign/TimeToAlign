@@ -497,37 +497,6 @@ def _property_column(
         return None
 
 
-def _reads_as_one_of(
-    type_: pa.DataType, fields: list[type[SemanticField[Any]]]
-) -> bool:
-    """Whether a column of *type_* holds values of one of the *fields*' scalars.
-
-    A struct that casts to the struct of one of the fields, member by
-    member; a number (an integer or a float) where one of the fields' structs
-    holds one number, the value it stands for (a bare MIDI pitch for
-    ``{midi_number}``). A string, or a struct of other members, holds none.
-    """
-    for field_cls in fields:
-        struct = field_cls.pa_schema
-        if struct is None:
-            continue
-        if pa.types.is_struct(type_):
-            try:
-                pa.array([], type_).cast(pa.struct(list(struct)))
-            except (pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError):
-                continue
-            return True
-        if (pa.types.is_integer(type_) or pa.types.is_floating(type_)) and (
-            len(struct) == 1
-            and (
-                pa.types.is_integer(struct.field(0).type)
-                or pa.types.is_floating(struct.field(0).type)
-            )
-        ):
-            return True
-    return False
-
-
 def _wrap_raw(col: pa.ChunkedArray | pa.Array, pa_field: pa.Field) -> DataField:
     """Wrap a field's array in the appropriate raw ``DataField`` subclass."""
     dt = pa_field.type
@@ -851,7 +820,7 @@ class SemanticFieldAccessMixin:
         A property the field's struct leaves out is represented once, in a
         column of its own: the struct carries, under their own names, the
         columns holding a field of the property's type (a Note's pitch:
-        ``specific_pitch``, ``midi``, a ``pitch`` number), from which the
+        ``specific_pitch``, ``midi_pitch``, ms3's ``midi``), from which the
         scalar's ``from_row`` reads it (:meth:`_columns_representing`).
 
         The rows of the type are those whose ``event_type`` names its
@@ -1021,13 +990,14 @@ class SemanticFieldAccessMixin:
         For each type the property may hold (each arm of its annotation that
         has a paired field), the columns this table holds a field of that
         type in (by every discovery strategy of :meth:`get_fields`), in the
-        annotation's order, each once; then the column of the property's own
-        name, as it is stored, where its type is one the scalar reads
-        (:func:`_reads_as_one_of`): the struct of one of those types (a
-        ``pitch`` held as ``{midi_number}``), or a number standing for a
-        type whose struct holds one number (a bare MIDI ``pitch`` on a
-        table that declares no view of it), never a string such as a pitch
-        name. None where the table holds neither.
+        annotation's order, each once. Where the scalar names the columns it
+        reads the property from (its ``_property_columns``; a Note's pitch:
+        ``specific_pitch``, ``midi_pitch``, ms3's ``midi``), only those: a
+        column of another name would be carried and never read, every event
+        then reading as if it had none. A column named after the property
+        itself is no such column unless the scalar names it (a number in a
+        ``pitch`` column is not read as a MIDI pitch). Empty where the table
+        holds none.
         """
         annotation = scalar_cls.model_fields[prop].annotation
         arms = (
@@ -1039,17 +1009,16 @@ class SemanticFieldAccessMixin:
         fields = [
             paired[arm] for arm in arms if isinstance(arm, type) and arm in paired
         ]
+        read = getattr(scalar_cls, "_property_columns", {}).get(prop)
         names: list[str] = []
         for field_cls in fields:
             for field in self.get_fields(field_cls):
-                if field.name in self._table.column_names and field.name not in names:
+                if (
+                    field.name in self._table.column_names
+                    and field.name not in names
+                    and (read is None or field.name in read)
+                ):
                     names.append(field.name)
-        if (
-            prop in self._table.column_names
-            and prop not in names
-            and _reads_as_one_of(self._table.schema.field(prop).type, fields)
-        ):
-            names.append(prop)
         return names
 
     def _discover_afforded(

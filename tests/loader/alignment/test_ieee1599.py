@@ -37,6 +37,8 @@ Policy.  Validation logic is documented in
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -48,7 +50,14 @@ import pytest
 
 from tests.loader.minting import minted, shape, shapes
 from timetoalign.alignment.claims import MatchClaim, MatchClaimField
-from timetoalign.core import IdCoordinateField, NumberType, Provenance, TimeUnit
+from timetoalign.core import (
+    IdCoordinateField,
+    Note,
+    NumberType,
+    Provenance,
+    SpecificPitch,
+    TimeUnit,
+)
 from timetoalign.loader.alignment import Ieee1599Loader
 from timetoalign.maps.interval import IntervalToConstantMap
 from timetoalign.timelines.types import (
@@ -407,9 +416,10 @@ class TestLosLayer:
 
         assert len(note) == 1
         assert _coordinate(note[0]) == 13312.0
-        assert note[0]["step"] == "F"
+        assert note[0]["name"] == "F6 sharp"
+        assert note[0]["specific_pitch"] == {"fifths": 6, "octave": 6}
         assert note[0]["octave"] == 6
-        assert note[0]["actual_accidental"] == "sharp"
+        assert not {"step", "actual_accidental"} & set(note[0])
         assert note[0]["notehead_index"] == 0
         assert (note[0]["duration_num"], note[0]["duration_den"]) == (1, 4)
 
@@ -458,7 +468,8 @@ class TestLosLayer:
         """No all-null columns: gymnopédie has no lyrics and no tuplets."""
         columns = set(ieee1599_loader("gymnopedie").store["los"].table.schema.names)
 
-        assert {"step", "octave", "actual_accidental", "duration_num"} <= columns
+        assert {"name", "specific_pitch", "octave", "duration_num"} <= columns
+        assert not {"step", "actual_accidental", "cents"} & columns
         assert "text" not in columns
         assert "hyphen" not in columns
         assert "tuplet_enter_num" not in columns
@@ -483,6 +494,184 @@ class TestLosLayer:
         assert _rows(staff_list, kind="clef")[0]["shape"] == "G"
         assert _rows(staff_list, kind="time_signature")[0]["num"] == 3
         assert "Clef_part_1_1" not in los_refs
+
+
+# endregion
+
+
+# region Spelled pitch
+
+#: The first three notes of each specimen's LOS table as ``(name, fifths,
+#: octave)``, worked out by hand from the first ``<pitch>`` elements of the
+#: file (F -1, C 0, G 1, D 2, A 3, E 4, B 5 on the line of fifths, a sharp +7).
+FIRST_NOTES = {
+    "gymnopedie": [("F6 sharp", 6, 6), ("A6 natural", 3, 6), ("G6 natural", 1, 6)],
+    "khomus": [("B5 natural", 5, 5)] * 3,
+    "pazzariello": [("E4 natural", 4, 4)] * 3,
+    "serie": [("F5 sharp", 6, 5), ("E5 natural", 4, 5), ("A5 natural", 3, 5)],
+    "bach": [("A5 natural", 3, 5), ("D6 natural", 2, 6), ("C6 natural", 0, 6)],
+}
+
+#: The ``actual_accidental`` values each specimen states, counted in its text.
+ACCIDENTALS = {
+    "gymnopedie": {"natural": 369, "sharp": 100},
+    "khomus": {"natural": 36},
+    "pazzariello": {"natural": 452, "sharp": 357, "double_sharp": 1},
+    "serie": {"natural": 1337, "sharp": 1143},
+    "bach": {"natural": 871, "sharp": 83, "flat": 84},
+}
+
+
+def _notes(loader: Ieee1599Loader) -> pa.Table:
+    """The ``ScoreNote`` rows of a loader's LOS table, in document order."""
+    table = loader.store["los"].table
+    return table.filter(pc.equal(table.column("event_type"), "ScoreNote"))
+
+
+def _chords_document(*noteheads: str) -> str:
+    """An IEEE 1599 document of one chord per notehead, each on its own spine event.
+
+    Each item is the inner XML of one ``<notehead>`` (a ``<pitch>`` element,
+    or ``""`` for a notehead without one).
+    """
+    spine = "".join(
+        f'<event id="e{i}" timing="{min(i, 1)}" hpos="0"/>'
+        for i in range(len(noteheads))
+    )
+    chords = "".join(
+        f'<chord event_ref="e{i}"><duration num="1" den="4"/>'
+        f"<notehead>{inner}</notehead></chord>"
+        for i, inner in enumerate(noteheads)
+    )
+    return (
+        f'<ieee1599><logic><spine>{spine}</spine><los><part id="p">'
+        '<voice_list><voice_item id="v" staff_ref="s"/></voice_list>'
+        f'<measure number="1"><voice voice_item_ref="v">{chords}</voice></measure>'
+        "</part></los></logic><notational/><audio/></ieee1599>"
+    )
+
+
+#: The path of the first ``<pitch>`` of :func:`_chords_document`.
+FIRST_PITCH = (
+    "/ieee1599[1]/logic[1]/los[1]/part[1]/measure[1]/voice[1]/chord[1]"
+    "/notehead[1]/pitch[1]"
+)
+
+
+class TestSpelledPitch:
+    """A notehead's pitch as its spelled pitch, name and cents (see README)."""
+
+    @pytest.mark.parametrize("specimen", sorted(FIRST_NOTES))
+    def test_first_notes(self, ieee1599_loader, specimen: str) -> None:
+        notes = _notes(ieee1599_loader(specimen)).slice(0, 3).to_pylist()
+
+        assert [
+            (
+                note["name"],
+                note["specific_pitch"]["fifths"],
+                note["specific_pitch"]["octave"],
+            )
+            for note in notes
+        ] == FIRST_NOTES[specimen]
+        assert [note["octave"] for note in notes] == [
+            octave for _, _, octave in FIRST_NOTES[specimen]
+        ]
+
+    @pytest.mark.parametrize("specimen", sorted(ACCIDENTALS))
+    def test_every_accidental_is_counted(
+        self, ieee1599_loader, ieee1599_path, specimen: str
+    ) -> None:
+        notes = _notes(ieee1599_loader(specimen))
+        text = ieee1599_path(specimen).read_text(encoding="utf-8-sig")
+        in_the_file = Counter(re.findall(r'actual_accidental="([^"]*)"', text))
+        named = Counter(
+            name.split(" ", 1)[1] for name in notes.column("name").to_pylist()
+        )
+
+        assert named == in_the_file == Counter(ACCIDENTALS[specimen])
+        assert notes.column("name").null_count == 0
+        assert notes.column("specific_pitch").null_count == 0
+
+    @pytest.mark.parametrize("specimen", [*sorted(ACCIDENTALS), "animals"])
+    def test_no_quarter_tone_and_no_raw_spelling(
+        self, ieee1599_loader, specimen: str
+    ) -> None:
+        names = set(ieee1599_loader(specimen).store["los"].table.column_names)
+
+        assert not {"cents", "step", "actual_accidental"} & names
+
+    def test_the_pitch_reads_back(self, ieee1599_loader) -> None:
+        los = ieee1599_loader("gymnopedie").create_timeline("los:dlt_.*")
+        notes = los.get_events(event_type="Note")
+
+        assert notes.get_field(SpecificPitch)[0] == SpecificPitch(fifths=6, octave=6)
+        assert notes.get_field(Note)[0].pitch == SpecificPitch(fifths=6, octave=6)
+
+    def test_every_value_the_dtd_allows(self) -> None:
+        loader = Ieee1599Loader().load_string(
+            _chords_document(
+                '<pitch step="C" octave="4" actual_accidental="demisharp"/>',
+                '<pitch step="B" octave="3" actual_accidental="flat_and_a_half"/>',
+                '<pitch step="E" octave="4" actual_accidental="sharp_and_a_half"/>',
+                '<pitch step="D" octave="5" actual_accidental="demiflat"/>',
+                '<pitch step="G" octave="2" actual_accidental="double_flat"/>',
+                '<pitch step="A" octave="4" actual_accidental="none"/>',
+                '<pitch step="F" octave="4"/>',
+                '<pitch step="none" octave="4" actual_accidental="natural"/>',
+                "",
+            )
+        )
+        rows = _notes(loader).to_pylist()
+
+        def pitch(fifths: int, octave: int) -> dict[str, int]:
+            return {"fifths": fifths, "octave": octave}
+
+        assert [
+            (row["name"], row["specific_pitch"], row["cents"], row["octave"])
+            for row in rows
+        ] == [
+            ("C4 demisharp", pitch(0, 4), 50.0, 4),
+            ("B3 flat_and_a_half", pitch(-2, 3), -50.0, 3),
+            ("E4 sharp_and_a_half", pitch(11, 4), 50.0, 4),
+            ("D5 demiflat", pitch(2, 5), -50.0, 5),
+            ("G2 double_flat", pitch(-13, 2), None, 2),
+            ("A4 none", pitch(3, 4), None, 4),
+            ("F4", None, None, 4),
+            (None, None, None, 4),
+            (None, None, None, None),
+        ]
+        los = loader.create_timeline("los:dlt_.*")
+        assert los.get_events(event_type="Note").get_field(Note)[0].cents == 50.0
+
+    @pytest.mark.parametrize(
+        ("pitch", "message"),
+        [
+            (
+                '<pitch step="C" octave="4" actual_accidental="triple_sharp"/>',
+                f"The <pitch> element {FIRST_PITCH} states actual_accidental "
+                "'triple_sharp', which IEEE 1599 does not define (none, natural, "
+                "sharp, flat, double_sharp, double_flat, demisharp, demiflat, "
+                "sharp_and_a_half, flat_and_a_half).",
+            ),
+            (
+                '<pitch step="H" octave="4" actual_accidental="natural"/>',
+                f"The <pitch> element {FIRST_PITCH} states step 'H', which IEEE "
+                "1599 does not define (A to G, or none).",
+            ),
+            (
+                '<pitch step="C" octave="x" actual_accidental="natural"/>',
+                f"The <pitch> element {FIRST_PITCH} states octave 'x', which is no "
+                "integer.",
+            ),
+        ],
+    )
+    def test_a_value_the_dtd_does_not_define_is_refused(
+        self, pitch: str, message: str
+    ) -> None:
+        with pytest.raises(ValueError) as raised:
+            Ieee1599Loader().load_string(_chords_document(pitch))
+
+        assert str(raised.value) == message
 
 
 # endregion
@@ -1213,9 +1402,10 @@ class TestLoaderContract:
             "tuplet_in_num",
             "tuplet_in_den",
             "augmentation_dots",
-            "step",
+            "name",
+            "specific_pitch",
             "octave",
-            "actual_accidental",
+            "cents",
             "printed_accidental",
             "tie",
             "text",
@@ -1313,9 +1503,13 @@ class TestLargeSpecimens:
             "baritono1_meas19_voice1_ev3",
             "baritono1_meas19_voice1_ev4",
         ]
-        assert [row["actual_accidental"] for row in undefined] == [
-            "double_sharp",
-            "natural",
+        assert [row["name"] for row in undefined] == [
+            "F4 double_sharp",
+            "A4 natural",
+        ]
+        assert [row["specific_pitch"] for row in undefined] == [
+            {"fifths": 13, "octave": 4},
+            {"fifths": 3, "octave": 4},
         ]
         assert undefined[0]["instant"] == 34080
 

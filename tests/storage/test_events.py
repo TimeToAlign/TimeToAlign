@@ -1286,6 +1286,10 @@ class TestEventTypeFields:
                 {"step": "E", "octave": 5, "actual_accidental": "flat"},
                 id="raw spelling columns",
             ),
+            pytest.param({"pitch": 63}, id="a number in a pitch column"),
+            pytest.param(
+                {"pitch": {"midi_number": 63}}, id="a struct in a pitch column"
+            ),
         ],
     )
     def test_no_column_the_pitch_is_read_from_no_field(
@@ -1301,8 +1305,11 @@ class TestEventTypeFields:
             f"Available columns: {data.table.column_names}"
         )
 
-    def test_a_pitch_number_of_its_own_name_is_read(self) -> None:
-        (note,) = self._one_note(pitch=63).get_field(Note)
+    @pytest.mark.parametrize(
+        "midi_pitch", [63, {"midi_number": 63}], ids=["integer", "struct"]
+    )
+    def test_a_midi_pitch_is_read(self, midi_pitch: Any) -> None:
+        (note,) = self._one_note(midi_pitch=midi_pitch).get_field(Note)
         assert note == Note(
             start=Coordinate(Fraction(0), "quarters"),
             end=Coordinate(Fraction(1), "quarters"),
@@ -1329,14 +1336,14 @@ class TestANoteField:
                     "event_type": "Note",
                     "start": 0.5,
                     "duration": 0.25,
-                    "pitch": {"midi_number": 60},
+                    "midi_pitch": 60,
                 },
                 {"event_type": "Rest", "start": 0.75, "duration": 0.25},
                 {
                     "event_type": "Note",
                     "start": 1.0,
                     "duration": 0.5,
-                    "pitch": {"midi_number": 62},
+                    "midi_pitch": 62,
                 },
             ],
             TimeUnit.seconds,
@@ -1359,7 +1366,10 @@ class TestANoteField:
         assert notes[0].start.unit is TimeUnit.seconds
         assert type(notes[0].start.value) is float
         assert data.table.schema == columns
-        assert notes.get_raw().field.type.names == [*NoteField.pa_schema.names, "pitch"]
+        assert notes.get_raw().field.type.names == [
+            *NoteField.pa_schema.names,
+            "midi_pitch",
+        ]
 
     @staticmethod
     def _score(event_type: str = "ScoreNote", **columns: Any) -> EventData:
@@ -1367,7 +1377,7 @@ class TestANoteField:
             "event_type": event_type,
             "start": Fraction(0),
             "duration": Fraction(1, 2),
-            "pitch": {"midi_number": 60},
+            "midi_pitch": 60,
         }
         return EventData.from_dicts(
             [{**row, **columns}], TimeUnit.quarters, NumberType.fraction

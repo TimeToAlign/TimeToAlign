@@ -8,8 +8,8 @@ section *SoloLoader*.  Summary:
   note-on/note-off and a multi-voice chord).
 * The composite ``position`` column splits into ``measure_number`` +
   ``mn_onset`` (default name + explicit name).
-* ``pitch`` is decorated with ``EnharmonicPitchField`` metadata; the
-  atomic int column is packed into the field's struct shape.
+* ``midi_pitch`` stays a plain int column, as every MIDI pitch column of
+  the library, and affords ``EnharmonicPitch`` on request.
 * ``note_id`` is decorated with ``IdField`` metadata; the string
   column is packed into ``{value: string}``.
 * ``get_field(EnharmonicPitch)`` and ``get_field(Id)`` round-trip the
@@ -91,10 +91,9 @@ class TestSoloLoaderCounts:
         dur = table["duration"][0].as_py()
         assert dur["numerator"] == 0
         assert dur["denominator"] == 1
-        # channel, pitch, velocity, note_id
+        # channel, midi_pitch, velocity, note_id
         assert table["channel"][0].as_py() == 90
-        # pitch is now a {midi_number: int64} struct (field_specs packing).
-        assert table["pitch"][0].as_py() == {"midi_number": 70}
+        assert table["midi_pitch"][0].as_py() == 70
         assert table["velocity"][0].as_py() == 80
         # note_id is now a {value: string} struct.
         assert table["note_id"][0].as_py() == {"value": "n1b8xktz"}
@@ -114,7 +113,7 @@ class TestSoloLoaderCounts:
         dur = table["duration"][1].as_py()
         assert dur["numerator"] == 1
         assert dur["denominator"] == 8
-        assert table["pitch"][1].as_py() == {"midi_number": 70}
+        assert table["midi_pitch"][1].as_py() == 70
         assert table["velocity"][1].as_py() == 0
         assert table["note_id"][1].as_py() == {"value": "n1b8xktz"}
 
@@ -134,7 +133,7 @@ class TestSoloLoaderCounts:
         dur = table["duration"][12].as_py()
         assert dur["numerator"] == 1
         assert dur["denominator"] == 2
-        assert table["pitch"][12].as_py() == {"midi_number": 58}
+        assert table["midi_pitch"][12].as_py() == 58
         assert table["velocity"][12].as_py() == 0
         assert table["note_id"][12].as_py() == {"value": "n1fst1u3"}
 
@@ -158,7 +157,7 @@ class TestSoloLoaderColumnSpecs:
             "end",
             "duration",
             "channel",
-            "pitch",
+            "midi_pitch",
             "velocity",
             "note_id",
             "measure_number",
@@ -186,13 +185,12 @@ class TestSoloLoaderColumnSpecs:
 
 class TestSoloLoaderFieldSpecs:
 
-    def test_pitch_metadata_advertises_enharmonic_pitch_field(
-        self, loader: SoloLoader
-    ) -> None:
-        meta = loader.events.table.schema.field("pitch").metadata
-        assert meta is not None
-        assert b"timetoalign" in meta
-        assert b"EnharmonicPitchField" in meta[b"timetoalign"]
+    def test_midi_pitch_is_a_plain_integer_column(self, loader: SoloLoader) -> None:
+        import pyarrow as pa
+
+        schema = loader.events.table.schema
+        assert schema.field("midi_pitch").type == pa.int64()
+        assert "pitch" not in schema.names
 
     def test_note_id_metadata_advertises_id_field(self, loader: SoloLoader) -> None:
         meta = loader.events.table.schema.field("note_id").metadata

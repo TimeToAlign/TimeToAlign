@@ -145,7 +145,7 @@ class TestLocators:
         path = write_midi(tmp_path / "a.mid", NOTES)
         table = PerformanceMidiLoader().load(path).events.table
         kinds = table.column("event_type").to_pylist()
-        pitches = table.column("pitch").to_pylist()
+        pitches = table.column("midi_pitch").to_pylist()
         keys = [
             kind if kind == "ProgramChange" else f"{kind} {pitch}"
             for kind, pitch in zip(kinds, pitches, strict=True)
@@ -618,7 +618,7 @@ class TestUpdate:
         notes = timeline.get_events(event_type="Note").table
         by_pitch = dict(
             zip(
-                notes.column("pitch").to_pylist(),
+                notes.column("midi_pitch").to_pylist(),
                 notes.column("velocity").to_pylist(),
                 strict=True,
             )
@@ -698,7 +698,7 @@ class TestUpdate:
 
         write_midi(path, [NOTES[0], (480, 720, 65, 70), NOTES[2]])
         fresh = ScoreMidiLoader(assign_note_ids=False).load(path).create_timeline()
-        expected = fresh.events.table.select(["id", "pitch"]).to_pylist()
+        expected = fresh.events.table.select(["id", "midi_pitch"]).to_pylist()
         loader = ScoreMidiLoader.from_registry(registry)
         assert loader.update(registry) == {target: [row["id"] for row in rows]}
         (new_parse,) = loader.parses
@@ -706,8 +706,10 @@ class TestUpdate:
         assert [row["id"] for row in timeline_rows] == [row["id"] for row in expected]
         assert {row["parse_id"] for row in timeline_rows} == {new_parse.id}
         assert [parse.id for parse in registry.parses] == [new_parse.id]
-        assert [row["pitch"] for row in expected] == [60, 65, 67]
-        assert timeline.events.table.select(["id", "pitch"]).to_pylist() == expected
+        assert [row["midi_pitch"] for row in expected] == [60, 65, 67]
+        assert (
+            timeline.events.table.select(["id", "midi_pitch"]).to_pylist() == expected
+        )
 
     def test_rows_of_another_file_are_refused(self, tmp_path: Path) -> None:
         path = write_midi(tmp_path / "a.mid", NOTES)

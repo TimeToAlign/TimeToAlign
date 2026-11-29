@@ -109,8 +109,6 @@ from .events import (
     RomanNumeralHarmony,
     RomanNumeralHarmonyField,
     RomanNumeralSchema,
-    ScoreMidiEvent,
-    ScoreMidiEventField,
     ScoreNote,
     ScoreNoteField,
     Shape,
@@ -404,8 +402,6 @@ __all__ = [
     "MidiNoteField",
     "Note",
     "NoteField",
-    "ScoreMidiEvent",
-    "ScoreMidiEventField",
     "ScoreNote",
     "ScoreNoteField",
     # Timestamps

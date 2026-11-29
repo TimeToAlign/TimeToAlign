@@ -29,7 +29,6 @@ from .base import (
     _stated_meter_and_tempo,
 )
 from .constants import MidiEventType
-from .events import MidiEventData, ScoreMidiEventData
 
 # Partitura numbers the notes of a score MIDI file ``n0``, ``n1``, ... in the
 # order it pairs them; a note array of several parts prefixes ``P00_``, ...
@@ -58,30 +57,33 @@ def _quantized(time: int, unit: int | float) -> int | float:
     return at
 
 
-def _partitura_note_velocities(
+# One note of the file as its messages state it: onset, MIDI pitch, duration,
+# velocity, channel, track and the note-on message's locator.
+_StatedNote = tuple[int | float, int, int | float, int, int, int, Locator]
+
+
+def _partitura_stated_notes(
     mid: mido.MidiFile, quantization_unit: int | float | None
-) -> list[tuple[int | float, int, int | float, int, Locator]]:
+) -> list[_StatedNote]:
     """Read every note of a MIDI file in Partitura's score numbering.
 
-    ``partitura.load_score_midi`` pairs note-ons with note-offs but keeps no
-    velocity. This pass pairs the same messages the same way (per track,
-    keyed by channel and pitch; a note-on of velocity 0 ends a note; a
-    note-off without a sounding note is ignored) and orders the notes as
-    Partitura numbers them: tracks and channels in ascending order, each
-    channel's notes in the order they end.
+    ``partitura.load_score_midi`` pairs note-ons with note-offs but keeps
+    neither velocity, nor channel, nor track. This pass pairs the same
+    messages the same way (per track, keyed by channel and pitch; a note-on
+    of velocity 0 ends a note; a note-off without a sounding note is
+    ignored) and orders the notes as Partitura numbers them: tracks and
+    channels in ascending order, each channel's notes in the order they end.
 
     Args:
         mid: The parsed MIDI file.
         quantization_unit: The quantization Partitura applies to times.
 
     Returns:
-        ``(onset, pitch, duration, velocity, locator)`` per note, at index
-        ``i`` for Partitura's note ``n{i}``; the locator names the note-on
-        message, its steps ``track`` and ``message``.
+        ``(onset, pitch, duration, velocity, channel, track, locator)`` per
+        note, at index ``i`` for Partitura's note ``n{i}``; the locator
+        names the note-on message, its steps ``track`` and ``message``.
     """
-    notes: dict[
-        tuple[int, int], list[tuple[int | float, int, int | float, int, Locator]]
-    ] = {}
+    notes: dict[tuple[int, int], list[_StatedNote]] = {}
     for track_number, track in enumerate(mid.tracks):
         time = 0
         sounding: dict[tuple[int, int], tuple[int | float, int, Locator]] = {}
@@ -100,7 +102,15 @@ def _partitura_note_velocities(
             elif key in sounding:
                 onset, velocity, locator = sounding.pop(key)
                 notes.setdefault((track_number, message.channel), []).append(
-                    (onset, message.note, at - onset, velocity, locator)
+                    (
+                        onset,
+                        message.note,
+                        at - onset,
+                        velocity,
+                        message.channel,
+                        track_number,
+                        locator,
+                    )
                 )
     return [note for key in sorted(notes) for note in notes[key]]
 
@@ -108,21 +118,24 @@ def _partitura_note_velocities(
 class ScoreMidiLoader(MidiLoader):
     """Load score MIDI files using partitura or a mido fast path.
 
-    This loader uses partitura's sophisticated MIDI parsing to extract structural
-    information like voices, parts, and specific pitches (optional). It is ideal
-    for quantized MIDI files representing scores.
+    A MIDI file of a score states its notes as any MIDI file does: a MIDI
+    pitch, a velocity, the channel of the note-on and the track it is in.
+    Both parsers store exactly that, in :class:`MidiEventData`
+    (``midi_pitch``, ``velocity``, ``channel``, ``track``). Partitura's
+    score parse adds a spelling, a staff, a voice and a part that the file
+    does not state (its pitch-spelling estimate, a default staff, and voices
+    and parts numbered from the tracks and channels); none of them is
+    stored. The default partitura path keeps the notes as Partitura pairs
+    them, quantized where ``quantization_unit`` asks; ``parser="mido"``
+    pairs the messages itself.
 
-    The default partitura parser emits :class:`ScoreMidiEventData`, the wider
-    schema containing ``voice``, ``staff``, and ``part_id``. ``parser="mido"``
-    parses only MIDI messages and emits the base :class:`MidiEventData` schema;
-    it is appropriate when structural score information is not required.
-    Both parsers write each note's ``velocity`` as its note-on message states
-    it; partitura's score parse keeps none, so the default path reads the
-    velocities from the same file and joins them to partitura's notes by
-    partitura's note number, checking onset, pitch and duration. A note that
-    cannot be joined that way (a partitura release numbering its notes
-    otherwise) keeps an empty velocity, and one ``UserWarning`` per file names
-    the first such note; ``parser="mido"`` reads every velocity.
+    Partitura's score parse keeps no velocity, channel or track, so the
+    default path reads them from the same file and joins them to
+    partitura's notes by partitura's note number, checking onset, pitch and
+    duration. A note that cannot be joined that way (a partitura release
+    numbering its notes otherwise) keeps an empty velocity, channel and
+    track, and one ``UserWarning`` per file names the first such note;
+    ``parser="mido"`` reads every one.
 
     A MIDI file states no note IDs, so every event ID is minted by the
     loader's minter (``note_…``), whichever parser reads the file. Each
@@ -132,15 +145,10 @@ class ScoreMidiLoader(MidiLoader):
     note read with ``assign_note_ids=False``.
     """
 
-    _event_data_class = ScoreMidiEventData
-
     def __init__(
         self,
         *,
-        part_voice_assign_mode: int = 0,
         quantization_unit: int | None = None,
-        estimate_voice_info: bool = False,
-        estimate_key: bool = False,
         assign_note_ids: bool = True,
         parser: str = "partitura",
         unit: TimeUnit | None = None,
@@ -150,14 +158,11 @@ class ScoreMidiLoader(MidiLoader):
         """Initialize ScoreMidiLoader.
 
         Args:
-            part_voice_assign_mode: Partitura mode for assigning parts/voices (0-5).
             quantization_unit: Quantize times to multiples of this unit.
-            estimate_voice_info: Use Chew & Wu algorithm for voice separation.
-            estimate_key: Use Krumhansl algorithm for key estimation.
             assign_note_ids: Let Partitura number its notes, which joins each
-                note to the velocity the file states (without it, no
-                velocity is read). The event IDs are minted either way: a
-                MIDI file states none.
+                note to the velocity, channel and track the file states
+                (without it, none is read). The event IDs are minted either
+                way: a MIDI file states none.
             parser: MIDI parser, either ``"partitura"`` or ``"mido"``.
             unit: Time unit for coordinates.
             number_type: Number type for coordinates. Defaults to the
@@ -166,24 +171,12 @@ class ScoreMidiLoader(MidiLoader):
         """
         if parser not in {"partitura", "mido"}:
             raise ValueError("parser must be either 'partitura' or 'mido'")
-        if parser == "mido" and (
-            part_voice_assign_mode != 0
-            or quantization_unit is not None
-            or estimate_voice_info
-            or estimate_key
-        ):
+        if parser == "mido" and quantization_unit is not None:
             raise ValueError(
-                "parser='mido' cannot use structural score options; "
-                "part_voice_assign_mode, quantization_unit, estimate_voice_info, "
-                "and estimate_key need partitura"
+                "parser='mido' cannot quantize; quantization_unit needs partitura"
             )
-        if parser == "mido":
-            self._event_data_class = MidiEventData
         super().__init__(unit=unit, number_type=number_type, **kwargs)
-        self._part_voice_assign_mode = part_voice_assign_mode
         self._quantization_unit = quantization_unit
-        self._estimate_voice_info = estimate_voice_info
-        self._estimate_key = estimate_key
         self._assign_note_ids = assign_note_ids
         self._parser = parser
         self._ticks_per_beat: int | None = None
@@ -193,10 +186,7 @@ class ScoreMidiLoader(MidiLoader):
         return {
             **super()._seed_config(),
             "parser": self._parser,
-            "part_voice_assign_mode": self._part_voice_assign_mode,
             "quantization_unit": self._quantization_unit,
-            "estimate_voice_info": self._estimate_voice_info,
-            "estimate_key": self._estimate_key,
             "assign_note_ids": self._assign_note_ids,
         }
 
@@ -209,18 +199,18 @@ class ScoreMidiLoader(MidiLoader):
         """Return the ticks per beat (PPQ) of the loaded file."""
         return self._ticks_per_beat
 
-    def _stated_velocities(
+    def _stated_messages(
         self,
         note_array: Any,
-        stated: list[tuple[int | float, int, int | float, int, Locator]],
+        stated: list[_StatedNote],
         source: Source,
-    ) -> list[tuple[int | None, Locator | None]]:
-        """Return the velocity and note-on message of each of Partitura's notes.
+    ) -> list[tuple[int | None, int | None, int | None, Locator | None]]:
+        """Return the velocity, channel, track and note-on of Partitura's notes.
 
         A row is joined to the file's note of its number (``n{i}``) when that
         note has the row's onset, pitch and duration. A row that cannot be
-        joined, because Partitura numbered its notes otherwise, keeps an empty
-        velocity: nothing is invented and the file is still read. One
+        joined, because Partitura numbered its notes otherwise, keeps none of
+        them: nothing is invented and the file is still read. One
         ``UserWarning`` per file then names the first such note.
 
         Args:
@@ -229,14 +219,15 @@ class ScoreMidiLoader(MidiLoader):
             source: The file, named in the warning.
 
         Returns:
-            One velocity and locator (steps ``track`` and ``message``) per row,
-            both None where Partitura assigned no note ID
-            (``assign_note_ids=False``, so no note of the file is named) or
-            where the row cannot be joined.
+            One velocity, channel, track and locator (steps ``track`` and
+            ``message``) per row, all None where Partitura assigned no note
+            ID (``assign_note_ids=False``, so no note of the file is named)
+            or where the row cannot be joined.
         """
+        unjoined: tuple[None, None, None, None] = (None, None, None, None)
         if not self._assign_note_ids:
-            return [(None, None)] * len(note_array)
-        velocities: list[tuple[int | None, Locator | None]] = []
+            return [unjoined] * len(note_array)
+        messages: list[tuple[int | None, int | None, int | None, Locator | None]] = []
         first_unjoined: tuple[str, tuple[int, int, int]] | None = None
         for row in note_array:
             note_id = str(row["id"])
@@ -244,24 +235,24 @@ class ScoreMidiLoader(MidiLoader):
             number = int(match.group(1)) if match else len(stated)
             note = (int(row["onset_div"]), int(row["pitch"]), int(row["duration_div"]))
             if number < len(stated) and stated[number][:3] == note:
-                velocities.append((stated[number][3], stated[number][4]))
+                messages.append(stated[number][3:])
                 continue
-            velocities.append((None, None))
+            messages.append(unjoined)
             if first_unjoined is None:
                 first_unjoined = (note_id, note)
         if first_unjoined is not None:
             note_id, (onset, pitch, duration) = first_unjoined
             warnings.warn(
-                f"{velocities.count((None, None))} of {len(velocities)} notes of "
+                f"{messages.count(unjoined)} of {len(messages)} notes of "
                 f"'{describe_source(source)}' "
-                f"are left without a velocity: Partitura's note {note_id!r} (onset "
-                f"{onset}, pitch {pitch}, duration {duration}) is the first that is "
-                f"not the file's note of that number. parser='mido' reads every "
-                f"velocity.",
+                f"are left without a velocity, channel and track: Partitura's "
+                f"note {note_id!r} (onset {onset}, pitch {pitch}, duration "
+                f"{duration}) is the first that is not the file's note of that "
+                f"number. parser='mido' reads every one.",
                 UserWarning,
                 stacklevel=4,
             )
-        return velocities
+        return messages
 
     def _load_source(self, source: Source) -> LoadSourceResult:
         """Load a MIDI file using the configured parser.
@@ -298,10 +289,7 @@ class ScoreMidiLoader(MidiLoader):
         with suppressed_backend_warnings():
             score_data = pt.load_score_midi(
                 mid,
-                part_voice_assign_mode=self._part_voice_assign_mode,
                 quantization_unit=self._quantization_unit,
-                estimate_voice_info=self._estimate_voice_info,
-                estimate_key=self._estimate_key,
                 assign_note_ids=self._assign_note_ids,
             )
 
@@ -336,50 +324,41 @@ class ScoreMidiLoader(MidiLoader):
             # Empty score
             return {"format": "midi", "parser": "partitura", "parts": 0, **axis}, {}
 
-        # Generate note array with all info
-        # We use include_staff=True if available in partitura version
-        note_array = note_array_from_part_list(parts, include_staff=True)
+        # Onset, duration, pitch and Partitura's note number of each note;
+        # its spelling, staff, voice and part are Partitura's, not the
+        # file's, and are not read.
+        note_array = note_array_from_part_list(parts)
 
-        velocities = self._stated_velocities(
-            note_array, _partitura_note_velocities(mid, self._quantization_unit), source
+        messages = self._stated_messages(
+            note_array, _partitura_stated_notes(mid, self._quantization_unit), source
         )
 
-        # Extract events
         events = []
-
-        # Iterate over structured array
-        for row, (velocity, locator) in zip(note_array, velocities):
-            # row fields: onset_div, duration_div, pitch, voice, id, staff, ...
+        for row, (velocity, channel, track, locator) in zip(note_array, messages):
             # No "id": a MIDI file states no note IDs. Partitura's numbering
-            # serves the velocity join only; the loader mints the IDs.
-            event = {
-                "temporal_type": "interval",
-                "event_type": MidiEventType.NOTE,
-                "start": int(row["onset_div"]),
-                "end": int(row["onset_div"] + row["duration_div"]),
-                "duration": int(row["duration_div"]),
-                "pitch": int(row["pitch"]),
-                "velocity": velocity,
-                "voice": int(row["voice"]) if "voice" in row.dtype.names else None,
-                "staff": int(row["staff"]) if "staff" in row.dtype.names else None,
-                # Part ID is tricky in unified array, but partitura usually encodes it in ID
-                # or we can't easily get it per row without complex mapping.
-                # For now, we'll leave part_id null or extract from ID if encoded.
-                "part_id": None,
-                # Nullable mido fields
-                "channel": None,
-                "track": None,
-                "control": None,
-                "value": None,
-                "program": None,
-                "locator": locator,
-            }
-            events.append(event)
+            # serves the join to the file's messages only; the loader mints
+            # the IDs.
+            events.append(
+                {
+                    "temporal_type": "interval",
+                    "event_type": MidiEventType.NOTE,
+                    "start": int(row["onset_div"]),
+                    "end": int(row["onset_div"] + row["duration_div"]),
+                    "duration": int(row["duration_div"]),
+                    "midi_pitch": int(row["pitch"]),
+                    "velocity": velocity,
+                    "channel": channel,
+                    "track": track,
+                    "control": None,
+                    "value": None,
+                    "program": None,
+                    "locator": locator,
+                }
+            )
 
         metadata = {
             "format": "midi",
             "parser": "partitura",
-            "part_voice_assign_mode": self._part_voice_assign_mode,
             "parts": len(parts),
             **axis,
         }

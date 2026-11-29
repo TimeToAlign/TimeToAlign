@@ -3,11 +3,13 @@
 The MIDI tests cover the two supported interpretations of MIDI data:
 
 - `PerformanceMidiLoader` uses mido for event-stream data and returns `MidiEventData`.
-- `ScoreMidiLoader` uses Partitura for quantized score data and returns `ScoreMidiEventData`.
+- `ScoreMidiLoader` uses Partitura (or mido, `parser="mido"`) for quantized score data and returns
+  `MidiEventData` too.
 
-`MidiEventData` adds `pitch`, `velocity`, `channel`, `track`, `control`, `value`, and `program`.
-`ScoreMidiEventData` additionally adds `voice`, `staff`, and `part_id`. Performance stores must not
-contain those three score-only columns. A loader's events end with `locator` (the message read, the
+`MidiEventData` adds `midi_pitch`, `velocity`, `channel`, `track`, `control`, `value`, and
+`program`: what a MIDI file states of its messages. `midi_pitch` is the one name of a MIDI pitch
+column in the library; no MIDI store has a column `pitch`. No MIDI store contains `voice`, `staff`
+or `part_id`: a MIDI track states none of them. A loader's events end with `locator` (the message read, the
 steps `track=<i>, message=<j>`) and `parse_id` (the file's parse), the two columns a timeline moves into
 its registry rows (`tests/loader/README.md`, "Parses and locators").
 
@@ -77,30 +79,47 @@ note events rather than total raw message counts.
 ## Score mido fast path
 
 The optional ``ScoreMidiLoader(parser="mido")`` path parses note intervals directly from the MIDI
-event stream when structural score analysis is not requested. Its tests pin the raw-file note count,
+event stream instead of through Partitura. Its tests pin the raw-file note count,
 first and last note start ticks, and pitch sum against ``PerformanceMidiLoader`` with controls and
 program changes disabled, because both paths then apply the same message-level pairing rules. A
 quantized score MIDI test separately pins each parser's note count, pitch multiset, and first-note
 coordinates: pitch content must agree, while partitura may use structurally derived coordinates.
-The tests also pin the mido tick resolution and exact narrow ``MidiEventData`` column list,
-explicitly excluding voice, staff, and part identifiers. Structural parser options are rejected
-for this path.
+The tests also pin the mido tick resolution and the exact ``MidiEventData`` column list of both
+parsers, the same list, without voice, staff, or part identifiers. ``quantization_unit``, which
+only Partitura applies, is rejected for this path with ``ValueError``.
 
-## Score velocities
+## No guess of Partitura's reaches the store
 
-A MIDI note states its velocity in its note-on message, and both score parsers write that value
-into `velocity`; no velocity is invented, and none is left out where the file states one.
-Partitura's score parse pairs note-ons with note-offs but drops the velocity, so the default path
-reads it from the same file in the same pairing and joins it to Partitura's notes by note number
-(Partitura numbers its notes `n0`, `n1`, … in its own pairing order), checking that the note of
-that number has the row's onset, pitch and duration.
+Partitura's score parse of a MIDI file gives each note a spelling (its pitch-spelling estimate), a
+staff (a default: it creates every note without one), a voice and a part (numbers it gives the
+file's tracks and channels: in its default mode a part per track holding notes, counted from 0,
+and a voice per channel of that track, counted from 1; with `estimate_voice_info` its voice
+estimate where the mode leaves a voice unset). None of these is a fact of the file, so the
+default path stores none of them: its column list is exactly the mido path's. The loader takes no
+`part_voice_assign_mode`, `estimate_voice_info` or `estimate_key`: they changed only voices, parts
+and key signatures the store does not hold. What the file does state, the channel of each
+note-on and the track it is in, is stored as `channel` and `track`, read from the messages as the
+velocity is (below).
+
+## Score velocities, channels and tracks
+
+A MIDI note states its velocity in its note-on message, and its channel there too; the track is
+the one the message is in. Both score parsers write these into `velocity`, `channel` and `track`;
+none is invented, and none is left out where the file states one. Partitura's score parse pairs
+note-ons with note-offs but drops all three, so the default path reads them from the same file in
+the same pairing and joins them to Partitura's notes by note number (Partitura numbers its notes
+`n0`, `n1`, … in its own pairing order), checking that the note of that number has the row's
+onset, pitch and duration.
 
 The expected values come from the bytes, never from the loader: the test reads each file with
 `mido`, pairs every note-on (velocity above 0) with the next note-off or zero-velocity note-on of
-the same track, channel and pitch, and takes `(start tick, pitch, duration in ticks, velocity)`
-of every note. Each parser's notes, read as the same tuple, must equal that multiset exactly, so
-a velocity joined to the wrong note fails as surely as a missing one. The velocities themselves
-are also pinned as written in the files:
+the same track, channel and pitch, and takes `(start tick, MIDI pitch, duration in ticks,
+velocity, channel, track)` of every note. Each parser's notes, read as the same tuple, must equal
+that multiset exactly, so a velocity, channel or track joined to the wrong note fails as surely
+as a missing one. The channels and tracks the Beethoven quartet states are pinned as counted from
+its bytes, `(channel, track)` per note: `(0, 1)` 1,230, `(1, 2)` 1,039, `(2, 3)` 840, `(3, 4)`
+642, on both parsers (the counts are literals in the test, so that a reading of the file that
+agreed with a wrong loader would still fail). The velocities themselves are also pinned as written in the files:
 
 | File | Notes | Velocities |
 |---|---|---|
@@ -132,17 +151,19 @@ rule Partitura does not state. The test loads `vienna_1x22/Chopin_op10_no3_p01.m
 `quantization_unit=2.5` and pins the result: 288 of the 451 velocities are null and exactly one
 `UserWarning` names `288 of 451 notes` (truncation gives 99 of 451).
 
-**A note that cannot be joined is read without a velocity.** The file is valid MIDI and Partitura
+**A note that cannot be joined is read without a velocity, channel or track.** The file is valid MIDI and Partitura
 reads it; the join only reproduces Partitura's numbering, which a Partitura release could change.
 Such a change must not make the file unreadable, nor give a note another note's velocity: every
 note whose number does not name a note of equal onset, pitch and duration keeps an empty velocity,
-and one `UserWarning` per file names the first such note and points to `parser="mido"`. The test
+channel and track, and one `UserWarning` per file names the first such note and points to
+`parser="mido"`. The test
 simulates a renumbering by replacing the file's reading with the same list rotated by one place
 (note `n{i}` then meets the file's note `i + 1`) on `rachmaninoff_piano.mid`, where no two
 consecutive notes agree in onset, pitch and duration. It asserts:
 
-- every one of the 111 velocities is null, while `(start, pitch, duration)` of every note still
-  equals the `mido` reading (the file is read whole, only the velocities are left out);
+- every one of the 111 velocities, channels and tracks is null, while `(start, pitch, duration)`
+  of every note still equals the `mido` reading (the file is read whole, only what the join gives
+  is left out);
 - exactly one warning is raised, of class `UserWarning`, with the exact text naming the count
   (`111 of 111 notes`), the file's path and Partitura's first note `'n0'` (onset 0, pitch 24,
   duration 106); the first loaded row, Partitura's `n0` (rows keep Partitura's order), is
@@ -329,9 +350,9 @@ on both. The frame's default headers add the unit, `a:ticks_to_quarters (quarter
 ## Score loader and stores
 
 The Beethoven score test pins 3,751 events, the tick resolution 480 the file header states, Partitura metadata with four
-parts, and populated pitch data. An empty MIDI file must raise `EOFError`. `ScoreMidiEventData`
-must contain the three score-only fields, while both event-data classes retain their declared
-nullable fields and can be constructed from dictionaries.
+parts, and populated `midi_pitch` data. An empty MIDI file must raise `EOFError`. `MidiEventData`
+retains its declared nullable fields, `midi_pitch` among them and no `pitch`, and can be
+constructed from dictionaries.
 
 `MidiStore` tests require notes and controls to split into the correct child stores while retaining
 metadata. Empty stores have empty data and default metadata. Extension merges each category and

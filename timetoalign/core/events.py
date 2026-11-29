@@ -17,8 +17,7 @@ Sections (in file order):
 * Event scalars + paired Fields (Note and its ``ScoreNote`` and
   ``MidiNote`` subclasses, Measure, MeasureNumber, Id, EventReference, and the ``Event`` base of
   Projection and Box)
-* MIDI event scalars + paired Fields (``MidiEvent`` base +
-  ``ScoreMidiEvent`` subclass).
+* The MIDI event scalar + paired Field (``MidiEvent``).
 """
 
 from __future__ import annotations
@@ -3552,8 +3551,8 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     spelled score source) stores ``specific_pitch`` as the sole default
     semantic pitch field and keeps the source MIDI pitch as a
     non-default raw ``midi`` int that affords an ``EnharmonicPitch`` view
-    on request.  Number-only sources store the bare number instead (as a
-    raw ``pitch`` int or an ``EnharmonicPitch`` ``{midi_number}`` struct).
+    on request.  Number-only sources store the bare number instead, as the
+    raw ``midi_pitch`` int every MIDI pitch column of the library holds.
     See Contributing → §2.4 Architectural decision log
     (union-of-BaseModels rejected; columnar separation).
     """
@@ -3565,6 +3564,14 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     #: An abstract event type: no loader types a row by its name, and its rows
     #: are those of every subtype (read off this class itself, never inherited).
     _abstract_event_type: ClassVar[bool] = True
+
+    #: The columns a table states the pitch in, which :meth:`_pitch_from_row`
+    #: reads (the pitch is left out of the field's struct, held once in a
+    #: column of its own): a spelling, the library's MIDI pitch column, ms3's
+    #: ``midi``. A table holding the pitch under another name holds no Note.
+    _property_columns: ClassVar[dict[str, tuple[str, ...]]] = {
+        "pitch": ("specific_pitch", "midi_pitch", "midi"),
+    }
 
     start: Coordinate
     end: Coordinate | None = None
@@ -3642,7 +3649,7 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
         :class:`Box` reads its numbers; a position given as a coordinate
         dict (``to_dict``) or a scalar keeps the unit it states.  The pitch
         is read from the column representing it (``specific_pitch``, else
-        ``midi``, else ``pitch``).  Every column this type does not declare
+        ``midi_pitch``, else ``midi``).  Every column this type does not declare
         is ignored, so a row of a score is read as a plain ``Note`` as well
         as a :class:`ScoreNote`.
 
@@ -3722,22 +3729,18 @@ class Note(ScalarVocabulary, BaseModel, frozen=True):
     def _midi_pitch_from_row(row: dict[str, Any]) -> EnharmonicPitch | None:
         """Return the MIDI pitch *row* carries, ``None`` where it carries none.
 
-        The raw ``midi_pitch`` int of a MIDI file read as a score, the
-        non-default raw ``midi`` int of a spelled NoteEventData, or a
-        ``pitch`` value that arrives as an ``EnharmonicPitch``
-        ``{midi_number}`` struct dict (or a plain int) from a number-only
-        timeline.
+        The ``midi_pitch`` column every MIDI pitch the library writes is
+        held in (an integer, or the ``{midi_number}`` struct of an
+        :class:`EnharmonicPitch`), else the non-default raw ``midi`` int of
+        a spelled NoteEventData (ms3's own column).
         """
         midi_raw = row.get("midi_pitch")
         if midi_raw is None:
             midi_raw = row.get("midi")
-        pitch_raw = row.get("pitch")
+        if _is_dict(midi_raw):
+            return EnharmonicPitch.from_row(midi_raw)
         if isinstance(midi_raw, (int, float)):
             return EnharmonicPitch(midi_number=int(midi_raw))
-        if _is_dict(pitch_raw):
-            return EnharmonicPitch.from_row(pitch_raw)
-        if isinstance(pitch_raw, (int, float)):
-            return EnharmonicPitch(midi_number=int(pitch_raw))
         return None
 
     def __repr__(self) -> str:
@@ -3765,7 +3768,7 @@ class NoteField(SharedAxisField[Note]):
     ``EventData.get_field(Note)`` composes it from an event table: the
     Note's members from the columns of their names, the axis from the
     table's, and the pitch from the column representing it, carried under
-    that column's own name (``specific_pitch``, ``midi`` or ``pitch``), so
+    that column's own name (``specific_pitch``, ``midi_pitch`` or ``midi``), so
     that each item is the note the table holds.
     """
 
@@ -5602,28 +5605,26 @@ class BoxField(SharedAxisField[Box]):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 4. MIDI EVENT (BASE + SCORE SUBCLASS)
+# 4. MIDI EVENT
 # ═══════════════════════════════════════════════════════════════════════════
 
 
 class MidiEvent(BaseModel):
-    """Performance MIDI event scalar (mido-shaped). 7 cross-loader fields.
+    """MIDI event scalar: the seven fields a MIDI file states for a message.
 
     Storage struct (derived): nested — ``pitch`` is a
     ``struct<midi_number: int64>`` (from :class:`EnharmonicPitch`); the
     other six sub-fields are nullable ``int64``.  Velocity, channel,
     track, control, value, program are all optional 0–127 (channel
     0–15, track for multi-track files).  Pitch is present for note
-    events, ``None`` for Control Change / Program Change.  The wider
-    score-side variant is :class:`ScoreMidiEvent`, which extends this
-    base with three partitura-only fields.
+    events, ``None`` for Control Change / Program Change.  In a MIDI
+    loader's table the pitch is the ``midi_pitch`` column, the library's
+    one name for a MIDI pitch column; ``pitch`` is the scalar's member,
+    as on :class:`Note`.
 
-    This scalar is the cross-loader intersection of the columns mido
-    and partitura can produce, and is the storage shape emitted by
-    ``PerformanceMidiLoader``.  Score-only fields (``voice`` /
-    ``staff`` / ``part_id``) live on the subclass rather than as
-    always-null columns on every performance MIDI table, so the
-    storage stays minimal.
+    A MIDI track states no voice, staff or part, so the scalar has none:
+    it is the shape of every MIDI loader's events, whichever parser reads
+    the file.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -5704,72 +5705,4 @@ class MidiEventField(SemanticField[MidiEvent]):
     exists to give the paired-class shape (``Object`` + ``ObjectField``)
     a stable home and to integrate with
     ``EventData.get_field(MidiEvent)`` dispatch.
-    """
-
-
-class ScoreMidiEvent(MidiEvent):
-    """Score MIDI event scalar (partitura-shaped).
-
-    Extends :class:`MidiEvent` with three partitura-only fields:
-    ``voice``, ``staff``, ``part_id``.  The derived ``pa.StructType``
-    is a **separate (wider) struct** than :class:`MidiEvent`'s — the
-    column-builder produces two distinct shapes; there is no shared
-    layout and no struct subtyping.  This is the storage shape
-    emitted by ``ScoreMidiLoader``.
-    """
-
-    voice: int | None = None
-    staff: int | None = None
-    part_id: str | None = None
-
-    @classmethod
-    def from_row(cls, row: dict[str, Any] | None) -> "ScoreMidiEvent | None":
-        """Reconstruct a :class:`ScoreMidiEvent` from a storage-row dict.
-
-        Accepts the wider 10-field dict shape produced by
-        :func:`build_struct_array` on this scalar; mirrors
-        :meth:`MidiEvent.from_row` with the three score-only fields
-        (``voice`` / ``staff`` / ``part_id``) appended.
-        """
-        if row is None:
-            return None
-        pitch_raw = row.get("pitch")
-        if _is_dict(pitch_raw):
-            pitch = EnharmonicPitch.from_row(pitch_raw)
-        elif pitch_raw is None:
-            pitch = None
-        else:
-            pitch = EnharmonicPitch(midi_number=int(pitch_raw))
-        return cls(
-            pitch=pitch,
-            velocity=row.get("velocity"),
-            channel=row.get("channel"),
-            track=row.get("track"),
-            control=row.get("control"),
-            value=row.get("value"),
-            program=row.get("program"),
-            voice=row.get("voice"),
-            staff=row.get("staff"),
-            part_id=row.get("part_id"),
-        )
-
-    def _repr_parts(self) -> list[str]:
-        parts = super()._repr_parts()
-        if self.voice is not None:
-            parts.append(f"voice={self.voice}")
-        if self.staff is not None:
-            parts.append(f"staff={self.staff}")
-        if self.part_id is not None:
-            parts.append(f"part_id={self.part_id!r}")
-        return parts
-
-
-class ScoreMidiEventField(SemanticField[ScoreMidiEvent]):
-    """Paired Field for :class:`ScoreMidiEvent`.
-
-    Empty body — :class:`ScoreMidiEvent` carries no ``@data_shaped``
-    methods, so the parity check is trivially satisfied.  The class
-    exists to give the paired-class shape (``Object`` + ``ObjectField``)
-    a stable home and to integrate with
-    ``EventData.get_field(ScoreMidiEvent)`` dispatch.
     """

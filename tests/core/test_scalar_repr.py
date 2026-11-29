@@ -28,7 +28,6 @@ from timetoalign.core.events import (
     Note,
     PitchBasedHarmony,
     RomanNumeralHarmony,
-    ScoreMidiEvent,
     SpecificPitch,
     SpecificPitchClass,
     WesternTertianHarmony,
@@ -128,7 +127,7 @@ class TestShallowScalarRepr:
 
 
 class TestMidiEventRepr:
-    """MidiEvent / ScoreMidiEvent: one rendered repr via _repr_parts()."""
+    """MidiEvent: one rendered repr via _repr_parts()."""
 
     def test_note_event(self):
         ev = MidiEvent(pitch=EnharmonicPitch(60), velocity=80, channel=0)
@@ -137,25 +136,6 @@ class TestMidiEventRepr:
     def test_control_change_no_pitch(self):
         ev = MidiEvent(control=64, value=127, channel=0)
         assert repr(ev) == "MidiEvent(channel=0, control=64, value=127)"
-
-    def test_score_event_with_voice_staff_part(self):
-        ev = ScoreMidiEvent(
-            pitch=EnharmonicPitch(60),
-            velocity=80,
-            voice=1,
-            staff=2,
-            part_id="P1",
-        )
-        assert repr(ev) == (
-            "ScoreMidiEvent(pitch=EP(C4), velocity=80, "
-            "voice=1, staff=2, part_id='P1')"
-        )
-
-    def test_score_event_repr_has_no_string_surgery_artifact(self):
-        # A no-pitch ScoreMidiEvent must NOT leave a stray leading comma
-        # or empty segment from slicing the base repr string.
-        ev = ScoreMidiEvent(voice=3)
-        assert repr(ev) == "ScoreMidiEvent(voice=3)"
 
 
 class TestHarmonyScalarStr:

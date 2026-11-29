@@ -1803,15 +1803,14 @@ the type, and that the hierarchy (not a list of names) carries it:
   the field `get_field(MidiNote)` resolves through the scalar-to-field
   registry, and the field-type map knows it under its name.
 - **Rows read alike.** `to_dict` is Note's dictionary plus `channel` and
-  `track`; `MidiNote.from_row(note.to_dict() + {"pitch": {"midi_number":
-  59}})` equals the note exactly (exact Fractions kept). A row holding a
+  `track`; `MidiNote.from_row(note.to_dict() + {"midi_pitch": 59})` (the
+  library's one name for a MIDI pitch column) equals the note exactly (exact Fractions kept). A row holding a
   `specific_pitch` struct beside the bare `midi` 59 reads the MIDI pitch,
   and a row holding only `specific_pitch` reads as a rest: a MidiNote never
   reads a spelling column (a `Note` reads the spelled pitch from the same
   row, which shows the two readers differ only there).
 - **Through the table lane.** A `seconds`/`float` `EventData` of three rows
-  (`from_dicts`): a `MidiNote` at 0.5 lasting 0.25, pitch `{midi_number:
-  60}`, velocity 80, channel 0, track 1; a `Rest` at 0.75; a `MidiNote` at
+  (`from_dicts`): a `MidiNote` at 0.5 lasting 0.25, `midi_pitch` 60, velocity 80, channel 0, track 1; a `Rest` at 0.75; a `MidiNote` at
   1.0 lasting 0.5, pitch 62, velocity 70, channel 9, track 2. Its
   `event_type` column is `["MidiNote", "Rest", "MidiNote"]` (the name
   `MidiNote.semantic_type` gives). `get_field(MidiNote)` is a
@@ -2804,7 +2803,6 @@ MIDI-event scalars (only non-None fields appear, in declaration order;
 |--------|----------|
 | `MidiEvent(pitch=EnharmonicPitch(60), velocity=80, channel=0)` | `MidiEvent(pitch=EP(C4), velocity=80, channel=0)` |
 | `MidiEvent(control=64, value=127, channel=0)` | `MidiEvent(channel=0, control=64, value=127)` |
-| `ScoreMidiEvent(pitch=EnharmonicPitch(60), velocity=80, voice=1, staff=2, part_id="P1")` | `ScoreMidiEvent(pitch=EP(C4), velocity=80, voice=1, staff=2, part_id='P1')` |
 
 Harmony scalars — `str()` returns the bare `label`:
 
@@ -2830,9 +2828,9 @@ The TimeStamp-uniformity philosophy extends to scalar
 representation: a user must be able to trust that any scalar's `repr()` is a
 short typed form and `str()` is the readable token. Consolidating the rule
 onto `TwelveTETPitchMixin` means seven pitch
-scalars share one implementation; the `_repr_parts()` hook makes the
-`ScoreMidiEvent` extension a first-class override rather than fragile string
-surgery over the base repr. The exact-string assertions guard against silent
+scalars share one implementation; the `_repr_parts()` hook is the one place
+the fields are rendered, so an extension overrides it rather than doing
+string surgery over the base repr. The exact-string assertions guard against silent
 drift, regression of the EnharmonicPitch dual-spelling repr, and accidental
 re-introduction of the verbose `Object(field=…)` forms.
 
@@ -2957,7 +2955,7 @@ renders through the shared `affordance_html` helper.
 - A `MidiEventData` card titled `<h4>MidiEventData</h4>` shows `Events`,
   `Unit`, `Number type`, and a `Fields` row listing each metadata-bearing
   semantic field as `name : ScalarType` inside an `<ul>` (the materialised
-  `pitch` column reports `pitch : EnharmonicPitch`).
+  `midi_pitch` column reports `midi_pitch : EnharmonicPitch`).
 - The `Try` row lists `get_field(<Scalar>)`, `get_pitch_field()`,
   `get_raw('<col>')`.
 - A plain `EventData` whose columns carry no `field_type` metadata renders a

@@ -17,7 +17,6 @@ from timetoalign.loader.midi import (
     MidiEventData,
     MidiEventType,
     PerformanceMidiLoader,
-    ScoreMidiEventData,
 )
 from timetoalign.timelines import TimelineGroup
 
@@ -79,7 +78,7 @@ class TestPerformanceMidiLoader:
         event = loader.events.to_dataframe().iloc[0]
 
         assert event["event_type"] == MidiEventType.NOTE
-        assert event["pitch"] == 60
+        assert event["midi_pitch"] == 60
         assert event["duration"] == 480
 
     def test_notes_are_midi_notes_with_channel_and_track(self, tmp_path: Path) -> None:
@@ -123,11 +122,10 @@ class TestPerformanceMidiLoader:
         ]
 
     def test_performance_emits_narrow_schema(self, tmp_path: Path) -> None:
-        """Performance MIDI emits the narrower 7-extra-column schema.
+        """Performance MIDI emits the seven MIDI columns.
 
-        ``ScoreMidiEventData``-only columns (``voice``, ``staff``,
-        ``part_id``) must NOT appear on the performance-MIDI store —
-        partitura is the only loader that can populate them.
+        ``voice``, ``staff`` and ``part_id`` must NOT appear: a MIDI file
+        states none of them.
         """
         import mido
 
@@ -143,14 +141,11 @@ class TestPerformanceMidiLoader:
         loader = PerformanceMidiLoader(include_controls=True)
         loader.load(midi_path)
 
-        # The concrete EventData class is the narrower base, not the
-        # wider score-side subclass.
         assert type(loader.events) is MidiEventData
-        assert not isinstance(loader.events, ScoreMidiEventData)
 
         columns = set(loader.events.table.column_names)
         for required in (
-            "pitch",
+            "midi_pitch",
             "velocity",
             "channel",
             "track",
@@ -159,7 +154,7 @@ class TestPerformanceMidiLoader:
             "program",
         ):
             assert required in columns, f"missing {required} column"
-        for forbidden in ("voice", "staff", "part_id"):
+        for forbidden in ("voice", "staff", "part_id", "pitch"):
             assert forbidden not in columns, f"unexpected {forbidden} column"
 
     def test_nullable_coordinates_preserve_exact_extent(self, tmp_path: Path) -> None:

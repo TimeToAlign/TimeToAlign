@@ -852,7 +852,9 @@ class MtdLoader(AlignmentLoader):
         if not midi_loader.ticks_per_beat or midi_loader.end_of_track is None:
             raise ValueError(f"{describe_source(midi)} states no ticks per quarter")
         table = _notes(midi_loader)
-        if any(table.column(name).null_count for name in ("start", "end", "pitch")):
+        if any(
+            table.column(name).null_count for name in ("start", "end", "midi_pitch")
+        ):
             raise ValueError(
                 f"{describe_source(midi)} holds a note without onset, end or pitch"
             )

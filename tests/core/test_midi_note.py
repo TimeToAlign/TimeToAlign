@@ -153,7 +153,7 @@ class TestMidiNoteRows:
 
     def test_row_round_trip(self) -> None:
         note = _midi_note()
-        row = {**note.to_dict(), "pitch": {"midi_number": 59}}
+        row = {**note.to_dict(), "midi_pitch": 59}
         assert MidiNote.from_row(row, unit="quarters", number_type="fraction") == note
 
     def test_no_spelling_column_is_read(self) -> None:
@@ -200,7 +200,7 @@ class TestMidiNoteThroughTheTable:
             "event_type": "MidiNote",
             "start": 0.5,
             "duration": 0.25,
-            "pitch": {"midi_number": 60},
+            "midi_pitch": 60,
             "velocity": 80,
             "channel": 0,
             "track": 1,
@@ -210,7 +210,7 @@ class TestMidiNoteThroughTheTable:
             "event_type": "MidiNote",
             "start": 1.0,
             "duration": 0.5,
-            "pitch": {"midi_number": 62},
+            "midi_pitch": 62,
             "velocity": 70,
             "channel": 9,
             "track": 2,

@@ -19,7 +19,7 @@ from timetoalign.loader._optional import import_optional, resolve_optional
 
 from .base import MidiLoader
 from .constants import CC_PURPOSE, MidiEventType
-from .events import MidiEventData, ScoreMidiEventData
+from .events import MidiEventData
 from .performance import PerformanceMidiLoader
 from .store import MidiStore
 
@@ -29,7 +29,6 @@ __all__ = [
     "MidiEventType",
     "MidiLoader",
     "MidiStore",
-    "ScoreMidiEventData",
     "PerformanceMidiLoader",
 ]
 

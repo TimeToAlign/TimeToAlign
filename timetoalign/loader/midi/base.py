@@ -243,7 +243,7 @@ class MidiLoader(EventLoader):
                             "instant": None,
                             "end": None,  # Will be filled by note_off
                             "duration": None,
-                            "pitch": note,
+                            "midi_pitch": note,
                             "velocity": velocity,
                             "channel": channel,
                             "track": i,
@@ -288,7 +288,7 @@ class MidiLoader(EventLoader):
                         "channel": msg.channel,
                         "track": i,
                         # Other fields null
-                        "pitch": None,
+                        "midi_pitch": None,
                         "velocity": None,
                         "program": None,
                         "locator": locator,
@@ -308,7 +308,7 @@ class MidiLoader(EventLoader):
                         "channel": msg.channel,
                         "track": i,
                         # Other fields null
-                        "pitch": None,
+                        "midi_pitch": None,
                         "velocity": None,
                         "control": None,
                         "value": None,

@@ -40,7 +40,7 @@ import pytest
 from tests.helpers import steps_text
 from tests.loader.minting import shape
 from timetoalign.alignment.claims import MatchClaim
-from timetoalign.core import NOMATCH, Provenance, TimeUnit
+from timetoalign.core import NOMATCH, EnharmonicPitch, Provenance, TimeUnit
 from timetoalign.loader.alignment import ParangonadaLoader
 from timetoalign.maps.convenience import SamplesToSeconds
 from timetoalign.testdata import ensure_data
@@ -196,16 +196,21 @@ def test_score_clt_carries_pitch_and_voice(loader: ParangonadaLoader) -> None:
     """The first part.csv note (id 'nwqgcz5') carries MIDI pitch 63, voice 3.
 
     A number-only source represents pitch as its most-expressive faithful
-    type, EnharmonicPitch, carried as a ``{midi_number}`` struct; the
-    keystone preserves it as a real struct column (never a JSON string).
+    type, EnharmonicPitch, afforded by the ``midi_pitch`` integer every
+    MIDI pitch column of the library holds (the file's own header is
+    ``pitch``; the timeline holds no column of that name).
     """
     score = _find(loader.create_timelines(), "score:clt")
     table = score.events._table
     ids = table.column("id").to_pylist()
-    pitches = table.column("pitch").to_pylist()
+    pitches = table.column("midi_pitch").to_pylist()
     voices = table.column("voice").to_pylist()
     idx = ids.index("nwqgcz5")
-    assert pitches[idx] == {"midi_number": 63}
+    assert "pitch" not in table.column_names
+    assert pitches[idx] == 63
+    assert score.events.get_field(EnharmonicPitch)[idx] == EnharmonicPitch(
+        midi_number=63
+    )
     assert int(voices[idx]) == 3
 
 

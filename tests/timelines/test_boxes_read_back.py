@@ -107,7 +107,7 @@ NOTE_ROW = {
     "id": "n_378",
     "start": 378,
     "duration": 4,
-    "pitch": {"midi_number": 60},
+    "midi_pitch": 60,
 }
 #: The members of that Note, on ``seg_2``'s axis.
 NOTE_MEMBERS = {
@@ -654,7 +654,6 @@ class TestTypesNotHeld:
         ("load", "rows"),
         [
             pytest.param("_eep_notes", 1227, id="EEP pitch names"),
-            pytest.param("_ieee_notes", 1038, id="IEEE 1599 raw spelling"),
         ],
     )
     def test_notes_whose_pitch_the_scalar_cannot_read(
@@ -664,15 +663,34 @@ class TestTypesNotHeld:
         assert len(events) == rows
         assert set(events.column_values("event_type")) == {"ScoreNote"}
         assert not {"specific_pitch", "midi"} & set(events.schema.names)
-        if load == "_eep_notes":
-            assert events.schema.field("pitch").type == pa.string()
-            first = EEP_VLN1.read_text(encoding="utf-8").split()[2]
-            assert events.column_values("pitch")[0] == canonical_pitch_name(first)
-        else:
-            assert "pitch" not in events.schema.names
-            assert {"step", "octave", "actual_accidental"} <= set(events.schema.names)
+        assert events.schema.field("pitch").type == pa.string()
+        first = EEP_VLN1.read_text(encoding="utf-8").split()[2]
+        assert events.column_values("pitch")[0] == canonical_pitch_name(first)
         for scalar, field_class in ((Note, NoteField), (ScoreNote, ScoreNoteField)):
             with pytest.raises(KeyError) as raised:
                 events.get_field(scalar)
             assert raised.value.args[0].startswith(_no_field(field_class))
             assert events.has_field(field_class) is False
+
+    def test_ieee_1599_notes_read_their_spelled_pitch(self) -> None:
+        # Expected pitches from the XML itself: each notehead's <pitch> as a
+        # position on the line of fifths (the letter's, plus 7 per sharp)
+        # and its octave, in document order.
+        letters = {"F": -1, "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5}
+        sharps = {"flat": -1, "natural": 0, "sharp": 1}
+        expected = [
+            SpecificPitch(
+                fifths=letters[pitch.get("step")]
+                + 7 * sharps[pitch.get("actual_accidental")],
+                octave=int(pitch.get("octave")),
+            )
+            for pitch in ET.parse(IEEE_BACH).getroot().iter("pitch")
+        ]
+        events = self._ieee_notes().get_events(event_type="Note")
+        assert len(events) == len(expected) == 1038
+        assert set(events.column_values("event_type")) == {"ScoreNote"}
+        assert expected[:2] == [
+            SpecificPitch(fifths=3, octave=5),
+            SpecificPitch(fifths=2, octave=6),
+        ]
+        assert [note.pitch for note in events.get_field(Note)] == expected

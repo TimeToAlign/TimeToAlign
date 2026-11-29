@@ -407,10 +407,11 @@ class MpmLoader(AlignmentLoader):
         :class:`SpecificPitch` would be inference and is NOT built.  The
         faithful pieces are:
 
-        * the bare number → ``pitch`` as an
-          :class:`~timetoalign.core.events.EnharmonicPitch` struct
-          (``{midi_number}``): the **default** semantic pitch field
-          (most-expressive faithful type for a number-only pitch);
+        * the bare number → ``midi_pitch``, the integer every MIDI pitch
+          column of the library holds, affording an
+          :class:`~timetoalign.core.events.EnharmonicPitch`: the
+          **default** semantic pitch field (most-expressive faithful type
+          for a number-only pitch);
         * ``pitchname`` + ``accidentals`` → ``specific_pitch_class`` as a
           :class:`~timetoalign.core.events.SpecificPitchClass` struct
           (``{fifths}``, the position on the line of fifths): an
@@ -437,7 +438,7 @@ class MpmLoader(AlignmentLoader):
             "event_type": MidiNote.__name__,
             # Default semantic pitch field: EnharmonicPitch over the bare
             # MIDI pitch (the most-expressive faithful type here).
-            "pitch": {"midi_number": note["pitch"]},
+            "midi_pitch": note["midi_pitch"],
             # Verbatim spelling, kept as non-default raw columns.
             "pitchname": note["pitchname"],
             "accidentals": note["accidentals"],
@@ -475,7 +476,7 @@ class MpmLoader(AlignmentLoader):
                     "xml_id": element.get(XML_ID),
                     LOCATOR: element_locator(self._places[element], element),
                     "date": int(float(element.get("date"))),
-                    "pitch": int(float(element.get("midi.pitch"))),
+                    "midi_pitch": int(float(element.get("midi.pitch"))),
                     "pitchname": element.get("pitchname"),
                     "accidentals": int(float(element.get("accidentals"))),
                     "octave": int(float(element.get("octave"))),
@@ -748,7 +749,7 @@ class MpmLoader(AlignmentLoader):
                 {
                     "ref": element.get("ref"),
                     LOCATOR: locate(*self._places[element]),
-                    "pitch": int(float(element.get("midi.pitch"))),
+                    "midi_pitch": int(float(element.get("midi.pitch"))),
                     "milliseconds_date": float(element.get("milliseconds.date")),
                     "velocity": int(float(element.get("velocity"))),
                 }
@@ -992,9 +993,9 @@ class MpmLoader(AlignmentLoader):
                     "start": note["milliseconds_date"] / 1000.0,
                     "event_type": MidiNote.__name__,
                     **self._stamp(self._sources[0], note[LOCATOR]),
-                    # Observed onsets carry a bare MIDI pitch: afford
-                    # EnharmonicPitch via its {midi_number} struct.
-                    "pitch": {"midi_number": note["pitch"]},
+                    # Observed onsets carry a bare MIDI pitch, which
+                    # affords EnharmonicPitch.
+                    "midi_pitch": note["midi_pitch"],
                     "velocity": note["velocity"],
                 }
                 for note in alignment_notes
@@ -1017,7 +1018,7 @@ class MpmLoader(AlignmentLoader):
                     ),
                     "event_type": MidiNote.__name__,
                     **self._stamp(self._sources[0], note[LOCATOR]),
-                    "pitch": {"midi_number": note["pitch"]},
+                    "midi_pitch": note["midi_pitch"],
                     "velocity": note["velocity"],
                 }
                 for note in alignment_notes

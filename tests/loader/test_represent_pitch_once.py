@@ -41,6 +41,8 @@ from timetoalign.core.events import (
     EnharmonicPitch,
     EnharmonicPitchClass,
     EnharmonicPitchField,
+    MidiNote,
+    MidiNoteField,
     MidiPitch,
     MidiPitchField,
     SpecificPitch,
@@ -49,7 +51,7 @@ from timetoalign.core.events import (
     SpecificPitchField,
 )
 from timetoalign.core.fields import TIMETOALIGN_METADATA_KEY, parse_metadata_blob
-from timetoalign.loader.midi.events import MidiEventData, ScoreMidiEventData
+from timetoalign.loader.midi.events import MidiEventData
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.score.stores.notes import NoteEventData
 from timetoalign.storage.events import EventData
@@ -78,25 +80,25 @@ class TestKeystoneStructPreservation:
     def test_pitch_dict_becomes_struct_not_string(self) -> None:
         data = EventData.from_dicts(
             [
-                {"event_type": "Note", "start": 0.0, "pitch": {"midi_number": 60}},
-                {"event_type": "Note", "start": 1.0, "pitch": {"midi_number": 62}},
+                {"event_type": "Note", "start": 0.0, "midi_pitch": {"midi_number": 60}},
+                {"event_type": "Note", "start": 1.0, "midi_pitch": {"midi_number": 62}},
             ],
             TimeUnit.seconds,
         )
-        assert data.schema.field("pitch").type == pa.struct(
+        assert data.schema.field("midi_pitch").type == pa.struct(
             [pa.field("midi_number", pa.int64())]
         )
-        assert data.table.column("pitch").to_pylist() == [
+        assert data.table.column("midi_pitch").to_pylist() == [
             {"midi_number": 60},
             {"midi_number": 62},
         ]
 
     def test_known_struct_shape_gets_field_type_metadata(self) -> None:
         data = EventData.from_dicts(
-            [{"event_type": "Note", "start": 0.0, "pitch": {"midi_number": 60}}],
+            [{"event_type": "Note", "start": 0.0, "midi_pitch": {"midi_number": 60}}],
             TimeUnit.seconds,
         )
-        assert _field_type_meta(data.table, "pitch") == "EnharmonicPitchField"
+        assert _field_type_meta(data.table, "midi_pitch") == "EnharmonicPitchField"
 
     def test_carried_struct_keys_reordered_to_canonical(self) -> None:
         # The keys of a dict arrive in any order ({octave, fifths}); the
@@ -114,7 +116,7 @@ class TestKeystoneStructPreservation:
 
     def test_struct_column_round_trips_to_scalar(self) -> None:
         data = EventData.from_dicts(
-            [{"event_type": "Note", "start": 0.0, "pitch": {"midi_number": 67}}],
+            [{"event_type": "Note", "start": 0.0, "midi_pitch": {"midi_number": 67}}],
             TimeUnit.seconds,
         )
         assert data.get_field(EnharmonicPitch)[0] == EnharmonicPitch(midi_number=67)
@@ -163,12 +165,12 @@ class TestAddEventsRoundTrip:
         tl = ContinuousPhysicalTimeline(length=10.0, unit=TimeUnit.seconds, uid="cpt_1")
         tl.add_events(
             [
-                {"event_type": "Note", "start": 0.0, "pitch": {"midi_number": 60}},
-                {"event_type": "Note", "start": 1.0, "pitch": {"midi_number": 64}},
+                {"event_type": "Note", "start": 0.0, "midi_pitch": {"midi_number": 60}},
+                {"event_type": "Note", "start": 1.0, "midi_pitch": {"midi_number": 64}},
             ]
         )
         events = tl.events
-        assert events.schema.field("pitch").type == pa.struct(
+        assert events.schema.field("midi_pitch").type == pa.struct(
             [pa.field("midi_number", pa.int64())]
         )
         assert events.get_field(EnharmonicPitch)[0] == EnharmonicPitch(midi_number=60)
@@ -181,7 +183,7 @@ class TestAddEventsRoundTrip:
 
         tl = DiscreteLogicalTimeline(length=1000, unit=TimeUnit.ticks, uid="dlt_1")
         tl.add_events(
-            [{"event_type": "Note", "start": 0, "pitch": {"midi_number": 60}}],
+            [{"event_type": "Note", "start": 0, "midi_pitch": {"midi_number": 60}}],
             allow_expansion=True,
         )
         tl.add_events(
@@ -189,8 +191,11 @@ class TestAddEventsRoundTrip:
             allow_expansion=True,
         )
         events = tl.events
-        assert pa.types.is_struct(events.schema.field("pitch").type)
-        assert events.table.column("pitch").to_pylist() == [{"midi_number": 60}, None]
+        assert pa.types.is_struct(events.schema.field("midi_pitch").type)
+        assert events.table.column("midi_pitch").to_pylist() == [
+            {"midi_number": 60},
+            None,
+        ]
         assert events.get_field(EnharmonicPitch)[0] == EnharmonicPitch(midi_number=60)
 
 
@@ -209,7 +214,7 @@ class TestAffordedFieldsMechanism:
                     "event_type": "Note",
                     "start": 0,
                     "end": 480,
-                    "pitch": 60,
+                    "midi_pitch": 60,
                     "velocity": 90,
                     "channel": 0,
                     "track": 0,
@@ -226,15 +231,15 @@ class TestAffordedFieldsMechanism:
             TimeUnit.ticks,
         )
 
-    def test_raw_pitch_column_is_int64(self) -> None:
+    def test_raw_midi_pitch_column_is_int64(self) -> None:
         events = self._midi_events()
-        assert events.schema.field("pitch").type == pa.int64()
+        assert events.schema.field("midi_pitch").type == pa.int64()
 
     def test_raw_pitch_column_has_no_field_type_metadata(self) -> None:
         # The affordance is materialised on request — the raw column itself
         # carries no semantic metadata.
         events = self._midi_events()
-        assert _field_type_meta(events.table, "pitch") is None
+        assert _field_type_meta(events.table, "midi_pitch") is None
 
     def test_get_field_promotes_raw_column(self) -> None:
         events = self._midi_events()
@@ -324,7 +329,7 @@ class TestMidiEventDataAffordsEP:
     def test_get_pitch_field_returns_ep(self) -> None:
         events = MidiEventData.from_dicts(
             [
-                {"event_type": "Note", "start": 0, "end": 480, "pitch": 60},
+                {"event_type": "Note", "start": 0, "end": 480, "midi_pitch": 60},
             ],
             TimeUnit.ticks,
         )
@@ -332,27 +337,40 @@ class TestMidiEventDataAffordsEP:
         assert isinstance(field, EnharmonicPitchField)
         assert field[0] == EnharmonicPitch(midi_number=60)
 
-    def test_score_midi_event_data_affords_ep(self) -> None:
-        events = ScoreMidiEventData.from_dicts(
+    def test_every_event_data_affords_ep_over_midi_pitch(self) -> None:
+        # ``midi_pitch`` is the one name of a MIDI pitch column: a plain
+        # EventData affords the view over it too, and a MidiNote reads it.
+        events = EventData.from_dicts(
             [
                 {
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
                     "end": 480,
-                    "pitch": 72,
-                    "voice": 1,
-                    "staff": 1,
-                    "part_id": "P1",
+                    "midi_pitch": 72,
+                    "channel": 3,
                 },
             ],
             TimeUnit.ticks,
         )
         assert isinstance(events.get_pitch_field(), EnharmonicPitchField)
         assert events.get_field(EnharmonicPitch)[0] == EnharmonicPitch(midi_number=72)
+        note = events.get_field(MidiNote)[0]
+        assert (note.pitch, note.channel) == (EnharmonicPitch(midi_number=72), 3)
+
+    def test_a_number_in_a_pitch_column_is_no_midi_pitch(self) -> None:
+        # Only ``midi_pitch`` (and ms3's ``midi``) is read as a MIDI pitch:
+        # a table holding its numbers in ``pitch`` holds no Note.
+        events = EventData.from_dicts(
+            [{"event_type": "MidiNote", "start": 0, "end": 480, "pitch": 72}],
+            TimeUnit.ticks,
+        )
+        with pytest.raises(KeyError):
+            events.get_field(MidiNote)
+        assert events.has_field(MidiNoteField) is False
 
     def test_midi_pitch_display_view_on_request(self) -> None:
         events = MidiEventData.from_dicts(
-            [{"event_type": "Note", "start": 0, "end": 480, "pitch": 60}],
+            [{"event_type": "Note", "start": 0, "end": 480, "midi_pitch": 60}],
             TimeUnit.ticks,
         )
         mp = events.get_pitch_field().convert_to(MidiPitch)
@@ -361,7 +379,7 @@ class TestMidiEventDataAffordsEP:
     def test_no_specific_pitch_afforded(self) -> None:
         # A bare MIDI number never affords SpecificPitch (would be inference).
         events = MidiEventData.from_dicts(
-            [{"event_type": "Note", "start": 0, "end": 480, "pitch": 60}],
+            [{"event_type": "Note", "start": 0, "end": 480, "midi_pitch": 60}],
             TimeUnit.ticks,
         )
         with pytest.raises(KeyError):
@@ -480,14 +498,15 @@ class TestMsmShapedAffordsEpAndSpc:
     """A number-only-plus-inconsistent-spelling source affords EP (+SPC)."""
 
     def _msm_events(self) -> EventData:
-        # Mirror MpmLoader._msm_note_row output shape: EP struct default +
-        # SPC struct additional + verbatim raw spelling columns.
+        # Mirror MpmLoader._msm_note_row output shape: the MIDI pitch as
+        # ``midi_pitch`` (EP default) + SPC struct additional + verbatim raw
+        # spelling columns.
         return EventData.from_dicts(
             [
                 {
-                    "event_type": "Note",
+                    "event_type": "MidiNote",
                     "start": 0,
-                    "pitch": {"midi_number": 75},
+                    "midi_pitch": 75,
                     "specific_pitch_class": {"fifths": -3},
                     "pitchname": "e",
                     "accidentals": -1,
@@ -537,7 +556,7 @@ def _midi_note(start: int, pitch: int) -> dict[str, object]:
         "event_type": "Note",
         "start": start,
         "end": start + 480,
-        "pitch": pitch,
+        "midi_pitch": pitch,
         "velocity": 90,
         "channel": 0,
         "track": 0,
@@ -624,8 +643,8 @@ class TestMultiBatchConcatAffordance:
             data = data.concat(
                 MidiEventData.from_dicts([_midi_note(start, pitch)], TimeUnit.ticks)
             )
-            assert data.schema.field("pitch").type == pa.int64()
-            assert _field_type_meta(data.table, "pitch") is None
+            assert data.schema.field("midi_pitch").type == pa.int64()
+            assert _field_type_meta(data.table, "midi_pitch") is None
         assert _ep_numbers(data.get_field(EnharmonicPitch)) == [60, 62, 64]
 
     def test_concat_returns_new_eventdata_that_affords(self) -> None:
@@ -662,4 +681,4 @@ class TestMultiBatchConcatAffordance:
         events = timeline.events
         assert _ep_numbers(events.get_field(EnharmonicPitch)) == [60, 62, 64]
         assert isinstance(events.get_pitch_field(), EnharmonicPitchField)
-        assert events.schema.field("pitch").type == pa.int64()
+        assert events.schema.field("midi_pitch").type == pa.int64()

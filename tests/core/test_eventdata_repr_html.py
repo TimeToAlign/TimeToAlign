@@ -22,7 +22,7 @@ class TestMidiEventDataReprHtml:
                     "event_type": "Note",
                     "start": 0.0,
                     "end": 1.0,
-                    "pitch": 60,
+                    "midi_pitch": 60,
                     "velocity": 80,
                 }
             ],
@@ -39,7 +39,7 @@ class TestMidiEventDataReprHtml:
     def test_fields_row_lists_pitch(self) -> None:
         html = self._data()._repr_html_()
         assert "<b>Fields</b>" in html
-        assert "<li><code>pitch</code> : EnharmonicPitch</li>" in html
+        assert "<li><code>midi_pitch</code> : EnharmonicPitch</li>" in html
 
     def test_try_row(self) -> None:
         html = self._data()._repr_html_()

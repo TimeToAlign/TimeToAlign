@@ -357,7 +357,7 @@ event per line) produced by a performance-analysis tool.  Six columns:
 | 0     | `position`       | "M+frac"     | `1+3/8`  |
 | 1     | `duration`       | rational     | `1/2`    |
 | 2     | `channel`        | int          | `90`     |
-| 3     | `pitch`          | int          | `63`     |
+| 3     | `midi_pitch`     | int          | `63`     |
 | 4     | `velocity`       | int          | `80`     |
 | 5     | `note_id`        | alphanumeric | `nwp1wrk`|
 
@@ -366,10 +366,10 @@ event per line) produced by a performance-analysis tool.  Six columns:
 1. **EXACT row count**: 2494 events, matching `wc -l` on the source.
 2. **Sentinel rows asserted exactly**:
    - Row 0: `position == "0+11/8"`, `duration == "0/1"`, `channel == 90`,
-     `pitch == 70`, `velocity == 80`, `note_id == "n1b8xktz"`.
-   - Row 1: `position == "1+0/1"`, `duration == "1/8"`, `pitch == 70`,
+     `midi_pitch == 70`, `velocity == 80`, `note_id == "n1b8xktz"`.
+   - Row 1: `position == "1+0/1"`, `duration == "1/8"`, `midi_pitch == 70`,
      `note_id == "n1b8xktz"` (the note-off paired with row 0).
-   - Row 12: `position == "1+3/8"`, `duration == "1/2"`, `pitch == 58`,
+   - Row 12: `position == "1+3/8"`, `duration == "1/2"`, `midi_pitch == 58`,
      `velocity == 0`, `note_id == "n1fst1u3"` (a note-off pairing).
 3. **`column_specs` shape decision**: the composite `position` column
    splits into two parts named `measure_number` (default name derived
@@ -379,15 +379,17 @@ event per line) produced by a performance-analysis tool.  Six columns:
    `start_column = "mn_onset"` resolves correctly.  The composite
    `position` column also remains as an opaque struct for users who
    need the original packing.
-4. **Step 2 promotion**: the `pitch` column is decorated with
-   `EnharmonicPitchField` metadata; it is repacked from `int64` into
-   the `{midi_number: int64}` struct shape expected by
-   `EnharmonicPitchField`.  `note_id` is decorated with `IdField`
-   metadata and repacked into `{value: string}`.
+4. **Step 2 promotion**: `note_id` is decorated with `IdField`
+   metadata and repacked into `{value: string}`. The file has no
+   header, so the loader names its columns; the MIDI pitch is named
+   `midi_pitch`, as every MIDI pitch column of the library, and stays a
+   plain `int64` column (no `pitch` column exists): it is not repacked
+   into a struct, since every EventData affords the `EnharmonicPitch`
+   view over a `midi_pitch` integer.
 5. **`get_field` round-trip**: `events.get_field(EnharmonicPitch)`
-   returns an `EnharmonicPitchField` of length 2494; indexing into
-   it yields `EnharmonicPitch` scalars (e.g. `[0] -> EnharmonicPitch(B♭4)`
-   for MIDI 70).  `events.get_field(Id)[0]` yields
+   returns an `EnharmonicPitchField` of length 2494, afforded over the
+   integer; indexing into it yields `EnharmonicPitch` scalars (e.g.
+   `[0] -> EnharmonicPitch(B♭4)` for MIDI 70).  `events.get_field(Id)[0]` yields
    `Id(value='n1b8xktz')`.
 6. **The locator is the data row and the note's `note_id`**, the steps
    `row` and `key`: row 0 `row=0, key=n1b8xktz`, row 1 (its note-off, the

@@ -3638,8 +3638,8 @@ columns (`tests/storage/README.md`, "An event type's field").
 child at offset 866 of a `pixels` page, `seg_2` of the Thoresen example
 (`meta["box"]` x 7), and one Beat `b1` to the page itself): every
 assertion is written once and run for every type. The Note is the row
-`{event_type: Note, id: n_378, start: 378, duration: 4, pitch:
-{midi_number: 60}}`, the ScoreNote the same row typed `ScoreNote` with
+`{event_type: Note, id: n_378, start: 378, duration: 4, midi_pitch: 60}`
+(its pitch `EnharmonicPitch(60)`, read from the `midi_pitch` column), the ScoreNote the same row typed `ScoreNote` with
 `staff` 1 and `voice` 2, the MidiNote the same row typed `MidiNote` with
 `channel` 9 and `track` 1 (each subtype is read on rows of its own name,
 never on a row typed `Note`); each comes back as the note of its type built
@@ -3727,8 +3727,8 @@ data as absent, so these are the cases that would show it broken:
 - *Notes whose pitch the scalar cannot read*. A property the field's
   struct leaves out (a Note's pitch, represented once in a column of its
   own) needs a column the scalar reads it from, required or not; else
-  every note would come back a rest. Two loaded tables state pitches only
-  in such forms, and answer `get_field(Note)` and `get_field(ScoreNote)`
+  every note would come back a rest. A loaded table that states its pitches
+  only in such forms answers `get_field(Note)` and `get_field(ScoreNote)`
   as every `get_field(Note)` answered before an event type's field was
   composed: `KeyError` starting `"No field matching 'NoteField' found in
   table"` (`'ScoreNoteField'` for the ScoreNote), `has_field(NoteField)`
@@ -3737,13 +3737,20 @@ data as absent, so these are the cases that would show it broken:
   (`EepNotesLoader`): 1,227 rows, every one a `ScoreNote` (the source
   spells its pitches; the file's 1,266 rows less its 39 rests, each a
   `Rest`, no `Note`), `pitch` a string column (the first
-  row's value read from the file's first note line); *IEEE 1599*,
-  `ieee1599/bach_artefuga_01.xml` (`Ieee1599Loader`), the timeline named
-  "Logically organised symbols": 1,038 rows, every one a `ScoreNote`, read by
-  `get_events(event_type="Note")` (the notes of every type), no `pitch`, `specific_pitch` or `midi`
-  column, the spelling in the raw `step`, `octave` and
-  `actual_accidental` columns. What would show it broken: a field of
-  1,266 or 1,038 notes, every one a rest.
+  row's value read from the file's first note line). What would show it
+  broken: a field of 1,266 notes, every one a rest. The IEEE 1599 LOS,
+  which stated its spelling in raw `step`, `octave` and
+  `actual_accidental` columns, now stores it as `specific_pitch`, and its
+  notes read their pitch: `ieee1599/bach_artefuga_01.xml`
+  (`Ieee1599Loader`), the timeline named "Logically organised symbols",
+  `get_events(event_type="Note")` (the notes of every type) holds 1,038
+  rows, every one a `ScoreNote`, and `get_field(Note)` gives each its
+  `SpecificPitch`, equal, note by note, to the one worked out from the
+  file's `<pitch>` elements by the test (the letter's position on the line
+  of fifths, F −1 to B 5, plus 7 per sharp, and the octave), the first
+  two `SpecificPitch(fifths=3, octave=5)` (A5) and `SpecificPitch(fifths=2,
+  octave=6)` (D6). What would show it broken: a note read as a rest, or
+  one pitch out of place.
 
 **Round trips with exact values from real pages** (`TestRoundTrips`). The
 expected Boxes are built from the sources' own numbers, never from the

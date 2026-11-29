@@ -762,7 +762,8 @@ logical units):
 
 * ``score:clt_…`` — `ContinuousLogicalTimeline`, quarters, 251 note
   events with ``start = onset_quarter`` (exact `Fraction`), carrying
-  ``pitch`` (MIDI int) and ``voice`` (int). Each note's locator is its
+  ``midi_pitch`` (the file's ``pitch``, a MIDI int, under the library's
+  name for a MIDI pitch column) and ``voice`` (int). Each note's locator is its
   data row of ``part.csv`` and its ``id``: the 251 locators are
   ``row=<i>, key=<id>`` (the steps ``row`` and ``key``) of the file's rows
   read by the test with ``csv.DictReader`` (``row=0, key=nwqgcz5`` first).
@@ -779,7 +780,7 @@ performed notes in two physical units):
 
 * ``perf:cpt_…`` — `ContinuousPhysicalTimeline`, seconds, one note
   event per ``ppart.csv`` row with ``start = onset_sec`` (float),
-  carrying ``pitch`` and ``velocity``; **plus** the measured beat
+  carrying ``midi_pitch`` (the file's ``pitch``) and ``velocity``; **plus** the measured beat
   features (see "Feature events" below) as ``Beat`` and ``Dynamics``
   events on the same timeline.
 * ``perf:dpt_…`` — `DiscretePhysicalTimeline`, samples, the same
@@ -821,7 +822,7 @@ recording); no tempo curve is synthesised (no steady tempo map).
 The events are added to the **existing** seconds timeline (not a new
 timeline, not on ``dpt``) via ``add_events(rows,
 allow_expansion=True)``. The ``cpt`` schema already holds ``Note``
-columns (``pitch`` / ``velocity``); the ``Beat`` / ``Dynamics`` rows
+columns (``midi_pitch`` / ``velocity``); the ``Beat`` / ``Dynamics`` rows
 introduce new columns (``bpm`` / ``measure_number`` / ``beat`` /
 ``velocity_mean`` / …). Successive ``add_events`` calls grow the schema
 via ``pyarrow.concat_tables(promote_options="default")``, so the
@@ -962,7 +963,9 @@ elements are matched by local name; the ``.msm`` and ``.mpr`` are plain
 XML. All numeric attributes are float-strings, parsed ``int(float(x))``
 for integers (ticks / pitch / octave) and ``float(x)`` for reals.
 
-The MSM ``midi.pitch`` integer is stored verbatim as the pitch; the
+The MSM ``midi.pitch`` integer is stored verbatim as the pitch, in the
+``midi_pitch`` column (every MIDI pitch column the library writes is named
+so); the
 spelling attributes (``pitchname`` / ``accidentals`` / ``octave``) are
 carried as-is. No ``SpecificPitch`` is constructed — the MSM octave
 numbering is inconsistent with ``midi.pitch`` under scientific notation,
@@ -1157,7 +1160,9 @@ seconds (the loader divides by 1000; the test pins the same Python
 expression, so the IEEE-754 double matches exactly). Its source
 coordinate is ``360 / 720 == 0.5`` quarters.
 
-**Note pitch spot-check:** Beethoven ``nbwxzb1`` → pitch ``75``,
+**Note pitch spot-check:** Beethoven ``nbwxzb1`` → ``midi_pitch`` ``75``
+(a plain integer, read back as ``EnharmonicPitch(75)`` through
+``get_field(EnharmonicPitch)``),
 pitchname ``"e"``, accidentals ``-1``, octave ``4``, date ``360`` ticks;
 its spelled pitch class ``specific_pitch_class`` is ``{fifths: -3}`` (E
 4, one flat −7: E♭), the struct ``struct<fifths: int64>`` read back as
@@ -1200,12 +1205,12 @@ all `EP → SP`) is inference and is forbidden as a faithful
 representation.
 
 **The keystone (struct-preservation in `from_dicts` / `add_events`).**
-A carried struct-dict column (e.g. `pitch={"midi_number": 60}`) must
+A carried struct-dict column (e.g. `midi_pitch={"midi_number": 60}`) must
 survive ingestion as a real `pa.struct` column — not be JSON-stringified.
 The tests assert, on a plain `EventData.from_dicts` and on a
 `Timeline.add_events` round-trip:
 
-- a `pitch` dict becomes `struct<midi_number: int64>` (exact type), not a
+- a `midi_pitch` dict becomes `struct<midi_number: int64>` (exact type), not a
   `string` column;
 - the column carries `b"timetoalign"` metadata with `field_type ==
   "EnharmonicPitchField"` (so the affordance round-trips without relying
@@ -1217,7 +1222,7 @@ The tests assert, on a plain `EventData.from_dicts` and on a
 - `events.get_field(EnharmonicPitch)[i]` reconstructs the exact scalar.
 
 A heterogeneous sequence of `add_events` calls (a `Note` batch carrying
-the `pitch` struct, then a markup/feature batch without it) preserves the
+the `midi_pitch` struct, then a markup/feature batch without it) preserves the
 struct column and null-fills the absent rows — the affordance is intact
 after the concat.
 
@@ -1227,9 +1232,17 @@ raw atomic column to a live field via the paired class's `emit()` only
 when asked (4th discovery strategy, after metadata / default-name /
 shape), and caches it.  Tested invariants:
 
-- `MidiEventData` / `ScoreMidiEventData` declare `{"pitch":
-  EnharmonicPitchField}`; their raw `pitch` column is `int64` (uniform
-  with the `{midi_number: int64}` view it materialises into);
+- every `EventData` declares `{"midi_pitch": EnharmonicPitchField}`:
+  `midi_pitch` is the one name of a MIDI pitch column in the library, so a
+  plain `EventData` holding one affords the view, and a `MidiNote` reads its
+  pitch from it (`(pitch, channel)` `(EnharmonicPitch(72), 3)` from a row
+  `midi_pitch=72, channel=3`); `MidiEventData`'s raw `midi_pitch` column is
+  `int64` (uniform with the `{midi_number: int64}` view it materialises
+  into);
+- a number in a column named `pitch` is no MIDI pitch: a `MidiNote` row
+  holding `pitch=72` and no `midi_pitch` gives no `MidiNote` field
+  (`KeyError`, `has_field(MidiNoteField)` `False`), rather than a note read
+  without its pitch;
 - `NoteEventData` declares `{"midi": EnharmonicPitchField}` — a
   *non-default* affordance over the raw MIDI number, alongside the
   default `specific_pitch` struct;
@@ -1255,7 +1268,7 @@ be promoted (such as a non-numeric string column) remains a ``TypeError``.
 |----------|--------------------------|--------------------------|--------------|
 | `NoteEventData` (ms3 / music21 / partitura) | `SpecificPitchField` | `EnharmonicPitch` and `MidiPitch` from raw `midi` | a *default* `EnharmonicPitch` struct (represent-once) |
 | `MidiNoteEventData` (a MIDI file through partitura / music21) | `EnharmonicPitchField` | `MidiPitch` from raw `midi_pitch` | `SpecificPitch` (the reader's estimate) |
-| `MidiEventData` / `ScoreMidiEventData` | `EnharmonicPitchField` | `MidiPitch` display view; `EnharmonicPitchClass` | `SpecificPitch` (inference) |
+| `MidiEventData` (both MIDI loaders, both `ScoreMidiLoader` parsers) | `EnharmonicPitchField` | `MidiPitch` display view; `EnharmonicPitchClass` | `SpecificPitch` (inference) |
 | Parangonada score / perf timelines | `EnharmonicPitchField` | `MidiPitch` | `SpecificPitch` |
 | `PerformancePrecisionLoader` score timeline | `EnharmonicPitchField` | `MidiPitch` | `SpecificPitch` |
 | MSM (`MpmLoader`) score timelines | `EnharmonicPitchField` | `SpecificPitchClass` from `pitchname`+`accidentals` | `SpecificPitch` (octave inconsistent with `midi.pitch`) |
@@ -1301,14 +1314,14 @@ attaches over the concatenated table.
 The tests pin, with exact `midi_number` values and no ranges:
 
 - **EventData level.** Build a `MidiEventData` carrying a bare-int
-  `pitch` (batch 1), query `get_field(EnharmonicPitch)` (populating the
+  `midi_pitch` (batch 1), query `get_field(EnharmonicPitch)` (populating the
   cache), `concat` a second batch, query again — the field now spans
   batches 1+2 with the exact values; a third, *heterogeneous* batch
-  (a Control-Change row with no `pitch`, plus a brand-new column,
+  (a Control-Change row with no `midi_pitch`, plus a brand-new column,
   exercising `promote_options="default"` null-fill) keeps the affordance
   with `None` for the pitch-less row.  `get_pitch_field()` stays an
   `EnharmonicPitchField` throughout.
-- **Robustness / negative.** After every concat the raw `pitch` column
+- **Robustness / negative.** After every concat the raw `midi_pitch` column
   stays `int64` — it is never silently promoted to a struct nor
   stringified — and carries no `field_type` metadata (the affordance is
   materialised on read, not stamped onto the column).

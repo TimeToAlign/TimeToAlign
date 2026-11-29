@@ -2665,9 +2665,13 @@ written.
   (`new_score`, the Note `new_n1` at 0, nothing but its ID) into the
   opened package, in the default layout, writes it into the folder: its
   event row joins `part_b.parquet` (the one part holding event rows),
-  its non-event rows `part_a.parquet` (the first part), both keeping their
-  names, no other registry part; the Parse table, a file, is converted
-  into `tables/parses/`; the Note and MatchClaim parts and both old
+  keeping its name; the Parse table, a file, is converted into
+  `tables/parses/`; the folder is given its first part,
+  `part_0000000000000.parquet`, which takes every new non-event row (a
+  new one goes into the first part in file-name order): `new`'s, and the
+  three parse rows `parse_1` … `parse_3`, now locating `tables/parses/`,
+  which leave `part_a.parquet`; `part_a.parquet` keeps its other
+  non-event rows, which stay where they lie; no other registry part; the Note and MatchClaim parts and both old
   manifests keep their bytes; the package check reports nothing, `new`
   reads back its Note and `bach` its rows as before. A lone manifest's
   writer writes its tables as files beside it: a bundle built in code
@@ -3108,8 +3112,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
 - **Two bundles in one package.** `Package(id="https://example.org/pieces",
   name="Pieces")`, `write_bundle(a, "a.tts.yaml")`,
   `write_bundle(b, "b.tts.yaml")`, `to_file(dir/"package.yaml")`: the
-  folder holds exactly `package.yaml`, both manifests, the registry's one
-  part `registry/part_<13 base-36 characters>.parquet`, the Parse
+  folder holds exactly `package.yaml`, both manifests, the registry's two
+  parts (its first part `registry/part_0000000000000.parquet` and one part
+  `registry/part_<13 base-36 characters>.parquet`), the Parse
   table's one part in `tables/parses/` (the four parses, `a_score`'s,
   `a_pcm`'s, `a_seg`'s and `b_score`'s), and one part per pre-parsed kind
   and of MatchClaims, `tables/<Type>/part_<13 base-36 characters>.parquet`
@@ -3123,9 +3128,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   (its timelines holding events) and `tables/MatchClaim/` (its
   MatchClaims' timelines; `a` alone), Parquet, without size or integrity,
   and each bundle's `resources` are then its manifest's. Every file states
-  its type and the version `0.2.0`. The registry's part holds the non-event rows
-  first, exactly TimeToShare's `non_event_rows` of the package, then the
-  event rows in the format's order, by `timeline_id`, exact `start` and `id`
+  its type and the version `0.2.0`. The registry's first part holds the
+  non-event rows alone, exactly TimeToShare's `non_event_rows` of the
+  package, its other part the event rows alone, in the format's order, by `timeline_id`, exact `start` and `id`
   (probed once, pinned: `a_bar` `a_n3` at 17/2 on its root's axis;
   `a_pcm` `a_o1`; `a_score` `a_n1` and its Projection, both at 0, by ID,
   then `a_b1` at 1/3 and `a_n2` at 3/2; `a_seg` `a_rect`; `b_score` `b_n1`
@@ -3136,8 +3141,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   bundle of `o_take` (seconds, float, length 10.0) holding the `Onset`
   events `o1` (start 0.5) and `o2` (start 1.25, duration 0.25), nothing
   else, staged at `o.tts.yaml` and written: the package holds exactly
-  `o.tts.yaml`, `package.yaml`, one part in `registry/` and one in
-  `tables/parses/`, no `tables/Onset/`; `package.yaml` lists the
+  `o.tts.yaml`, `package.yaml`, two parts in `registry/` (its first part
+  and one of the event rows) and one in `tables/parses/`, no `tables/Onset/`; `package.yaml` lists the
   tables `Registry` (`registry/`) and `Parse` (`tables/parses/`) alone; the registry's event rows are `o1`
   and `o2`, kind `Onset`, `location` null, at `{null, null, 0.5}` and
   `{null, null, 1.25}` for `{null, null, 0.25}`; `package_problems`
@@ -3486,8 +3491,13 @@ layout's form after a write that concerns it, a manifest or entry still
 naming a table where it no longer lies, a row lost or doubled in a part
 cut or a conversion, a part over the limit that could be cut, a cut
 inside one timeline's rows of one start, two parts merged, an empty part
-left, a registry folder without a part for its non-event rows, a layout
-value accepted that is none, or anything the package check refuses.
+left, a registry folder without its first part for its non-event rows, an
+event row in that first part or an event part rewritten for a non-event
+change, a part cut into pieces that cannot shrink (a part per row under a
+tiny limit), a write skipped although a column's type changed (an `int64`
+column given back as `double` read back as `int64`), a write not skipped
+although nothing changed but a NaN, a layout value accepted that is none,
+or anything the package check refuses.
 
 ### Fixtures
 
@@ -3499,7 +3509,15 @@ holding 300 Notes `<m>_t<k>_n<i>` at the start `10 i` with `midi`
 SHA-256 of `<m><k><i>` (a further column that compresses little, so that
 the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
 (10,485 bytes). Parts are listed in the order of their first keys
-(their names are minted from their content).
+(their names are minted from their content), a part without an event row
+last. A registry folder's first part is `part_0000000000000.parquet` (a
+name sorting before every minted one), which holds the non-event rows and
+never an event row.
+
+For column types, the bundles `v` and `w`: one root `<m>_t`
+(`DiscreteLogicalTimeline`, length 1000) of five Notes `<m>_n<i>` at
+`10 i` with a `velocity` column, given as `int` (`60 + i` for `v`, `70 +
+i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
 
 ### What proves it
 
@@ -3510,7 +3528,8 @@ the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
   for `"file"`, and at `registry/`, `tables/parses/`, `tables/Note/`,
   `tables/Box/`, `tables/MatchClaim/` for `"per_write"` and `Chunks()`; on
   disk exactly those files, or one part `part_<13 base-36 characters>.parquet`
-  in each folder; `a`'s resources name the registry and the MatchClaim
+  in each folder, and in `registry/` two: its first part, holding the
+  non-event rows alone, and one part of the event rows; `a`'s resources name the registry and the MatchClaim
   table at those URLs, `b`'s the registry alone; neither manifest nor
   `package.yaml` holds the word of a layout; `package_problems` reports
   nothing; each manifest read through the package holds the rows written
@@ -3521,17 +3540,22 @@ the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
   keeps its bytes. In a chunked package of `x`, `y` and `z`, the same.
   A new package of a bundle built twice alike, in two folders: the
   registry's and the Note table's parts carry the same names and bytes in
-  both (no name drawn from what the process minted before; the Parse
-  table's parses hold the time of their run, so its part may differ).
+  both, three parts (the registry's first part, one registry part of the
+  event rows, one Note part; no name drawn from what the process minted
+  before; the Parse table's parses hold the time of their run, so its
+  part may differ).
+- **A NaN is equal to a NaN.** `v` and `w`, each with one `velocity` of
+  NaN, written in each layout and both written back: every file keeps
+  its bytes, `"per_write"` included (no new part).
 - **Chunks are cut along the table's sort order.** `x`, `y` and `z`
   staged and written with the limit: the registry's parts and the Note
   table's parts are each a run of the key order (`timeline_id`, then
   start), every part's first key after the previous part's last (pinned
   per part: its first and its last event row and its count of event
-  rows; the registry's first part in file-name order holding the
-  non-event rows besides); every part on disk at most the limit, but a
-  registry part by its non-event rows; `package_problems` reports
-  nothing; every manifest reads back its 600 Notes with their `midi` and
+  rows and of non-event rows; the registry's first part,
+  `part_0000000000000.parquet`, holding the 18 non-event rows and no
+  event row); every part on disk at most the limit; `package_problems`
+  reports nothing; every manifest reads back its 600 Notes with their `midi` and
   `label`.
 - **Rewriting one manifest leaves the other parts as they were.** That
   package opened with the limit; `x` given new `midi` values (`61 + i mod
@@ -3541,18 +3565,19 @@ the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
   keeps its bytes, as do `y`'s and `z`'s manifests and `package.yaml`.
   `x` then given 600 Notes per timeline: the Note and registry parts
   holding `x`'s rows grow past the limit and are split at key boundaries,
-  each part under the limit (but the registry's non-event rows'), the
-  parts holding none of `x`'s rows still keeping their bytes and their
-  count; `x` then rewritten with no event at all: its rows leave, the
+  each part under the limit, the parts holding none of `x`'s rows (the
+  registry's first part among them: the non-event rows are the same)
+  still keeping their bytes and their count; `x` then rewritten with no event at all: its rows leave, the
   parts left without a row are deleted, the others are not merged (their
   count never drops but by the deleted ones), and every manifest still
   reads back what it holds.
 - **`"per_write"` adds one part per write.** `x` and `y` written in one
-  package: one part per table; `z` written into it: one new part in each
-  of the registry, the Note table and the Parse table, every earlier part
-  keeping its bytes (the registry's first part in file-name order taking
-  `z`'s non-event rows, `timetoshare.tables.write_non_event_rows`, may
-  change); `x` then written with new `midi` values: the Note part holding
+  package: one part per table, two in the registry (its first part and
+  one of the event rows); `z` written into it: one new part in each of
+  the registry, the Note table and the Parse table, every earlier part
+  keeping its bytes but the registry's first part, which takes `z`'s
+  non-event rows (`timetoshare.tables.write_non_event_rows`), and
+  `package.yaml`, which lists `z`; `x` then written with new `midi` values: the Note part holding
   `x`'s and `y`'s rows is rewritten under its name with `y`'s rows alone,
   one new Note part holds `x`'s, the registry parts keep their bytes; the
   package check reports nothing after each write.
@@ -3564,7 +3589,9 @@ the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
   `a` and `b` written as files, opened with `Chunks()`: opening changes no
   byte; `b` written back: the registry and the Parse table (concerned by
   every write) and the Note table (whose rows of `b` the write removes and
-  adds) are each moved into a folder of one part, their files deleted,
+  adds) are each moved into a folder of one part (the registry into two:
+  its first part, holding the non-event rows, and one part of the event
+  rows), their files deleted,
   their entries in `package.yaml` replaced in place; the Box and MatchClaim
   tables, which the write does not concern, stay files; `a`'s manifest,
   not written, names `registry/` (its MatchClaim resource unchanged), its
@@ -3573,12 +3600,59 @@ the Note table is large enough to cut), and the limit `Chunks(max_mb=0.01)`
   back the rows written. Opened again with `"file"` and `a` written back:
   every table is a file again, `b`'s manifest naming `registry.parquet`,
   and the package check reports nothing.
-- **A registry folder always holds a part.** A bundle of one timeline
-  holding no event, written with `Chunks()`: `registry/` holds one part,
-  the manifest's non-event rows alone; the package check reports nothing.
-- **A layout is one of the three.** `Chunks(max_mb=0)` and
-  `Chunks(max_mb=-1)` are refused (`A part's size limit is a number of
-  mebibytes above zero, not 0.`); `Package(parquet_layout="folder")` and
+- **A registry folder always holds its first part.** A bundle of one
+  timeline holding no event, written with `Chunks()`: `registry/` holds
+  exactly `part_0000000000000.parquet`, the manifest's non-event rows
+  alone; the package check reports nothing.
+- **A non-event change rewrites no event part.** The chunked package of
+  `x`, `y` and `z` (limit `Chunks(max_mb=0.01)`); `x` written again with
+  600 MatchClaims, `x_t0_n<i>` with `x_t1_n<i>` and with `x_t1_n<i+1 mod
+  300>`: every registry and Note part holding event rows keeps its bytes,
+  as do the Parse part and `y`'s and `z`'s manifests; the registry's 619
+  non-event rows (the 18, `x`'s new MatchClaim table entry and the 600
+  MatchClaims) grow its first part past the limit, which is split by
+  (`location`, `id`) into non-event parts under the limit, the first
+  keeping its name: two parts, of 309 and 310 rows, no event row among
+  them; the MatchClaim table is two new parts of 300 rows; the
+  changed files are exactly those, `package.yaml` and `x`'s manifest; the
+  package check reports nothing; written back again, nothing changes.
+- **A column's type is never lost to a rewrite.** In each layout, `v`
+  written with `velocity` of one type and written again with another:
+  `int` → `float`, `float` → `int`, `str` → `int`; read back through a
+  package opened again, the column is of the new type (`double`,
+  `int64`, `int64`) with the new values (`[60.0, …, 64.0]`, `[60, …,
+  64]`), and the package check reports nothing. A part that keeps another
+  manifest's rows of the old type cannot hold both: `v` and `w` written
+  with `int`, then `v` with `float`, is refused in each layout and the
+  package restored byte for byte. In `"file"` and `Chunks()` (`v`'s and
+  `w`'s rows in one Note part) the refusal is the one of a table holding a
+  column in two types without an exact common type: `The Note table
+  cannot hold the column 'velocity' of the manifests written (double):
+  '<part>' holds it as int64, and a column has one type in a table.`; in
+  `"per_write"` (`v`'s new rows in a new part) the package check's
+  `column_type_mismatch` in `tables/Note/`.
+- **A tiny limit cuts only where pieces shrink.** `x` written with
+  `Chunks(max_mb=0.004)` (4,194 bytes, below a registry part of one row):
+  every part holds more than one key (no part per row), and every part
+  holding more than one key is at most the limit plus the bytes of a part
+  of one row of its table (no cut shrinks it further); the registry holds
+  its first part and one part of the 600 event rows, the Note table
+  three parts of 200 rows; `x` reads back its 600 Notes; the package check
+  reports nothing.
+- **A carried table of a governed type.** A lone manifest of `v`
+  carrying a `Note` table `extra.parquet` of its own (IDs `x1`, `x2`,
+  which no registry row names), read back and staged in a new package
+  with `w`: `to_file` is refused in each layout. As files,
+  the package check's `duplicate_table` in `package.yaml` (the carried
+  table is a second local `Note` table beside `tables/Note.parquet`); as
+  folders, its `unregistered_id` in `tables/Note/extra.parquet`, row 0
+  (the carried file a part of the `Note` folder whose ID `x1` no event
+  row names).
+- **A layout is one of the three.** `Chunks(max_mb=0)`,
+  `Chunks(max_mb=-1)`, `Chunks(max_mb=inf)` and `Chunks(max_mb=nan)` are
+  refused (`A part's size limit is a number of mebibytes above zero, not
+  0.`, the value as given; infinity is no limit a size reaches);
+  `ParquetLayout` is importable from `timetoalign.alignment`; `Package(parquet_layout="folder")` and
   `Package.from_file(..., parquet_layout="folder")` are refused (`A
   package's parquet_layout is 'file', 'per_write' or Chunks(max_mb=...),
   not 'folder'.`).

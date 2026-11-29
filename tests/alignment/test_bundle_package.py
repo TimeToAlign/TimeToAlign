@@ -2573,22 +2573,33 @@ class TestFolderResources:
         package.write_bundle(bundle, "new.tts.yaml")
 
         after = files()
+        first = "registry/part_0000000000000.parquet"
         assert sorted(name for name in after if name.startswith("registry/")) == [
+            first,
             "registry/part_a.parquet",
             "registry/part_b.parquet",
         ]
         # The event row joins the one part holding event rows (in the order of
-        # the format: by timeline), the non-event rows the first part.
+        # the format: by timeline), the new non-event rows the folder's first
+        # part; the held non-event rows stay where they lie, but the parse
+        # rows, whose Parse table moved into a folder: their location is new.
         (parse,) = bundle.registry.parses
+        moved = ["parse_1", "parse_2", "parse_3"]
         assert ids("registry/part_b.parquet") == [
             *held["registry/part_b.parquet"],
             "new_n1",
         ]
-        part_a = ids("registry/part_a.parquet")
-        assert sorted(part_a) == sorted(
-            [*held["registry/part_a.parquet"], "new", "new_score", parse.id]
+        assert sorted(ids("registry/part_a.parquet")) == sorted(
+            i for i in held["registry/part_a.parquet"] if i not in moved
+        )
+        assert sorted(ids(first)) == sorted(
+            ["new", "new_score", parse.id, *moved]
             + [r.id for r in bundle.resources if r.type == "Registry"]
         )
+        first_rows = pq.read_table(copy / first, columns=["id", "location"])
+        assert {
+            row["location"] for row in first_rows.to_pylist() if row["id"] in moved
+        } == {"tables/parses/"}
         assert "tables/parses.parquet" not in after
         (parses,) = [name for name in after if name.startswith("tables/parses/")]
         assert ids(parses) == sorted(["parse_1", "parse_2", "parse_3", parse.id])

@@ -6,23 +6,35 @@ Values in tests/alignment/README.md, section "The Parquet Layouts of a Package".
 from __future__ import annotations
 
 import hashlib
+import math
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import timetoshare
-from timetoshare.tables import NON_EVENT_KINDS, package_problems, read_table
+from timetoshare.tables import (
+    NON_EVENT_KINDS,
+    package_problems,
+    read_table,
+    write_registry,
+)
 
-from timetoalign.alignment import AlignmentBundle, Chunks, Package
-from timetoalign.alignment.package import ParquetLayout
+from timetoalign.alignment import AlignmentBundle, Chunks, Package, ParquetLayout
+from timetoalign.alignment.bundle import Resource
+from timetoalign.timelines.manifest import _write_package_file
 from timetoalign.timelines.types import DiscreteLogicalTimeline
 
 from .test_package_files import _a, _b, _files, _rows
 
 #: A part's name, as the package writer mints it.
 _PART = re.compile(r"part_[0-9a-z]{13}\.parquet")
+
+#: The name of a registry folder's first part, which holds the non-event rows.
+_FIRST = "part_0000000000000.parquet"
 
 #: The limit the chunked fixtures are written with: 10,485 bytes.
 _LIMIT = Chunks(max_mb=0.01)
@@ -67,6 +79,26 @@ def _piece(name: str, n: int = 300, pitch: int = 60) -> AlignmentBundle:
             ]
         )
         bundle.add_timeline(timeline)
+    return bundle
+
+
+def _velocities(name: str, velocity: Callable[[int], Any]) -> AlignmentBundle:
+    """The bundle *name* of the README for column types: one root of five
+    Notes, their ``velocity`` *velocity* of their index."""
+    bundle = AlignmentBundle(id=name)
+    timeline = DiscreteLogicalTimeline(length=1000, uid=f"{name}_t")
+    timeline.add_events(
+        [
+            {
+                "id": f"{name}_n{i}",
+                "event_type": "Note",
+                "start": 10 * i,
+                "velocity": velocity(i),
+            }
+            for i in range(5)
+        ]
+    )
+    bundle.add_timeline(timeline)
     return bundle
 
 
@@ -159,9 +191,11 @@ class TestUrls:
             assert sorted(names) == sorted(urls)
         else:
             assert sorted(name.rsplit("/", 1)[0] + "/" for name in names) == sorted(
-                urls
+                [*urls, "registry/"]
             )
             assert all(_PART.fullmatch(name.rsplit("/", 1)[1]) for name in names)
+            assert f"registry/{_FIRST}" in names
+            assert _runs(tmp_path, "registry")[-1][:3] == (None, None, 0)
         assert _resources(tmp_path / "a.tts.yaml") == [
             ("MatchClaim", urls[4]),
             ("Registry", urls[0]),
@@ -205,6 +239,26 @@ class TestSameBundlesAgain:
 
         assert _files(tmp_path) == before
 
+    @pytest.mark.parametrize("layout", _LAYOUTS, ids=str)
+    def test_a_nan_is_equal_to_a_nan(
+        self, tmp_path: Path, layout: ParquetLayout
+    ) -> None:
+        def nan_at_two(base: int) -> Callable[[int], float]:
+            return lambda i: math.nan if i == 2 else float(base + i)
+
+        bundles = {
+            "v.tts.yaml": _velocities("v", nan_at_two(60)),
+            "w.tts.yaml": _velocities("w", nan_at_two(70)),
+        }
+        path = _written(tmp_path, layout, bundles)
+        before = _files(tmp_path)
+
+        opened = Package.from_file(path, parquet_layout=layout)
+        for url, bundle in bundles.items():
+            opened.write_bundle(bundle, url)
+
+        assert _files(tmp_path) == before
+
     def test_a_bundle_built_twice_is_written_twice_alike(self, tmp_path: Path) -> None:
         for folder in ("one", "two"):
             _written(tmp_path / folder, _LIMIT, {"x.tts.yaml": _piece("x")})
@@ -216,7 +270,8 @@ class TestSameBundlesAgain:
         assert [name for name in one if name.endswith(".parquet")] == [
             name for name in two if name.endswith(".parquet")
         ]
-        assert len([name for name in one if name.endswith(".parquet")]) == 2
+        assert len([name for name in one if name.endswith(".parquet")]) == 3
+        assert f"registry/{_FIRST}" in one
         assert one == two
 
 
@@ -226,17 +281,20 @@ class TestChunks:
         path = _written(tmp_path, _LIMIT, bundles)
 
         assert _runs(tmp_path, "registry") == [
-            ("x_t0_n0", "y_t0_n299", 900, 18),
+            ("x_t0_n0", "y_t0_n299", 900, 0),
             ("y_t1_n0", "z_t1_n299", 900, 0),
+            (None, None, 0, 18),
         ]
         assert _runs(tmp_path, "tables/Note") == [
             ("x_t0_n0", "y_t0_n299", 900, 0),
             ("y_t1_n0", "z_t1_n299", 900, 0),
         ]
-        # The first part in file-name order holds the non-event rows.
+        # The first part holds the non-event rows, and no event row.
         first = sorted((tmp_path / "registry").glob("*.parquet"))[0]
+        assert first.name == _FIRST
         kinds = pq.read_table(first, columns=["kind"]).column("kind").to_pylist()
-        assert sum(kind in NON_EVENT_KINDS for kind in kinds) == 18
+        assert len(kinds) == 18
+        assert all(kind in NON_EVENT_KINDS for kind in kinds)
         for folder in ("registry", "tables/Note", "tables/parses"):
             for part in (tmp_path / folder).glob("*.parquet"):
                 assert part.stat().st_size <= _LIMIT.max_bytes
@@ -281,9 +339,10 @@ class TestChunks:
 
         after = _files(tmp_path)
         assert _runs(tmp_path, "registry") == [
-            ("x_t0_n0", "x_t1_n140", 741, 18),
-            ("x_t1_n141", "y_t0_n299", 759, 0),
+            ("x_t0_n0", "x_t1_n149", 750, 0),
+            ("x_t1_n150", "y_t0_n299", 750, 0),
             ("y_t1_n0", "z_t1_n299", 900, 0),
+            (None, None, 0, 18),
         ]
         assert _runs(tmp_path, "tables/Note") == [
             ("x_t0_n0", "x_t1_n149", 750, 0),
@@ -329,10 +388,13 @@ class TestPerWrite:
             "per_write",
             {"x.tts.yaml": _piece("x"), "y.tts.yaml": _piece("y")},
         )
-        for folder in ("registry", "tables/Note", "tables/parses"):
-            assert len(list((tmp_path / folder).glob("*.parquet"))) == 1
+        for folder, parts in (
+            ("registry", 2),
+            ("tables/Note", 1),
+            ("tables/parses", 1),
+        ):
+            assert len(list((tmp_path / folder).glob("*.parquet"))) == parts
         before = _files(tmp_path)
-        (old_registry,) = [name for name in before if name.startswith("registry/")]
         opened = Package.from_file(path, parquet_layout="per_write")
 
         opened.write_bundle(_piece("z"), "z.tts.yaml")
@@ -347,8 +409,10 @@ class TestPerWrite:
         ]
         # The registry's first part in file-name order takes z's non-event
         # rows; package.yaml lists z.
-        rewritten = ["package.yaml"] + ([old_registry] if old_registry < new[0] else [])
-        assert [name for name in before if before[name] != after[name]] == rewritten
+        assert [name for name in before if before[name] != after[name]] == [
+            "package.yaml",
+            f"registry/{_FIRST}",
+        ]
         assert package_problems(path) == []
 
         before = after
@@ -422,11 +486,14 @@ class TestConversion:
         names = sorted(name for name in _files(tmp_path) if name.endswith(".parquet"))
         assert [name.rsplit("/", 1)[0] for name in names] == [
             "registry",
+            "registry",
             "tables",
             "tables",
             "tables/Note",
             "tables/parses",
         ]
+        assert f"registry/{_FIRST}" in names
+        assert _runs(tmp_path, "registry")[-1][:3] == (None, None, 0)
         assert [
             name
             for name in names
@@ -468,20 +535,215 @@ class TestConversion:
 
 
 class TestRegistryFolder:
-    def test_a_registry_folder_always_holds_a_part(self, tmp_path: Path) -> None:
+    def test_a_registry_folder_always_holds_its_first_part(
+        self, tmp_path: Path
+    ) -> None:
         bundle = AlignmentBundle(id="bare")
         bundle.add_timeline(DiscreteLogicalTimeline(length=100, uid="bare_t"))
 
         path = _written(tmp_path, Chunks(), {"bare.tts.yaml": bundle})
 
         (part,) = (tmp_path / "registry").glob("*.parquet")
+        assert part.name == _FIRST
         kinds = pq.read_table(part, columns=["kind"]).column("kind").to_pylist()
         assert kinds and all(kind in NON_EVENT_KINDS for kind in kinds)
         assert package_problems(path) == []
 
 
+class TestNonEventRows:
+    def test_a_non_event_change_rewrites_no_event_part(self, tmp_path: Path) -> None:
+        path = _written(tmp_path, _LIMIT, {f"{m}.tts.yaml": _piece(m) for m in "xyz"})
+        before = _files(tmp_path)
+        x = _piece("x")
+        x.create_match_claims(
+            [
+                (f"x_t0_n{i}", "x_t0", f"x_t1_n{(i + shift) % 300}", "x_t1")
+                for shift in (0, 1)
+                for i in range(300)
+            ]
+        )
+        opened = Package.from_file(path, parquet_layout=_LIMIT)
+
+        opened.write_bundle(x, "x.tts.yaml")
+
+        after = _files(tmp_path)
+        claims = sorted(name for name in after if name.startswith("tables/MatchClaim/"))
+        split = sorted(set(after) - set(before) - set(claims))
+        assert len(claims) == 2 and len(split) == 1
+        assert _changed(before, after) == sorted(
+            ["package.yaml", f"registry/{_FIRST}", "x.tts.yaml", *split, *claims]
+        )
+        assert _runs(tmp_path, "registry") == [
+            ("x_t0_n0", "y_t0_n299", 900, 0),
+            ("y_t1_n0", "z_t1_n299", 900, 0),
+            (None, None, 0, 309),
+            (None, None, 0, 310),
+        ]
+        # Cut by (location, id): the first part's rows all come before the
+        # other's, the first keeping 619 // 2 of them.
+        named = [
+            sorted(
+                zip(
+                    *pq.read_table(tmp_path / name, columns=["location", "id"])
+                    .to_pydict()
+                    .values(),
+                    strict=True,
+                )
+            )
+            for name in (f"registry/{_FIRST}", *split)
+        ]
+        assert [len(rows) for rows in named] == [309, 310]
+        assert named[0][-1] < named[1][0]
+        for name in [f"registry/{_FIRST}", *split]:
+            assert (tmp_path / name).stat().st_size <= _LIMIT.max_bytes
+        assert [pq.read_metadata(tmp_path / name).num_rows for name in claims] == [
+            300,
+            300,
+        ]
+        assert package_problems(path) == []
+        before = after
+
+        opened.write_bundle(opened.bundle("x.tts.yaml"), "x.tts.yaml")
+
+        assert _files(tmp_path) == before
+
+
+class TestColumnTypes:
+    _CHANGES = [
+        (
+            lambda i: 60 + i,
+            lambda i: float(60 + i),
+            "double",
+            [60.0, 61.0, 62.0, 63.0, 64.0],
+        ),
+        (lambda i: float(60 + i), lambda i: 60 + i, "int64", [60, 61, 62, 63, 64]),
+        (lambda i: str(60 + i), lambda i: 60 + i, "int64", [60, 61, 62, 63, 64]),
+    ]
+
+    @pytest.mark.parametrize("layout", _LAYOUTS, ids=str)
+    @pytest.mark.parametrize(
+        ("first", "then", "type_", "values"),
+        _CHANGES,
+        ids=["int-float", "float-int", "str-int"],
+    )
+    def test_a_rewrite_keeps_the_new_type(
+        self,
+        tmp_path: Path,
+        layout: ParquetLayout,
+        first: Callable[[int], Any],
+        then: Callable[[int], Any],
+        type_: str,
+        values: list[Any],
+    ) -> None:
+        path = _written(tmp_path, layout, {"v.tts.yaml": _velocities("v", first)})
+        opened = Package.from_file(path, parquet_layout=layout)
+
+        opened.write_bundle(_velocities("v", then), "v.tts.yaml")
+
+        events = Package.from_file(path).bundle("v.tts.yaml").get_timeline("v_t")
+        table = events.events.table
+        assert str(table.schema.field("velocity").type) == type_
+        assert table.column("velocity").to_pylist() == values
+        assert package_problems(path) == []
+
+    @pytest.mark.parametrize("layout", _LAYOUTS, ids=str)
+    def test_a_part_shared_with_the_old_type_is_refused(
+        self, tmp_path: Path, layout: ParquetLayout
+    ) -> None:
+        path = _written(
+            tmp_path,
+            layout,
+            {
+                "v.tts.yaml": _velocities("v", lambda i: 60 + i),
+                "w.tts.yaml": _velocities("w", lambda i: 70 + i),
+            },
+        )
+        before = _files(tmp_path)
+        (note,) = [name for name in before if name.startswith("tables/Note")]
+        opened = Package.from_file(path, parquet_layout=layout)
+
+        with pytest.raises(ValueError) as refused:
+            opened.write_bundle(_velocities("v", lambda i: float(60 + i)), "v.tts.yaml")
+
+        if layout == "per_write":
+            assert "column_type_mismatch in 'tables/Note/'" in str(refused.value)
+            assert "the column 'velocity' is double in" in str(refused.value)
+        else:
+            assert str(refused.value) == (
+                "The Note table cannot hold the column 'velocity' of the manifests "
+                f"written (double): '{note}' holds it as int64, and a column has one "
+                "type in a table."
+            )
+        assert _files(tmp_path) == before
+
+
+class TestTinyLimit:
+    def test_a_tiny_limit_cuts_only_where_pieces_shrink(self, tmp_path: Path) -> None:
+        limit = Chunks(max_mb=0.004)
+        path = _written(tmp_path, limit, {"x.tts.yaml": _piece("x")})
+
+        assert _runs(tmp_path, "registry") == [
+            ("x_t0_n0", "x_t1_n299", 600, 0),
+            (None, None, 0, 6),
+        ]
+        assert _runs(tmp_path, "tables/Note") == [
+            ("x_t0_n0", "x_t0_n199", 200, 0),
+            ("x_t0_n200", "x_t1_n99", 200, 0),
+            ("x_t1_n100", "x_t1_n299", 200, 0),
+        ]
+        for folder in ("registry", "tables/Note"):
+            for part in (tmp_path / folder).glob("*.parquet"):
+                rows = pq.read_table(part)
+                if rows.num_rows < 2:
+                    continue
+                one = tmp_path / f"one_{part.name}"
+                if folder == "registry":
+                    write_registry(rows.slice(0, 1), one)
+                else:
+                    _write_package_file(rows.slice(0, 1), one, ())
+                assert part.stat().st_size <= limit.max_bytes + one.stat().st_size
+                one.unlink()
+        assert package_problems(path) == []
+        assert _notes(Package.from_file(path).bundle("x.tts.yaml"), "x") == _notes(
+            _piece("x"), "x"
+        )
+
+
+class TestCarriedTable:
+    @pytest.mark.parametrize("layout", _LAYOUTS, ids=str)
+    def test_a_carried_table_of_a_governed_type(
+        self, tmp_path: Path, layout: ParquetLayout
+    ) -> None:
+        lone = tmp_path / "lone"
+        lone.mkdir()
+        pq.write_table(
+            pa.table({"id": ["x1", "x2"], "velocity": [1, 2]}), lone / "extra.parquet"
+        )
+        v = _velocities("v", lambda i: i)
+        v.resources.append(Resource("extra", "Note", ("v_t",), "extra.parquet"))
+        v.to_file(lone / "v.yaml", events=True)
+        package = Package(parquet_layout=layout)
+        package.write_bundle(AlignmentBundle.from_file(lone / "v.yaml"), "v.tts.yaml")
+        package.write_bundle(_velocities("w", lambda i: i), "w.tts.yaml")
+
+        with pytest.raises(ValueError) as refused:
+            package.to_file(tmp_path / "pk" / "package.yaml")
+
+        if layout == "file":
+            expected = (
+                "duplicate_table in 'package.yaml': the package lists a second "
+                "local table of the type Note"
+            )
+        else:
+            expected = (
+                "unregistered_id in 'tables/Note/extra.parquet', row 0: no event "
+                "row of the type Note in the registry has the ID 'x1'"
+            )
+        assert expected in str(refused.value)
+
+
 class TestLayoutValues:
-    @pytest.mark.parametrize("value", [0, -1])
+    @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
     def test_a_size_limit_is_above_zero(self, value: float) -> None:
         with pytest.raises(ValueError) as refused:
             Chunks(max_mb=value)

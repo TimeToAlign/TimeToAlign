@@ -263,10 +263,17 @@ def _parts(directory: Path, kind: str) -> list[str]:
     return sorted(path.name for path in (directory / "tables" / kind).iterdir())
 
 
+#: The name of a registry folder's first part, which holds its non-event rows.
+_FIRST = "part_0000000000000.parquet"
+
+
 def _one_part(directory: Path, folder: str) -> Path:
     """The one part of the table *folder* (``registry``, ``tables/parses``)
-    of the package lying in *directory*."""
-    (part,) = (directory / folder).glob("*.parquet")
+    of the package lying in *directory*; of the registry, the one part
+    beside its first part (:data:`_FIRST`): the part of its event rows."""
+    (part,) = [
+        path for path in (directory / folder).glob("*.parquet") if path.name != _FIRST
+    ]
     return part
 
 
@@ -1295,6 +1302,7 @@ class TestPackage:
             "a.tts.yaml",
             "b.tts.yaml",
             "package.yaml",
+            f"registry/{_FIRST}",
             f"registry/{registry_part.name}",
         ]
         parts = {
@@ -1316,7 +1324,7 @@ class TestPackage:
             "Note",
             "parses",
         ]
-        assert len(files) == 4 + 3 + 1
+        assert len(files) == 4 + 3 + 2
         assert package_problems(path) == []
         tables = [
             {
@@ -1408,12 +1416,11 @@ class TestPackage:
                 assert metadata[b"timetoshare:version"] == b"0.2.0"
         registry = pq.read_table(registry_part)
         events = _event_rows(registry)
-        # The non-event rows first, then the event rows.
-        starts = registry.column("start").to_pylist()
-        assert starts[: registry.num_rows - len(events)] == [None] * (
-            registry.num_rows - len(events)
-        )
-        assert _non_events(registry) == _non_events(non_event_rows(tmp_path))
+        # The non-event rows in the first part, the event rows in the other.
+        first = pq.read_table(tmp_path / "registry" / _FIRST)
+        assert len(events) == registry.num_rows
+        assert _event_rows(first) == []
+        assert _non_events(first) == _non_events(non_event_rows(tmp_path))
         (projection,) = [row["id"] for row in events if row["kind"] == "Projection"]
         assert [(row["timeline_id"], row["id"]) for row in events] == [
             ("a_bar", "a_n3"),
@@ -1469,6 +1476,7 @@ class TestPackage:
         assert sorted(_files(tmp_path)) == [
             "o.tts.yaml",
             "package.yaml",
+            f"registry/{_FIRST}",
             f"registry/{registry_part.name}",
             f"tables/parses/{_one_part(tmp_path, 'tables/parses').name}",
         ]
@@ -1553,7 +1561,7 @@ class TestPackage:
         )
         path.write_text(timetoshare.dumps(stated), encoding="utf-8")
         before = _files(tmp_path)
-        (registry_name,) = [name for name in before if name.startswith("registry/")]
+        registry_name = f"registry/{_one_part(tmp_path, 'registry').name}"
 
         def b_rows() -> list[dict[str, Any]]:
             registry = pq.read_table(_one_part(tmp_path, "registry"))
@@ -1569,12 +1577,15 @@ class TestPackage:
         package.write_bundle(changed, "a.tts.yaml")
 
         after = _files(tmp_path)
-        # The registry's and the Note table's one parts keep their names; the
-        # other tables' rows are given back unchanged.
+        # The registry's part of event rows and the Note table's one part keep
+        # their names; the other tables' rows, and the registry's non-event
+        # rows in its first part, are given back unchanged.
         assert [name for name in after if name.startswith("registry/")] == [
-            registry_name
+            f"registry/{_FIRST}",
+            registry_name,
         ]
         assert after[registry_name] != before[registry_name]
+        assert after[f"registry/{_FIRST}"] == before[f"registry/{_FIRST}"]
         tables = sorted(name for name in before if name.startswith("tables/"))
         assert len(tables) == 4
         assert sorted(name for name in after if name.startswith("tables/")) == tables

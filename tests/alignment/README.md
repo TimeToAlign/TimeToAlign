@@ -3583,6 +3583,23 @@ is found and in which order; the library adds the objects.
   is a https: URL; resolve reads a local manifest or package root, a path
   or a file: URL`).
 
+### Routing a MatchClaim's rows (`TestClaimRouting`)
+
+A MatchClaim belongs to every manifest holding at least two of its
+distinct timelines, and one whose nodes all lie on one timeline to the
+manifest holding it; a package write removes and rewrites a claim's rows
+for the manifests it belongs to, by this rule alone. What proves it: over
+five claims and three manifests (`score`+`take_1`, `take_2`, `take_3`),
+the claim on `score`, `take_1`, `take_2` is routed to the first manifest
+alone; the one on `score`, `take_2`, `take_3` (three manifests) and the
+two-node claim on `score` and `take_2` to none; the claims on `take_1`
+twice and `take_2` thrice to the manifest holding that timeline. Two
+manifests written at once are each taken on their own, so the two-node
+claim across them still belongs to neither: a router that pools the
+written manifests' timelines fails. A claim belonging to no manifest is
+the package check's `claim_across_manifests`; a bundle never holds one,
+since it refuses a MatchClaim naming a timeline it does not hold.
+
 ---
 
 ## The Parquet Layouts of a Package (`test_package_layout.py`)

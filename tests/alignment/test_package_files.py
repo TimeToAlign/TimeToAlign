@@ -2566,3 +2566,68 @@ def _described(item: Any) -> tuple[Any, ...]:
     if isinstance(item, MatchClaim):
         return ("MatchClaim", item.id)
     return (type(item).__name__, item.id)
+
+
+class TestClaimRouting:
+    """A MatchClaim's rows are routed to every manifest holding at least two
+    of its distinct timelines, one whose nodes all lie on one timeline to the
+    manifest holding that timeline: the rule the package check applies."""
+
+    @staticmethod
+    def _claims(*timelines: tuple[str, ...]) -> pa.Table:
+        return pa.Table.from_pylist(
+            [
+                {
+                    "id": f"claim_{number}",
+                    "is_synchronous": False,
+                    "nodes": [
+                        {"timeline_id": timeline, "event_id": f"e_{index}"}
+                        for index, timeline in enumerate(nodes)
+                    ],
+                }
+                for number, nodes in enumerate(timelines)
+            ],
+            schema=timetoshare.tables.MATCH_CLAIM_SCHEMA,
+        )
+
+    def test_each_claim_belongs_to_the_manifests_holding_two_of_its_timelines(
+        self,
+    ) -> None:
+        table = self._claims(
+            ("score", "take_1", "take_2"),
+            ("score", "take_2", "take_3"),
+            ("score", "take_2"),
+            ("take_1", "take_1"),
+            ("take_2", "take_2", "take_2"),
+        )
+        first = frozenset({"score", "take_1"})
+        second = frozenset({"take_2"})
+        third = frozenset({"take_3"})
+        routed = {
+            name: package_module._claims_of(table, [timelines]).to_pylist()
+            for name, timelines in (
+                ("first", first),
+                ("second", second),
+                ("third", third),
+            )
+        }
+        assert routed == {
+            # score + take_1 in the first manifest, take_2 in the second: the
+            # first alone; score, take_2, take_3 in three manifests: none; the
+            # two-node claim across two manifests: none; a claim on one
+            # timeline: the manifest holding it.
+            "first": [True, False, False, True, False],
+            "second": [False, False, False, False, True],
+            "third": [False, False, False, False, False],
+        }
+        assert package_module._claims_of(table, [first, second, third]).to_pylist() == [
+            True,
+            False,
+            False,
+            True,
+            True,
+        ]
+        # Two manifests written at once are taken one by one, never as the
+        # union of their timelines: the claim on score and take_2 still
+        # belongs to neither.
+        assert package_module._claims_of(table, [first, second]).to_pylist()[2] is False

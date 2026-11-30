@@ -18,7 +18,14 @@ import posixpath
 import shutil
 import tempfile
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import replace
@@ -1182,32 +1189,45 @@ def _manifest_timelines(manifest: Mapping[str, Any]) -> frozenset[str]:
     )
 
 
-def _rows_of(table: pa.Table, columns: Sequence[str], timelines: Any) -> pa.Array:
-    """Whether each row of *table* names one of *timelines* in any of *columns*.
-
-    A MatchClaim's ``nodes`` column names its nodes' timelines: a claim's
-    rows are routed to every manifest holding the timeline of any of its
-    nodes, which is where they are written and read. The routing states no
-    rule on which manifests a claim belongs to.
-    """
+def _rows_of(table: pa.Table, column: str, timelines: Any) -> pa.Array:
+    """Whether each row of *table* names one of *timelines* in *column*."""
+    if column not in table.column_names:
+        return pa.repeat(pa.scalar(False), table.num_rows)
     listed = pa.array(sorted(timelines), pa.string())
-    mask = pa.repeat(pa.scalar(False), table.num_rows)
-    for name in columns:
-        if name not in table.column_names:
-            continue
-        if name == "nodes":
-            node_timelines, parents = _node_timelines(table.column(name))
-            on_listed = _filled(
-                pc.is_in(node_timelines, value_set=listed), pa.scalar(False)
-            )
-            held = pc.is_in(
-                pa.array(np.arange(table.num_rows, dtype=np.int64)),
-                value_set=pc.cast(pc.filter(parents, on_listed), pa.int64()),
-            )
-        else:
-            held = pc.is_in(table.column(name), value_set=listed)
-        mask = pc.or_(mask, _filled(held, pa.scalar(False)))
-    return mask.combine_chunks() if isinstance(mask, pa.ChunkedArray) else mask
+    held = _filled(pc.is_in(table.column(column), value_set=listed), pa.scalar(False))
+    return held.combine_chunks() if isinstance(held, pa.ChunkedArray) else held
+
+
+def _claims_of(table: pa.Table, manifests: Iterable[Collection[str]]) -> pa.Array:
+    """Whether each MatchClaim row of *table* belongs to one of *manifests*,
+    each given by the timelines it holds.
+
+    A MatchClaim belongs to every manifest holding at least two of its
+    distinct timelines; one whose nodes all lie on one timeline belongs to
+    the manifest holding that timeline. A claim's rows are routed by this
+    rule: written with, and removed from the files for, the manifests it
+    belongs to. A claim no manifest holds two timelines of belongs to none,
+    which the package check refuses.
+    """
+    count = table.num_rows
+    belongs = np.zeros(count, dtype=bool)
+    if "nodes" not in table.column_names or not count:
+        return pa.array(belongs)
+    node_timelines, parents = _node_timelines(table.column("nodes"))
+    named = pa.table(
+        {"row": pc.cast(parents, pa.int64()), "timeline": node_timelines}
+    ).filter(pc.is_valid(node_timelines))
+    distinct = named.group_by(["row", "timeline"]).aggregate([])
+    rows = distinct.column("row").to_numpy()
+    total = np.bincount(rows, minlength=count)
+    for timelines in manifests:
+        listed = pa.array(sorted(timelines), pa.string())
+        inside = pc.is_in(distinct.column("timeline"), value_set=listed)
+        held = np.bincount(
+            rows, weights=inside.to_numpy().astype(np.int64), minlength=count
+        )
+        belongs |= (held >= 2) | ((total == 1) & (held == 1))
+    return pa.array(belongs)
 
 
 @dataclass(frozen=True)
@@ -3404,13 +3424,12 @@ class Package:
         )
         # A package not written yet holds no file: its bundles' IDs are
         # checked against the index of those staged alone.
-        removed = (
-            frozenset().union(
-                written.removed, *(w.removed for w in self._pending.values())
-            )
+        manifests = (
+            [written.removed, *(w.removed for w in self._pending.values())]
             if self._path is not None
-            else frozenset()
+            else []
         )
+        removed = frozenset().union(*manifests)
         for claims in (False, True):
             column = "nodes" if claims else "timeline_id"
             parts: list[tuple[pa.Table, str]] = []
@@ -3422,7 +3441,9 @@ class Package:
                 if "id" not in columns or column not in columns:
                     continue
                 keep = pc.invert(
-                    _rows_of(rows, _CLAIM_TIMELINES if claims else (column,), removed)
+                    _claims_of(rows, manifests)
+                    if claims
+                    else _rows_of(rows, column, removed)
                 )
                 if not claims and "kind" in columns:
                     # The non-event rows hold the IDs of elements, MatchClaims
@@ -3694,7 +3715,8 @@ class Package:
         *parses*; never a parse removed), each pre-parsed table the
         registry's event rows removed or added locate (its rows of the
         events removed; the bundles' content of its kind) and the MatchClaim
-        table (its rows naming a timeline removed; the bundles'
+        table (its rows of the MatchClaims belonging to a manifest written,
+        by the timelines it held, :func:`_claims_of`; the bundles'
         MatchClaims), the registry first, then the Parse table, the
         pre-parsed tables in the order the bundles first hold their kinds,
         the MatchClaim table last. Where the write converts a pre-parsed
@@ -3704,7 +3726,7 @@ class Package:
         for part in registry_parts:
             part.removed = np.asarray(
                 pc.and_(
-                    _rows_of(part.index, ("timeline_id",), removed),
+                    _rows_of(part.index, "timeline_id", removed),
                     pc.invert(_is_non_event(part.index)),
                 ).to_numpy(zero_copy_only=False),
                 dtype=bool,
@@ -3806,9 +3828,9 @@ class Package:
         claim_url, claim_parts = self._held("MatchClaim", root)
         for part in claim_parts:
             part.removed = np.asarray(
-                _rows_of(part.index, _CLAIM_TIMELINES, removed).to_numpy(
-                    zero_copy_only=False
-                ),
+                _claims_of(
+                    part.index, [written.removed for written in pending]
+                ).to_numpy(zero_copy_only=False),
                 dtype=bool,
             )
         claims = [

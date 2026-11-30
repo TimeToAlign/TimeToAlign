@@ -1185,8 +1185,10 @@ def _manifest_timelines(manifest: Mapping[str, Any]) -> frozenset[str]:
 def _rows_of(table: pa.Table, columns: Sequence[str], timelines: Any) -> pa.Array:
     """Whether each row of *table* names one of *timelines* in any of *columns*.
 
-    A MatchClaim's ``nodes`` column names its nodes' timelines: a claim is
-    a row of every manifest holding the timeline of any of its nodes.
+    A MatchClaim's ``nodes`` column names its nodes' timelines: a claim's
+    rows are routed to every manifest holding the timeline of any of its
+    nodes, which is where they are written and read. The routing states no
+    rule on which manifests a claim belongs to.
     """
     listed = pa.array(sorted(timelines), pa.string())
     mask = pa.repeat(pa.scalar(False), table.num_rows)

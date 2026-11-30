@@ -63,6 +63,49 @@ cover.
   also its last note-off; see "Timeline length"), and it constructs a `TimelineGroup` named
   `supra`.
 
+## A pitch sounding again before its note ends
+
+A MIDI file may start a note of a pitch while an earlier note of that pitch, track and channel is
+still sounding (a sequencer re-striking a held key). Every note-on of velocity above 0 states a
+note, so every one is a row: a pairing that keeps one open note per pitch and replaces it on the
+next note-on loses the earlier note without a word, and the file then reads fewer notes than it
+has note-ons. The rule the loaders apply, the one implementation behind every parser that pairs
+the messages itself (`PerformanceMidiLoader`, `ScoreMidiLoader(parser="mido")`, and the reading
+of the file joined to a score reader's notes): several open notes of one pitch on one track and
+channel close **first on, first off**. A note-off, or a note-on of velocity 0, ends the earliest
+note of its track, channel and pitch still open; a note-off with no open note is ignored; a note
+still open at the end of its track ends there (the tick of the track's last message) with one
+`UserWarning` per track.
+
+What proves it is a file the test writes with mido (480 ticks per quarter, one track, so the
+expected rows are worked out from the messages by hand), read by `PerformanceMidiLoader` and
+`ScoreMidiLoader(parser="mido")`, each compared as the multiset of `(start, pitch, duration,
+velocity, channel, track)` and as the row count:
+
+- **Two notes overlapping.** C4 on at 0 (velocity 100), on again at 240 (velocity 90), off at 480,
+  off at 720: `(0, 60, 480, 100, 0, 0)` and `(240, 60, 480, 90, 0, 0)`. The replacing pairing gave
+  the one note `(240, 60, 240, 90, 0, 0)`; last-on-first-off would give `(0, 60, 720, 100, …)` and
+  `(240, 60, 240, 90, …)`. Only first-on-first-off gives the two rows above.
+- **Three deep.** D4 on at 1,000, 1,100, 1,200 (velocities 10, 20, 30), off at 1,300, 1,400,
+  1,500: `(1000, 62, 300, 10, …)`, `(1100, 62, 300, 20, …)`, `(1200, 62, 300, 30, …)`. The
+  velocities tell the order of closing apart: last-on-first-off would give durations 500, 300 and
+  100.
+- **Keys stay apart.** A note-off of D4 on channel 1 at 1,050 ends nothing of channel 0 (it
+  closes no note and is ignored), and an E4 on channel 1 from 1,000 to 1,600 is its own note,
+  `(1000, 64, 600, 50, 1, 0)`.
+- **A velocity-0 note-on ends a note.** F4 on at 2,000 (velocity 80), note-on of velocity 0 at
+  2,240, a second F4 on at 2,100 in between (velocity 70), ended by a note-off at 2,400:
+  `(2000, 65, 240, 80, …)` and `(2100, 65, 300, 70, …)`; the velocity-0 message starts no note.
+
+The file has 8 note-ons of velocity above 0 and the loaders read exactly 8 notes. A second file
+whose one track holds a G4 note-on at 0 that no message ends, its track closed by its
+`end_of_track` at 960, gives `(0, 67, 960, 64, 0, 0)` and exactly one `UserWarning` naming the
+one unended note.
+
+A real file of this kind is `RM-G026.MID` of the RWC music database (88 such overlaps, 10,475
+note-ons of velocity above 0); it is not among the downloaded test data, so the synthetic file
+above stands for it: its counts are the same check at a size a reader can work out by hand.
+
 ## Same-file harmonization
 
 `test_harmonization.py` is authoritative for downloaded performance files because it loads each
@@ -112,8 +155,8 @@ the same pairing and joins them to Partitura's notes by note number (Partitura n
 onset, pitch and duration.
 
 The expected values come from the bytes, never from the loader: the test reads each file with
-`mido`, pairs every note-on (velocity above 0) with the next note-off or zero-velocity note-on of
-the same track, channel and pitch, and takes `(start tick, MIDI pitch, duration in ticks,
+`mido`, pairs every note-on (velocity above 0) with a note-off or zero-velocity note-on of the
+same track, channel and pitch, first on, first off (above), and takes `(start tick, MIDI pitch, duration in ticks,
 velocity, channel, track)` of every note. Each parser's notes, read as the same tuple, must equal
 that multiset exactly, so a velocity, channel or track joined to the wrong note fails as surely
 as a missing one. The channels and tracks the Beethoven quartet states are pinned as counted from

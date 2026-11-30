@@ -169,7 +169,8 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
     """Every note of a MIDI file as the bytes state it, read with mido alone.
 
     A note-on of velocity above 0 starts a note of its track, channel and
-    pitch; the next note-off or zero-velocity note-on of the same key ends it.
+    pitch; a note-off or zero-velocity note-on of the same key ends the
+    earliest note of that key still open (first on, first off).
 
     Args:
         path: The MIDI file.
@@ -184,7 +185,7 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
     notes: Counter = Counter()
     for track_number, track in enumerate(mido.MidiFile(path).tracks):
         time = 0
-        sounding: dict[tuple[int, int], tuple[int, int]] = {}
+        sounding: dict[tuple[int, int], list[tuple[int, int]]] = {}
         for message in track:
             time += message.time
             if message.type not in ("note_on", "note_off"):
@@ -192,9 +193,9 @@ def _notes_in_the_file(path: Path, quantum: int | None = None) -> Counter:
             tick = quantum * round(time / quantum) if quantum else time
             key = (message.channel, message.note)
             if message.type == "note_on" and message.velocity > 0:
-                sounding[key] = (tick, message.velocity)
-            elif key in sounding:
-                start, velocity = sounding.pop(key)
+                sounding.setdefault(key, []).append((tick, message.velocity))
+            elif sounding.get(key):
+                start, velocity = sounding[key].pop(0)
                 notes[
                     (
                         start,

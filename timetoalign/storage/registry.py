@@ -2601,8 +2601,9 @@ class EventRegistry:
 
         Returns:
             The rows, the contents per timeline and kind, the parses
-            the rows name (with every kind, also those a timeline was read
-            from that no row names, :meth:`hold_readings`) and the
+            the rows name and those a timeline was read from that no row
+            names (:meth:`hold_readings`; whatever *kinds*, as the
+            timeline's structure is written whatever they are), and the
             families (:class:`WrittenEvents`).
         """
         wanted = _frozen(kinds)
@@ -2665,12 +2666,13 @@ class EventRegistry:
                     )
             for parse_id, parse in family.parses.items():
                 found.setdefault(parse_id, parse)
-            if wanted is None:
-                read.update(
-                    parse_id
-                    for parse_ids in family.readings.values()
-                    for parse_id in parse_ids
-                )
+            # A timeline's structure is written whatever kinds are: so are
+            # the parses it was read from.
+            read.update(
+                parse_id
+                for parse_ids in family.readings.values()
+                for parse_id in parse_ids
+            )
         table = (
             pa.concat_tables(row_parts) if row_parts else REGISTRY_SCHEMA.empty_table()
         )

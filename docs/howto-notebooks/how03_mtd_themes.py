@@ -30,7 +30,9 @@
 # 2. per theme, one timeline per file, each naming its file and what it was
 #    made from;
 # 3. per theme, four {{< glossary TimelineGroup >}}s, one per encoding;
-# 4. MTD's alignment as {{< glossary MatchClaim >}}s;
+# 4. MTD's alignment as {{< glossary Projection >}}s of the notes on the
+#    excerpt, with a {{< glossary MatchClaim >}} from each note to its
+#    Projection;
 #
 # and writes the {{< glossary AlignmentBundle >}} as a TimeToShare manifest.
 
@@ -44,18 +46,21 @@
 # cover (the excerpts, the EDM encodings, the MusicXML files) are stand-ins
 # shaped like MTD's own; an excerpt is silence as long as MTD's.
 #
-# Three helpers show what the loader made: `files` one row per timeline of a
-# theme, `members` one row per member of a theme's groups, and `claims` one
-# row per MatchClaim from a timeline.
+# Four helpers show what the loader made: `files` one row per timeline of a
+# theme, `members` one row per member of a theme's groups, `projections` one
+# row per Projection on an excerpt, and `claims` one row per MatchClaim from
+# a timeline.
 
 # %%
 import tempfile
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 from timetoshare import loads, validate
 
 from timetoalign import AlignmentBundle, MatchClaim, MtdLoader
+from timetoalign.loader.alignment.mtd import MTD_ARCHIVE_URL
 from timetoalign.testdata import ensure_data
 
 ARCHIVE = ensure_data("mtd") / "MTD_sample.zip"
@@ -95,7 +100,7 @@ def files(bundle, theme):
                 "length": (
                     "unknown" if timeline.length is None else str(timeline.length)
                 ),
-                "notes": len(timeline.get_events()),
+                "events": len(timeline.get_events()),
                 "file": item["label"],
                 "derived from": ", ".join(labels[s["id"]] for s in sources),
                 "children": ", ".join(
@@ -128,8 +133,32 @@ def members(bundle, theme):
     return pd.DataFrame(rows)
 
 
+def projections(excerpt):
+    """One row per Projection on *excerpt*: its second, its note, its row and file."""
+    registry = excerpt.registry
+    sources = {parse.id: parse.source.rpartition("!/")[2] for parse in registry.parses}
+    located = {
+        row["id"]: row
+        for row in registry.table.select(["id", "locator", "parse_id"]).to_pylist()
+    }
+    events = excerpt.get_events().table.select(["id", "start", "projection_of"])
+    return pd.DataFrame(
+        {
+            "Projection": event["id"],
+            "seconds": event["start"]["value"],
+            "projection of": event["projection_of"]["event_id"],
+            "locator": ", ".join(
+                f"{step['name']}={step['value']}"
+                for step in located[event["id"]]["locator"]
+            ),
+            "parse of": sources[located[event["id"]]["parse_id"]],
+        }
+        for event in events.to_pylist()
+    )
+
+
 def claims(field, timeline):
-    """One row per MatchClaim with a node on *timeline*: the note, the excerpt's node."""
+    """One row per MatchClaim with a node on *timeline*: the note, its Projection."""
     events = timeline.get_events().table
     pitches = dict(
         zip(events.column("id").to_pylist(), events.column("midi_pitch").to_pylist())
@@ -144,7 +173,7 @@ def claims(field, timeline):
             {
                 "onset (ticks)": note.start.value,
                 "MIDI pitch": pitches[note.event_id],
-                "excerpt node": excerpt.event_id,
+                "Projection": excerpt.event_id,
                 "excerpt (seconds)": excerpt.start.value,
                 "claim type": claim.claim_type.value,
             }
@@ -231,7 +260,9 @@ track.statements
 # (its timeline is locked at that length), the MusicXML file the end of its
 # last bar, the excerpt its seconds. A note
 # list, a PDF and the Sibelius file state no end: their length is unknown
-# (`length` is `None`). Only the MIDI files' timelines hold notes.
+# (`length` is `None`). Only the MIDI files' timelines hold notes; the
+# excerpt holds the Projections of EDM-corr's notes, which the alignment
+# places on it (see below).
 
 # %%
 theme = excerpts[0].name.removeprefix("Theme ")
@@ -288,17 +319,26 @@ fifth_track = fifth.get_timeline(fifth.timeline_ids[0])
 fifth_track.get_child(fifth_track.list_children()[0]).statements["rdfs:comment"]
 
 # %% [markdown]
-# ## MTD's alignment as MatchClaims
+# ## MTD's alignment as Projections and MatchClaims
 #
 # The alignment file has rows of quarters in EDM-corr's MIDI file and
-# seconds in the excerpt. The loader reads each row but the last as
-# synchronous MatchClaims, one per note at that onset of the EDM-corr MIDI
-# timeline, each with a node on the note and a node on the excerpt naming
-# the sentinel `CHUNK` (written `CHUNK_SENTINEL` in the MatchClaim table):
-# the excerpt holds no event, the node holds a position on it. The file writes the onset with five decimals (`6.66667`);
-# the claim holds the onset of the note it meets on the MIDI file's own
-# axis, tick 3200. The last row, the end of the last note, is checked and
-# not kept. The loader hands the claims over as one field.
+# seconds in the excerpt. Every row but the last is an onset: for each note
+# at that onset of the EDM-corr MIDI timeline, the loader places a
+# {{< glossary Projection >}} on the excerpt at the row's second, an event
+# standing for the note on a timeline that does not hold it. Its
+# `projection_of` names the note. The registry also records where each
+# Projection was read: the parse of the alignment file and, as its locator,
+# the data row (`row=0` is the first row after the header).
+
+# %%
+projections(excerpts[0])
+
+# %% [markdown]
+# Each note and its Projection are joined by a synchronous MatchClaim: its
+# first node is on the note, its second names the note's Projection on the
+# excerpt. The file writes the onset with five decimals (`6.66667`); the
+# claim holds the onset of the note it meets on the MIDI file's own axis,
+# tick 3200. The loader hands the claims over as one field.
 
 # %%
 field = loader.get_field(MatchClaim)
@@ -315,6 +355,17 @@ claims(field, edm_corr)
 
 # %%
 edm_corr.get_timestamp_at(3200)
+
+# %% [markdown]
+# A row whose second lies outside the excerpt has neither a Projection nor
+# a MatchClaim. The last row, the end of the last note, is such a row in
+# all but one theme of MTD 1.0.0: it lies 0.05 seconds past the excerpt's
+# end. The loader lists these rows in `rows_outside_excerpt`, with the
+# quarters and seconds the row writes, as exact values of its decimals, and
+# the row counted as a locator counts it.
+
+# %%
+pd.DataFrame(loader.rows_outside_excerpt)
 
 # %% [markdown]
 # The bundle holds the same claims (`bundle.match_claim_table`) beside its
@@ -344,14 +395,27 @@ loader.create_bundle(track_lengths={key: 431.0}).get_timeline(track.id).length
 # ## Write the manifest
 #
 # `to_file()` writes the manifest and, beside it, the MatchClaim table
-# (`match_claims.parquet`), which the manifest names among its resources.
-# With `events=False` the notes are not written; the claims keep their IDs.
+# (`match_claims.parquet`), the registry (`registry.parquet`) and the Parse
+# table (`parses.parquet`); the manifest names the first two among its
+# resources. With `events=False` the notes are not written, but the
+# Projections are, since the claims name them: the registry holds each
+# with the note it stands for and its locator, the Parse table the parses
+# of the alignment files. `published=` maps the archive read to the URL it
+# is published at, so the Parse table names the archive's members by that
+# public URL instead of by a path on this machine.
 
 # %%
 package = Path(tempfile.mkdtemp()) / "beethoven_op002no1-01"
 package.mkdir()
-manifest = bundle.to_file(package / "beethoven_op002no1-01.tts.yaml", events=False)
+manifest = bundle.to_file(
+    package / "beethoven_op002no1-01.tts.yaml",
+    events=False,
+    published={ARCHIVE: MTD_ARCHIVE_URL},
+)
 sorted(path.name for path in package.iterdir())
+
+# %%
+pq.read_table(package / "parses.parquet").column("source").to_pylist()
 
 # %% [markdown]
 # `to_file()` validates the manifest before writing it; TimeToShare's

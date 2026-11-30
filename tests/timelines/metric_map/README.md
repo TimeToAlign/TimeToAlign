@@ -205,6 +205,37 @@ above stays as it is. Three plots pin the rule, compared whole:
                          weight  4 1 2 1 2 1 3 1 2 1 2 1
   ```
 
+**Each role is counted on the first oscillator holding it.** Where
+oscillators overlap, a later oscillator's layer that ticks where an earlier
+one's does is merged into it and adds its roles to it; the merged layer may
+come before the earlier oscillator's own layer of that role. The counting
+rows, `get_label_at` and `starts_unit_at` must still take each role from the
+oscillator placed first that holds it, never from the first merged layer
+holding it. The proof is a map in which the two differ: a 3/4 with a
+four-bar hypermeter (hyperbeat one bar, an unnamed `two bars` layer,
+hypermeasure four bars), and from measure 3 a second oscillator holding a
+hypermeter alone (quarter pulse, hyperbeat a half, hypermeasure three
+halves) until its own hypermeasure 2. That hypermeasure ticks every two
+bars, as the first oscillator's `two bars` does, so it lends `two bars` the
+role `hypermeasure`, and `two bars` comes below the first oscillator's
+hypermeasure. Over four bars the plot is compared whole: the hyperbeats row
+reads `|1 . . 2 . . 3 . . 4 . .` (counted within the first oscillator's
+four bars), where taking the role from the merged layer would read
+`|1 . . 2 . .|1 . . 2 . .`; the second oscillator's `hyperbeat` row is
+still shown, and the weights (`4 1 1 2 1 1 4 1 2 2 2 1`) still count its
+layers, since precedence decides only who counts. At quarters 0, 3, 6, 9,
+12, `get_label_at(…, "hyperbeat")` is 1 2 3 4 1 and `starts_unit_at(…,
+"hypermeasure")` true only at 0 and 12.
+
+The converse shows that precedence does not drop a role: a 3/4 alone, and
+from measure 3 a hypermeter alone (hyperbeat one bar, hypermeasure two). Its
+hyperbeat ticks where the measure does and is merged into it; no earlier
+oscillator holds `hyperbeat`, so the later one counts it. The hyperbeats row
+reads `. . . . . .|1 . . 2 . .` over four bars, and at quarters 0, 3, 6, 9,
+12 `get_label_at(…, "hyperbeat")` is 1 1 1 2 1 and `starts_unit_at(…,
+"hypermeasure")` true but at 9 (before measure 3 no hypermeter is stated, so
+every measure is hyperbeat 1 of its own hypermeasure).
+
 ### 4. Readings that vary others (`test_metric_beethoven.py`)
 
 The Beethoven table: for each of the three readings, at the downbeat of each

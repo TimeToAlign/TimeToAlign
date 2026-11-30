@@ -260,6 +260,9 @@ class _Merged:
     roles: list[str]
     #: The cycle shift of the list each role comes from.
     cuts: dict[str, Fraction]
+    #: The place in the order of placement of the oscillator each role comes
+    #: from: of two layers holding one role, the one placed first counts it.
+    origins: dict[str, int]
     #: The meter or hypermeter, the oscillator and the place (1 the lowest)
     #: of the layer that came first, which tell equal labels apart in a plot.
     definition: str | None
@@ -599,7 +602,7 @@ class _Engine:
         """The distinct layers active at *position*, in the order of placement."""
         merged: list[_Merged] = []
         held: dict[_Ticks, _Merged] = {}
-        for placed in self.placed:
+        for order, placed in enumerate(self.placed):
             if not placed.active(position):
                 continue
             for place, layer in enumerate(placed.layers, 1):
@@ -615,6 +618,7 @@ class _Engine:
                         layer.metric_layer,
                         [],
                         {},
+                        {},
                         placed.names[layer.hyper],
                         placed.oscillator.id,
                         place,
@@ -624,7 +628,17 @@ class _Engine:
                     if role not in item.roles:
                         item.roles.append(role)
                         item.cuts[role] = layer.cut
+                        item.origins[role] = order
         return merged
+
+    @staticmethod
+    def holder(merged: Sequence[_Merged], role: str) -> _Merged | None:
+        """The layer of *merged* holding *role* for the first oscillator placed that
+        holds it; ``None`` where no layer holds it. A later oscillator whose layer
+        ticks where an earlier one's does adds its roles to that layer, which
+        therefore need not be the first in *merged* to hold *role*."""
+        holding = [item for item in merged if role in item.roles]
+        return min(holding, key=lambda item: item.origins[role], default=None)
 
     def weight(self, position: Fraction) -> Weight:
         """The sum of the weights of the distinct layers ticking at *position*."""
@@ -640,12 +654,8 @@ class _Engine:
         """The label of *position* on *lower* within *upper*, and whether a unit of
         *upper* starts there; each role taken from the first oscillator holding it.
         No label where the two roles are one layer or one of them is missing."""
-        lo = up = None
-        for item in self.merged_at(position):
-            if lo is None and lower in item.roles:
-                lo = item
-            if up is None and upper in item.roles:
-                up = item
+        merged = self.merged_at(position)
+        lo, up = self.holder(merged, lower), self.holder(merged, upper)
         if lo is None or up is None or lo is up:
             return None, False
         starts = (position + up.cuts[upper]) in up.ticks
@@ -973,10 +983,10 @@ class ResolvedReading:
         if label is not None:
             return label
         merged = self._engine.merged_at(position)
-        lower = next((item for item in merged if role in item.roles), None)
-        upper = next((item for item in merged if upper_role in item.roles), None)
+        lower = self._engine.holder(merged, role)
+        upper = self._engine.holder(merged, upper_role)
         if upper is None and role == "hyperbeat":
-            measure = next((item for item in merged if "measure" in item.roles), None)
+            measure = self._engine.holder(merged, "measure")
             return 1 if measure is not None and position in measure.ticks else None
         if lower is not None and lower is upper and position in lower.ticks:
             return 1
@@ -989,10 +999,7 @@ class ResolvedReading:
         the plots. Where no hypermeter is stated, every measure starts a
         hypermeasure."""
         position = self._metric(at)
-        upper = next(
-            (item for item in self._engine.merged_at(position) if role in item.roles),
-            None,
-        )
+        upper = self._engine.holder(self._engine.merged_at(position), role)
         if upper is None:
             return role == "hypermeasure" and self.starts_unit_at(at, "measure")
         return (position + upper.cuts[role]) in upper.ticks

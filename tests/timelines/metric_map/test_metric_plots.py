@@ -11,6 +11,7 @@ import pytest
 
 from tests.timelines.metric_map.examples import SCORE, case, case_plot, examples
 from timetoalign.timelines.metric import MetricDefinition, MetricMap
+from timetoalign.timelines.metric_reading import ResolvedReading
 
 #: The plots of the worked examples, copied literally, by case.
 PLOTS = {
@@ -322,3 +323,116 @@ def test_two_unnamed_layers_of_one_meter_keep_their_rows_by_place() -> None:
         "                        pulse  x x x x x x x x x x x x\n"
         "                       weight  4 1 2 1 2 1 3 1 2 1 2 1"
     )
+
+
+def _resolved(
+    meters: dict[str, object],
+    hypermeters: dict[str, object],
+    oscillators: list[dict[str, object]],
+) -> ResolvedReading:
+    return MetricMap.from_dict(
+        {
+            "id": "metric_map_1",
+            "timeline": "clt_1",
+            "meters": meters,
+            "hypermeters": hypermeters,
+            "readings": [{"id": "reading_1", "oscillators": oscillators}],
+        },
+        unit=SCORE[0],
+        number_type=SCORE[1],
+    ).resolve()
+
+
+THREE_FOUR = {
+    "layers": [{"pulse": [1, 4], "role": "beat"}, {"grouping": 3, "role": "measure"}]
+}
+
+
+def test_a_role_is_counted_on_the_first_oscillator_holding_it() -> None:
+    reading = _resolved(
+        {"three_four": THREE_FOUR},
+        {
+            "four_bars": {
+                "layers": [
+                    {"pulse": [3, 4], "role": "hyperbeat"},
+                    {"grouping": 2, "name": "two bars"},
+                    {"grouping": 2, "role": "hypermeasure"},
+                ]
+            },
+            "halves": {
+                "layers": [
+                    {"pulse": [1, 4]},
+                    {"grouping": 2, "role": "hyperbeat"},
+                    {"grouping": 3, "role": "hypermeasure"},
+                ]
+            },
+        },
+        [
+            {"id": "oscillator_1", "meter": "three_four", "hypermeter": "four_bars"},
+            {
+                "id": "oscillator_2",
+                "hypermeter": "halves",
+                "from": {"oscillator_1": {"measure": 3}},
+                "until": {"hypermeasure": 2},
+            },
+        ],
+    )
+    assert reading.plot(3) == (
+        "        hyperbeat              x . x . x .\n"
+        "     hypermeasure  x . . . . . . . . . . .\n"
+        "         two bars  x . . . . . x . . . . .\n"
+        "measure/hyperbeat  x . . x . . x . . x . .\n"
+        "             beat  x x x x x x x x x x x x\n"
+        "            beats |1 2 3|1 2 3|1 2 3|1 2 3\n"
+        "       hyperbeats |1 . . 2 . . 3 . . 4 . .\n"
+        "           weight  4 1 1 2 1 1 4 1 2 2 2 1"
+    )
+    quarters = [0, 3, 6, 9, 12]
+    assert [reading.get_label_at(q, "hyperbeat") for q in quarters] == [1, 2, 3, 4, 1]
+    assert [reading.starts_unit_at(q, "hypermeasure") for q in quarters] == [
+        True,
+        False,
+        False,
+        False,
+        True,
+    ]
+
+
+def test_a_later_oscillator_counts_a_role_no_earlier_one_holds() -> None:
+    reading = _resolved(
+        {"three_four": THREE_FOUR},
+        {
+            "two_bars": {
+                "layers": [
+                    {"pulse": [3, 4], "role": "hyperbeat"},
+                    {"grouping": 2, "role": "hypermeasure"},
+                ]
+            }
+        },
+        [
+            {"id": "oscillator_1", "meter": "three_four"},
+            {
+                "id": "oscillator_2",
+                "hypermeter": "two_bars",
+                "from": {"oscillator_1": {"measure": 3}},
+            },
+        ],
+    )
+    assert reading.plot(3) == (
+        "     hypermeasure              x . . . . .\n"
+        "measure/hyperbeat              x . . x . .\n"
+        "          measure  x . . x . .\n"
+        "             beat  x x x x x x x x x x x x\n"
+        "            beats |1 2 3|1 2 3|1 2 3|1 2 3\n"
+        "       hyperbeats  . . . . . .|1 . . 2 . .\n"
+        "           weight  2 1 1 2 1 1 3 1 1 2 1 1"
+    )
+    quarters = [0, 3, 6, 9, 12]
+    assert [reading.get_label_at(q, "hyperbeat") for q in quarters] == [1, 1, 1, 2, 1]
+    assert [reading.starts_unit_at(q, "hypermeasure") for q in quarters] == [
+        True,
+        True,
+        True,
+        False,
+        True,
+    ]

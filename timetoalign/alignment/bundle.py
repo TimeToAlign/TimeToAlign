@@ -154,8 +154,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             only where a reader needs the object. A MatchClaim is
             addressed by its id alone.
         styling: The members of the manifest's ``graphical`` other than
-            ``order`` (``styles``, ``rules``, ``timestamps`` and any
-            other), kept as given and never interpreted.
+            ``order`` (``styles``, ``rules``, ``timestamps``, ``stacks``
+            and any other), kept as given; the stacks are read and set
+            through :attr:`stacks`, the others never interpreted.
         statements: What the manifest stands for, as property–value pairs,
             with their :attr:`provenance` (see
             :mod:`~timetoalign.timelines.statements`).
@@ -210,7 +211,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     support_policy: SupportPolicy = SupportPolicy.omit
 
     # The members of the manifest's ``graphical`` other than ``order``,
-    # kept as given and never interpreted.
+    # kept as given; ``stacks`` is read and set through ``stacks``.
     styling: dict[str, Any] = field(default_factory=dict)
 
     # The files the manifest names; ``to_file`` rewrites the entries of the
@@ -1085,6 +1086,187 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             self._band_orders.pop(self.id, None)
         else:
             self._band_orders[self.id] = list(order)
+
+    @property
+    def stacks(self) -> tuple[tuple[str, ...], ...] | None:
+        """The stacks of the bundle's block, or None when none are recorded.
+
+        Each stack lists the ids of two or more items of the block (its
+        groups, its ungrouped roots and its virtual timelines no group
+        names, as in :attr:`item_order`), top to bottom, each item in at
+        most one stack; the drawing draws a stack's items one under another
+        (TimeToShare's drawing specification, sections 8.1 and 8.8). It is
+        the manifest's ``graphical.stacks``, held in :attr:`styling` and
+        written back exactly as set. None means the stacks are not recorded
+        yet (the manifest has no ``stacks``); ``()`` means they are recorded
+        and there are none (``"stacks": []``). Setting None removes the key.
+        TimeToShare's validator refuses a stack naming no item when the
+        manifest is written. :meth:`record_stacks` states them from the
+        MatchClaims.
+
+        Raises:
+            TypeError: On setting a string in place of a sequence of stacks,
+                or a stack that is a string in place of a sequence of ids.
+
+        Examples:
+            >>> from timetoalign.alignment import AlignmentBundle
+            >>> from timetoalign.timelines.types import ContinuousLogicalTimeline
+            >>> bundle = AlignmentBundle(id="edition")
+            >>> for uid in ("first", "second"):
+            ...     _ = bundle.add_timeline(ContinuousLogicalTimeline(length=4, uid=uid))
+            >>> bundle.stacks is None
+            True
+            >>> bundle.stacks = [["second", "first"]]
+            >>> bundle.stacks
+            (('second', 'first'),)
+            >>> bundle.to_dict()["graphical"]["stacks"]
+            [['#second', '#first']]
+        """
+        entry = self.styling.get("stacks")
+        return None if entry is None else tuple(tuple(stack) for stack in entry)
+
+    @stacks.setter
+    def stacks(self, stacks: Sequence[Sequence[str]] | None) -> None:
+        if stacks is None:
+            self.styling.pop("stacks", None)
+            return
+        if isinstance(stacks, str):
+            raise TypeError(
+                f"Stacks are a sequence of stacks, not the string {stacks!r}."
+            )
+        for stack in stacks:
+            if isinstance(stack, str):
+                raise TypeError(
+                    f"A stack is a sequence of ids, not the string {stack!r}."
+                )
+        self.styling["stacks"] = [list(stack) for stack in stacks]
+
+    def record_stacks(self, *, overwrite: bool = False) -> tuple[tuple[str, ...], ...]:
+        """Record the stacks of the bundle's block from its MatchClaims.
+
+        Two items of the block (see :attr:`stacks`) are linked when one
+        MatchClaim of the bundle's table has nodes on timelines drawn in
+        both, whatever its kind or belief. A timeline is drawn in an
+        ungrouped root or virtual timeline that it is, or in a group whose
+        member it is, and in every item a timeline above it is drawn in; a
+        root drawn only as the ancestor card of a member is drawn in no
+        item, so a node on it links nothing. Each connected component of
+        two or more linked items is one stack: first the items that hang on
+        a root (a group one of whose members lies inside a root, at any
+        depth; a member that is the root itself does not count), then the
+        others, each part in drawing order; the stacks among themselves in
+        the drawing order of their first items. Drawing order is
+        :attr:`item_order` first, then the groups, then the ungrouped
+        roots, then the virtual timelines no group names, each by name
+        (the ``name``, else the id, by code point), then by id
+        (TimeToShare's README, ``stacks``; drawing specification, section
+        8.1).
+
+        The stacks are recorded once: stacks already stated are kept, and
+        returned, unless *overwrite* is True. Only the timeline ids of the
+        claims' nodes are read; no event is loaded. A bundle without
+        MatchClaims records ``()``.
+
+        Args:
+            overwrite: Replace stacks already stated by the ones computed.
+
+        Returns:
+            The stacks stated afterwards (:attr:`stacks`).
+
+        Examples:
+            >>> from timetoalign.alignment import AlignmentBundle
+            >>> from timetoalign.timelines.types import ContinuousLogicalTimeline
+            >>> bundle = AlignmentBundle(id="edition")
+            >>> _ = bundle.add_timeline(ContinuousLogicalTimeline(length=4, uid="first"))
+            >>> bundle.record_stacks()
+            ()
+            >>> bundle.to_dict()["graphical"]["stacks"]
+            []
+        """
+        stated = self.stacks
+        if stated is not None and not overwrite:
+            return stated
+        items = self._drawn_items()
+        items_on: dict[str, set[int]] = {}
+        for index, (_, drawn, _) in enumerate(items):
+            for timeline_id in drawn:
+                items_on.setdefault(timeline_id, set()).add(index)
+        head = list(range(len(items)))
+
+        def find(index: int) -> int:
+            while head[index] != index:
+                head[index] = head[head[index]]
+                index = head[index]
+            return index
+
+        for left, right in self.match_claim_table._item_links(items_on):
+            a, b = find(left), find(right)
+            if a != b:
+                head[max(a, b)] = min(a, b)
+        components: dict[int, list[int]] = {}
+        for index in range(len(items)):
+            components.setdefault(find(index), []).append(index)
+        computed = tuple(
+            tuple(
+                [items[index][0] for index in component if items[index][2]]
+                + [items[index][0] for index in component if not items[index][2]]
+            )
+            for component in components.values()
+            if len(component) > 1
+        )
+        self.stacks = computed
+        return computed
+
+    def _drawn_items(self) -> list[tuple[str, frozenset[str], bool]]:
+        """The items of the bundle's block in drawing order, each with the ids
+        of the timelines drawn in it and whether it hangs on a root.
+
+        The items are the groups, the ungrouped roots (no group names them
+        or any timeline below them) and the virtual timelines no group
+        names; drawing order is :attr:`item_order`, then the groups, the
+        ungrouped roots and the virtual timelines, each by name (else id,
+        by code point), then by id. A group's timelines are its members and
+        every timeline below one; it hangs on a root when one of its members
+        has a parent. Reads the trees only.
+        """
+
+        def below(timeline: "Timeline") -> set[str]:
+            return {timeline.id, *(child for child, _ in timeline._iter_descendants())}
+
+        members = {
+            member for group in self.groups.values() for member in group.timeline_ids
+        }
+        found: list[tuple[int, str, str, frozenset[str], bool]] = []
+        for group in self.groups.values():
+            drawn: set[str] = set()
+            hangs = False
+            for member_id in group.timeline_ids:
+                member = self._known_timeline(member_id)
+                if member is None:
+                    drawn.add(member_id)
+                    continue
+                drawn |= below(member)
+                hangs = hangs or member._parent is not None
+            found.append((0, group.name or group.id, group.id, frozenset(drawn), hangs))
+        roots = self._roots()
+        for root in roots:
+            drawn = below(root)
+            if drawn.isdisjoint(members):
+                found.append((1, root.name, root.id, frozenset(drawn), False))
+        for root in roots:
+            for virtual_id in root.list_virtual_timelines():
+                if virtual_id not in members:
+                    virtual = root.get_virtual_timeline(virtual_id)
+                    name = virtual.name or virtual_id
+                    found.append((2, name, virtual_id, frozenset({virtual_id}), False))
+        stated = self.item_order or ()
+        rank: dict[str, int] = {}
+        for index, item_id in enumerate(stated):
+            rank.setdefault(item_id, index)
+        found.sort(
+            key=lambda item: (rank.get(item[2], len(stated)), item[0], item[1], item[2])
+        )
+        return [(item_id, drawn, hangs) for _, _, item_id, drawn, hangs in found]
 
     @property
     def n_timelines(self) -> int:

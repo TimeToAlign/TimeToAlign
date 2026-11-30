@@ -2968,6 +2968,48 @@ class MatchClaimField(SemanticField[MatchClaim]):
         )
         return pc.any(mask).as_py() is True
 
+    def _item_links(
+        self, items_on: Mapping[str, Collection[int]]
+    ) -> set[tuple[int, int]]:
+        """The links the rows state between items holding their timelines.
+
+        *items_on* maps a timeline id to the items (numbers) it is drawn
+        in. A row touches every item one of its nodes' timelines is drawn
+        in, whatever the row's kind; each row gives the pairs of its
+        smallest touched item with each item it touches, so that two items
+        lie in one connected component of the pairs exactly when a chain
+        of rows links them. Reads the nodes' ``timeline_id`` vectorized; no
+        claim is materialised.
+
+        Returns:
+            The distinct pairs ``(smallest item of a row, item of that row)``.
+        """
+        data = self._struct_array()
+        pairs = [(tid, item) for tid, items in items_on.items() for item in items]
+        if len(data) == 0 or not pairs:
+            return set()
+        nodes, parents = _flat_nodes(data)
+        drawn = pa.table(
+            {
+                "timeline_id": pa.array([tid for tid, _ in pairs], pa.string()),
+                "item": pa.array([item for _, item in pairs], pa.int64()),
+            }
+        )
+        touched = pa.table(
+            {
+                "row": pc.cast(parents, pa.int64()),
+                "timeline_id": pc.cast(nodes.field("timeline_id"), pa.string()),
+            }
+        ).join(drawn, "timeline_id", join_type="inner")
+        if touched.num_rows == 0:
+            return set()
+        first = touched.group_by("row").aggregate([("item", "min")])
+        links = touched.join(first, "row").group_by(["item_min", "item"]).aggregate([])
+        # Neither column holds a null: the join is inner and the items int64.
+        firsts: list[int] = links.column("item_min").to_numpy().tolist()
+        others: list[int] = links.column("item").to_numpy().tolist()
+        return set(zip(firsts, others, strict=True))
+
     def to_claims(self) -> list[MatchClaim]:
         """Materialise every row into a list of :class:`MatchClaim` objects.
 

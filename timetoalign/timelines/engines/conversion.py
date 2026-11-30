@@ -32,7 +32,7 @@ from timetoalign.core.retrieval import (
     validate_coordinate_collection,
     validate_key_collection,
 )
-from timetoalign.core.time import shift_number
+from timetoalign.core.time import shift_held_number, shift_number
 from timetoalign.core.timestamp import TimeIntervalStamp, ambiguous_unit_maps
 from timetoalign.maps import ConversionMap, OutputNumberTypeError
 from timetoalign.storage.registry import SEGMENT_KIND
@@ -350,13 +350,18 @@ class ConversionMapsMixin(_Host):
         position its own parent leaves to a sibling. Each of them decides on
         this timeline's axis, against its boundaries as the format places
         them there; only then is the position carried down, one offset at a
-        time, by the decimal-exact step. Returns None where one of them does
-        not hold it: outside ``[offset, offset + length)``, or at a child's
-        end where a sibling starts; a child of unknown length spans
-        everything from its offset on. A position held strictly inside a
-        ``float`` child can carry down to its length: with a child at ``0.1``
+        time, by the offset step (:func:`~timetoalign.core.time.shift_number`:
+        the decimal sum adding, its inverse subtracting), each local value
+        kept in ``[0, extent]`` (:func:`~timetoalign.core.time.shift_held_number`).
+        Returns None where one of them does not hold it: outside
+        ``[offset, offset + length)``, or at a child's end where a sibling
+        starts; a child of unknown length spans everything from its offset
+        on. A held position's local coordinate lies in ``[0, extent]``, and
+        is 0 or the length exactly where the step and the format's boundary
+        differ by one rounding on a ``float`` axis: with a child at ``0.1``
         of length ``0.2``, whose end is the double sum
-        ``0.30000000000000004``, ``0.3`` is held and is ``0.2`` on the child.
+        ``0.30000000000000004``, ``0.3`` is held and is ``0.2`` on the child;
+        a grandchild's own start never reads below 0.
 
         Args:
             child_id: The descendant timeline ID.
@@ -374,7 +379,7 @@ class ConversionMapsMixin(_Host):
             offsets = (*offsets, offset.value)
             if not node._holds_position(parent_coord, offsets=offsets):
                 return None
-            child_coord = shift_number(child_coord, offset.value, subtract=True)
+            child_coord = shift_held_number(child_coord, offset.value, node._extent)
         return child_coord
 
     def _get_parent_coordinate_from_child(

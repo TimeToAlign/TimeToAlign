@@ -34,6 +34,7 @@ from timetoalign.core.time import (
     express_as,
     number_to_json,
     shift_coordinate,
+    shift_held_number,
     shift_number,
     subtract_coordinates,
 )
@@ -241,15 +242,19 @@ class ChildrenMixin(_Host):
         taken there, against this timeline's boundaries as the format places
         them (its start carried up by the offsets, its end the format's child
         end, :func:`end_placed_on`); only a position held is then carried down
-        to a local coordinate, by the decimal-exact step
-        (:func:`~timetoalign.core.time.shift_number`). Adjoining siblings
+        to a local coordinate, by the offset step
+        (:func:`~timetoalign.core.time.shift_number`: the decimal sum adding,
+        its inverse subtracting) kept in ``[0, extent]``
+        (:func:`~timetoalign.core.time.shift_held_number`). Adjoining siblings
         therefore tile their parent: the later one starts at the earlier one's
         end, the very number compared with, so every position is held by
-        exactly one of them. Since the step and the format's end can differ
-        by one rounding on a ``float`` axis, a position held strictly inside
-        can carry down to a local coordinate equal to the length: with a child
-        at ``0.1`` of length ``0.2`` (end ``0.30000000000000004``), the
-        parent's ``0.3`` is held and is ``0.2`` on the child. A position
+        exactly one of them. A held position's local coordinate lies in
+        ``[0, extent]``. Since the step and the format's boundaries can differ
+        by one rounding on a ``float`` axis, it is 0 or the length exactly
+        where the step alone would put it just outside, and a position held
+        strictly inside can carry down to the length: with a child at ``0.1``
+        of length ``0.2`` (end ``0.30000000000000004``), the parent's ``0.3``
+        is held and is ``0.2`` on the child. A position
         carried further down reaches a descendant only if every timeline on
         the way holds it. The span is ``[0, extent)``,
         plus the end itself where no sibling starts there
@@ -2036,11 +2041,14 @@ class ChildrenMixin(_Host):
         [start, end), recursively slice the child at the overlapping range,
         with the slice's own *truncate_events*. The overlap is decided on
         this axis, against the child's end as the format places it
-        (:func:`~timetoalign.core.time.child_end_number`); its bounds, and the
-        child's offset in the target, ``max(o, start) - start``, are then
-        carried as positions are, by the decimal-exact step
-        (:func:`~timetoalign.core.time.shift_number`), so a child's slice and
-        the events in it are positioned by one rule. The slice of a child is
+        (:func:`~timetoalign.core.time.child_end_number`); its bounds are
+        then carried onto the child as held positions are, by the offset step
+        kept in ``[0, extent]``
+        (:func:`~timetoalign.core.time.shift_held_number`), and the child's
+        offset in the target, ``max(o, start) - start``, by the offset step
+        (:func:`~timetoalign.core.time.shift_number`: the decimal sum adding,
+        its inverse subtracting), so a child's slice and the events in it are
+        positioned by one rule. The slice of a child is
         locked exactly when the child is.
 
         Args:
@@ -2068,21 +2076,19 @@ class ChildrenMixin(_Host):
 
             # The overlap is decided above on this axis, against the child's
             # end as the format places it; its bounds are then carried onto
-            # the child as positions are, by the decimal-exact step, the rule
-            # this slice's own events follow. The child's end carries down to
-            # its extent, never past it: the step and the format's end can
-            # differ by one rounding. Where the overlap carries down to no
-            # span at all, the child is left out (a sliver of one rounding,
-            # 0.3 to 0.30000000000000004 for a child at 0.1 of length 0.2).
+            # the child as held positions are, by the offset step kept in
+            # [0, extent] (shift_held_number), the rule this slice's own
+            # events follow: the step and the format's boundaries can differ
+            # by one rounding. Where the overlap carries down to no span at
+            # all, the child is left out (a sliver of one rounding, 0.3 to
+            # 0.30000000000000004 for a child at 0.1 of length 0.2).
             child_local_start, child_local_end = (
                 express_as(
-                    shift_number(bound, child_offset, subtract=True),
+                    shift_held_number(bound, child_offset, extent),
                     child._number_type,
                 )
                 for bound in (overlap_start, overlap_end)
             )
-            if extent is not None:
-                child_local_end = min(child_local_end, extent)
             if child_local_start >= child_local_end:
                 continue
 

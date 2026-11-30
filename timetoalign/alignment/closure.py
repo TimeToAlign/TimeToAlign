@@ -50,7 +50,12 @@ from timetoalign.core.retrieval import (
     validate_coordinate_collection,
     validate_key_collection,
 )
-from timetoalign.core.time import CoordinateValue, exact_coordinate_value, shift_number
+from timetoalign.core.time import (
+    CoordinateValue,
+    exact_coordinate_value,
+    shift_held_number,
+    shift_number,
+)
 from timetoalign.core.timestamp import ConversionMapsSpec
 from timetoalign.timelines import TimelineGroup, UnknownLengthError
 from timetoalign.timelines.groups import _tree
@@ -1502,8 +1507,10 @@ def _manifest_relatives(
     timeline itself for its own descendants), against the relative's
     boundaries as the format places them there (``Timeline._holds_position``
     with the path's offsets); only a position held is carried down, by the
-    decimal-exact step. So each relative is named exactly where the stamp of
-    that timeline at the carried position names it.
+    offset step kept in ``[0, extent]``
+    (:func:`~timetoalign.core.time.shift_held_number`). So each relative is
+    named exactly where, and at the value with which, the stamp of that
+    timeline at the carried position names it.
     """
     if not timeline._holds_position(coordinate, end_held=True):
         return {}
@@ -1531,8 +1538,8 @@ def _manifest_relatives(
             offset = node._child_offsets[child_id].value
             child_path = (*path, offset)
             if child._holds_position(decided_on, offsets=child_path):
-                carried[child.id] = shift_number(
-                    carried[node.id], offset, subtract=True
+                carried[child.id] = shift_held_number(
+                    carried[node.id], offset, child._extent
                 )
                 pending.append((child, decided_on, child_path))
     return {

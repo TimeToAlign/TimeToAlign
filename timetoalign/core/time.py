@@ -2718,11 +2718,13 @@ def child_end_number(
     (TimeToShare's ``child_end``, README "A child's end"). Every child end,
     child extent placed on its parent and parent length grown to hold a
     child is this sum, so the library accepts, refuses and grows exactly
-    what the format does. A *position* carried across an offset is
-    :func:`shift_number` instead, decimal-exact on a float axis; where the
-    two sums have 16 or 17 significant digits they can differ by one
-    rounding (``0.1 + 0.2`` ends a child at ``0.30000000000000004``, while
-    the position ``0.2`` carried by ``0.1`` is ``0.3``).
+    what the format does. A *position* carried across an offset is the
+    offset step instead (:func:`shift_number`: the decimal sum adding, its
+    inverse subtracting); where the two sums have 16 or 17 significant
+    digits they can differ by one rounding (``0.1 + 0.2`` ends a child at
+    ``0.30000000000000004``, while the position ``0.2`` carried by ``0.1``
+    is ``0.3``), and a position a child holds is carried down into it by
+    :func:`shift_held_number`.
 
     Args:
         offset: The child's offset on its parent's axis.
@@ -2780,6 +2782,86 @@ def shift_number_column(
     values = _float_side(cells)
     if right != 0:
         values = _shift_float_column(values, right, subtract=subtract)
+    return build_number_struct_array(values, number_type=NumberType.float)
+
+
+def shift_held_number(value: Any, offset: Any, extent: Any) -> Fraction | float:
+    """Carry a position a child holds down onto the child: :func:`shift_number`, kept in it.
+
+    Whether a child holds a position is decided on the parent's axis,
+    against the child's boundaries as the format places them there (its
+    end the double sum :func:`child_end_number`). The position is then
+    carried down by the offset step, :func:`shift_number` subtracting,
+    whose result can lie one rounding outside ``[0, extent]`` on a
+    ``float`` axis where the two rules differ: a child of length
+    ``1.1564852681413496`` at ``60.21362779750172`` holds
+    ``61.37011306564307``, which the step carries to
+    ``1.15648526814135``, past the length; at depth two, a timeline's own
+    start can carry down to ``-1e-14``. A held position lies in the child,
+    so its local coordinate does too: it is clamped into ``[0, extent]``,
+    and is 0 or the extent exactly where it would fall outside. No value
+    inside the span changes. On an exact axis the step and the format's
+    end are one exact sum, so a held position carries down into the span
+    by itself and is returned as computed.
+
+    Args:
+        value: A position the child holds, on its parent's axis.
+        offset: The child's offset on its parent's axis.
+        extent: The child's extent on its own axis; None if unbounded, in
+            which case only 0 bounds the result.
+
+    Returns:
+        The position on the child's axis.
+    """
+    local = shift_number(value, offset, subtract=True)
+    if not isinstance(local, float):
+        return local
+    if local < 0:
+        return 0.0
+    if extent is not None:
+        bound = float(coordinate_numeric_value(extent))
+        if local > bound:
+            return bound
+    return local
+
+
+def shift_held_number_column(
+    cells: pa.Array[Any] | pa.ChunkedArray[Any],
+    offset: int | float | Fraction,
+    extent: int | float | Fraction | None,
+    number_type: NumberType,
+) -> pa.StructArray:
+    """:func:`shift_held_number` on a column of positions a child holds.
+
+    The column is shifted by :func:`shift_number_column` subtracting; on a
+    ``float`` axis each cell below 0 becomes 0 and each above *extent*
+    becomes *extent*, as :func:`shift_held_number` keeps a single
+    position. Null cells stay null.
+
+    Args:
+        cells: A column of :data:`RATIONAL_STRUCT_TYPE`, every non-null cell
+            a position the child holds, on its parent's axis.
+        offset: The child's offset on its parent's axis.
+        extent: The child's extent on its own axis; None if unbounded.
+        number_type: The representation the child's axis declares.
+
+    Returns:
+        A ``pa.StructArray`` of :data:`RATIONAL_STRUCT_TYPE`.
+    """
+    shifted = shift_number_column(cells, offset, number_type, subtract=True)
+    if number_type is not NumberType.float or len(shifted) == 0:
+        return shifted
+    values = _float_side(shifted)
+    outside = pc.less(values, 0.0)
+    low, high = 0.0, None
+    if extent is not None:
+        high = float(coordinate_numeric_value(extent))
+        outside = pc.or_(outside, pc.greater(values, high))
+    if not pc.any(outside).as_py():
+        return shifted
+    values = pc.if_else(pc.less(values, low), low, values)
+    if high is not None:
+        values = pc.if_else(pc.greater(values, high), high, values)
     return build_number_struct_array(values, number_type=NumberType.float)
 
 

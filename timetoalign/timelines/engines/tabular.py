@@ -37,7 +37,7 @@ from timetoalign.core.retrieval import (
     resolve_key_collection,
     validate_table_format,
 )
-from timetoalign.core.time import shift_number_column
+from timetoalign.core.time import shift_held_number_column, shift_number_column
 from timetoalign.core.timestamp import (
     ConversionMapsSpec,
     TimeIntervalStamp,
@@ -796,11 +796,14 @@ class TabularExportMixin(_Host):
 
         Each row is decided on the axis the table was queried on, against
         this timeline's boundaries as the format places them there, and only
-        the rows held are then carried down by the decimal-exact step, as a
-        single position is (``_get_child_coordinate``). Adjoining siblings
-        therefore tile the axis without gap or overlap; a row held strictly
-        inside a ``float`` timeline can carry down to its length (a child at
-        ``0.1`` of length ``0.2`` holds the parent's ``0.3`` as ``0.2``).
+        the rows held are then carried down by the offset step, kept in
+        ``[0, extent]``, as a single position is (``_get_child_coordinate``,
+        :func:`~timetoalign.core.time.shift_held_number_column`). Adjoining
+        siblings therefore tile the axis without gap or overlap; a held row's
+        local coordinate lies in ``[0, extent]``, and is 0 or the length
+        exactly where the step and the format's boundary differ by one
+        rounding on a ``float`` axis (a child at ``0.1`` of length ``0.2``
+        holds the parent's ``0.3`` as ``0.2``).
 
         Args:
             parent_coords: Positions on the parent (on this timeline itself
@@ -844,7 +847,7 @@ class TabularExportMixin(_Host):
         # reads rows in Python, and a child spanning a tenth of the axis must
         # not pay for the whole of it.
         kept = pc.filter(parent_coords, within)
-        local = shift_number_column(kept, offset, self._number_type, subtract=True)
+        local = shift_held_number_column(kept, offset, self._extent, self._number_type)
         return pc.take(local, _positions_within(within))
 
     def _descendant_local_coordinates(

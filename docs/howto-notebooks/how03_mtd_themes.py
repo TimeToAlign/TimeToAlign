@@ -129,24 +129,27 @@ def members(bundle, theme):
 
 
 def claims(field, timeline):
-    """One row per MatchClaim from *timeline*: the note, the excerpt's side."""
+    """One row per MatchClaim with a node on *timeline*: the note, the excerpt's node."""
     events = timeline.get_events().table
     pitches = dict(
         zip(events.column("id").to_pylist(), events.column("midi_pitch").to_pylist())
     )
-    return pd.DataFrame(
-        [
+    rows = []
+    for claim in field:
+        if timeline.id not in claim.timelines:
+            continue
+        (note,) = claim.nodes_on(timeline.id)
+        (excerpt,) = (node for node in claim.nodes if node.timeline_id != timeline.id)
+        rows.append(
             {
-                "onset (ticks)": claim.start_anchor.coordinate_a.value,
-                "MIDI pitch": pitches[claim.event_a_id],
-                "excerpt side": claim.event_b_id,
-                "excerpt (seconds)": claim.start_anchor.coordinate_b.value,
+                "onset (ticks)": note.start.value,
+                "MIDI pitch": pitches[note.event_id],
+                "excerpt node": excerpt.event_id,
+                "excerpt (seconds)": excerpt.start.value,
                 "claim type": claim.claim_type.value,
             }
-            for claim in field
-            if claim.timeline_a_id == timeline.id
-        ]
-    )
+        )
+    return pd.DataFrame(rows)
 
 
 # %% [markdown]
@@ -289,10 +292,10 @@ fifth_track.get_child(fifth_track.list_children()[0]).statements["rdfs:comment"]
 #
 # The alignment file has rows of quarters in EDM-corr's MIDI file and
 # seconds in the excerpt. The loader reads each row but the last as
-# synchronous MatchClaims from each note at that onset of the EDM-corr MIDI
-# timeline to the sentinel `CHUNK` on the excerpt (written `CHUNK_SENTINEL`
-# in the MatchClaim table): the excerpt holds no event, the claim states a
-# position on it. The file writes the onset with five decimals (`6.66667`);
+# synchronous MatchClaims, one per note at that onset of the EDM-corr MIDI
+# timeline, each with a node on the note and a node on the excerpt naming
+# the sentinel `CHUNK` (written `CHUNK_SENTINEL` in the MatchClaim table):
+# the excerpt holds no event, the node holds a position on it. The file writes the onset with five decimals (`6.66667`);
 # the claim holds the onset of the note it meets on the MIDI file's own
 # axis, tick 3200. The last row, the end of the last note, is checked and
 # not kept. The loader hands the claims over as one field.

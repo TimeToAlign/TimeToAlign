@@ -2852,17 +2852,16 @@ def shift_held_number_column(
     if number_type is not NumberType.float or len(shifted) == 0:
         return shifted
     values = _float_side(shifted)
-    outside = pc.less(values, 0.0)
-    low, high = 0.0, None
-    if extent is not None:
-        high = float(coordinate_numeric_value(extent))
-        outside = pc.or_(outside, pc.greater(values, high))
-    if not pc.any(outside).as_py():
+    # Null cells read as NaN, which the clamp leaves as it is.
+    numbers = values.to_numpy(zero_copy_only=False)
+    high = math.inf if extent is None else float(coordinate_numeric_value(extent))
+    clamped = np.clip(numbers, 0.0, high)
+    if np.array_equal(clamped, numbers, equal_nan=True):
         return shifted
-    values = pc.if_else(pc.less(values, low), low, values)
-    if high is not None:
-        values = pc.if_else(pc.greater(values, high), high, values)
-    return build_number_struct_array(values, number_type=NumberType.float)
+    valid = values.is_valid().to_numpy(zero_copy_only=False)
+    return build_number_struct_array(
+        pa.array(clamped, pa.float64(), mask=~valid), number_type=NumberType.float
+    )
 
 
 # Digits a double's shortest decimal can carry, and the widest decimal type.

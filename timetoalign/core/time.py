@@ -2927,19 +2927,39 @@ def _shift_float_column(
 
 
 def shift_coordinate(value: Any, offset: Any, *, subtract: bool) -> dict[str, Any]:
-    """Shift a coordinate by an offset and rebuild its storage cell.
+    """Shift a coordinate by an offset (:func:`shift_number`) and rebuild its storage cell.
 
-    Both sides of a cell always carry the number, so the shift runs on the
-    exact side whenever the operands have one -- which, for a stored
-    coordinate, is always. Parent-to-child offsetting therefore composes
-    without drifting, however deep the nesting goes.
+    This is an offset step between a parent and a child. Both sides of a
+    cell always carry the number, so the shift runs on the exact side
+    whenever the operands have one -- which, for a stored coordinate, is
+    always. Parent-to-child offsetting therefore composes without drifting,
+    however deep the nesting goes. A float offset takes the decimal step.
     """
     return coordinate_to_struct(shift_number(value, offset, subtract=subtract))
 
 
 def subtract_coordinates(left: Any, right: Any) -> dict[str, Any]:
-    """Return the storage cell for ``left - right``."""
-    return shift_coordinate(left, right, subtract=True)
+    """Return the storage cell for the difference ``left - right``.
+
+    A difference (a duration ``end - start``, say) is general arithmetic,
+    not an offset step: it runs through :func:`combine_numbers`, exactly
+    where both operands carry a ratio and as a binary64 subtraction where
+    either is a float (``0.3 - 0.1`` is ``0.19999999999999998``).
+    """
+    left_exact = exact_coordinate_value(left)
+    right_exact = exact_coordinate_value(right)
+    if left_exact is not None and right_exact is not None:
+        return coordinate_to_struct(
+            combine_numbers(left_exact, right_exact, "subtract", NumberType.fraction)
+        )
+    return coordinate_to_struct(
+        combine_numbers(
+            float(coordinate_numeric_value(left)),
+            float(coordinate_numeric_value(right)),
+            "subtract",
+            NumberType.float,
+        )
+    )
 
 
 def _apply_construction_protocol(

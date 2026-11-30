@@ -355,7 +355,10 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     `"late score.musicxml"` before it reads the two-measure score above):
     the store's notes and measures, `events` and the created timeline's
     registry carry exactly the loader's parse, log
-    `"WARNING: late score.musicxml"`.
+    `"WARNING: late score.musicxml"`. Written with `to_parquet` and read
+    back with `from_parquet`, the read loader's `parses`, its store's notes
+    and its `events` carry that parse again, log included: writing the
+    tables as held, which name the parse only, would lose it.
   * *`MatchfileLoader`*, which builds its timelines while it reads, so its
     timelines' families are given the parse before its log exists and must
     take the logged one where the loader hands them out. A real warning of

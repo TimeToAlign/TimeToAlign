@@ -1013,6 +1013,12 @@ class TestTheLogReachesWhatIsHandedOut:
         assert handed == [(parse,)] * 4
         assert [held[0].log for held in handed] == [parse.log] * 4
 
+        loader.to_parquet(tmp_path / "written")
+        read = type(loader).from_parquet(tmp_path / "written")
+        back = [tuple(read.parses), read.store.notes.parses, read.events.parses]
+        assert back == [(parse,)] * 3
+        assert [held[0].log for held in back] == [parse.log] * 3
+
     def test_matchfile_timelines_and_package(self, tmp_path: Path) -> None:
         root = tmp_path / "package"
         (root / "sources").mkdir(parents=True)

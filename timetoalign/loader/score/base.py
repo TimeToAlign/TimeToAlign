@@ -692,7 +692,8 @@ class ScoreLoader(EventLoader):
         Args:
             path: Directory to write into.  Created if it does not exist.
         """
-        self._store.to_parquet(path)
+        # The held tables name their parse only; the store handed out carries them.
+        self.store.to_parquet(path)
 
     @classmethod
     def from_parquet(cls, path: Path | str, *, seed: int | None = None) -> Self:

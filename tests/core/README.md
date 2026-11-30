@@ -3378,6 +3378,48 @@ helper's annotation is false and its test fails.
   a `pa.BooleanArray` of length 0. This proves the stated class for every
   right-hand kind and every kernel the callers name.
 
+### `test_offset_steps.py` - An offset step and its inverse on a float axis
+
+`shift_number` and `shift_number_column` carry a position across a child's
+offset. On a `float` axis adding the offset reads both doubles as their
+shortest decimals, adds them exactly and rounds once; subtracting is the
+inverse of that addition: of the decimal-exact difference and the doubles
+up to two steps from it, those the addition carries back onto the value,
+the difference first, else the fewest significant digits (then the fewest
+steps, then the smaller). What proves it:
+
+- **Adding again gives back every value the addition gave.** For a fixed
+  list of positions and offsets, adding, subtracting and adding again gives
+  the first sum exactly: `8.925260770975056` at `3.639` (`12.564260770975055`,
+  back `8.925260770975056`), `27.253` at `59.711995464852606`
+  (`86.9649954648526`, back `27.253`), the sample positions `99700/44100`
+  and `12345/44100` at `76.70371459980326` (`78.96448557485995`, back
+  `2.26077097505669`; `76.98364657259238`, back `0.27993197278912`),
+  `0.45519` at `0.7` (`1.15519`, back `0.45519`), `0.1` at `0.2` (`0.3`,
+  back `0.1`), `1.0` at `-0.3` (`0.7`, back `1.0`).
+- **The documented limit**: `0.30000000000000004` at `0.2` adds to `0.5`
+  and comes back as `0.3`.
+- **A neighbour is taken where the difference does not qualify**:
+  `69.5441954648526` at `59.711995464852606` has the decimal difference
+  `9.832199999999993`, which adds to another double; the doubles one and
+  two steps above qualify, both of 16 digits, and the nearer,
+  `9.832199999999995`, is taken. (`9.8322` itself, four steps above, adds
+  to the same root position but lies outside the search.)
+- **A value no addition gives is carried to the decimal difference**:
+  `0.30000000000000004` at offset `1.0` gives `-0.7`, at `-1.0` gives
+  `1.3` (neither adds back to it).
+- **Column and scalar agree cell for cell**, adding and subtracting, on the
+  fixed list (one offset at a time, a null cell kept null) and on a seeded
+  sample (`numpy.random.default_rng(20261130)`, 2,000 sample positions
+  `k/44100` and 2,000 doubles in `[0, 600)`, each at `76.70371459980326`
+  and at `3.639`), including a column holding a stray `1e-60` beside
+  seconds, which spans more decades than `decimal256` holds and takes the
+  per-cell lane. Equality is exact.
+- **A difference is not an offset step**: `subtract_coordinates(0.3, 0.1)`
+  is the binary64 difference `0.19999999999999998` (on bare floats and on
+  storage cells), `subtract_coordinates(Fraction(1, 3), Fraction(1, 6))`
+  is `1/6`.
+
 ## Running Tests
 
 ```bash

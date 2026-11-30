@@ -707,14 +707,19 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   which both read `n1`, `n2`, pitches `61`, `65`. (A locator `row=1` is the
   list of one step `{name: row, value: "1"}`; this README writes a locator
   as its steps `name=value`, joined by `, `.)
-- **The float case: positions decimal-exact, child ends the format's
-  double sum** (`TestTheFloatCase`). On a `float` axis a position carried
-  across an offset reads both doubles as their shortest round-trip
-  decimals, adds them exactly and rounds once to the nearest double. A
+- **The float case: positions shifted by the decimal step, child ends the
+  format's double sum** (`TestTheFloatCase`). On a `float` axis a position
+  carried onto a parent (adding the offset) reads both doubles as their
+  shortest round-trip decimals, adds them exactly and rounds once to the
+  nearest double. Carried back (subtracting the offset) it is the inverse
+  of that addition: of the decimal-exact difference and its neighbouring
+  doubles, the one the addition carries back onto the root position (the
+  difference itself where it qualifies, else the shortest decimal). A
   child's end on its parent is not a carried position: it follows the
   format's rule, the binary64 double sum of offset and length (exact on
   `int` and `fraction` axes), as `tests/timelines/README.md` pins it. What
-  proves the position rule is the values a binary addition cannot give:
+  proves the rule is the values a binary addition cannot give, and a
+  package written, read and written again with unchanged registry values:
   - built in code, a `float` seconds root with a child at offset `0.2`
     holding an event at `0.1`: the registry holds `0.3` (binary64 gives
     `0.30000000000000004`), the child its own `0.1`. A registry row read
@@ -724,7 +729,9 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     events=True)`, then `from_file`): a root (length 20) with a child
     `cpt_c` at `0.2` holding `f1` at `0.1`, which holds a grandchild
     `cpt_g` at `0.7` holding `g1` at `0.45519` (the start MTD0807 lost to
-    binary arithmetic). The written `registry.parquet` holds `f1` at
+    binary arithmetic). The written registry table (the file the
+    manifest's `Registry` resource names, `tables/registry.parquet`)
+    holds `f1` at
     exactly `0.3` and `g1` at exactly `1.35519` (`0.45519 + 0.7 + 0.2`,
     one step at a time), and the timelines read back hold `f1` at `0.1`
     (beside `cpt_c`'s Segment row for `cpt_g` at `0.7`) and `g1` at
@@ -742,12 +749,31 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     the root by the same steps) keeps `g1`, while one at `0.4552` drops
     it. (A bound one double above `0.45519` is `0.45519000000000005`, 17
     digits: past the guarantee, its steps land on `1.35519` as well.)
+  - **A rewrite keeps every registry value** with a 17-digit offset: a
+    root (length 200) holding `cpt_c` at `76.70371459980326` (a page offset
+    of this shape is in `tests/timelines/test_manifest.py`) with `s1` at
+    `99700/44100` (`2.2607709750566896`, a sample position) and `s2` at
+    `27.253`, and `cpt_c` holding `cpt_g` at `3.639` with `g1` at
+    `8.925260770975056`. The first package's registry holds `s1`
+    `78.96448557485995`, `s2` `103.95671459980326`, `g1`
+    `89.26797537077832`; read back, `cpt_c` holds `s1` at
+    `2.26077097505669` (the 17-digit sum kept fewer digits than the sample
+    position had: the shortest preimage comes back) and `s2` at `27.253`,
+    `cpt_g` holds `g1` at `8.92526077097506`; the package written from the
+    read bundle holds the same `start` and `duration` cells in every row.
+    (Read as the decimal difference alone, `8.925260770975056` at
+    `3.639` drifted: held at `12.564260770975055`, read back as
+    `8.925260770975054`, rewritten as `12.564260770975054`.)
+  - **The original comes back where it is the preferred preimage**: a
+    registry row read from a package at `86.9649954648526` for a child at
+    `59.711995464852606` gives the child `27.253` (the decimal difference
+    alone gives `27.252999999999993`, binary64 too), the root's value kept.
   - **The documented limit, past 15 significant digits.** A local
     position `0.30000000000000004` (computed noise) at offset `0.2` is held
     at `0.5` on the root and reads back `0.3`, not the value it was: the
     decimal sum `0.50000000000000004` has 17 digits, its nearest double is
-    `0.5`. The test pins both numbers so the guarantee's boundary is
-    tested, not just stated.
+    `0.5`, and `0.3` is its preferred preimage. The test pins both numbers
+    so the guarantee's boundary is tested, not just stated.
   - Int and fraction axes are untouched: the exact family above
     (`TestRootPositions`, `TestColumnWise`) and the ticks root read back
     from a package (`test_rows_read_from_a_package_on_an_int_axis`) keep

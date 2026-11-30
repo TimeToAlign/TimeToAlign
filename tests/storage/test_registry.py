@@ -497,14 +497,39 @@ def _written_offsets(manifest: Path) -> dict[str, object]:
     return found
 
 
-def _registry_starts(directory: Path) -> dict[str, float]:
-    """The event rows' ``start`` values of the ``registry.parquet`` in *directory*."""
-    table = pq.read_table(directory / "registry.parquet")
+def _registry_table(manifest: Path) -> pa.Table:
+    """The registry table the JSON *manifest*'s ``Registry`` resource names."""
+    found: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "Registry" and "url" in node:
+                found.append(str(node["url"]))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(json.loads(manifest.read_text()))
+    (url,) = found
+    return pq.read_table(manifest.parent / url)
+
+
+def _registry_starts(manifest: Path) -> dict[str, float]:
+    """The event rows' ``start`` values of the registry *manifest* names."""
+    table = _registry_table(manifest)
     return {
         row["id"]: row["start"]["value"]
         for row in table.select(["id", "start"]).to_pylist()
         if row["start"] is not None
     }
+
+
+def _local_starts(timeline: Timeline) -> dict[str, float]:
+    """Each event of *timeline* (and Segment row) by ID, its local start value."""
+    table = timeline.events.table
+    return dict(zip(_ids(table), _values(table)))
 
 
 class TestTheFloatCase:
@@ -549,7 +574,7 @@ class TestTheFloatCase:
             tmp_path / "first" / "b.tts.json", serialization="json", events=True
         )
 
-        assert _registry_starts(first.parent) == {"f1": 0.3, "g1": 1.35519}
+        assert _registry_starts(first) == {"f1": 0.3, "g1": 1.35519}
         assert _written_offsets(first) == {"cpt_c": 0.2, "cpt_g": 0.7}
 
         read = AlignmentBundle.from_file(first)
@@ -569,7 +594,75 @@ class TestTheFloatCase:
             tmp_path / "again" / "b.tts.json", serialization="json", events=True
         )
         assert _written_offsets(again) == {"cpt_c": 0.2, "cpt_g": 0.7}
-        assert _registry_starts(again.parent) == {"f1": 0.3, "g1": 1.35519}
+        assert _registry_starts(again) == {"f1": 0.3, "g1": 1.35519}
+
+    def test_a_rewrite_keeps_every_registry_value(self, tmp_path: Path) -> None:
+        root = ContinuousPhysicalTimeline(length=200.0, uid="cpt_root")
+        child = ContinuousPhysicalTimeline(length=100.0, uid="cpt_c")
+        grandchild = ContinuousPhysicalTimeline(length=20.0, uid="cpt_g")
+        child.add_events(
+            [
+                {"id": "s1", "event_type": "Onset", "start": 99700 / 44100},
+                {"id": "s2", "event_type": "Onset", "start": 27.253},
+            ]
+        )
+        grandchild.add_events(
+            [{"id": "g1", "event_type": "Onset", "start": 8.925260770975056}]
+        )
+        child.add_child(grandchild, offset=3.639)
+        root.add_child(child, offset=76.70371459980326)
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        first = bundle.to_file(
+            tmp_path / "first" / "b.tts.json", serialization="json", events=True
+        )
+
+        assert _registry_starts(first) == {
+            "s1": 78.96448557485995,
+            "s2": 103.95671459980326,
+            "g1": 89.26797537077832,
+        }
+        read = AlignmentBundle.from_file(first)
+        assert _local_starts(read.get_timeline("cpt_c")) == {
+            "cpt_g": 3.639,
+            "s1": 2.26077097505669,
+            "s2": 27.253,
+        }
+        assert _local_starts(read.get_timeline("cpt_g")) == {"g1": 8.92526077097506}
+
+        again = read.to_file(
+            tmp_path / "again" / "b.tts.json", serialization="json", events=True
+        )
+        columns = ["id", "start", "duration"]
+        assert (
+            _registry_table(again).select(columns).to_pylist()
+            == _registry_table(first).select(columns).to_pylist()
+        )
+
+    def test_the_original_comes_back_where_it_is_the_preferred_preimage(
+        self,
+    ) -> None:
+        root = ContinuousPhysicalTimeline(length=100.0, uid="cpt_root")
+        child = ContinuousPhysicalTimeline(length=30.0, uid="cpt_c")
+        root.add_child(child, offset=59.711995464852606)
+        rows = _registry_rows(
+            [
+                {
+                    "id": "f1",
+                    "kind": "Onset",
+                    "timeline_id": "cpt_c",
+                    "start": 86.9649954648526,
+                    "parse_id": "parse_p",
+                }
+            ],
+            "seconds",
+            "float",
+        )
+
+        root._registry.add_rows(rows, {}, [_package_parse()])
+
+        assert _values(child.events.table) == [27.253]
+        assert _values(root.registry.filter(kinds="Onset").table) == [86.9649954648526]
 
     def test_the_timeline_api_agrees_with_the_registry(self) -> None:
         root = _float_family()

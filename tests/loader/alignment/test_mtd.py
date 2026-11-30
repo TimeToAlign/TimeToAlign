@@ -224,6 +224,32 @@ def claims_of(loader: MtdLoader) -> list[dict[str, Any]]:
     return loader.get_field(MatchClaim).table.to_pylist()
 
 
+def projections_of(timeline: Any) -> list[dict[str, Any]]:
+    """A timeline's Projection rows, in the order it holds them."""
+    table = timeline.get_events().table
+    return table.filter(pc.equal(table.column("event_type"), "Projection")).to_pylist()
+
+
+def projection_ids(timeline: Any) -> list[str]:
+    """The IDs of a timeline's Projections, in the order it holds them."""
+    return [row["id"] for row in projections_of(timeline)]
+
+
+def excerpts(loader: MtdLoader, timelines: list[Any]) -> list[Any]:
+    """The excerpts: the children of the CD tracks, which lead *timelines*."""
+    return [
+        child for track in timelines[: len(loader.tracks)] for child in children(track)
+    ]
+
+
+def alignment_rows(archive: Path, stem: str) -> list[str]:
+    """The rows of a theme's alignment file, as the archive holds them, header dropped."""
+    text = zipfile.Path(archive, f"MTD/data_ALIGNMENT/{stem}.csv").read_text()
+    lines = text.splitlines()
+    assert lines[0] == '"MID";"WAV"'
+    return [line for line in lines[1:] if line]
+
+
 def ungrouped_bundle(loader: MtdLoader) -> AlignmentBundle:
     """The loader's timelines and claims in a bundle without the groups."""
     bundle = AlignmentBundle(name="ungrouped")
@@ -1073,7 +1099,7 @@ class TestClaims:
         rows = claims_of(loader)
         assert [row["nodes"][0]["timeline_id"] for row in rows] == [score.id] * 10
         assert [row["nodes"][1]["timeline_id"] for row in rows] == [excerpt.id] * 10
-        assert [row["nodes"][1]["event_id"] for row in rows] == [CHUNK] * 10
+        assert [row["nodes"][1]["event_id"] for row in rows] == projection_ids(excerpt)
         assert [row["is_synchronous"] for row in rows] == [True] * 10
         ticks = [
             Fraction(
@@ -1141,6 +1167,120 @@ class TestClaims:
         selector: Any = Provenance
         with pytest.raises(TypeError, match="MatchClaim"):
             loader.get_field(selector)
+
+
+# endregion
+
+
+# region Projections of the notes on the excerpt
+
+
+class TestProjections:
+    """The alignment places each EDM-corr note on the excerpt: its Projection there."""
+
+    def test_projections_claims_rows_and_notes_agree(self, archive: Path) -> None:
+        themes = {
+            "MTD0807": (STEM_0807, "B689 (MTD 0807)"),
+            "MTD0808": ("MTD0808_Beethoven_Op002No1-01", "B690 (MTD 0808)"),
+            "MTD1044": (STEM_1044, "B926 (MTD 1044)"),
+            "MTD1080": ("MTD1080_Beethoven_Op067-04", "B962 (MTD 1080)"),
+        }
+        counts = {}
+        for mtd_id, (stem, name) in themes.items():
+            loader = MtdLoader.from_file(archive, themes=[mtd_id])
+            timelines = loader.create_timelines()
+            (excerpt,) = excerpts(loader, timelines)
+            notes = by_label(timelines, name)["EDM-corr MIDI"]
+            counts[mtd_id] = (
+                len(projections_of(excerpt)),
+                len(claims_of(loader)),
+                len(alignment_rows(archive, stem)) - 1,
+                notes.get_events().table.num_rows,
+            )
+        assert counts == {
+            "MTD0807": (10, 10, 10, 10),
+            "MTD0808": (16, 16, 16, 16),
+            "MTD1044": (10, 10, 10, 10),
+            "MTD1080": (28, 28, 28, 28),
+        }
+
+    def test_every_claim_names_the_projection_of_its_note(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive)
+        held = {
+            row["id"]: (excerpt.id, row)
+            for excerpt in excerpts(loader, loader.create_timelines())
+            for row in projections_of(excerpt)
+        }
+        rows = claims_of(loader)
+        assert [len(rows), len(held)] == [64, 64]
+        for row in rows:
+            note, projected = row["nodes"]
+            assert [len(row["nodes"]), row["is_synchronous"]] == [2, True]
+            excerpt_id, projection = held[projected["event_id"]]
+            assert projected["timeline_id"] == excerpt_id
+            assert projection["projection_of"] == {
+                "timeline_id": note["timeline_id"],
+                "event_id": note["event_id"],
+            }
+            assert projection["start"]["value"] == projected["start"]["value"]
+            assert (projected["start"]["unit"], projected["start"]["number_type"]) == (
+                "seconds",
+                "float",
+            )
+            assert CHUNK not in (note["event_id"], projected["event_id"])
+
+    def test_the_projections_of_mtd0807(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive, themes=["MTD0807"])
+        timelines = loader.create_timelines()
+        (excerpt,) = excerpts(loader, timelines)
+        notes = by_label(timelines)["EDM-corr MIDI"]
+        rows = projections_of(excerpt)
+        assert [row["start"]["value"] for row in rows] == [
+            0.12855,
+            0.45519,
+            0.75268,
+            1.06608,
+            1.38863,
+            1.713,
+            2.13951,
+            2.20401,
+            2.2885,
+            2.35321,
+        ]
+        assert [row["projection_of"] for row in rows] == [
+            {"timeline_id": notes.id, "event_id": note}
+            for note in notes.get_events().table.column("id").to_pylist()
+        ]
+        assert (excerpt.unit, excerpt.number_type) == (
+            TimeUnit.seconds,
+            NumberType.float,
+        )
+
+    def test_ids_are_minted_at_load(self, archive: Path, complete_folder: Path) -> None:
+        loader = MtdLoader.from_file(archive, seed=0)
+        named = [row["nodes"][1]["event_id"] for row in claims_of(loader)]
+        first = [projection_ids(e) for e in excerpts(loader, loader.create_timelines())]
+        second = [
+            projection_ids(e) for e in excerpts(loader, loader.create_timelines())
+        ]
+        bundle = loader.create_bundle()
+        in_bundle = [
+            projection_ids(e)
+            for e in excerpts(loader, bundle.get_timelines(bundle.timeline_ids))
+        ]
+        again = MtdLoader.from_file(archive, seed=0)
+        fresh = [projection_ids(e) for e in excerpts(again, again.create_timelines())]
+        extracted = MtdLoader.from_file(complete_folder, seed=0)
+        folder = [
+            projection_ids(e) for e in excerpts(extracted, extracted.create_timelines())
+        ]
+        assert [len(ids) for ids in first] == [10, 16, 10, 28]
+        assert [id for ids in first for id in ids] == named
+        assert len(set(named)) == 64
+        assert second == first
+        assert in_bundle == first
+        assert fresh == first
+        assert folder == first
 
 
 # endregion
@@ -1264,12 +1404,14 @@ class TestIds:
             "clt",
             *["group"] * 4,
             "cpt",
+            *["projection"] * 10,
             *["claim"] * 10,
             *maps * 4,
         )
         excerpt_id, file_ids = expected[0], expected[1:14]
         spans, group_ids, track_id = expected[14:16], expected[16:20], expected[20]
-        claim_ids, map_ids = expected[21:31], expected[31:]
+        projections, claim_ids = expected[21:31], expected[31:41]
+        map_ids = expected[41:]
         timelines = loader.create_timelines()
         found = by_label(timelines)
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI"):
@@ -1295,6 +1437,7 @@ class TestIds:
         ] == spans
         assert [group.id for group in loader.create_groups(timelines)] == group_ids
         assert timelines[0].id == track_id
+        assert projection_ids(found["excerpt"]) == projections
         assert [row["id"] for row in claims_of(loader)] == claim_ids
 
     def test_seeded_map_ids_in_the_bundle(self, archive: Path) -> None:
@@ -1302,11 +1445,11 @@ class TestIds:
             archive, themes=["MTD0807"], seed=0
         ).create_bundle()
         maps = ["cmap", "cmap", "measure_map", "cmap", "cmap", "cmap"]
-        expected = minted(0, *["x"] * 31, "bundle", *maps * 4)
-        assert bundle.id == expected[31]
+        expected = minted(0, *["x"] * 41, "bundle", *maps * 4)
+        assert bundle.id == expected[41]
         written = json.dumps(bundle.to_dict())
         held = re.findall(r'"#((?:cmap|measure_map)_[0-9a-z]{13})"', written)
-        assert sorted(set(held)) == sorted(expected[32:])
+        assert sorted(set(held)) == sorted(expected[42:])
 
     def test_equal_midi_files_keep_their_maps_apart(self, folder: Path) -> None:
         mtd = folder / "MTD"
@@ -1451,6 +1594,15 @@ class TestBundle:
         for group in loader.create_groups(timelines):
             assert read.groups[group.id].timeline_ids == group.timeline_ids
             assert read.groups[group.id].name == group.name
+        for excerpt in excerpts(loader, timelines):
+            again = read.get_timeline(excerpt.id)
+            assert [
+                (row["id"], row["projection_of"], row["duration"])
+                for row in projections_of(again)
+            ] == [
+                (row["id"], row["projection_of"], row["duration"])
+                for row in projections_of(excerpt)
+            ], excerpt.name
 
 
 # endregion

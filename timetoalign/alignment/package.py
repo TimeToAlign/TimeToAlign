@@ -851,16 +851,22 @@ def _hold_readings_read(
     the manifest holds holds it as a reading, without rows, and a later
     write holds it again; a parse a row names is held with that row alone.
     """
-    located: set[str] = set()
-    named: set[str] = set()
-    for path in registries:
-        table = read_table(path, columns=["id", "kind", "parse_id"], type="Registry")
-        is_parse = _filled(
-            pc.equal(table.column("kind"), pa.scalar("Parse")), pa.scalar(False)
+    located = {
+        parse_id
+        for path in registries
+        for parse_id in _registry_strings(
+            path, "id", "kind", pc.field("kind") == "Parse"
         )
-        located.update(distinct_strings(table.column("id").filter(is_parse)))
-        if "parse_id" in table.column_names:
-            named.update(distinct_strings(table.column("parse_id")))
+    }
+    if not located:
+        return
+    named = {
+        parse_id
+        for path in registries
+        for parse_id in _registry_strings(
+            path, "parse_id", "parse_id", pc.field("parse_id").isin(sorted(located))
+        )
+    }
     for path in claim_tables:
         nodes = read_table(path, columns=["nodes"], type="MatchClaim").column("nodes")
         flat = pc.list_flatten(nodes.combine_chunks())
@@ -872,6 +878,23 @@ def _hold_readings_read(
     for tree in self._roots():
         for timeline_id in (tree.id, *(child for child, _ in tree._iter_descendants())):
             tree._registry.hold_readings(timeline_id, parses)
+
+
+def _registry_strings(
+    path: Path, column: str, by: str, where: pc.Expression
+) -> set[str]:
+    """The distinct strings of *column* in the rows *where* (a filter on the
+    column *by*) keeps of the registry lying at *path*, a file or a folder
+    of parts; a part lacking either column holds none. The filter is
+    applied as each part is read, so only the rows it keeps are held."""
+    found: set[str] = set()
+    wanted = {column, by}
+    for file in table_files(path):
+        if not wanted <= set(pq.read_schema(file).names):
+            continue
+        table = pq.read_table(file, columns=[column], filters=where)
+        found.update(distinct_strings(table.column(column)))
+    return found
 
 
 def _timelines_elsewhere(

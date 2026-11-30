@@ -2261,19 +2261,27 @@ class TestPackage:
             assert refused.value.problem.code == "unknown_timeline"
             assert refused.value.problem.column == ("projection_of", "timeline_id")
 
-    def test_a_lone_manifest_refuses_a_projection_of_a_timeline_it_lacks(
+    def test_a_lone_manifest_passes_over_a_projection_of_a_timeline_it_lacks(
         self, tmp_path: Path
     ) -> None:
         copy = shutil.copytree(
             fixture_path("tables.tts.yaml").parent, tmp_path / "lone"
         )
-        AlignmentBundle.from_file(copy / "tables.tts.yaml")
         _project_to(copy / "registry.parquet", "projection_1", "nowhere")
-        with pytest.raises(TableError) as refused:
-            AlignmentBundle.from_file(copy / "tables.tts.yaml")
-        assert str(refused.value) == "the manifest has no timeline 'nowhere'"
-        assert refused.value.problem.code == "unknown_timeline"
-        assert refused.value.problem.column == ("projection_of", "timeline_id")
+        # The timeline may belong to another manifest sharing the registry:
+        # read alone, the manifest passes over it.
+        bundle = AlignmentBundle.from_file(copy / "tables.tts.yaml")
+        events = bundle._known_timelines()["dpt_1"].events.table
+        (row,) = [
+            row
+            for row in events.select(["id", "event_type", "projection_of"]).to_pylist()
+            if row["id"] == "projection_1"
+        ]
+        assert row == {
+            "id": "projection_1",
+            "event_type": "Projection",
+            "projection_of": {"timeline_id": "nowhere", "event_id": "note_1"},
+        }
 
     def test_an_id_held_twice_is_refused_before_any_file(self, tmp_path: Path) -> None:
         a = _a()

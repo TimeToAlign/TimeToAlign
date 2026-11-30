@@ -684,9 +684,11 @@ def _install_registry(
     timelines the resource lists are read, whether the manifest is read
     from a package or alone: a registry beside it may hold other
     manifests' rows, which are passed over. The rows are checked against
-    the manifest first; read from a package (*filtered*), a Projection may
-    stand for an event of a timeline of another manifest of the package
-    (``_projected_timelines``), read alone only of one of the manifest's.
+    the manifest first; a Projection may stand for an event of a timeline
+    the manifest lacks, since that timeline may belong to another manifest
+    sharing the registry. Read from a package (*filtered*), the timeline
+    must be one of a manifest of the package (``_projected_timelines``);
+    read alone, the manifest passes over it.
 
     Returns:
         Whether a row is of a kind other than Projection and Box.

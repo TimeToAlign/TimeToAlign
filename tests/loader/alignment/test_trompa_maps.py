@@ -476,10 +476,18 @@ def test_the_bundle_s_package_is_written_and_read_back(
     assert set(shapes([own, *projected])) == {"projection"}
 
     (maps,) = loader.parses
+    # The score is the reading of score.mei, beside stated.json; the package
+    # keeps that parse too, so both sources lie outside its root.
+    (reading,) = [p for p in score.registry.parses if p.source is not None]
+    assert (reading.parser, reading.source) == (
+        "VerovioLoader",
+        str(stated_path.parent / "score.mei"),
+    )
     package = tmp_path / "package"
     warning = (
-        f"The parse source {maps.source!r} lies outside the package's root "
-        f"'{package.resolve()}'"
+        f"The parse sources {reading.source!r}, {maps.source!r} lie outside the "
+        f"package's root '{package.resolve()}' and are written as their file: "
+        "URIs, paths on the machine writing."
     )
     with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
         bundle.to_file(package / "package.yaml")

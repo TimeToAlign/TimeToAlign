@@ -15,8 +15,8 @@ from typing_extensions import Self
 from timetoalign.core import TimeUnit
 from timetoalign.core.enums import FlowManifestation
 from timetoalign.loader._sources import Source
-from timetoalign.loader.base import EventLoader
-from timetoalign.storage import EventData
+from timetoalign.loader.base import EventLoader, _relogged
+from timetoalign.storage import EventData, Parse
 
 from .store import ScoreStore
 from .stores.notes import NoteEventData
@@ -207,6 +207,15 @@ class ScoreLoader(EventLoader):
         """Clear all loaded sources and store data."""
         super().clear()
         self._store = ScoreStore.empty()
+
+    def _relog(self, parse: Parse) -> None:
+        """The store's tables carry *parse*, logged, in place of its earlier form."""
+        super()._relog(parse)
+        store = self._store
+        store.notes = _relogged(store.notes, parse)
+        store.measures = _relogged(store.measures, parse)
+        store.controls = _relogged(store.controls, parse)
+        store.annotations = _relogged(store.annotations, parse)
 
     def create_timeline(
         self,

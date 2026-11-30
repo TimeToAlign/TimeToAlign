@@ -290,6 +290,28 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
   the parameter; a registry whose parses are another class's and no
   source given is refused; a loader with nothing to read again refuses
   `update`.
+* **The messages given while a file is read are its parse's log.** The
+  capture lives in `Loader.load`, so a loader the test defines
+  (an `EventLoader` whose `_load_source` logs `INFO` `"read <name>"`
+  and `DEBUG` `"detail"` on `timetoalign.loader.test`, then warns
+  `UserWarning("odd <name>")`, then logs `WARNING` `"late"`, and returns
+  one Note stamped with the file's parse) proves it for every loader:
+  over `a.txt` its parse's `log` is exactly
+  `"INFO: read a.txt\nUserWarning: odd a.txt\nWARNING: late"` (order
+  as given; `DEBUG` left out; `INFO` collected though no logger is set
+  below `WARNING`); the records still reach `caplog` as before (at
+  `WARNING`: `late` only; at `INFO`: `read a.txt` and `late`), and the
+  warning is still shown, once (`pytest.warns`, its message
+  `odd a.txt`, its file this test file). A message spanning lines is
+  one message: `"two\nlines"` gives `INFO: two\n  lines`. Two files in
+  one call each get their own log; a file giving no message has the
+  log None; the same file read twice (two calls) keeps one parse whose
+  log is the last reading's; the timeline the loader creates holds the
+  parse with its log, though the parse was made (to stamp the rows)
+  before the log was known. The parse's ID is the one of the same file
+  read without messages. A reading that raises leaves the warning
+  shown and the error raised, and the logger as it was (its level and
+  handlers equal to before).
 
 ## Single-source loaders
 

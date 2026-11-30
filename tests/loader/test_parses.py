@@ -10,8 +10,11 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import logging
 import re
+import warnings
 from pathlib import Path
+from typing import Any
 
 import mido
 import pyarrow as pa
@@ -20,10 +23,11 @@ import pytest
 
 from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
+from timetoalign.core import TimeUnit
 from timetoalign.loader._sources import as_source
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
-from timetoalign.loader.base import locate, locators
+from timetoalign.loader.base import EventLoader, locate, locators
 from timetoalign.loader.midi import PerformanceMidiLoader, ScoreMidiLoader
 from timetoalign.loader.score import MeasureMapLoader, Music21Loader, PartituraLoader
 from timetoalign.loader.tabular import CsvLoader
@@ -761,3 +765,104 @@ class TestFromRegistry:
         timeline = ContinuousLogicalTimeline(length=4, unit="quarters", uid="clt_a")
         with pytest.raises(RuntimeError, match="no load\\(\\) call"):
             PerformanceMidiLoader().update(timeline.registry)
+
+
+class _TalkingLoader(EventLoader):
+    """Logs and warns while it reads a file (README, "The messages given
+    while a file is read are its parse's log")."""
+
+    _default_unit = TimeUnit.ticks
+    #: Read every file without a word (set by a test, the class kept).
+    silent = False
+
+    def _load_source(self, source: Path) -> tuple[dict[str, Any], dict[str, list[Any]]]:
+        text = source.read_text()
+        talk = logging.getLogger("timetoalign.loader.test")
+        if text == "quiet" or self.silent:
+            pass
+        elif text == "lines":
+            talk.info("two\nlines")
+        else:
+            talk.info(f"read {source.name}")
+            talk.debug("detail")
+            warnings.warn(f"odd {source.name}", UserWarning, stacklevel=1)
+            talk.warning("late")
+            if text == "fail":
+                raise ValueError("unreadable")
+        return {"format": "talk"}, {
+            "id": [f"{source.stem}_n"],
+            "temporal_type": ["instant"],
+            "event_type": ["Note"],
+            "start": [0],
+        }
+
+
+def _talking(tmp_path: Path, name: str, text: str = "talk") -> Path:
+    path = tmp_path / name
+    path.write_text(text)
+    return path
+
+
+class TestTheLog:
+    """Values in tests/loader/README.md, "The messages given while a file
+    is read are its parse's log"."""
+
+    def test_the_messages_in_order(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        path = _talking(tmp_path, "a.txt")
+        logger = logging.getLogger("timetoalign")
+        before = (logger.level, list(logger.handlers), logger.propagate)
+
+        with caplog.at_level(logging.WARNING), pytest.warns(UserWarning) as shown:
+            loader = _TalkingLoader().load(path)
+
+        (parse,) = loader.parses
+        assert parse.log == "INFO: read a.txt\nUserWarning: odd a.txt\nWARNING: late"
+        assert [r.getMessage() for r in caplog.records] == ["late"]
+        assert [(str(w.message), w.filename) for w in shown] == [
+            ("odd a.txt", __file__)
+        ]
+        assert (logger.level, list(logger.handlers), logger.propagate) == before
+        monkeypatch.setattr(_TalkingLoader, "silent", True)
+        (plain,) = _TalkingLoader().load(path).parses
+        assert (plain.log, plain.id) == (None, parse.id)
+        timeline = loader.create_timeline()
+        (held,) = timeline.registry.parses
+        assert (held, held.log) == (parse, parse.log)
+
+    def test_info_reaches_the_loggers_as_before(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.INFO, "timetoalign"), pytest.warns(UserWarning):
+            _TalkingLoader().load(_talking(tmp_path, "a.txt"))
+
+        assert [r.getMessage() for r in caplog.records] == ["read a.txt", "late"]
+
+    def test_files_lines_and_reading_twice(self, tmp_path: Path) -> None:
+        quiet = _talking(tmp_path, "q.txt", "quiet")
+        lines = _talking(tmp_path, "l.txt", "lines")
+        loader = _TalkingLoader().load(quiet, lines)
+
+        assert [parse.log for parse in loader.parses] == [None, "INFO: two\n  lines"]
+        same = _TalkingLoader()
+        same.load(lines)
+        same.load(lines)
+        (parse,) = same.parses
+        assert parse.log == "INFO: two\n  lines"
+        assert parse.id == loader.parses[1].id
+
+    def test_a_reading_that_raises(self, tmp_path: Path) -> None:
+        logger = logging.getLogger("timetoalign")
+        before = (logger.level, list(logger.handlers), logger.propagate)
+
+        with (
+            pytest.warns(UserWarning, match="odd f.txt"),
+            pytest.raises(ValueError, match="unreadable"),
+        ):
+            _TalkingLoader().load(_talking(tmp_path, "f.txt", "fail"))
+
+        assert (logger.level, list(logger.handlers), logger.propagate) == before

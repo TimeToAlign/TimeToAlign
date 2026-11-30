@@ -30,7 +30,7 @@ import re
 import zipfile
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from fractions import Fraction
@@ -77,6 +77,7 @@ from timetoalign.display.html import affordance_html, code
 from timetoalign.storage import EventData, EventRegistry, Parse
 from timetoalign.storage.registry import LOCATOR_TYPE, _locator_column
 
+from ._source_log import format_log, source_log
 from ._sources import (
     Source,
     SourceLike,
@@ -433,6 +434,21 @@ def _source_text(source: Source) -> str:
     return member_uri(source)
 
 
+def _relogged(data: _EventDataT, parse: Parse) -> _EventDataT:
+    """*data* carrying *parse* in place of the parse of its ID it carries.
+
+    The rows are shared; *data* is left as it is. *data* itself where it
+    carries no parse of that ID.
+    """
+    if all(held.id != parse.id for held in data.parses):
+        return data
+    derived = data._derived(data.table)
+    derived._parses = tuple(
+        parse if held.id == parse.id else held for held in data.parses
+    )
+    return derived
+
+
 def _source_of_text(text: str, root: Path | None) -> Source:
     """The source a parse names (:func:`_source_text`), relative ones under *root*."""
     if text.startswith("jar:"):
@@ -681,6 +697,12 @@ class Loader(ABC, Generic[PayloadT]):
         loader loading unchanged sources in the same calls mints the same
         IDs, in any process; IDs the source states are kept as they are.
 
+        The messages the loader gives while it reads a source (records
+        logged on the ``timetoalign`` loggers at ``INFO`` and above,
+        whatever level they are set to, and warnings) are that source's
+        parse's ``log`` (:attr:`parses`); they still reach their loggers
+        as before, and each warning is shown once the source is read.
+
         Raises:
             FileNotFoundError: If a ``zipfile.Path`` names a member its
                 archive does not hold.
@@ -692,10 +714,14 @@ class Loader(ABC, Generic[PayloadT]):
         held_sources = [as_source(source) for source in sources]
         self._start_minter(*held_sources)
         for held in held_sources:
-            source_meta, payload = self._unpack_source_result(self._load_source(held))
-            source_meta.update(source_record(held))
-            source_meta["loaded_at"] = datetime.now(timezone.utc).isoformat()
-            self._accept_source(held, source_meta, payload)
+            with source_log() as lines:
+                source_meta, payload = self._unpack_source_result(
+                    self._load_source(held)
+                )
+                source_meta.update(source_record(held))
+                source_meta["loaded_at"] = datetime.now(timezone.utc).isoformat()
+                self._accept_source(held, source_meta, payload)
+            self._record_log(held, format_log(lines))
         return self
 
     def _reset_minter(self, seed: int | None = None) -> None:
@@ -846,8 +872,9 @@ class Loader(ABC, Generic[PayloadT]):
     # region Parses
 
     def _reset_parses(self) -> None:
-        """Forget the parses and the ``load`` calls recorded."""
+        """Forget the parses, their logs and the ``load`` calls recorded."""
         self._parses: dict[str, Parse] = {}
+        self._logs: dict[str, str | None] = {}
         self._load_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self._loading = False
 
@@ -863,7 +890,10 @@ class Loader(ABC, Generic[PayloadT]):
         loader's ``seed`` where one was given. Every event the loader
         reads from a file names its parse (``parse_id``) and its
         place in the file (``locator``); a timeline the loader creates
-        holds both in its registry rows.
+        holds both in its registry rows. A parse's ``log`` holds the
+        messages the loader gave while reading the file, one per line in
+        the order given (``INFO: ...``, ``UserWarning: ...``), None where
+        it gave none; of a file read twice, the last reading's.
         """
         return list(self._parses.values())
 
@@ -884,12 +914,34 @@ class Loader(ABC, Generic[PayloadT]):
             + [f"{name} {_distribution_version(name)}" for name in self._backends()]
         )
 
+    def _record_log(self, source: Source, log: str | None) -> None:
+        """Make *log* the log of the parse of *source*, held or made later.
+
+        The parse keeps its ID, so the rows already naming it stay right.
+        """
+        text = _source_text(source)
+        self._logs[text] = log
+        held = self._parses.get(text)
+        if held is not None and held.log != log:
+            self._parses[text] = replace(held, log=log)
+            self._relog(self._parses[text])
+
+    def _relog(self, parse: Parse) -> None:
+        """Carry *parse* in place of the parse of its ID the loader's tables carry.
+
+        A table made while its source was read carries the parse as it
+        was before its log was known. A loader holding tables extends
+        this (:func:`_relogged`).
+        """
+
     def _parse_of(self, source: Source) -> Parse:
         """The parse of this loader's run over the file *source*, made once.
 
         A file read twice (two ``load`` calls) has one parse: its ID
         is seeded from the file, its digest, the parser and its version,
-        the parameters, the minter and the seed, never from the date.
+        the parameters, the minter and the seed, never from the date or
+        the log (the messages given while the file was read, which a
+        parse made before they are known gains when the reading ends).
         """
         text = _source_text(source)
         held = self._parses.get(text)
@@ -903,7 +955,9 @@ class Loader(ABC, Generic[PayloadT]):
             "id_length": self._id_minter.length,
             "seed": self._seed,
         }
-        parse = Parse.of_source(source, source=text, **fields)
+        parse = replace(
+            Parse.of_source(source, source=text, **fields), log=self._logs.get(text)
+        )
         self._parses[text] = parse
         return parse
 
@@ -1633,6 +1687,10 @@ class EventLoader(Loader[LoadSourceResult]):
         """Clear all loaded sources and events."""
         super().clear()
         self._events = self._event_data_class.empty(self._unit, self._number_type)
+
+    def _relog(self, parse: Parse) -> None:
+        """The loader's events carry *parse*, logged, in place of its earlier form."""
+        self._events = _relogged(self._events, parse)
 
     # endregion
 

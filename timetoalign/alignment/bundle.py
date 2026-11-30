@@ -1348,10 +1348,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         of its distinct timelines, or the one timeline all its nodes lie on.
         Every node lies on a timeline the bundle holds; in a bundle read
         through a package, a node may lie on a timeline of another manifest
-        of the package, and the claim is kept whole. Each coordinate on a timeline the bundle holds is
-        on its timeline's own axis, its unit and declared number type
-        (:meth:`MatchClaim.check_on_timelines`): a position in
-        another unit is converted when the claim is made
+        of the package, and the claim is kept whole. Each coordinate on a
+        timeline the bundle holds is on its timeline's own axis, its unit
+        and declared number type (:meth:`MatchClaim.check_on_timelines`): a
+        position in another unit is converted when the claim is made
         (:meth:`create_match_claims`, :meth:`MatchClaim.from_events`), never
         here, and a claim holding one is refused.
 

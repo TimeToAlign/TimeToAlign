@@ -730,14 +730,25 @@ two `TimeSignature` controls, each at its position, `mn` `"1"` at 0 and `"131a"`
 equal rows. One process cannot show a cross-run difference; the loader no longer reads
 `measureNumber` at all, which the fixed expectation `"131a"` (never music21's `131`) pins.
 
-A part music21 gives no id of its own answers `Part.id` with the Python object id of the part,
-a number that changes from run to run, so the loader names such a part `P<n>` by its 1-based
-index. For a MusicXML part music21's id is the part's name (`part-name`, else its abbreviation
-or instrument name), never the `score-part` id, so an empty `<part-name/>` leaves the default.
-What proves it (`TestMusic21ExactPositions`): an ABC tune written in `tmp_path` (one voice, no
-id) and a MusicXML with one part `Vn` whose `part-name` is empty, each loaded twice, give
-`part_id` exactly `"P1"` on every note both times; the same MusicXML with the `part-name`
-`Violin` gives `"Violin"`, which the index would make `"P1"`.
+A MusicXML part's `part_id` is the file's `<score-part id>`, the value PartituraLoader reads
+from the same file; music21's own `Part.id` of a MusicXML part is its name (`part-name`, else
+its abbreviation or instrument name), and the loader reads the score-part id music21 keeps on
+the part's instrument instead. music21 reads each staff of a part with several staves as a part
+of its own (`P1-Staff1`, `P1-Staff2`); both staves keep the score-part id (`P1`), as Partitura's
+one part does, and the staff goes to the `staff` column of the notes, controls and annotations
+(the file's staff number, 1 and 2), where Partitura puts it too. Any other part music21 gives no
+id of its own (an ABC tune) answers `Part.id` with the Python object id of the part, a number
+that changes from run to run, so the loader names it `P<n>` by its 1-based index.
+What proves it (`TestMusic21ExactPositions`): a MusicXML with one part `Vn`, written in
+`tmp_path`, gives `part_id` `"Vn"` with the `part-name` `Violin` (not the name) and with an
+empty `<part-name/>` (not `"P1"`); an ABC tune (one voice, no id), loaded twice, gives `"P1"`
+on every note both times. Parity on provisioned scores (`ensure_data("score")`): for
+`couperin_concerts/c05n05_musete.musicxml` (one piano part `P1`, two staves) and
+`beethoven_op18-4iv_multimodal/ABC/n04op18-4_04.musicxml` (four parts `P1`–`P4`), both
+loaders give the same `part_id` values in the same order of first appearance (`["P1"]` and
+`["P1", "P2", "P3", "P4"]`), and for the piano part the same set of `(part_id, staff)` pairs on
+the notes, `{("P1", 1), ("P1", 2)}`. A part with one staff keeps a null `staff` through music21,
+where Partitura states 1.
 
 ## MS3 files that hold no table
 

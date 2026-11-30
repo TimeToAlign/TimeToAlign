@@ -133,7 +133,6 @@ from timetoalign.core import (
     Coordinate,
     EventReference,
     NumberType,
-    Projection,
     Provenance,
     TimeUnit,
 )
@@ -151,7 +150,7 @@ from timetoalign.loader._sources import (
     join_source,
     source_record,
 )
-from timetoalign.loader.base import AlignmentLoader
+from timetoalign.loader.base import LOCATOR, PARSE_ID, AlignmentLoader, locate
 from timetoalign.maps.convenience import QuartersToTicks, TicksToQuarters
 from timetoalign.storage.events import mint_event_ids
 from timetoalign.timelines.factory import mint_timeline_id
@@ -166,6 +165,7 @@ from timetoalign.timelines.types import (
 if TYPE_CHECKING:
     from timetoalign.alignment.bundle import AlignmentBundle
     from timetoalign.loader.midi import ScoreMidiLoader
+    from timetoalign.storage import Parse
     from timetoalign.timelines.base import Timeline
 
 
@@ -328,8 +328,9 @@ class RowOutsideExcerpt(NamedTuple):
 
     Attributes:
         theme: The theme's MTD ID (``MTD0807``).
-        row: The row's place among the alignment file's rows, the first
-            after the header ``"MID";"WAV"`` being 1.
+        row: The row's place among the alignment file's data rows, counted
+            from 0, the header ``"MID";"WAV"`` not counted (as a locator
+            ``row`` step counts it).
         quarters: The quarters the row writes (``MID``), the exact value
             of its decimal.
         seconds: The second the row writes (``WAV``), the exact value of
@@ -402,18 +403,27 @@ class _Projected:
 
     One per claim, in the order of the claims: ``ids`` the Projections'
     IDs, ``notes`` the IDs of the notes they stand for on the timeline
-    ``of``, ``starts`` their seconds in the excerpt's number type.
+    ``of``, ``starts`` their seconds in the excerpt's number type, ``rows``
+    the data rows of the alignment file they were read from (counted from
+    0). ``parse`` is the parse of that file, which the Projections name.
     """
 
     of: str
     ids: tuple[str, ...]
     notes: tuple[str, ...]
     starts: tuple[int | float | Fraction, ...]
+    rows: tuple[int, ...]
+    parse: Parse
 
 
 @dataclass(frozen=True)
 class _Theme:
-    """One theme as the loader holds it after ``load``."""
+    """One theme as the loader holds it after ``load``.
+
+    ``rows`` are the alignment rows that become Projections, each ``(data
+    row, onset in ticks, seconds)``; ``outside`` the rows set aside;
+    ``alignment`` the parse of the alignment file.
+    """
 
     stem: str
     meta: dict[str, str]
@@ -423,8 +433,9 @@ class _Theme:
     parts: tuple[_Part, ...]
     group_ids: dict[str, str]
     claimed: str
-    rows: tuple[tuple[int, Fraction], ...]
+    rows: tuple[tuple[int, int, Fraction], ...]
     outside: tuple[RowOutsideExcerpt, ...]
+    alignment: Parse
 
     @property
     def movement(self) -> str:
@@ -893,6 +904,7 @@ class MtdLoader(AlignmentLoader):
             claimed=claimed,
             rows=rows,
             outside=outside,
+            alignment=self._parse_of(alignment),
         )
 
     def _read_midi(self, midi: Source, member: str) -> ScoreMidiLoader:
@@ -1053,6 +1065,7 @@ class MtdLoader(AlignmentLoader):
         note_ids: list[str] = []
         ticks: list[int] = []
         seconds: list[int | float | Fraction] = []
+        data_rows: list[int] = []
         counts: list[int] = []
         axes: dict[str, tuple[TimeUnit, NumberType]] = {}
         for theme in self._themes:
@@ -1074,7 +1087,7 @@ class MtdLoader(AlignmentLoader):
             )
             aligned = pa.Table.from_arrays(
                 [
-                    pa.array([tick for tick, _ in theme.rows], pa.int64()),
+                    pa.array([tick for _, tick, _ in theme.rows], pa.int64()),
                     pa.array(np.arange(len(theme.rows)), pa.int64()),
                 ],
                 names=["tick", "row"],
@@ -1083,14 +1096,16 @@ class MtdLoader(AlignmentLoader):
                 [("row", "ascending"), ("note", "ascending")]
             )
             on_excerpt = [
-                express_as(second, excerpt_number_type) for _, second in theme.rows
+                express_as(second, excerpt_number_type) for _, _, second in theme.rows
             ]
+            positions = joined.column("row").to_numpy()
             counts.append(joined.num_rows)
             encoding_ids += [encoding.id] * joined.num_rows
             excerpt_ids += [excerpt.id] * joined.num_rows
             note_ids += joined.column("id").to_numpy().tolist()
             ticks += joined.column("tick").to_numpy().tolist()
-            seconds += [on_excerpt[row] for row in joined.column("row").to_numpy()]
+            seconds += [on_excerpt[row] for row in positions]
+            data_rows += [theme.rows[row][0] for row in positions]
         projection_ids: list[str] = (
             mint_event_ids(["Projection"] * len(note_ids), self._id_minter)
             .to_numpy(zero_copy_only=False)
@@ -1105,6 +1120,8 @@ class MtdLoader(AlignmentLoader):
                 ids=tuple(projection_ids[first:end]),
                 notes=tuple(note_ids[first:end]),
                 starts=tuple(seconds[first:end]),
+                rows=tuple(data_rows[first:end]),
+                parse=theme.alignment,
             )
         return MatchClaimField.from_columns(
             encoding_ids,
@@ -1558,7 +1575,9 @@ class MtdLoader(AlignmentLoader):
         for property, value in pairs:
             timeline.add_statement(property, value, provenance=meta)
         if file is EXCERPT_FILE:
-            timeline.add_events(self._projections(theme))
+            timeline.add_events(
+                self._projections(theme), parses=[self._projected[theme.stem].parse]
+            )
         part = theme.part_of(file.label)
         if part is not None:
             covered = theme.files[part.covers].file
@@ -1572,18 +1591,32 @@ class MtdLoader(AlignmentLoader):
             timeline.add_child(child, express_as(0, number_type))
         return timeline
 
-    def _projections(self, theme: _Theme) -> list[Projection]:
-        """The Projections of a theme's notes on its excerpt, under the IDs minted at ``load``."""
+    def _projections(self, theme: _Theme) -> list[dict[str, Any]]:
+        """The Projections of a theme's notes on its excerpt, as event rows.
+
+        Each under the ID minted at ``load``, naming the parse of the
+        theme's alignment file and, as its locator, the data row it was
+        read from (``row=<n>``, counted from 0 after the header).
+        """
         projected = self._projected[theme.stem]
         unit = _AXES[EXCERPT_FILE.kind][1]
         return [
-            Projection(
-                id=uid,
-                start=Coordinate(start, unit),
-                projection_of=EventReference(timeline_id=projected.of, event_id=note),
-            )
-            for uid, note, start in zip(
-                projected.ids, projected.notes, projected.starts, strict=True
+            {
+                "event_type": "Projection",
+                "id": uid,
+                "start": Coordinate(start, unit),
+                "projection_of": EventReference(
+                    timeline_id=projected.of, event_id=note
+                ),
+                LOCATOR: locate(("row", row)),
+                PARSE_ID: projected.parse.id,
+            }
+            for uid, note, start, row in zip(
+                projected.ids,
+                projected.notes,
+                projected.starts,
+                projected.rows,
+                strict=True,
             )
         ]
 
@@ -1661,7 +1694,7 @@ def _rows_on_the_excerpt(
     onsets: tuple[tuple[int, Fraction, Fraction], ...],
     last: tuple[Fraction, Fraction],
     length: Fraction,
-) -> tuple[tuple[tuple[int, Fraction], ...], tuple[RowOutsideExcerpt, ...]]:
+) -> tuple[tuple[tuple[int, int, Fraction], ...], tuple[RowOutsideExcerpt, ...]]:
     """The onset rows that become Projections, and the rows outside the excerpt.
 
     The one place deciding which alignment rows become Projections and
@@ -1680,17 +1713,20 @@ def _rows_on_the_excerpt(
         length: The excerpt's length in seconds, as META's decimals give it.
 
     Returns:
-        The onset rows within the excerpt as ``(onset in ticks, seconds)``,
-        in order, and every row outside it, in order.
+        The onset rows within the excerpt as ``(data row, onset in ticks,
+        seconds)``, the data row counted from 0 after the header, in order,
+        and every row outside it, in order.
     """
     read = [(quarters, seconds) for _, quarters, seconds in onsets] + [last]
     outside = tuple(
         RowOutsideExcerpt(theme, row, quarters, seconds)
-        for row, (quarters, seconds) in enumerate(read, start=1)
+        for row, (quarters, seconds) in enumerate(read)
         if not 0 <= seconds <= length
     )
     within = tuple(
-        (tick, seconds) for tick, _, seconds in onsets if 0 <= seconds <= length
+        (row, tick, seconds)
+        for row, (tick, _, seconds) in enumerate(onsets)
+        if 0 <= seconds <= length
     )
     return within, outside
 

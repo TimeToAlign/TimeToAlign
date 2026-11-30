@@ -798,7 +798,8 @@ equal length) changes one file in a copy of the extracted archive.
   file's `jar:` URI and SHA-256 digest) and, as locators, the note-on
   messages (`track=1, message=1`, `track=1, message=3`, … for MTD0807's
   EDM-corr file, whose second track holds the notes); the loader's
-  `parses` are these four files' parses. Its maps are the ones
+  `parses` are these four files' parses, then the alignment file's (next
+  items). Its maps are the ones
   the MIDI loader attaches and no others: quarters reach the timeline
   only through the one ticks → quarters C-Map at the file's 480 ticks per
   quarter (`3840` ticks → `8` quarters; asking for quarters finds one
@@ -977,6 +978,21 @@ equal length) changes one file in a copy of the extracted archive.
   do the archive and its extracted folder. Projection IDs are unique
   across all themes of one load (four themes: 64 distinct IDs), since one
   package holds them all.
+* **The Projections name the file they were read from.** Each
+  Projection's registry row names the parse of its theme's alignment
+  file and, as its locator, the data row it was read from, `row=<n>`
+  counted from 0 after the header, as every table row's locator counts.
+  For MTD0807 the loader's `parses` are the four MIDI files' parses, then
+  one parse with parser `MtdLoader` and source the alignment file's
+  `jar:` URI (`…/MTD_sample.zip!/MTD/data_ALIGNMENT/<stem>.csv`, the form
+  of the MIDI files' parses), the excerpt's registry holds that parse
+  alone, and its ten Projections name it with locators `row=0` …
+  `row=9`, in the order of the claims. Read from the extracted folder the
+  source is the file's path. A Projection naming no parse would be one
+  made in code, so the package would write a parse of events made in
+  code; after the edits of "Rows outside the excerpt" the Projections
+  keep the locators of their own rows (`row=1` … `row=9` with the first
+  row set aside), so a row skipped shifts no locator.
 * **The last row is checked; no Projection stands for it.** MTD's last
   row is the end of the last note, not an onset: it is checked to be that
   end within half a tick (a row moved by one tick's worth, `7.99792` →
@@ -985,10 +1001,11 @@ equal length) changes one file in a copy of the extracted archive.
   end, 0.05 seconds (`2.85` against `2.8`, `4.55` / `4.5`, `7.95` / `7.9`,
   `5.6` / `5.55`), and the excerpts keep META's lengths. The loader's
   `rows_outside_excerpt` lists exactly these four rows, each as `(theme,
-  row, quarters, seconds)`, the row counted from 1 after the header,
+  row, quarters, seconds)`, the row the data row counted from 0 after
+  the header (as a locator counts it),
   quarters and seconds the exact values of the decimals the row writes:
-  `("MTD0807", 11, 7.99792, 2.85)`, `("MTD0808", 17, 15.99792, 4.55)`,
-  `("MTD1044", 11, 4.99792, 7.95)`, `("MTD1080", 29, 15.99792, 5.6)`,
+  `("MTD0807", 10, 7.99792, 2.85)`, `("MTD0808", 16, 15.99792, 4.55)`,
+  `("MTD1044", 10, 4.99792, 7.95)`, `("MTD1080", 28, 15.99792, 5.6)`,
   read off the CSVs; a list missing one would show a row dropped
   unrecorded, a further entry an onset row lost. MTD0808's and MTD1080's
   first rows lie at `0.00000` seconds, the excerpt's start, and keep their
@@ -1066,7 +1083,13 @@ equal length) changes one file in a copy of the extracted archive.
   theme with their members, and each excerpt's Projections (written
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
-  IDs, durations and `projection_of` unchanged. Their starts do not
+  IDs, durations, `projection_of`, locators and parse unchanged; the
+  package's `parses.parquet` holds the four alignment files' parses (parser
+  `MtdLoader`) and no other, the MIDI files' notes being left out with
+  `events=False`. Writing warns that these parses' sources lie outside
+  the package's folder and are written as `file:` URIs (the library's
+  rule for a parse source outside the package, pinned so that it shows).
+  Their starts do not
   survive (see "Known issue: Projection starts after the package round
   trip").
 
@@ -1086,14 +1109,16 @@ treated alike. Each test edits one onset row of MTD0807 in a copy:
   naming the first note (the claims' notes are the EDM-corr notes 2 to
   10, at ticks `480` … `3360`); the other nine Projections start at
   `0.45519` … `2.35321`, unchanged; the excerpt is `2.8` seconds long;
-  `rows_outside_excerpt` is `("MTD0807", 1, 0, -1/10)` followed by the
-  last row `("MTD0807", 11, 7.99792, 2.85)`.
-* the row `2.35321` (onset `7`, row 10) → `2.90000`, past the excerpt's
+  `rows_outside_excerpt` is `("MTD0807", 0, 0, -1/10)` followed by the
+  last row `("MTD0807", 10, 7.99792, 2.85)`; the nine Projections' locators
+  are `row=1` … `row=9`.
+* the row `2.35321` (onset `7`, data row 9) → `2.90000`, past the excerpt's
   `2.8` seconds: 9 Projections and 9 claims, none naming the last note
   (ticks `0` … `3280`); the other nine Projections start at `0.12855` …
   `2.2885`, unchanged; the excerpt stays `2.8` seconds long (an excerpt
   grown to `2.9` would show the row added); `rows_outside_excerpt` is
-  `("MTD0807", 10, 7, 29/10)` then `("MTD0807", 11, 7.99792, 2.85)`.
+  `("MTD0807", 9, 7, 29/10)` then `("MTD0807", 10, 7.99792, 2.85)`; the
+  nine Projections' locators are `row=0` … `row=8`.
 
 ### Known issue: Projection starts after the package round trip
 

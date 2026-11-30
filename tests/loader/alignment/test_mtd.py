@@ -22,6 +22,7 @@ from typing import Any
 import mido
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
 import timetoshare
 
@@ -233,6 +234,16 @@ def projections_of(timeline: Any) -> list[dict[str, Any]]:
 def projection_ids(timeline: Any) -> list[str]:
     """The IDs of a timeline's Projections, in the order it holds them."""
     return [row["id"] for row in projections_of(timeline)]
+
+
+def locators_of(timeline: Any) -> list[Any]:
+    """The locators of a timeline's Projections, in the order it holds them."""
+    rows = timeline.registry.table
+    return (
+        rows.filter(pc.equal(rows.column("kind"), "Projection"))
+        .column("locator")
+        .to_pylist()
+    )
 
 
 def excerpts(loader: MtdLoader, timelines: list[Any]) -> list[Any]:
@@ -925,7 +936,9 @@ class TestMidiFilesOnTicks:
             member_uri(member),
         )
         assert set(rows.column("parse_id").to_pylist()) == {parse.id}
-        assert [e.parser for e in loader.parses] == ["ScoreMidiLoader"] * 4
+        assert [e.parser for e in loader.parses] == ["ScoreMidiLoader"] * 4 + [
+            "MtdLoader"
+        ]
         assert [e.source for e in loader.parses] == [
             member_uri(zipfile.Path(archive, at=MEMBERS_0807[label]))
             for label in (
@@ -934,7 +947,7 @@ class TestMidiFilesOnTicks:
                 "SCORE MIDI",
                 "EDM-alig MIDI",
             )
-        ]
+        ] + [member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}"))]
 
     def test_quarters_through_the_c_map(self, archive: Path) -> None:
         found = by_label(
@@ -1256,6 +1269,27 @@ class TestProjections:
             NumberType.float,
         )
 
+    def test_the_projections_name_the_alignment_file(
+        self, archive: Path, complete_folder: Path
+    ) -> None:
+        loader = MtdLoader.from_file(archive, themes=["MTD0807"])
+        (excerpt,) = excerpts(loader, loader.create_timelines())
+        *_, parse = loader.parses
+        assert (parse.parser, parse.source) == (
+            "MtdLoader",
+            member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}")),
+        )
+        assert list(excerpt.registry.parses) == [parse]
+        rows = excerpt.registry.table
+        assert rows.column("parse_id").to_pylist() == [parse.id] * 10
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+        assert rows.column("id").to_pylist() == projection_ids(excerpt)
+        extracted = MtdLoader.from_file(complete_folder, themes=["MTD0807"])
+        assert (
+            extracted.parses[-1].source
+            == (complete_folder / "MTD" / ALIGNMENT_0807).as_posix()
+        )
+
     def test_ids_are_minted_at_load(self, archive: Path, complete_folder: Path) -> None:
         loader = MtdLoader.from_file(archive, seed=0)
         named = [row["nodes"][1]["event_id"] for row in claims_of(loader)]
@@ -1295,10 +1329,10 @@ class TestSecondsOutsideTheExcerpt:
     def test_the_last_rows_lie_past_the_excerpt(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive)
         assert [tuple(row) for row in loader.rows_outside_excerpt] == [
-            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
-            ("MTD0808", 17, Fraction("15.99792"), Fraction("4.55")),
-            ("MTD1044", 11, Fraction("4.99792"), Fraction("7.95")),
-            ("MTD1080", 29, Fraction("15.99792"), Fraction("5.6")),
+            ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
+            ("MTD0808", 16, Fraction("15.99792"), Fraction("4.55")),
+            ("MTD1044", 10, Fraction("4.99792"), Fraction("7.95")),
+            ("MTD1080", 28, Fraction("15.99792"), Fraction("5.6")),
         ]
         assert [length(e) for e in excerpts(loader, loader.create_timelines())] == [
             2.8,
@@ -1341,9 +1375,10 @@ class TestSecondsOutsideTheExcerpt:
         assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
         assert length(excerpt) == 2.8
         assert [tuple(row) for row in loader.rows_outside_excerpt] == [
-            ("MTD0807", 1, Fraction(0), Fraction(-1, 10)),
-            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
+            ("MTD0807", 0, Fraction(0), Fraction(-1, 10)),
+            ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
         ]
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(1, 10)]
 
     def test_a_second_past_the_end(self, folder: Path) -> None:
         loader, excerpt, notes = self.loaded(folder, "2.35321", "2.90000")
@@ -1370,9 +1405,10 @@ class TestSecondsOutsideTheExcerpt:
         assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
         assert length(excerpt) == 2.8
         assert [tuple(row) for row in loader.rows_outside_excerpt] == [
-            ("MTD0807", 10, Fraction(7), Fraction(29, 10)),
-            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
+            ("MTD0807", 9, Fraction(7), Fraction(29, 10)),
+            ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
         ]
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(9)]
 
 
 # endregion
@@ -1630,7 +1666,8 @@ class TestBundle:
         loader = MtdLoader.from_file(archive)
         bundle = loader.create_bundle()
         manifest = tmp_path / "op002no1_01.tts.json"
-        bundle.to_file(manifest, serialization="json", events=False)
+        with pytest.warns(UserWarning, match="lie outside the package's root"):
+            bundle.to_file(manifest, serialization="json", events=False)
         timetoshare.validate(json.loads(manifest.read_text(encoding="utf-8")))
         assert (tmp_path / "match_claims.parquet").is_file()
         read = AlignmentBundle.from_file(manifest)
@@ -1655,6 +1692,12 @@ class TestBundle:
                 (row["id"], row["projection_of"], row["duration"])
                 for row in projections_of(excerpt)
             ], excerpt.name
+            assert again.registry.table.select(["id", "locator", "parse_id"]) == (
+                excerpt.registry.table.select(["id", "locator", "parse_id"])
+            ), excerpt.name
+            assert list(again.registry.parses) == list(excerpt.registry.parses)
+        parses = pq.read_table(tmp_path / "parses.parquet")
+        assert sorted(parses.column("parser").to_pylist()) == ["MtdLoader"] * 4
 
     @pytest.mark.xfail(
         strict=True,
@@ -1668,7 +1711,8 @@ class TestBundle:
     ) -> None:
         loader = MtdLoader.from_file(archive)
         manifest = tmp_path / "mtd.tts.json"
-        loader.create_bundle().to_file(manifest, serialization="json", events=False)
+        with pytest.warns(UserWarning, match="lie outside the package's root"):
+            loader.create_bundle().to_file(manifest, serialization="json", events=False)
         read = AlignmentBundle.from_file(manifest)
         for excerpt in excerpts(loader, loader.create_timelines()):
             again = read.get_timeline(excerpt.id)

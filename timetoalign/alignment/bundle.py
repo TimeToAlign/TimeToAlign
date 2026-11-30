@@ -231,7 +231,8 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     )
     # The registries of the package the bundle was read through, where a
     # MatchClaim's node on a timeline of another manifest is looked up;
-    # None outside a package.
+    # None outside a package. Absolute paths, fixed when the package is
+    # read: a package moved afterwards is not followed.
     _package_registries: tuple[Path, ...] | None = field(
         default=None, init=False, repr=False, compare=False
     )
@@ -1532,7 +1533,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Those the registries of the package the bundle was read through hold
         a timeline's row of, read by those IDs alone; none outside a
-        package.
+        package. The registries are read at the paths they had when the
+        package was read, at each lookup: a registry rewritten in place is
+        read as it then is, and a package moved or rewritten in another
+        layout afterwards is not followed (its registries are no longer
+        found where they were).
         """
         return package._timelines_elsewhere(self, wanted)
 

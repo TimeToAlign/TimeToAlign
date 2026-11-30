@@ -763,7 +763,8 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
                 self, resource, target, root, data, listed, registries
             )
     # A MatchClaim's node may lie on a timeline of another manifest of the
-    # package, which its registries list.
+    # package, which its registries list; their paths are kept as read, so a
+    # package moved afterwards is not followed.
     self._package_registries = tuple(registries) if listed else None
     # The MatchClaims last: a node may name a Projection.
     for resource, target in read:
@@ -791,7 +792,10 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
 def _timelines_elsewhere(
     self: AlignmentBundle, wanted: Collection[str]
 ) -> frozenset[str]:
-    """Implement :meth:`AlignmentBundle._timelines_elsewhere`."""
+    """Implement :meth:`AlignmentBundle._timelines_elsewhere`.
+
+    Reads the registries at the paths kept when the package was read.
+    """
     if not self._package_registries or not wanted:
         return frozenset()
     found: set[str] = set()

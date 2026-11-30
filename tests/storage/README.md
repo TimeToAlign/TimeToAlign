@@ -1052,6 +1052,35 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   through the bundle's registry with `e1` logged and `e2` of another
   parser under its ID, is refused (`parse '<e2's ID>' is held already,
   of other content`) and `clt_a` still holds `e1` without its log.
+- **A timeline holds the parse of a reading that made no rows of it**
+  (`TestReadings`). A file read for a timeline's structure alone (a
+  score's measures, a length) makes no row naming its parse, yet the
+  parse and its log belong to the timeline. What would break it: the
+  parse held nowhere (`registry.parses` reading only the rows' parse
+  IDs), held by the wrong timeline, lost when the timeline joins a
+  parent's family, kept out of what a writer stores, or offered by a
+  view that asks for a kind or a position, which no structure is. Checks,
+  exact: a timeline `clt_s` with no rows holding `e1` through
+  `registry.hold_readings` lists exactly `[e1]`, and
+  `registry.written().parses` is `(e1,)`; holding it twice holds it once.
+  Its view filtered by kind (`kinds="Note"`) or to another timeline
+  (`within="clt_x"`) lists nothing, by `within="clt_s"` `[e1]`. A child
+  holding `e2` so, added to a parent with rows of `e1`, keeps `e2`: the
+  parent's registry lists `[e1, e2]` and the child's `[e2]`. A bundle of
+  the timeline lists `[e1]`. A parse held under the ID with other
+  content (another parser) is refused (`parse '<ID>' is held already,
+  of other content`) and nothing is held; a timeline the view does not
+  read is refused with a `KeyError` naming the timelines it does.
+- **Two runs of one parse keep the earlier date** (`TestReadings`). Two
+  timelines may hold one parse ID with different dates (one file read by
+  two runs of one loader, a minute apart, with the same parameters): the
+  Parse table of a bundle must not depend on the order the timelines are
+  added in. Checks, exact: `e1` dated `2026-11-30T10:00:00Z` on `clt_a`
+  and dated `2026-11-30T11:00:00Z` (log `"WARNING: late"`) on `clt_b`; a
+  bundle given `[a, b]` and one given `[b, a]` both list one parse dated
+  `2026-11-30T10:00:00Z` with the log `"WARNING: late"`. In one family:
+  holding the later run after the earlier, and the earlier after the
+  later, both leave the earlier date.
 - **One `jar:` URI** (`TestParses`). `storage.registry.member_uri` is
   the one function: `loader._sources.member_uri` is the same object, and
   the URI of `inner/sc ore.txt` in an archive is

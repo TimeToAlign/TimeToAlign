@@ -439,6 +439,35 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     made to raise after the message is given) leaves the log as it was
     before it (None after `load`), and a later creation gives the
     one-call log.
+* **A reading that made no events keeps its parse, and a package holds
+  it.** Every file a loader reads is a parse with its log, whether or not
+  a row names it: a score's measures read for a timeline's structure
+  alone make no event, yet their floating measures belong in the file's
+  log and in the package written from the timeline. What would break it:
+  the parse made only when a row is stamped with it (so a measures-only
+  reading has none), the timeline holding only the parses its rows name,
+  the writer writing only those, or a manifest read back and written again
+  dropping the Parse row no event names. Checks, exact:
+  * *Music21Loader, the short-bar file, `create_timeline(events=False)`.*
+    The timeline holds no event; its `registry.parses` is exactly the
+    loader's one parse (parser `Music21Loader`, source the path), log
+    the short-bar text above.
+  * *Ms3Loader, a measures-only file `p.measures.tsv`* (three 4/4
+    measures, `act_dur` 1, 3/4, 1). After `load` the loader holds one
+    parse, log None (made while the file was read, before any timeline);
+    `create_timeline()` gives a timeline without events whose
+    `registry.parses` is that parse with the log
+    `"UserWarning: Floating measures that do not add up to their bars:\n    short: measure '2' (number 2) ends 3 quarters into a bar of 4, and measure '3' (number 3), which it leads to, does not complete the bar"`,
+    equal to the loader's.
+  * *The package.* A bundle `b` of that timeline and of the Music21
+    short-bar file's timeline with its events (`create_timeline()`),
+    written with `to_file(..., events=True)` into `pkg/` beside the two
+    files: `tables/parses.parquet` holds exactly two rows, sorted by ID,
+    the Ms3Loader row with `source` `"../p.measures.tsv"` and the log
+    above, the Music21Loader row with `source` `"../short.musicxml"` and
+    the short-bar log; no event row names the Ms3Loader parse. Read back
+    with `AlignmentBundle.from_file` and written again, the Parse table
+    and the registry are byte for byte the files written first.
 * **Every table a loader hands out carries the parse with its log.** A
   table made while a file is read names its parse by `parse_id` only, since
   the log is complete only when the reading ends; the loader gives it the

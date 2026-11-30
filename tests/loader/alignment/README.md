@@ -798,8 +798,8 @@ equal length) changes one file in a copy of the extracted archive.
   file's `jar:` URI and SHA-256 digest) and, as locators, the note-on
   messages (`track=1, message=1`, `track=1, message=3`, … for MTD0807's
   EDM-corr file, whose second track holds the notes); the loader's
-  `parses` are these four files' parses, then the alignment file's (next
-  items). Its maps are the ones
+  `parses` are these four files' parses, then the MusicXML file's, then
+  the alignment file's (next items). Its maps are the ones
   the MIDI loader attaches and no others: quarters reach the timeline
   only through the one ticks → quarters C-Map at the file's 480 ticks per
   quarter (`3840` ticks → `8` quarters; asking for quarters finds one
@@ -992,11 +992,30 @@ equal length) changes one file in a copy of the extracted archive.
   matchstamp at MTD0807's tick `3200` holds the EDM-corr MIDI timeline,
   the excerpt at `2.20401` seconds and, through the excerpt's offset
   `0.2`, the track at `2.40401` (the float sum the library returns).
+* **The MusicXML file read for its length keeps its parse.** The loader
+  reads each theme's SCORE MusicXML file with a `PartituraLoader` for the
+  end of its last measure, and that reading's messages (its floating
+  measures) belong in the file's parse log, held by the file's timeline,
+  which holds no event, so that a package written from the theme carries
+  them. What would break it: the PartituraLoader's parse dropped with the
+  loader, adopted but held by no timeline, or held by another file's
+  timeline. Checks, exact: in the corpus as it is, each of the four
+  themes' SCORE MusicXML timelines holds exactly one parse, parser
+  `PartituraLoader`, source the member's `jar:` URI
+  (`…/MTD_sample.zip!/MTD/data_SCORE_XML/<stem>.xml`), log None (the
+  stand-ins' measures fill their bars), and no other timeline of the
+  theme holds a `PartituraLoader` parse. In a copy whose MTD1044 MusicXML
+  loses the last note of measure 2 (B4, 80 divisions of 480: the 2/4 bar
+  ends 11/6 quarters in), that timeline's parse has the log
+  `"UserWarning: Floating measures that do not add up to their bars:\n    short: measure '2' (number 2) ends 11/6 quarters into a bar of 2, and measure '3' (number 3), which it leads to, does not complete the bar"`,
+  equal to the loader's parse of the file, and the score's length is
+  35/6 quarters.
 * **The Projections name the file they were read from.** Each
   Projection's registry row names the parse of its theme's alignment
   file and, as its locator, the data row it was read from, `row=<n>`
   counted from 0 after the header, as every table row's locator counts.
-  For MTD0807 the loader's `parses` are the four MIDI files' parses, then
+  For MTD0807 the loader's `parses` are the four MIDI files' parses, the
+  MusicXML file's (parser `PartituraLoader`), then
   one parse with parser `MtdLoader` and source the alignment file's
   `jar:` URI (`…/MTD_sample.zip!/MTD/data_ALIGNMENT/<stem>.csv`, the form
   of the MIDI files' parses), the excerpt's registry holds that parse

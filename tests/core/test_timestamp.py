@@ -92,12 +92,10 @@ class TestTimeStampWithChildren:
         with pytest.raises(KeyError):
             ts_after.get_coordinate_for("child:1")
 
-        # Just before child end (parent 74.999...) -- still inside
+        # Just before child end (parent 74.999) -- still inside, carried
+        # across the offset decimal-exactly (74.999 - 25 is 49.999)
         ts_just_before = parent.get_timestamp(74.999)
-        assert (
-            ts_just_before.get_coordinate_for("child:1", format="float")
-            == 49.998999999999995
-        )
+        assert ts_just_before.get_coordinate_for("child:1", format="float") == 49.999
 
     def test_child_out_of_range_returns_none(self):
         """Coordinates outside child range return None.

@@ -258,9 +258,9 @@ class TestThoresenSegmentClaims:
         self, thoresen_segment_claims: list[MatchClaim]
     ) -> None:
         """Each claim names the segment events it matches, in order."""
-        assert [(c.event_a_id, c.event_b_id) for c in thoresen_segment_claims] == [
-            (f"system_{i}", f"page_{i}") for i in range(1, 6)
-        ]
+        assert [
+            tuple(node.event_id for node in c.nodes) for c in thoresen_segment_claims
+        ] == [(f"system_{i}", f"page_{i}") for i in range(1, 6)]
 
 
 # endregion

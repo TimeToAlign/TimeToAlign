@@ -314,7 +314,7 @@ def test_graph_filter_unaffected(tmp_path: Path) -> None:
     assert all(edge.source_claim in claims for edge in inferred)
     for edge in inferred:
         assert edge.anchor.timelines == ("score", "score_copy")
-        assert edge.anchor.coordinate_a == edge.source_claim.start_anchor.coordinate_a
+        assert edge.anchor.coordinate_a == edge.source_claim.anchors()[0].coordinate_a
     edges = [data for _, _, data in graph._graph.edges(data=True)]
     stated_edges = [data for data in edges if "claim" in data]
     assert [data["claim_id"] for data in stated_edges] == [

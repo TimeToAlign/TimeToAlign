@@ -2133,27 +2133,31 @@ TimeToShare's own artifacts:
   schema, equals TimeToShare's `MATCH_CLAIM_SCHEMA` (names, types and
   order); the package coordinate cell equals its `COORDINATE_TYPE`; the
   provenance key is its `PROVENANCE_METADATA_KEY`. In memory the cells
-  keep both sides of a number, so `pa_schema` is the same columns with
-  `COORDINATE_CELL_TYPE` cells.
+  keep both forms of a number, so `pa_schema` is the same columns, the
+  nodes' `start` and `end` `COORDINATE_CELL_TYPE` cells.
 - **The fixture table, read and written back.** TimeToShare's fixture
   `fixtures/tables/<version>/match_claims.parquet` is read with
-  `MatchClaimField.from_parquet`: eighteen claims, `claim_1`–`claim_18`,
-  fifteen `event_match`, two `nomatch` (`claim_12`, naming `note_10` and
+  `MatchClaimField.from_parquet`: twenty claims, `claim_1`–`claim_20`,
+  sixteen `event_match`, two `nomatch` (`claim_12`, naming `note_10` and
   `NOMATCH`, and `claim_18`, naming the Projection `inserted_1` and
-  `NOMATCH`, neither with an anchor), one `conceptual` (`claim_14`); the sentinels
-  read as the strings of the event ID columns, `CHUNK` on both sides of
-  `claim_11` and on side A of `claim_16` (their `chunk_sides`
-  `(dpt_1, cpt_1)` and `(cpt_1,)`); `claim_11`'s CHUNK side A carries the
-  name `downbeat 3`, its side B none, and `claim_16`'s CHUNK side none
-  beside `D4` on `note_2`, so a reader dropping or refusing a name on a
-  CHUNK side fails; both NOMATCH sides have no name; rows with a null
-  `beliefs` read. Every anchor read back stands on its row's two timelines
-  (the table's anchor cell holds the two coordinates alone): `claim_2`'s is
-  `clt_1` 1 quarter ↔ `dpt_1` 44100 samples. Written back with `to_parquet`, the file read again
-  `equals` the fixture's table, schema metadata included; the claims
-  materialised and stored again with `from_claims` give the same table. Both
-  are content identity, so a dropped, retyped or rewritten cell fails. The
-  claims stored again give a `package_table` equal to the fixture table.
+  `NOMATCH`, neither with an anchor), two `conceptual` (`claim_14`, and
+  `claim_20`, two nodes on `clt_1` holding the coordinates 13 and 15
+  quarters, without an anchor); the sentinels read as the strings of the
+  nodes' event IDs: `CHUNK` on both nodes of `claim_11`, on the first node
+  of `claim_16` and on the third node of `claim_19`; `claim_11`'s first
+  CHUNK node carries the name `downbeat 3`, its second none, and
+  `claim_16`'s CHUNK node none beside `D4` on `note_2`, so a reader
+  dropping or refusing a name on a CHUNK node fails; both NOMATCH nodes
+  have no name; rows with a null `beliefs` read. `claim_2`'s anchor is
+  `clt_1` 1 quarter ↔ `dpt_1` 44100 samples, and the three nodes of
+  `claim_19` (`cpt_1` 12 seconds, `clt_1` 12 quarters, `dpt_1` 529200
+  samples) give exactly the three anchors of its pairs, so a reader
+  keeping two nodes of a row fails. Written back with `to_parquet`, the
+  file read again `equals` the fixture's table, schema metadata included;
+  the claims materialised and stored again with `from_claims` give the
+  same table. Both are content identity, so a dropped, retyped,
+  reordered or rewritten cell fails. The claims stored again give a
+  `package_table` equal to the fixture table.
 - **Columns by name.** The fixture's columns in reverse order read
   (`from_package_table`) to the same claims.
 - **What the library writes, TimeToShare accepts.** TimeToShare's table
@@ -2165,8 +2169,8 @@ TimeToShare's own artifacts:
   no null; added to a bundle of those three timelines its rows keep them,
   and the bundle's table written with `to_parquet` gives
   `match_claim_problems(...) == []`, each cell's number written once by its
-  number type: `(numerator, denominator, value)` of the start anchors'
-  cells A and B are `(1, 3, null)` and `(null, null, 0.1)`, `(4, 1, null)`
+  number type: `(numerator, denominator, value)` of the first and second
+  nodes' start cells are `(1, 3, null)` and `(null, null, 0.1)`, `(4, 1, null)`
   and `(88200, null, null)`, `(44100, null, null)` and `(null, null, 1.0)`
   (the float `0.1` never written as a ratio, the ints without
   denominator), and TimeToShare's `row_provenance` reads the shared

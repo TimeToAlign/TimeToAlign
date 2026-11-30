@@ -137,13 +137,16 @@ def _match(performance, score, **kwargs):
 
 
 def _named(claims) -> list[tuple]:
+    """Each two-node claim as its first node's timeline and event, then its second's."""
     return [
-        (c.timeline_a_id, c.event_a_id, c.timeline_b_id, c.event_b_id) for c in claims
+        tuple(value for n in c.nodes for value in (n.timeline_id, n.event_id))
+        for c in claims
     ]
 
 
 def _anchors(claims) -> list[tuple]:
-    return [c.start_anchor.coordinates for c in claims]
+    """Each claim's start anchor (its nodes' starts) as its two coordinates."""
+    return [c.anchors()[0].coordinates for c in claims]
 
 
 def _projections(timeline) -> list[tuple]:
@@ -180,7 +183,7 @@ def test_claims_name_both_events():
         (Coordinate(sample, TimeUnit.samples), Coordinate(quarter, TimeUnit.quarters))
         for sample, quarter in zip(SAMPLES, QUARTERS, strict=True)
     ]
-    assert type(claims[1].start_anchor.coordinate_b.value) is Fraction
+    assert type(claims[1].anchors()[0].coordinate_b.value) is Fraction
     assert (len(performance.events), len(score.events)) == (3, 3)
     assert {claim.provenance for claim in claims} == {
         Provenance(method="inferred", note="greedy sequential matching by pitch")

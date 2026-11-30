@@ -58,15 +58,30 @@ class TestSchema:
         assert PACKAGE_COORDINATE_CELL_TYPE == COORDINATE_TYPE
         in_memory = pa.schema(list(MatchClaimField.pa_schema))
         assert in_memory.names == MATCH_CLAIM_SCHEMA.names
-        anchor = in_memory.field("start_anchor").type
-        assert [anchor.field(i).type for i in range(2)] == [COORDINATE_CELL_TYPE] * 2
+        node = in_memory.field("nodes").type.value_type
+        assert [node.field(name).type for name in ("start", "end")] == [
+            COORDINATE_CELL_TYPE
+        ] * 2
+
+
+def _nodes(claim: MatchClaim) -> list[tuple]:
+    """Each node of *claim* as its timeline, event ID and name."""
+    return [(n.timeline_id, n.event_id, n.event_name) for n in claim.nodes]
+
+
+def _anchor_values(claim: MatchClaim) -> list[tuple]:
+    """Each anchor of *claim* as its two timelines and two exact values."""
+    return [
+        (a.timeline_a_id, a.coordinate_a.value, a.timeline_b_id, a.coordinate_b.value)
+        for a in claim.anchors()
+    ]
 
 
 class TestFixtureTable:
     def test_read_and_written_back_unchanged(self, tmp_path: Path) -> None:
         fixture = pq.read_table(_FIXTURE)
         field = MatchClaimField.from_parquet(_FIXTURE)
-        assert [claim.id for claim in field] == [f"claim_{n}" for n in range(1, 19)]
+        assert [claim.id for claim in field] == [f"claim_{n}" for n in range(1, 21)]
         kinds = [claim.claim_type.name for claim in field]
         assert kinds == ["event_match"] * 11 + ["nomatch", "event_match"] + [
             "conceptual",
@@ -74,49 +89,76 @@ class TestFixtureTable:
             "event_match",
             "event_match",
             "nomatch",
+            "event_match",
+            "conceptual",
         ]
         nomatch = field[11]
-        assert (nomatch.event_a_id, nomatch.event_b_id, nomatch.anchors) == (
-            "note_10",
-            NOMATCH,
+        assert ([n.event_id for n in nomatch.nodes], nomatch.anchors()) == (
+            ["note_10", NOMATCH],
             [],
         )
-        # The sentinels are strings in the event ID columns: CHUNK on both
-        # sides of claim_11, its side A named, on side A of claim_16.
+        # The sentinels are strings in the nodes' event IDs: CHUNK on both
+        # nodes of claim_11, the first named; on one node of claim_16 and of
+        # claim_19.
         assert [
-            (
-                claim.id,
-                claim.event_a_id,
-                claim.event_a_name,
-                claim.event_b_id,
-                claim.event_b_name,
-                claim.chunk_sides,
-            )
+            (claim.id, _nodes(claim), [n.timeline_id for n in claim.chunk_nodes])
             for claim in field
-            if claim.chunk_sides
+            if claim.chunk_nodes
         ] == [
-            ("claim_11", CHUNK, "downbeat 3", CHUNK, None, ("dpt_1", "cpt_1")),
-            ("claim_16", CHUNK, None, "note_2", "D4", ("cpt_1",)),
+            (
+                "claim_11",
+                [("dpt_1", CHUNK, "downbeat 3"), ("cpt_1", CHUNK, None)],
+                ["dpt_1", "cpt_1"],
+            ),
+            (
+                "claim_16",
+                [("cpt_1", CHUNK, None), ("clt_1", "note_2", "D4")],
+                ["cpt_1"],
+            ),
+            (
+                "claim_19",
+                [
+                    ("cpt_1", "onset_6", None),
+                    ("clt_1", "note_15", "D6"),
+                    ("dpt_1", CHUNK, None),
+                ],
+                ["dpt_1"],
+            ),
         ]
-        # A NOMATCH side has no name.
+        # A NOMATCH node has no name.
         assert [
-            (claim.id, claim.event_b_name)
+            (claim.id, node.event_name)
             for claim in field
-            if claim.event_b_id == NOMATCH
+            for node in claim.nodes
+            if node.is_nomatch
         ] == [("claim_12", None), ("claim_18", None)]
-        # An anchor cell holds two coordinates; reading rebuilds the anchor on
-        # the row's timelines.
-        assert [anchor.timelines for claim in field for anchor in claim.anchors] == [
-            (claim.timeline_a_id, claim.timeline_b_id)
-            for claim in field
-            for _ in claim.anchors
+        assert field[1].anchors() == [
+            AlignmentAnchor(
+                timeline_a_id="clt_1",
+                coordinate_a=Coordinate(1, TimeUnit.quarters),
+                timeline_b_id="dpt_1",
+                coordinate_b=Coordinate(44100, TimeUnit.samples),
+            ),
+            AlignmentAnchor(
+                timeline_a_id="clt_1",
+                coordinate_a=Coordinate(2, TimeUnit.quarters),
+                timeline_b_id="dpt_1",
+                coordinate_b=Coordinate(88200, TimeUnit.samples),
+            ),
         ]
-        assert field[1].start_anchor == AlignmentAnchor(
-            timeline_a_id="clt_1",
-            coordinate_a=Coordinate(1, TimeUnit.quarters),
-            timeline_b_id="dpt_1",
-            coordinate_b=Coordinate(44100, TimeUnit.samples),
-        )
+        # Three nodes: the anchors of its three pairs.
+        assert _anchor_values(field[18]) == [
+            ("cpt_1", 12.0, "clt_1", 12),
+            ("cpt_1", 12.0, "dpt_1", 529200),
+            ("clt_1", 12, "dpt_1", 529200),
+        ]
+        # Two nodes on one timeline, not synchronous: coordinates, no anchor.
+        conceptual = field[19]
+        assert [n.start for n in conceptual.nodes] == [
+            Coordinate(13, TimeUnit.quarters),
+            Coordinate(15, TimeUnit.quarters),
+        ]
+        assert conceptual.anchors() == []
         assert field[1].provenance == Provenance(
             date="2026-11-20", method="imported", service="https://example.org/aligner"
         )
@@ -163,11 +205,8 @@ class TestWhatTheLibraryWrites:
         assert match_claim_problems(table) == []
         members = ("numerator", "denominator", "value")
         cells = [
-            tuple(
-                tuple(anchor[side][member] for member in members)
-                for side in ("coordinate_a", "coordinate_b")
-            )
-            for anchor in table.column("start_anchor").to_pylist()
+            tuple(tuple(node["start"][member] for member in members) for node in nodes)
+            for nodes in table.column("nodes").to_pylist()
         ]
         assert cells == [
             ((1, 3, None), (None, None, 0.1)),

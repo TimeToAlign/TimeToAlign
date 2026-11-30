@@ -1414,10 +1414,14 @@ Projections' starts agree after the round trip as before it.
 ### Claims between a theme's encodings
 
 `create_encoding_claims()` joins the notes of a theme's MIDI files that
-are the same note of the theme, three pairs of files per theme, each note
-at its onset in ticks on its own MIDI timeline (the timelines
-`create_timelines()` gives, by ID). The rules are the dataset's own, so
-the proof has two halves: what the rules give where the answer is known
+are the same note of the theme, two pairs of files per theme (EDM-orig /
+EDM-corr, EDM-corr / EDM-alig), each note at its onset in ticks on its
+own MIDI timeline (the timelines `create_timelines()` gives, by ID). The
+loader makes no claims between EDM-corr and SCORE: SCORE is an
+independent encoding, whose notes a theme matcher would have to locate,
+and MTD's own build states those claims; so no claim names a note of the
+SCORE MIDI timeline. The rules are the dataset's own, so the proof has
+two halves: what the rules give where the answer is known
 by reading the files, and the published counts of the whole archive,
 which a rule bent anywhere would miss.
 
@@ -1426,21 +1430,19 @@ which a rule bent anywhere would miss.
   README), all written from the SCORE MIDI file: the four files of a theme
   hold the same notes (onsets, ends and pitches at 480 ticks per quarter;
   EDM-alig's onsets at the rows' ticks, its pitches the same). So every
-  note pairs in all three pairs: EDM-orig / EDM-corr 10, 16, 10 and 28
-  claims (equal onset, pitch and duration in ticks, both files at 480),
-  EDM-corr / EDM-alig the same (equal pitches in the same order), EDM-corr
-  / SCORE the same (the matcher's first hit covers the whole theme:
-  score `1.0`, scale `1.0`), 192 in all, no note left without a partner.
+  note pairs in both pairs: EDM-orig / EDM-corr 10, 16, 10 and 28 claims
+  (equal onset, pitch and duration in ticks, both files at 480), EDM-corr
+  / EDM-alig the same (equal pitches in the same order), 128 in all, no
+  note left without a partner.
   Each claim's node 1 is the n-th note of the first file and node 2 the
   n-th of the second, sorted by onset and pitch, at their onsets in ticks
   (int): a claim joining the wrong note, or written at a position other
-  than its note's onset, shows. Twelve fields, theme by theme in the
-  order EDM-orig / EDM-corr, EDM-corr / EDM-alig, EDM-corr / SCORE, each
-  with provenance `inferred`, basis the DOI, and the note naming the
-  theme, the two files, how the notes were found and how many of each
-  file stay without a partner (MTD0807's EDM-orig / EDM-corr note is
-  spelled out in full). These are the counts MTD's package states for
-  these four themes.
+  than its note's onset, shows. Eight fields, theme by theme in the
+  order EDM-orig / EDM-corr, EDM-corr / EDM-alig, each with provenance
+  `inferred`, basis the DOI, and the note naming the theme, the two
+  files, how the notes were found and how many of each file stay without
+  a partner (MTD0807's two notes are spelled out in full). These are the
+  counts MTD's package states for these four themes and pairs.
 * **The octave rule.** MTD0807's EDM-corr MIDI file rewritten with every
   pitch an octave lower and its first note shortened by 100 ticks (the
   last note's end kept, so the alignment still reads): no note of EDM-orig
@@ -1453,18 +1455,16 @@ which a rule bent anywhere would miss.
   EDM-corr's pitches `48, 53, 56, 60, 65, 68, 67, 65, 64, 65` against
   EDM-alig's unmoved `60, 65, 68, 72, …` share only the run `60, 65, 68`:
   3 claims, EDM-corr's notes 3, 4, 5 (from 0) with EDM-alig's 0, 1, 2, 7
-  of each without a partner; the matcher, comparing intervals, still
-  finds the whole theme in SCORE (10 claims).
+  of each without a partner.
 * **Quarters where the resolutions differ.** MTD0807's EDM-orig MIDI file
   rewritten at 960 ticks per quarter, every time doubled: compared in
   quarters, its notes equal EDM-corr's, ten claims, each at the note's own
   ticks (EDM-orig's `0, 960, …`), and the note says `(in quarters)`.
-* **No hit, no claims.** MTD0807's SCORE MIDI file rewritten with one
-  note: the matcher finds no hit, so EDM-corr / SCORE has no field, and
-  `encoding_pairings` still lists the pair with 0 claims and all 10 and 1
-  notes without a partner. A theme of fewer than two onsets has no hit
-  either (the matcher needs a step to compare), checked on hand-made note
-  lists.
+* **No partner, no field.** MTD0807's EDM-alig MIDI file rewritten with
+  every note at MIDI pitch 61, which none of EDM-corr's notes has: no
+  pitch of EDM-corr equals one of EDM-alig, so EDM-corr / EDM-alig has no field, and `encoding_pairings`
+  still lists the pair with 0 claims and all 10 notes of each without a
+  partner; the one field left is EDM-orig / EDM-corr.
 * **The IDs are the loader's seed's.** Each field mints from its own
   seed, `seed_from(<the loader's seed>, "encoding claims", <MTD ID>,
   "<first> <second>")`: with `seed=0`, MTD0807's EDM-orig / EDM-corr
@@ -1474,15 +1474,14 @@ which a rule bent anywhere would miss.
 * **`create_bundle()` holds them.** A bundle is one manifest of the
   themes, and the claims between a theme's encodings are part of what
   the loader reads: its MatchClaim table holds the 64 claims of the
-  alignment and the 192 between the encodings, 256.
+  alignment and the 128 between the encodings, 192.
 * **The whole archive.** Slow-marked, run against `MTD_ARCHIVE` (MTD
-  1.0.0, skipped without it): 111,116 claims, 36,849 EDM-orig /
-  EDM-corr, 39,393 EDM-corr / EDM-alig, 34,874 EDM-corr / SCORE, 153
-  themes without a hit, as MTD's published package states them; and the
-  three themes of Beethoven's Op. 106 pinned pair by pair from that
-  package's MatchClaim table: MTD0949 16, 16, 15 (one note of EDM-corr
-  and one of SCORE without a partner; score `0.7833`), MTD0950 20, 20, 20,
-  MTD0951 11, 11, 11.
+  1.0.0, skipped without it): 76,242 claims, 36,849 EDM-orig /
+  EDM-corr and 39,393 EDM-corr / EDM-alig, as MTD's published package
+  states them for these two pairs; and the three themes of Beethoven's
+  Op. 106 pinned pair by pair from that package's MatchClaim table:
+  MTD0949 16, 16, MTD0950 20, 20, MTD0951 11, 11, every note with its
+  partner.
 
 ### Refusals
 

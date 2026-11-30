@@ -26,8 +26,8 @@ Loaders:
         per theme, a child of the track; per theme a timeline per MTD file,
         grouped by encoding into four groups (the excerpt with EDM-alig);
         and the alignment as MatchClaims from the EDM-corr notes to the
-        excerpt; and MatchClaims between each theme's MIDI files that encode
-        the same note, counted per pair of files as ``EncodingPairing``.
+        excerpt; and MatchClaims between each theme's EDM MIDI files that
+        encode the same note, counted per pair of files as ``EncodingPairing``.
         Rows whose second lies outside the excerpt are listed as
         ``RowOutsideExcerpt``.
     Ieee1599Loader: IEEE 1599 XML documents (spine + logic / notational /

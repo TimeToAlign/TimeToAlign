@@ -252,6 +252,7 @@ def test_drawing_without_pillow_names_the_extra(
                 "MpmLoader",
                 "ParangonadaLoader",
                 "PerformancePrecisionLoader",
+                "RowOutsideExcerpt",
                 "TiliaDictStore",
                 "TiliaJsonLoader",
             ],

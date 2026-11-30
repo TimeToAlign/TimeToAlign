@@ -828,8 +828,15 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
     claim_tables = [
         target for resource, target in read if resource.type == "MatchClaim"
     ]
-    _hold_readings_read(self, registries, claim_tables, root)
+    if not listed or _sole_manifest(root):
+        _hold_readings_read(self, registries, claim_tables, root)
     return others
+
+
+def _sole_manifest(root: Path) -> bool:
+    """Whether the ``package.yaml`` of the package at *root* lists one manifest."""
+    document = loads((root / PACKAGE_FILE).read_text(encoding="utf-8"))
+    return len(document.get("manifests") or ()) == 1
 
 
 def _hold_readings_read(
@@ -850,6 +857,14 @@ def _hold_readings_read(
     no timeline: it is found by its source. So every timeline of the trees
     the manifest holds holds it as a reading, without rows, and a later
     write holds it again; a parse a row names is held with that row alone.
+
+    Called for a manifest read alone, or the one manifest of a package.
+    Known limit: a manifest of a package of several manifests is given
+    none of these parses, since nothing in the files ties such a parse to
+    the manifest that made it, and giving each manifest all of them would
+    attribute its siblings' readings to it. The package keeps their rows
+    (a manifest written back into it adds rows and removes none); written
+    elsewhere through a new package, such a manifest holds none of them.
     """
     located = {
         parse_id
@@ -2934,6 +2949,13 @@ class Package:
         read from its pre-parsed table, by ID, when its family's events are
         first read. A manifest read alone instead refuses a row of a
         timeline it lacks in a single file.
+
+        Known limitation: a parse no row names (a reading that made no
+        events, such as a score's measures read for its structure alone)
+        is given back only where ``package.yaml`` lists one manifest.
+        Nothing in the files ties such a parse to the manifest that made
+        it, so a manifest of a package of several is given none of them;
+        the package keeps their rows when the manifest is written back.
 
         Args:
             url: The manifest's URL as :attr:`manifests` lists it.

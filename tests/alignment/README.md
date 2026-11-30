@@ -3790,16 +3790,29 @@ resource of the written manifest still names.
   written as `again/a.yaml`, and `AlignmentBundle.from_bundles([read])`
   written as `merged/a.yaml` (each folder holding its own copy of
   `measures.tsv`, so the source is written as the same relative path),
-  write a `tables/parses.parquet` byte for byte equal to the first. In a
-  package, `a.tts.yaml` holding `score` as above beside `b.tts.yaml`
-  holding a Note made by the parse of `notes.csv`: `a.tts.yaml` read
-  from the package gives exactly `measures.tsv`'s parse (the parse
-  `b`'s Note names never joins it, though nothing names it in `a`
-  either), and written alone into `out/a.yaml` (with its copy of
-  `measures.tsv`) writes exactly that one Parse row, `log` included.
-  What would show it broken: an empty `registry.parses` after a read, a
-  missing or second Parse row after a merge or a write elsewhere, the
-  parse a sibling's Note names joining the manifest read.
+  write a `tables/parses.parquet` byte for byte equal to the first. The
+  parse is the manifest's: it is held at the manifest's registry and so
+  surfaces on every timeline of its trees, `bar` included. A package
+  that lists `a.tts.yaml` alone behaves as a lone manifest: read from the
+  package, `a` gives exactly that parse on the bundle and on `bar`, and
+  written into a new package `out/` it writes exactly that one Parse row,
+  `log` included. What would show it broken: an empty `registry.parses`
+  after a read, a missing or second Parse row after a merge or a write
+  elsewhere.
+- **A member of a package of several manifests gets no reading that made
+  no events (known limitation).** Nothing in the files ties such a parse
+  to the manifest that made it, so giving it to every member would
+  attribute a sibling's reading to it; a member gets none, and the
+  package keeps their rows. What proves it: `a.tts.yaml` holding `score`
+  as above beside `b.tts.yaml` holding the root `other` (length 3) with
+  the reading of `other.tsv` (`m\n2\n`), no event in either; the package
+  writes both Parse rows. Read from the package, `a`'s bundle, `score`
+  and `bar`, and `b`'s bundle, give no parse; `a` written back into the
+  package leaves its Parse part byte for byte as it was; `a` written
+  alone elsewhere is accepted and writes no Parse table, as a member
+  without rows always did. What would show it broken: either parse in a
+  member's `registry.parses`, a Parse row lost by the rewrite, a refusal
+  of the write elsewhere.
 - **A package without logs writes the Parse bytes it wrote before.**
   Column names alone would let a changed type, order or metadata pass,
   so the bytes are pinned: the parse of `sources/notes.csv` (`a\n1\n`,

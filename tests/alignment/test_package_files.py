@@ -1504,19 +1504,14 @@ class TestParseSources:
             written = (tmp_path / name / table_url("Parse")).read_bytes()
             assert written == first, name
 
-    def test_a_reading_without_events_comes_back_from_a_package(
+    def test_a_reading_without_events_comes_back_from_a_sole_manifest_package(
         self, tmp_path: Path
     ) -> None:
         root = (tmp_path / "package").resolve()
         score, parse = self._structure_read(root)
-        (root / "notes.csv").write_bytes(b"a\n1\n")
-        notes, named = _sourced("notes", root / "notes.csv")
         package = Package()
         package.write_bundle(_bundle_of(score), "a.tts.yaml")
-        package.write_bundle(_bundle_of(notes), "b.tts.yaml")
         path = package.to_file(root / "package.yaml")
-        rows = pq.read_table(_one_part(root, "tables/parses")).to_pylist()
-        assert sorted(row["id"] for row in rows) == sorted([parse.id, named.id])
 
         read = Package.from_file(path).bundle("a.tts.yaml")
 
@@ -1534,6 +1529,40 @@ class TestParseSources:
             "2026-11-27T21:30:00Z",
             "UserWarning: a short bar",
         )
+
+    def test_a_member_of_a_package_of_several_gets_no_reading_without_events(
+        self, tmp_path: Path
+    ) -> None:
+        root = (tmp_path / "package").resolve()
+        score, parse = self._structure_read(root)
+        source = root / "other.tsv"
+        source.write_bytes(b"m\n2\n")
+        sibling = Parse.of_source(source, parser="TestParser", parser_version="1")
+        other = ContinuousLogicalTimeline(length=Fraction(3), uid="other")
+        other.registry.hold_readings("other", [sibling])
+        package = Package()
+        package.write_bundle(_bundle_of(score), "a.tts.yaml")
+        package.write_bundle(_bundle_of(other), "b.tts.yaml")
+        path = package.to_file(root / "package.yaml")
+        table = _one_part(root, "tables/parses")
+        before = table.read_bytes()
+        assert sorted(row["id"] for row in pq.read_table(table).to_pylist()) == sorted(
+            [parse.id, sibling.id]
+        )
+
+        opened = Package.from_file(path)
+        read = opened.bundle("a.tts.yaml")
+
+        assert read.registry.parses == []
+        assert read.get_timeline("score").registry.parses == []
+        assert read.get_timeline("bar").registry.parses == []
+        assert opened.bundle("b.tts.yaml").registry.parses == []
+        opened.write_bundle(read, "a.tts.yaml")
+        opened.to_file(path)
+        assert _one_part(root, "tables/parses").read_bytes() == before
+        (tmp_path / "elsewhere").mkdir()
+        read.to_file(tmp_path / "elsewhere" / "a.yaml")
+        assert not (tmp_path / "elsewhere" / table_url("Parse")).exists()
 
     def test_a_parse_without_a_log_writes_no_log_columns(self, tmp_path: Path) -> None:
         root = (tmp_path / "package").resolve()

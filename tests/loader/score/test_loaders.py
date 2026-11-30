@@ -705,6 +705,136 @@ class TestMusicXMLMeasureStructure:
         assert measure_map.with_anacrusis_offsets()[0].offset_within_measure == 2
 
 
+_FOUR_FOUR = "<time><beats>4</beats><beat-type>4</beat-type></time>"
+
+
+def _triplet(step: str) -> str:
+    """A triplet eighth on *step* in octave 4: one division of three per quarter."""
+    return (
+        f"<note><pitch><step>{step}</step><octave>4</octave></pitch>"
+        "<duration>1</duration><type>eighth</type>"
+        "<time-modification><actual-notes>3</actual-notes>"
+        "<normal-notes>2</normal-notes></time-modification></note>"
+    )
+
+
+def _rest(duration: int) -> str:
+    """A rest of *duration* divisions (three per quarter)."""
+    return f"<note><rest/><duration>{duration}</duration></note>"
+
+
+def _triplets_past_520(path: Path) -> Path:
+    """Write 130 bars of rest in 4/4, then a bar ``131a`` opening with triplets.
+
+    The bar ``131a`` restates 4/4 and holds three triplet eighths C4, D4, E4,
+    a ``p`` between the first and the second, and a rest of 3 quarters.
+    """
+    measures = [
+        '<measure number="1"><attributes><divisions>3</divisions>'
+        f"{_FOUR_FOUR}</attributes>{_rest(12)}</measure>"
+    ]
+    measures += [
+        f'<measure number="{number}">{_rest(12)}</measure>' for number in range(2, 131)
+    ]
+    measures.append(
+        f'<measure number="131a"><attributes>{_FOUR_FOUR}</attributes>'
+        + _triplet("C")
+        + '<direction placement="below"><direction-type><dynamics><p/></dynamics>'
+        "</direction-type></direction>"
+        + _triplet("D")
+        + _triplet("E")
+        + _rest(9)
+        + "</measure>"
+    )
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<score-partwise version="3.1">'
+        '<part-list><score-part id="P1"><part-name>P1</part-name></score-part>'
+        f'</part-list><part id="P1">{"".join(measures)}</part></score-partwise>',
+        encoding="utf-8",
+    )
+    return path
+
+
+def _exact(cell: dict[str, object] | None) -> Fraction | None:
+    """The exact ratio of a coordinate struct, read from its pair alone."""
+    if cell is None:
+        return None
+    numerator, denominator = cell["numerator"], cell["denominator"]
+    assert isinstance(numerator, int) and isinstance(denominator, int)
+    return Fraction(numerator, denominator)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+class TestMusic21ExactPositions:
+    """music21's exact values are stored as they are.
+
+    See README.md, "Music21 positions are music21's exact values".
+    """
+
+    def test_triplets_past_512_quarters_keep_their_thirds(self, tmp_path):
+        store = Music21Loader().load(_triplets_past_520(tmp_path / "t.musicxml")).store
+        notes = [
+            (
+                row["name"],
+                _exact(row["start"]),
+                _exact(row["end"]),
+                _exact(row["duration"]),
+                row["mc"],
+                row["mn"],
+                _exact(row["mc_onset"]),
+            )
+            for row in store.notes.table.to_pylist()
+        ]
+        assert notes == [
+            ("C4", Fraction(520), Fraction(1561, 3), Fraction(1, 3), 131, "131a", 0),
+            (
+                "D4",
+                Fraction(1561, 3),
+                Fraction(1562, 3),
+                Fraction(1, 3),
+                131,
+                "131a",
+                Fraction(1, 3),
+            ),
+            (
+                "E4",
+                Fraction(1562, 3),
+                Fraction(521),
+                Fraction(1, 3),
+                131,
+                "131a",
+                Fraction(2, 3),
+            ),
+        ]
+        dynamics = [
+            (_exact(row["start"]), row["mc"], row["mn"], _exact(row["mc_onset"]))
+            for row in store.controls.table.to_pylist()
+            if row["event_type"] == "Dynamic"
+        ]
+        assert dynamics == [(Fraction(1561, 3), 131, "131a", Fraction(1, 3))]
+        last = store.measures.table.to_pylist()[-1]
+        assert (last["mn"], _exact(last["start"]), _exact(last["duration"])) == (
+            "131a",
+            Fraction(520),
+            Fraction(4),
+        )
+
+    def test_a_time_signature_names_the_measure_holding_it(self, tmp_path):
+        path = _triplets_past_520(tmp_path / "t.musicxml")
+
+        def signatures() -> list[dict[str, object]]:
+            controls = Music21Loader().load(path).store.controls.table.to_pylist()
+            return [row for row in controls if row["event_type"] == "TimeSignature"]
+
+        first, second = signatures(), signatures()
+        assert [(row["mn"], row["mc"], _exact(row["start"])) for row in first] == [
+            ("1", 1, Fraction(0)),
+            ("131a", 131, Fraction(520)),
+        ]
+        assert first == second
+
+
 # region Parquet Serialization Tests
 
 

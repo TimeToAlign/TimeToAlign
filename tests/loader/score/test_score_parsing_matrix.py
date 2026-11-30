@@ -421,12 +421,6 @@ class TestMeasureMapLoaderValidation:
         )
 
 
-# music21 positions a tuplet through a float, which no measure holds.
-_MUSIC21_FLOAT_POSITION = pytest.mark.xfail(
-    raises=ValueError,
-    strict=True,
-    reason="music21's float position of a tuplet lies outside the measures",
-)
 # music21 reads each staff's measures apart: the lower staff of MC 5 runs on
 # with a <forward> to 3 quarters, the upper one, whose measures form the
 # table, ends at 3/2, so the lower staff's last notes lie past the measures.
@@ -485,13 +479,9 @@ class TestMusic21LoaderMusicXML:
         "specimen_name",
         [
             (
-                pytest.param(name, marks=_MUSIC21_FLOAT_POSITION)
-                if name == "polyrhythm_only"
-                else (
-                    pytest.param(name, marks=_MUSIC21_STAVES_APART)
-                    if name == "c05n05_musete"
-                    else name
-                )
+                pytest.param(name, marks=_MUSIC21_STAVES_APART)
+                if name == "c05n05_musete"
+                else name
             )
             for name in SPECIMENS
             if name not in {"flow_only", "c11n08_Rondeau"}

@@ -1663,7 +1663,7 @@ class TestSecondsOutsideTheExcerpt:
         assert length(excerpt) == 2.8
         manifest = tmp_path / "package" / "mtd0807.tts.json"
         manifest.parent.mkdir()
-        with pytest.warns(UserWarning, match="lies outside the package's root"):
+        with pytest.warns(UserWarning, match="lie outside the package's root"):
             loader.create_bundle().to_file(manifest, serialization="json", events=False)
         again = AlignmentBundle.from_file(manifest).get_timeline(excerpt.id)
         assert length(again) == 2.8
@@ -2058,7 +2058,10 @@ class TestBundle:
                 holder.registry.parses, key=lambda parse: parse.id
             )
         parses = pq.read_table(tmp_path / "tables" / "parses.parquet")
-        assert sorted(parses.column("parser").to_pylist()) == ["MtdLoader"] * 4
+        assert (
+            sorted(parses.column("parser").to_pylist())
+            == ["MtdLoader"] * 4 + ["PartituraLoader"] * 4
+        )
 
     def test_projection_starts_survive_the_round_trip(
         self, archive: Path, tmp_path: Path

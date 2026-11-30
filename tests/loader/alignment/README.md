@@ -1124,8 +1124,10 @@ equal length) changes one file in a copy of the extracted archive.
   track of two themes holds both their parses, compared by ID: their
   order is not kept); the package's `tables/parses.parquet` holds the
   four alignment files' parses (parser
-  `MtdLoader`) and no other, the MIDI files' notes being left out with
-  `events=False`. Writing warns that these parses' sources lie outside
+  `MtdLoader`) and the four MusicXML files' (parser `PartituraLoader`,
+  the score timelines' structure readings, written with their timelines
+  whether or not events are) and no other, the MIDI files' notes being
+  left out with `events=False`. Writing warns that these parses' sources lie outside
   the package's folder and are written as `file:` URIs (the library's
   rule for a parse source outside the package, pinned so that it shows).
   Their starts do not

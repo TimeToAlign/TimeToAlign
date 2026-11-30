@@ -158,15 +158,22 @@ def show(path, key):
     print(dumps({key: loads(path.read_text(encoding="utf-8"))[key]}), end="")
 
 
-def values_per_file(folder, column):
-    """For each Parquet file of a table folder, the values of one column."""
+def values_per_file(folder, column, field=None):
+    """For each Parquet file of a table folder, the values of one column.
+
+    Given *field*, the column is a list of structs (a MatchClaim's ``nodes``),
+    and the values are that field's in every entry of every list.
+    """
+
+    def values(file):
+        found = pq.read_table(file, columns=[column])[column]
+        if field is not None:
+            found = pc.struct_field(pc.list_flatten(found), field)
+        return pc.unique(found).to_pylist()
+
     return {
         named(file, folder): sorted(
-            value
-            for value in pc.unique(
-                pq.read_table(file, columns=[column])[column]
-            ).to_pylist()
-            if value is not None
+            value for value in values(file) if value is not None
         )
         for file in sorted(folder.glob("*.parquet"))
     }
@@ -391,7 +398,9 @@ show(root / "bach.tts.yaml", "resources")
 {
     "registry": sorted({row["timeline_id"] for row in event_rows(root / "registry")}),
     "MidiNote": values_per_file(root / "tables" / "MidiNote", "id"),
-    "MatchClaim": values_per_file(root / "tables" / "MatchClaim", "timeline_a_id"),
+    "MatchClaim": values_per_file(
+        root / "tables" / "MatchClaim", "nodes", field="timeline_id"
+    ),
 }
 
 # %% [markdown]
@@ -713,21 +722,31 @@ onsets_csv.write_text(
 }
 
 # %% [markdown]
-# Each claim still states, in its anchor, the seconds it was made at; the
-# onset its ID names now lies elsewhere for the second and third notes.
+# Each claim still states, in its node on the onsets, the seconds it was
+# made at; the onset that node's ID names now lies elsewhere for the second
+# and third notes.
 # The update reports nothing and the bundle is written as it is: the shift
 # is silent.
 
 # %%
 now_at = {onset_id: seconds for onset_id, seconds, _ in onsets(corelli_bundle)}
+
+
+def event_on(claim, timeline_id):
+    """The event ID of the claim's node on one timeline."""
+    return claim.nodes_on(timeline_id)[0].event_id
+
+
 [
     {
-        "note": claim.event_a_id,
-        "onset": claim.event_b_id,
+        "note": event_on(claim, "corelli_score"),
+        "onset": event_on(claim, "corelli_onsets"),
         "claim states": claim.get_coordinate_for("corelli_onsets", format="float"),
-        "onset lies at": now_at[claim.event_b_id],
+        "onset lies at": now_at[event_on(claim, "corelli_onsets")],
     }
-    for claim in sorted(corelli_bundle.get_match_claims(), key=lambda c: c.event_a_id)
+    for claim in sorted(
+        corelli_bundle.get_match_claims(), key=lambda c: event_on(c, "corelli_score")
+    )
 ]
 
 # %% [markdown]

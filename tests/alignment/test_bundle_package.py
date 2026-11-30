@@ -995,26 +995,26 @@ class TestWriting:
         read.to_file(tmp_path / "package.yaml")
         assert _bytes(tmp_path) == first
 
-    def test_a_registry_breaking_the_format_is_refused(self, tmp_path: Path) -> None:
+    def test_a_registry_row_of_a_timeline_not_listed_is_passed_over(
+        self, tmp_path: Path
+    ) -> None:
         _bundle().to_file(tmp_path / "package.yaml")
-        timelines = _registry_column(
-            tmp_path / "tables/registry.parquet", "timeline_id"
-        )
-        first = next(
-            at
-            for at, row in enumerate(
-                pq.read_table(tmp_path / "tables/registry.parquet").to_pylist()
-            )
-            if row["start"] is not None
-        )
+        registry = tmp_path / "tables/registry.parquet"
+        written = pq.read_table(registry).to_pylist()
+        before = AlignmentBundle.from_file(tmp_path / "package.yaml")
+        timelines = _registry_column(registry, "timeline_id")
+        first = next(at for at, row in enumerate(written) if row["start"] is not None)
         timelines[first] = "ghost"
-        _rewrite_registry(
-            tmp_path / "tables/registry.parquet", "timeline_id", timelines
-        )
+        _rewrite_registry(registry, "timeline_id", timelines)
 
-        message = "the manifest has no timeline 'ghost'"
-        with pytest.raises(TableError, match=f"^{re.escape(message)}$"):
-            AlignmentBundle.from_file(tmp_path / "package.yaml")
+        read = AlignmentBundle.from_file(tmp_path / "package.yaml")
+
+        assert sorted(read.registry.table.column("id").to_pylist()) == sorted(
+            row["id"]
+            for at, row in enumerate(written)
+            if row["start"] is not None and at != first
+        )
+        assert read.match_claim_table.table.equals(before.match_claim_table.table)
 
     @pytest.mark.parametrize("claim", [1, 3], ids=["one_timeline", "two_timelines"])
     def test_an_event_id_given_twice_in_the_package_is_refused(
@@ -2470,14 +2470,47 @@ class TestFolderResources:
         )
         assert expected["read"] == self.EXPECTED
 
+    @staticmethod
+    def _alone(tmp_path: Path, claims: str) -> Path:
+        """The fixture copied without ``package.yaml``, every table in
+        ``tables/``: its registry at ``tables/registry.parquet`` and its
+        MatchClaim table at *claims* (the folder, or its one part as a
+        file), both manifests' URLs rewritten to name them."""
+        copy = Path(shutil.copytree(_SHARED, tmp_path / "alone"))
+        (copy / "package.yaml").unlink()
+        (copy / "registry.parquet").rename(copy / "tables" / "registry.parquet")
+        folder = copy / "tables" / "MatchClaim"
+        if not claims.endswith("/"):
+            (folder / "part_a.parquet").rename(copy / claims)
+            folder.rmdir()
+        for name in ("bach.tts.yaml", "handel.tts.yaml"):
+            manifest = copy / name
+            text = manifest.read_text(encoding="utf-8")
+            for old, new in (
+                ("url: registry.parquet\n", "url: tables/registry.parquet\n"),
+                ("url: tables/MatchClaim/\n", f"url: {claims}\n"),
+            ):
+                assert text.count(old) == 1
+                text = text.replace(old, new)
+            manifest.write_text(text, encoding="utf-8")
+        return copy
+
     @pytest.mark.parametrize(
-        ("package", "registry"),
-        [(_SHARED, "registry.parquet"), (_IN_PARTS, "registry/")],
-        ids=["file", "parts"],
+        ("package", "registry", "claims"),
+        [
+            (_SHARED, "registry.parquet", "tables/MatchClaim/"),
+            (_IN_PARTS, "registry/", "tables/MatchClaim/"),
+            (None, "tables/registry.parquet", "tables/MatchClaim/"),
+            (None, "tables/registry.parquet", "tables/MatchClaim.parquet"),
+        ],
+        ids=["file", "parts", "alone", "alone_claims_file"],
     )
     def test_each_manifest_reads_its_own_rows_of_the_shared_folders(
-        self, package: Path, registry: str
+        self, tmp_path: Path, package: Path | None, registry: str, claims: str
     ) -> None:
+        if package is None:
+            package = self._alone(tmp_path, claims)
+            assert not (package / "package.yaml").exists()
         bach = AlignmentBundle.from_file(package / "bach.tts.yaml")
         handel = AlignmentBundle.from_file(package / "handel.tts.yaml")
 
@@ -2526,7 +2559,7 @@ class TestFolderResources:
                     "resource_1",
                     "MatchClaim",
                     timelines[0],
-                    "tables/MatchClaim/",
+                    claims,
                     PARQUET_MEDIA_TYPE,
                 ),
                 Resource(

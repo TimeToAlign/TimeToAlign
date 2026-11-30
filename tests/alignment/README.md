@@ -2574,9 +2574,10 @@ the time of the run, compared with the parse the bundle holds.
   `[<that ID>]` and `score` still holds one event. Written back over the
   rewritten files, the MatchClaim table and the registry are byte for
   byte the ones first written (a writer respells reduced).
-- **A registry breaking the format** (an event row on the timeline
-  `ghost`) makes `from_file` raise TimeToShare's `TableError` (`the
-  manifest has no timeline 'ghost'`).
+- **A registry row of a timeline the manifest does not list** (an event
+  row moved to the timeline `ghost`) is passed over by `from_file`, as
+  the format reads a manifest alone: the read holds the same MatchClaims
+  and every event row of the written registry but that one.
 - **Event IDs are unique across the package.** Reading: the registry's
   `P2` rewritten to `P1`'s ID (on `pcm` both) is refused by TimeToShare's
   check, a `TableError` `the ID '<P1>' is given twice`; so is `P4` (on
@@ -2775,7 +2776,22 @@ written.
   (the non-event rows in `part_a.parquet`, the event rows in
   `part_b.parquet`); its `expected.yaml` states the same reads, and each
   bundle read from it holds exactly the rows, positions, contents and
-  MatchClaims above, its Registry entry's URL `registry/`.
+  MatchClaims above, its Registry entry's URL `registry/`. **A manifest
+  alone reads the same.** Without `package.yaml` each manifest is read
+  alone, and a reader keeps, for each resource, the rows of the timelines
+  it lists and passes over the others, so tables shared by manifests no
+  `package.yaml` lists are read as a package's are. The fixture copied
+  without `package.yaml`, every table in `tables/` (its registry moved to
+  `tables/registry.parquet`, both manifests' Registry URLs rewritten to
+  it): each manifest read alone (`from_file`) holds exactly the rows,
+  positions, contents and MatchClaims above, the other manifest's rows of
+  the shared registry and MatchClaim folder passed over (before, the
+  other manifest's registry rows were refused, `the manifest has no
+  timeline 'clt_2'`). The same with the MatchClaim table one file,
+  `tables/MatchClaim.parquet` (the folder's one part, the folder removed,
+  both MatchClaim URLs rewritten): a single file beside a manifest read
+  alone is filtered too, so Bach holds `claim_1`, `claim_2`, `claim_5`
+  alone of the five. Each bundle's entries name those URLs.
 - **A MatchClaim belonging to no manifest is read by none.** The fixture
   copied, with a third file in its MatchClaim folder: `claim_5`'s row with
   the ID `claim_10` and its second node on `clt_2` (Handel's score), its
@@ -3484,8 +3500,11 @@ resource of the written manifest still names.
 - **A shared registry is filtered.** The fixture's registry is one file
   holding both manifests' rows: through `Package.bundle` each manifest
   reads exactly its rows (as above); the same manifest read alone
-  (`AlignmentBundle.from_file` of a copy of it outside the package) refuses
-  the other manifest's rows, the registry check's `unknown_timeline`.
+  (`AlignmentBundle.from_file` of a copy of it outside the package, beside
+  copies of the registry and of `tables/`) reads exactly the same rows: a manifest read
+  alone keeps the rows of the timelines its Registry resource lists and
+  passes over the other manifest's (no `package.yaml` lists the two, so
+  nothing checks the registry as a whole).
 - **A bundle reads the registry filtered, never whole.** A package's
   registry holds every manifest's rows (RUBATO's 1.83 million), so a bundle
   read must ask the reader for its own rows, which the Parquet reader then

@@ -641,7 +641,10 @@ def _install_registry(
     which passes over a row the manifest states already, holds each
     timeline long enough for its rows and checks every Box against its
     shape; its content is read from the pre-parsed tables the rows locate
-    when the family's events are first read. The rows are checked against
+    when the family's events are first read. Only the rows of the
+    timelines the resource lists are read, whether the manifest is read
+    from a package or alone: a registry beside it may hold other
+    manifests' rows, which are passed over. The rows are checked against
     the manifest first; read from a package (*filtered*), a Projection may
     stand for an event of a timeline of another manifest of the package
     (``_projected_timelines``), read alone only of one of the manifest's.
@@ -650,9 +653,7 @@ def _install_registry(
         Whether a row is of a kind other than Projection and Box.
     """
     what = f"the registry '{path.name}'"
-    rows = read_table(
-        path, timelines=resource.timelines if filtered else None, type="Registry"
-    )
+    rows = read_table(path, timelines=resource.timelines, type="Registry")
     events = rows.filter(pc.invert(_is_non_event(rows)))
     if filtered:
         check_registry(
@@ -765,14 +766,12 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
     # package, which its registries list; their paths are kept as read, so a
     # package moved afterwards is not followed.
     self._package_registries = tuple(registries) if listed else None
-    # The MatchClaims last: a node may name a Projection.
+    # The MatchClaims last: a node may name a Projection. A MatchClaim table
+    # beside a manifest read alone may hold other manifests' MatchClaims too:
+    # the manifest keeps those of the timelines its resource lists.
     for resource, target in read:
         if resource.type == "MatchClaim":
-            table = (
-                read_table(target, timelines=resource.timelines, type="MatchClaim")
-                if listed or resource.names_folder
-                else pq.read_table(target)
-            )
+            table = read_table(target, timelines=resource.timelines, type="MatchClaim")
             claims = MatchClaimField.from_package_table(table)
             named = distinct_strings(
                 _flat_nodes(claims._struct_array())[0].field("parse_id")

@@ -2184,14 +2184,16 @@ class TestPackage:
         assert package_problems(copy / "package.yaml") == []
 
         _assert_expected_reads(Package.from_file(copy / "package.yaml"))
-        # The manifest and the registry alone, no package listing them.
+        # The manifest beside the registry and the tables, no package
+        # listing it: read alone, it keeps the rows of its own timelines.
         alone = tmp_path / "alone"
         alone.mkdir()
         shutil.copy(copy / "bach.tts.yaml", alone / "bach.tts.yaml")
         shutil.copy(copy / "registry.parquet", alone / "registry.parquet")
-        with pytest.raises(TableError) as refused:
-            AlignmentBundle.from_file(alone / "bach.tts.yaml")
-        assert refused.value.problem.code == "unknown_timeline"
+        shutil.copytree(copy / "tables", alone / "tables")
+        _assert_expected_read(
+            AlignmentBundle.from_file(alone / "bach.tts.yaml"), "bach.tts.yaml"
+        )
 
     def test_a_bundle_reads_the_registry_filtered(
         self, monkeypatch: pytest.MonkeyPatch
@@ -2890,17 +2892,24 @@ def _assert_expected_reads(package: Package) -> None:
     """Each manifest of the shared fixture's package, read through *package*,
     holds the MatchClaims, ScoreNotes, MidiNotes and Projections ``expected.yaml``
     states."""
-    for url, expected in _EXPECTED.items():
-        bundle = package.bundle(url)
-        assert sorted(_ids(bundle.match_claim_table.table)) == (expected["MatchClaim"])
-        for kind in ("ScoreNote", "MidiNote", "Projection"):
-            held = sorted(
-                row["id"]
-                for timeline in bundle._known_timelines().values()
-                for row in timeline.events.table.to_pylist()
-                if row["event_type"] == kind
-            )
-            assert held == expected[kind]
+    for url in _EXPECTED:
+        _assert_expected_read(package.bundle(url), url)
+
+
+def _assert_expected_read(bundle: AlignmentBundle, url: str) -> None:
+    """*bundle*, the shared fixture's manifest *url* read, holds the
+    MatchClaims, ScoreNotes, MidiNotes and Projections ``expected.yaml``
+    states."""
+    expected = _EXPECTED[url]
+    assert sorted(_ids(bundle.match_claim_table.table)) == (expected["MatchClaim"])
+    for kind in ("ScoreNote", "MidiNote", "Projection"):
+        held = sorted(
+            row["id"]
+            for timeline in bundle._known_timelines().values()
+            for row in timeline.events.table.to_pylist()
+            if row["event_type"] == kind
+        )
+        assert held == expected[kind]
 
 
 class TestResolve:

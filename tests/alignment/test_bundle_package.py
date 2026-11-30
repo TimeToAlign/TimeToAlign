@@ -2591,6 +2591,32 @@ class TestFolderResources:
             "['clt_1', 'dpt_1']"
         )
 
+    def test_a_node_on_another_manifest_s_timeline_is_refused_in_a_fresh_package(
+        self, tmp_path: Path
+    ) -> None:
+        package = self._with_third_node(tmp_path, "clt_2")
+        bach = AlignmentBundle.from_file(package / "bach.tts.yaml")
+        source = _files(package)
+        out = tmp_path / "out"
+        out.mkdir()
+        fresh = Package(name="Bach alone")
+        fresh.write_bundle(bach, "bach.tts.yaml")
+        refusal = (
+            f"The package check refuses the package written at "
+            f"'{out / 'package.yaml'}': unknown_timeline in "
+            "'tables/MatchClaim/part_2bhzr0ugltbco.parquet', row 3: no manifest "
+            "of the package has the timeline 'clt_2'; the package is restored as "
+            "it was."
+        )
+        # Twice: the refused package stays new, its bundle staged.
+        for _ in range(2):
+            with pytest.warns(UserWarning, match="lies outside the package's root"):
+                with pytest.raises(ValueError) as refused:
+                    fresh.to_file(out / "package.yaml")
+            assert str(refused.value) == refusal
+            assert list(out.iterdir()) == []
+        assert _files(package) == source
+
     @pytest.mark.parametrize("manifest", ["bach", "handel"])
     def test_a_bundle_read_through_a_package_is_not_written_alone(
         self, tmp_path: Path, manifest: str

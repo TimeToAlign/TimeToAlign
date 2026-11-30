@@ -2797,6 +2797,18 @@ written.
   the package holds (the first: 'claim_10'). Available timelines: ['clt_1',
   'dpt_1']`. A check that only asked whether a claim belongs would accept
   the typo, since the bundle holds two of the claim's timelines.
+- **A node kept from another manifest does not travel into a package
+  lacking that manifest.** `bach`, read with `claim_10`'s node on `clt_2`,
+  written into a fresh `Package` alone: the bundle keeps the node, so the
+  write stages it, and the package check refuses the written package,
+  `ValueError` `The package check refuses the package written at
+  '<out>/package.yaml': unknown_timeline in
+  'tables/MatchClaim/part_2bhzr0ugltbco.parquet', row 3: no manifest of
+  the package has the timeline 'clt_2'; the package is restored as it
+  was.` (the part's name seeded from its rows). The output folder stays
+  empty, the package stays new with the bundle staged (a second
+  `to_file` raises the same), and the package read from is unchanged
+  byte for byte.
 - **A bundle read through a package is not written alone.** Each of the
   two bundles read, written into a fresh directory, raises
   `NotImplementedError` naming its first package table of a type it writes

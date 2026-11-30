@@ -1210,7 +1210,9 @@ def _assemble_matchstamp(
             if claim.is_interval:
                 continue
             # A claim of many nodes reaches every other node it pairs with
-            # the queried timeline's.
+            # the queried timeline's. Its anchors come in the canonical node
+            # order, so where a timeline holds several of its nodes, the
+            # first anchor reaching it decides, whatever the stored order.
             for anchor in claim.anchors(node_id):
                 target_id = anchor.timeline_b_id
                 target_coordinate = anchor.coordinate_b.value

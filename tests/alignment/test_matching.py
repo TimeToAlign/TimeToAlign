@@ -146,7 +146,7 @@ def _named(claims) -> list[tuple]:
 
 def _anchors(claims) -> list[tuple]:
     """Each claim's start anchor (its nodes' starts) as its two coordinates."""
-    return [c.anchors()[0].coordinates for c in claims]
+    return [c.anchors(c.nodes[0].timeline_id)[0].coordinates for c in claims]
 
 
 def _projections(timeline) -> list[tuple]:
@@ -183,7 +183,10 @@ def test_claims_name_both_events():
         (Coordinate(sample, TimeUnit.samples), Coordinate(quarter, TimeUnit.quarters))
         for sample, quarter in zip(SAMPLES, QUARTERS, strict=True)
     ]
-    assert type(claims[1].anchors()[0].coordinate_b.value) is Fraction
+    assert (
+        type(claims[1].anchors(claims[1].nodes[0].timeline_id)[0].coordinate_b.value)
+        is Fraction
+    )
     assert (len(performance.events), len(score.events)) == (3, 3)
     assert {claim.provenance for claim in claims} == {
         Provenance(method="inferred", note="greedy sequential matching by pitch")

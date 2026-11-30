@@ -116,7 +116,18 @@ table carries every node exactly.
    coordinate still fails, naming that node at its position in the
    existing file. A canonicalisation that dropped or merged nodes would
    fail the equality of the reversed claim with a claim of other nodes,
-   which is asserted unequal.
+   which is asserted unequal. Equal claims also give equal anchors: the
+   reversed claim's `anchors()`, with and without a first timeline, and
+   the anchors its MatchClaim table gives when read column by column,
+   equal the written claim's in the same order and orientation (pinned
+   exactly for the three-node claim). A claim with two nodes on `take_1`,
+   stored once with the earlier position first and once with the later,
+   gives equal anchors, and a closure query on `score` through it reaches
+   the same `take_1` coordinate either way (the earlier position, first in
+   the canonical order). Anchors read in stored order would come back
+   reordered or swapped, and the closure would follow whichever repeat was
+   stored first. Whether the two `take_1` nodes give an anchor between
+   them stays open: only the equality of the two lists is asserted.
 
 Rules still open (CHUNK on a claim that is not synchronous; which
 manifests a claim belongs to) are asserted neither way.

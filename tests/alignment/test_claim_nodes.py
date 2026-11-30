@@ -571,3 +571,73 @@ class TestNodeOrder:
             "existing one in 'nodes[0].start.value': only a MatchClaim's "
             "provenance may change; a correction is a new MatchClaim under a new id."
         )
+
+    def test_reversed_claim_gives_the_same_anchors(self) -> None:
+        written = claim(SCORE, TAKE_1, TAKE_2)
+        reversed_ = claim(TAKE_2, TAKE_1, SCORE)
+        expected = [
+            ("score", Fraction(1, 3), "take_1", 1.5),
+            ("score", Fraction(1, 3), "take_2", 2.0),
+            ("take_1", 1.5, "take_2", 2.0),
+        ]
+        assert anchor_values(written.anchors()) == expected
+        assert anchor_values(reversed_.anchors()) == expected
+        assert anchor_values(reversed_.anchors("take_2")) == anchor_values(
+            written.anchors("take_2")
+        )
+        assert anchor_values(written.anchors("take_2")) == [
+            ("take_2", 2.0, "score", Fraction(1, 3)),
+            ("take_2", 2.0, "take_1", 1.5),
+        ]
+
+    def test_reversed_rows_give_the_same_table_anchors(self) -> None:
+        from timetoalign.alignment.stamp_table import _table_anchors
+
+        def read(*nodes: ClaimNode) -> list[tuple]:
+            rows = MatchClaimField.from_claims([claim(*nodes)])
+            return [(a, ca.value, b, cb.value) for a, ca, b, cb in _table_anchors(rows)]
+
+        assert (
+            read(TAKE_2, TAKE_1, SCORE)
+            == read(SCORE, TAKE_1, TAKE_2)
+            == [
+                ("score", Fraction(1, 3), "take_1", 1.5),
+                ("score", Fraction(1, 3), "take_2", 2.0),
+                ("take_1", 1.5, "take_2", 2.0),
+            ]
+        )
+
+    def test_repeat_stored_either_way_gives_the_same_anchors_and_closure(self) -> None:
+        from timetoalign.alignment import AlignmentBundle
+        from timetoalign.core import IdCoordinate
+        from timetoalign.core.enums import TimeUnit
+
+        early = node("take_1", CHUNK, 1.5)
+        late = node("take_1", CHUNK, 41.5)
+        early_first = claim(SCORE, early, late)
+        late_first = claim(late, SCORE, early)
+        assert anchor_values(late_first.anchors()) == anchor_values(
+            early_first.anchors()
+        )
+        assert anchor_values(late_first.anchors("score")) == [
+            ("score", Fraction(1, 3), "take_1", 1.5),
+            ("score", Fraction(1, 3), "take_1", 41.5),
+        ]
+
+        reached = []
+        for stored in (early_first, late_first):
+            bundle = AlignmentBundle()
+            bundle.add_timeline(
+                ContinuousLogicalTimeline(length=16, uid="score"), as_group="score"
+            )
+            bundle.add_timeline(
+                ContinuousPhysicalTimeline(length=60.0, uid="take_1"), as_group="take_1"
+            )
+            bundle.add_match_claims([stored])
+            stamp = bundle.get_matchstamp_at(
+                IdCoordinate(Fraction(1, 3), TimeUnit.quarters, "score")
+            )
+            reached.append(
+                {key: coordinate.value for key, coordinate in stamp.coordinates.items()}
+            )
+        assert reached[0] == reached[1] == {"score": Fraction(1, 3), "take_1": 1.5}

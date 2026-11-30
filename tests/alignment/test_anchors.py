@@ -265,7 +265,16 @@ class TestMatchClaim:
         assert claim.is_interval is False
         assert [node.end for node in claim.nodes] == [None, None]
         assert claim.timelines == ("score:1", "recording:1")
-        assert claim.anchors() == [basic_anchor]
+        # Unoriented, the anchor follows the canonical node order (by timeline).
+        assert claim.anchors() == [
+            _anchor(
+                "recording:1",
+                basic_anchor.coordinate_b,
+                "score:1",
+                basic_anchor.coordinate_a,
+            )
+        ]
+        assert claim.anchors("score:1") == [basic_anchor]
 
     def test_interval_creation(self) -> None:
         start = _anchor("dgt_1", _number(0.0), "dgt_2", _number(0.0))
@@ -471,7 +480,7 @@ class TestCertaintyAndProvenance:
         json.dumps(data)
         restored = MatchClaim.from_dict(data)
         assert restored == claim
-        assert restored.anchors() == [
+        assert restored.anchors("score:1") == [
             AlignmentAnchor(
                 timeline_a_id="score:1",
                 coordinate_a=Coordinate(Fraction(7, 3), TimeUnit.quarters),

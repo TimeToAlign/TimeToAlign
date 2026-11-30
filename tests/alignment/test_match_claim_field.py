@@ -712,7 +712,9 @@ class TestEveryKind:
         assert [claim.id for claim in field] == ["c1", "midi 96", "c3", "c4", "c5"]
         # Each anchor is rebuilt from its row's nodes, on their timelines.
         assert field[0].anchors() == claims[0].anchors()
-        assert [a.timelines for a in field[0].anchors()] == [("score", "audio")] * 2
+        assert [a.timelines for a in field[0].anchors("score")] == [
+            ("score", "audio")
+        ] * 2
         assert MatchClaimField.from_dict(field.to_dict()).to_claims() == claims
 
     def test_queries_read_the_kinds(self) -> None:

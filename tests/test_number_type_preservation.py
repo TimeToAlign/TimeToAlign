@@ -367,7 +367,7 @@ def test_claim_and_its_matchstamp_report_one_position() -> None:
 def test_anchor_coordinates_are_positions_on_their_timelines() -> None:
     """Anchor storage, access and rendering all carry the declared type."""
     _, claims = _claimed_bundle()
-    (anchor,) = claims[1].anchors()
+    (anchor,) = claims[1].anchors(claims[1].nodes[0].timeline_id)
 
     assert anchor.coordinate_b == Coordinate(2.5, TimeUnit.seconds)
     assert isinstance(anchor.coordinate_b.value, float)

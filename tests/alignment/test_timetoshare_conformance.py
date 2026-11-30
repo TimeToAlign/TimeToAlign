@@ -146,11 +146,12 @@ class TestFixtureTable:
                 coordinate_b=Coordinate(88200, TimeUnit.samples),
             ),
         ]
-        # Three nodes: the anchors of its three pairs.
+        # Three nodes: the anchors of its three pairs, in the canonical node
+        # order (by timeline), whatever order the row stores them in.
         assert _anchor_values(field[18]) == [
-            ("cpt_1", 12.0, "clt_1", 12),
-            ("cpt_1", 12.0, "dpt_1", 529200),
+            ("clt_1", 12, "cpt_1", 12.0),
             ("clt_1", 12, "dpt_1", 529200),
+            ("cpt_1", 12.0, "dpt_1", 529200),
         ]
         # Two nodes on one timeline, not synchronous: coordinates, no anchor.
         conceptual = field[19]

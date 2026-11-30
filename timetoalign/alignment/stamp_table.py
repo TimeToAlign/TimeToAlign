@@ -16,7 +16,7 @@ import pyarrow as pa
 from timetoshare import DEFAULT_BELIEFS, BeliefState
 
 from timetoalign.alignment.claim_store import _belief_key
-from timetoalign.alignment.claims import MatchClaim, MatchClaimField
+from timetoalign.alignment.claims import MatchClaim, MatchClaimField, _node_order_key
 from timetoalign.alignment.filters import belief_context, believed
 from timetoalign.alignment.stamps import MatchIntervalStamp, MatchStamp
 from timetoalign.core import Coordinate, Interval, NumberType, TimeUnit
@@ -48,8 +48,8 @@ def _table_anchors(
 ) -> list[tuple[str, Coordinate, str, Coordinate]]:
     """The alignment anchors of a MatchClaim table, read column by column.
 
-    Per synchronous row, per pair of its nodes in node order (as
-    :meth:`~timetoalign.alignment.claims.MatchClaim.anchors`), the pair's
+    Per synchronous row, per pair of its nodes in the canonical node order
+    (as :meth:`~timetoalign.alignment.claims.MatchClaim.anchors`), the pair's
     start anchor, then its end anchor where the nodes have ends; a row
     that is not synchronous gives none. Each coordinate is read from its
     cell (:func:`~timetoalign.core.time.cell_coordinate`) in the number
@@ -69,16 +69,35 @@ def _table_anchors(
     ):
         if not synchronous:
             continue
-        for first, second in itertools.combinations(nodes, 2):
+        read = [
+            {
+                "timeline_id": node["timeline_id"],
+                "start": cell_coordinate(node["start"]),
+                "end": cell_coordinate(node["end"]),
+                "event_id": node["event_id"],
+                "parse_id": node["parse_id"],
+            }
+            for node in nodes
+        ]
+        read.sort(
+            key=lambda node: _node_order_key(
+                node["timeline_id"],
+                node["event_id"],
+                node["start"],
+                node["end"],
+                node["parse_id"],
+            )
+        )
+        for first, second in itertools.combinations(read, 2):
             for name in ("start", "end"):
                 if first[name] is None or second[name] is None:
                     continue
                 anchors.append(
                     (
                         first["timeline_id"],
-                        cell_coordinate(first[name]),
+                        first[name],
                         second["timeline_id"],
-                        cell_coordinate(second[name]),
+                        second[name],
                     )
                 )
     return anchors

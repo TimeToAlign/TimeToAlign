@@ -393,6 +393,23 @@ def _coordinate_order(coordinate: Coordinate | None) -> tuple[Any, ...]:
     return (True, coordinate.value, str(coordinate.unit), str(coordinate.number_type))
 
 
+def _node_order_key(
+    timeline_id: str,
+    event_id: str,
+    start: Coordinate | None,
+    end: Coordinate | None,
+    parse_id: str | None,
+) -> tuple[Any, ...]:
+    """A node's place in the canonical node order (:func:`_canonical_node_order`)."""
+    return (
+        timeline_id,
+        event_id,
+        _coordinate_order(start),
+        _coordinate_order(end),
+        (parse_id is not None, parse_id or ""),
+    )
+
+
 def _canonical_node_order(nodes: Sequence[ClaimNode]) -> tuple[ClaimNode, ...]:
     """The nodes in the canonical node order, which a claim's identity reads.
 
@@ -403,12 +420,8 @@ def _canonical_node_order(nodes: Sequence[ClaimNode]) -> tuple[ClaimNode, ...]:
     return tuple(
         sorted(
             nodes,
-            key=lambda node: (
-                node.timeline_id,
-                node.event_id,
-                _coordinate_order(node.start),
-                _coordinate_order(node.end),
-                (node.parse_id is not None, node.parse_id or ""),
+            key=lambda node: _node_order_key(
+                node.timeline_id, node.event_id, node.start, node.end, node.parse_id
             ),
         )
     )
@@ -1025,8 +1038,11 @@ class MatchClaim(BaseModel):
     ) -> list[AlignmentAnchor]:
         """The alignment anchors of a synchronous claim: pairs of its nodes.
 
-        Each pair of nodes (in node order) gives the anchor of their starts
-        and, on an interval claim, the anchor of their ends. Given
+        Each pair of nodes, taken in the canonical node order (by timeline,
+        event, start, end and parse, as the claim's identity reads them), gives
+        the anchor of their starts and, on an interval claim, the anchor of
+        their ends: equal claims give the same anchors in the same order and
+        orientation, whatever order their nodes were stored in. Given
         *timeline_x*, only the pairs with a node on it, that node first;
         given *timeline_y* too, only those whose other node lies on it. A
         claim that is not synchronous states no synchrony and gives none.
@@ -1048,7 +1064,9 @@ class MatchClaim(BaseModel):
         if not self.is_synchronous:
             return []
         found: list[AlignmentAnchor] = []
-        for first, second in itertools.combinations(self.nodes, 2):
+        for first, second in itertools.combinations(
+            _canonical_node_order(self.nodes), 2
+        ):
             pair = (first, second)
             if timeline_x is not None:
                 if first.timeline_id == timeline_x and (

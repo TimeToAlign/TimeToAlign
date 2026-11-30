@@ -345,7 +345,14 @@ class ChildrenMixin(_Host):
             "temporal_type": "interval",
             "event_type": SEGMENT_KIND,
             "start": offset,
-            "end": None if length is None else offset + length.value,
+            "end": (
+                None
+                if length is None
+                else express_as(
+                    shift_number(length.value, offset, subtract=False),
+                    self._number_type,
+                )
+            ),
             "duration": None if length is None else length.value,
         }
 
@@ -664,7 +671,12 @@ class ChildrenMixin(_Host):
         offset_coord = self.get_coordinate_at(offset, format="coordinate")
         # A child of unknown length has no end: only its offset must fit.
         child_end = (
-            None if child.length is None else offset_coord.value + child.length.value
+            None
+            if child.length is None
+            else express_as(
+                shift_number(child.length.value, offset_coord.value, subtract=False),
+                self._number_type,
+            )
         )
         # The whole subtree joins this manifest: an id held here raises
         # before anything changes; so does an event id this family holds.
@@ -1108,7 +1120,7 @@ class ChildrenMixin(_Host):
                 ):
                     # Adjust offset relative to parent
                     combined_offset = self._make_coordinate(
-                        offset.value + sub_offset.value
+                        shift_number(sub_offset.value, offset.value, subtract=False)
                     )
                     yield combined_offset, sub_child
 
@@ -1126,7 +1138,7 @@ class ChildrenMixin(_Host):
                     order=order, recursion_limit=next_limit, include_self=False
                 ):
                     combined_offset = self._make_coordinate(
-                        offset.value + sub_offset.value
+                        shift_number(sub_offset.value, offset.value, subtract=False)
                     )
                     yield combined_offset, sub_child
 
@@ -1139,7 +1151,7 @@ class ChildrenMixin(_Host):
                     order=order, recursion_limit=next_limit, include_self=False
                 ):
                     combined_offset = self._make_coordinate(
-                        offset.value + sub_offset.value
+                        shift_number(sub_offset.value, offset.value, subtract=False)
                     )
                     yield combined_offset, sub_child
 
@@ -1163,7 +1175,13 @@ class ChildrenMixin(_Host):
         for child_id, child in self._children.items():
             offset = self._child_offsets[child_id].value
             extent = child._extent
-            child_end = offset if extent is None else offset + extent
+            child_end = (
+                offset
+                if extent is None
+                else express_as(
+                    shift_number(extent, offset, subtract=False), self._number_type
+                )
+            )
             max_coord = max(max_coord, child_end)
 
         return max_coord
@@ -1990,7 +2008,17 @@ class ChildrenMixin(_Host):
             # on without bound.
             overlap_start = max(child_offset, start)
             extent = child._extent
-            overlap_end = end if extent is None else min(child_offset + extent, end)
+            overlap_end = (
+                end
+                if extent is None
+                else min(
+                    express_as(
+                        shift_number(extent, child_offset, subtract=False),
+                        self._number_type,
+                    ),
+                    end,
+                )
+            )
 
             if overlap_start >= overlap_end:
                 continue  # No overlap

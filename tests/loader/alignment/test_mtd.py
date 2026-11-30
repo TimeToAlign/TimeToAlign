@@ -2001,14 +2001,6 @@ class TestBundle:
         parses = pq.read_table(tmp_path / "tables" / "parses.parquet")
         assert sorted(parses.column("parser").to_pylist()) == ["MtdLoader"] * 4
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "A child timeline's events are written on its root's axis and read back "
-            "by float subtraction, so a float axis does not keep the values it wrote."
-        ),
-    )
     def test_projection_starts_survive_the_round_trip(
         self, archive: Path, tmp_path: Path
     ) -> None:

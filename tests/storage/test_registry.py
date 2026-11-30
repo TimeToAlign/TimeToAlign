@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from dataclasses import replace
 from fractions import Fraction
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from timetoshare import tables as format_tables
 
@@ -463,6 +465,48 @@ class TestRootPositions:
         ]
 
 
+def _float_family() -> Timeline:
+    """A seconds root holding ``cpt_c`` at 0.2 (``f1`` at 0.1), which holds
+    ``cpt_g`` at 0.7 (``g1`` at 0.45519)."""
+    root = ContinuousPhysicalTimeline(length=20.0, uid="cpt_root")
+    child = ContinuousPhysicalTimeline(length=5.0, uid="cpt_c")
+    grandchild = ContinuousPhysicalTimeline(length=2.0, uid="cpt_g")
+    child.add_events([{"id": "f1", "event_type": "Onset", "start": 0.1}])
+    grandchild.add_events([{"id": "g1", "event_type": "Onset", "start": 0.45519}])
+    child.add_child(grandchild, offset=0.7)
+    root.add_child(child, offset=0.2)
+    return root
+
+
+def _written_offsets(manifest: Path) -> dict[str, object]:
+    """The ``offset`` each timeline object of the JSON *manifest* states."""
+    found: dict[str, object] = {}
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            name = str(node.get("id", "")).removeprefix("#")
+            if "offset" in node and name in {"cpt_c", "cpt_g"}:
+                found[name] = node["offset"]
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(json.loads(manifest.read_text()))
+    return found
+
+
+def _registry_starts(directory: Path) -> dict[str, float]:
+    """The event rows' ``start`` values of the ``registry.parquet`` in *directory*."""
+    table = pq.read_table(directory / "registry.parquet")
+    return {
+        row["id"]: row["start"]["value"]
+        for row in table.select(["id", "start"]).to_pylist()
+        if row["start"] is not None
+    }
+
+
 class TestTheFloatCase:
     def test_built_in_code_both_positions_are_held(self) -> None:
         root = ContinuousPhysicalTimeline(length=10.0, uid="cpt_root")
@@ -470,12 +514,10 @@ class TestTheFloatCase:
         child.add_events([{"id": "f1", "event_type": "Onset", "start": 0.1}])
         root.add_child(child, offset=0.2)
 
-        assert _values(root.registry.filter(kinds="Onset").table) == [
-            0.30000000000000004
-        ]
+        assert _values(root.registry.filter(kinds="Onset").table) == [0.3]
         assert _values(child.events.table) == [0.1]
 
-    def test_read_from_a_package_the_local_position_is_binary64s(self) -> None:
+    def test_read_from_a_package_the_local_position_is_decimal_exact(self) -> None:
         root = ContinuousPhysicalTimeline(length=10.0, uid="cpt_root")
         child = ContinuousPhysicalTimeline(length=1.0, uid="cpt_c")
         root.add_child(child, offset=0.2)
@@ -495,8 +537,87 @@ class TestTheFloatCase:
 
         root._registry.add_rows(rows, {}, [_package_parse()])
 
-        assert _values(child.events.table) == [0.09999999999999998]
+        assert _values(child.events.table) == [0.1]
         assert _values(root.registry.filter(kinds="Onset").table) == [0.3]
+
+    def test_the_package_round_trip_keeps_positions_and_offsets(
+        self, tmp_path: Path
+    ) -> None:
+        bundle = AlignmentBundle()
+        bundle.add_timeline(_float_family())
+        first = bundle.to_file(
+            tmp_path / "first" / "b.tts.json", serialization="json", events=True
+        )
+
+        assert _registry_starts(first.parent) == {"f1": 0.3, "g1": 1.35519}
+        assert _written_offsets(first) == {"cpt_c": 0.2, "cpt_g": 0.7}
+
+        read = AlignmentBundle.from_file(first)
+        child_events = read.get_timeline("cpt_c").events.table
+        # The Segment row of cpt_g, at its offset, and f1.
+        assert dict(zip(_ids(child_events), _values(child_events))) == {
+            "cpt_g": 0.7,
+            "f1": 0.1,
+        }
+        assert _values(read.get_timeline("cpt_g").events.table) == [0.45519]
+        root = read.get_timeline("cpt_root")
+        child = read.get_timeline("cpt_c")
+        assert root._child_offsets["cpt_c"].value == 0.2
+        assert child._child_offsets["cpt_g"].value == 0.7
+
+        again = read.to_file(
+            tmp_path / "again" / "b.tts.json", serialization="json", events=True
+        )
+        assert _written_offsets(again) == {"cpt_c": 0.2, "cpt_g": 0.7}
+        assert _registry_starts(again.parent) == {"f1": 0.3, "g1": 1.35519}
+
+    def test_the_timeline_api_agrees_with_the_registry(self) -> None:
+        root = _float_family()
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+
+        stamp = bundle.get_matchstamp_at(0.45519, "cpt_g")
+
+        assert {key: value.value for key, value in stamp.coordinates.items()} == {
+            "cpt_g": 0.45519,
+            "cpt_c": 1.15519,
+            "cpt_root": 1.35519,
+        }
+        rows = root.registry.filter(kinds="Onset").table
+        assert dict(zip(_ids(rows), _values(rows))) == {"f1": 0.3, "g1": 1.35519}
+        at = IdCoordinate(0.45519, "seconds", "cpt_g")
+        above = IdCoordinate(0.4552, "seconds", "cpt_g")
+        assert _ids(root.registry.filter(min_coord=at).table) == ["g1"]
+        assert _ids(root.registry.filter(min_coord=above).table) == []
+
+    def test_past_fifteen_digits_the_step_is_pinned(self) -> None:
+        root = ContinuousPhysicalTimeline(length=10.0, uid="cpt_root")
+        child = ContinuousPhysicalTimeline(length=1.0, uid="cpt_c")
+        child.add_events(
+            [{"id": "f1", "event_type": "Onset", "start": 0.30000000000000004}]
+        )
+        root.add_child(child, offset=0.2)
+        assert _values(root.registry.filter(kinds="Onset").table) == [0.5]
+
+        rows = _registry_rows(
+            [
+                {
+                    "id": "f2",
+                    "kind": "Onset",
+                    "timeline_id": "cpt_c",
+                    "start": 0.5,
+                    "parse_id": "parse_p",
+                }
+            ],
+            "seconds",
+            "float",
+        )
+        other = ContinuousPhysicalTimeline(length=10.0, uid="cpt_other")
+        other_child = ContinuousPhysicalTimeline(length=1.0, uid="cpt_c")
+        other.add_child(other_child, offset=0.2)
+        other._registry.add_rows(rows, {}, [_package_parse()])
+
+        assert _values(other_child.events.table) == [0.3]
 
 
 class TestColumnWise:

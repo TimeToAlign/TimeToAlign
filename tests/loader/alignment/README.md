@@ -1239,25 +1239,21 @@ the excerpt holds rows 1 to 8, the track only the last note's
 Projection; `rows_outside_track` is `("MTD0807", 0, 0, -3/10)` alone,
 `rows_outside_excerpt` that row and the last row.
 
-### Known issue: Projection starts after the package round trip
+### Projection starts survive the package round trip
 
 A child timeline's events are written on its root's axis and read back by
-float subtraction, so a float axis does not keep the values it wrote. The
-excerpt is a child of its CD track: a package writes each Projection's
-start as the excerpt's offset plus its second, and reading subtracts the
-offset again. 49 of the 64 Projection starts of the corpus come back
-changed in the last digits (MTD0807's `0.45519` as
-`0.45518999999999993`). The claims keep their seconds (their anchors are
-written on the excerpt's own axis), so after the round trip a claim's
-second and its Projection's start differ.
-`test_package_round_trip` asserts what holds (the claims, each
-Projection's ID, `projection_of` and duration, their number); the
-separate `test_projection_starts_survive_the_round_trip` asserts every
-Projection's start read back equal to the start written, for all four
-excerpts, and is marked `xfail(strict=True, raises=AssertionError)`, so
-that a fix of the library shows as an unexpected pass, and a failure for
-any other reason (the write's warning changed, an exception while writing
-or reading) fails the test instead of counting as the known issue.
+subtracting the offsets again. The excerpt is a child of its CD track: a
+package writes each Projection's start as the excerpt's offset plus its
+second, and reading subtracts the offset. On a float axis each offset step
+is decimal-exact (each double read as its shortest decimal, the sum taken
+exactly, rounded once to the nearest double), so a start of at most 15
+significant digits comes back as written: MTD0807's `0.45519` reads back
+`0.45519`, not the `0.45518999999999993` binary subtraction gave.
+`test_projection_starts_survive_the_round_trip` asserts every Projection's
+start read back equal to the start written, `(id, start)` pair for pair,
+for all four excerpts (64 Projections, 49 of which binary arithmetic used
+to change), so the claims' seconds and their Projections' starts agree
+after the round trip as before it.
 
 ### Refusals
 

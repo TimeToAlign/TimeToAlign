@@ -42,6 +42,7 @@ from timetoalign.core.time import (
     exact_coordinate_value,
     express_as,
     shift_coordinate,
+    shift_number_column,
     to_canonical,
 )
 from timetoalign.core.timestamp import _format_coordinate_value
@@ -1265,8 +1266,9 @@ class EventsMixin(_Host):
 
         This timeline's own rows (``Segment`` rows left out, no
         ``source_timeline``), then each child's, recursively, their
-        ``start`` and ``end`` shifted by the child's offset (exact on an
-        exact axis, one double addition per level on a float one) and
+        ``start`` and ``end`` shifted by the child's offset, one level at a
+        time (:func:`~timetoalign.core.time.shift_number_column`: exact on
+        an exact axis, decimal-exact on a float one) and
         ``source_timeline`` naming the child where a deeper level named
         none. Columns joined by the one rule of
         :meth:`EventData.concat <timetoalign.storage.EventData.concat>`.
@@ -1282,11 +1284,11 @@ class EventsMixin(_Host):
                 rows = rows.set_column(
                     index,
                     rows.schema.field(index).with_type(RATIONAL_STRUCT_TYPE),
-                    combine_number_columns(
+                    shift_number_column(
                         number_cells(rows.column(index)),
                         offset,
-                        "add",
                         self._number_type,
+                        subtract=False,
                     ),
                 )
             held_by = pa.repeat(pa.scalar(child_id, pa.string()), len(rows))

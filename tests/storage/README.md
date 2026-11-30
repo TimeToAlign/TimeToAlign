@@ -707,12 +707,47 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   which both read `n1`, `n2`, pitches `61`, `65`. (A locator `row=1` is the
   list of one step `{name: row, value: "1"}`; this README writes a locator
   as its steps `name=value`, joined by `, `.)
-- **The float case as the plan states it.** On a `float` seconds root with
-  a child at offset `0.2` holding an event at `0.1`, built in code, the
-  registry holds `0.1 + 0.2` in binary64 (`0.30000000000000004`) and the
-  child its own `0.1`: both as computed. A registry row read from a package
-  at `0.3` for that child gives the child `0.3 - 0.2` in binary64
-  (`0.09999999999999998`): what binary64 gives, the root's `0.3` kept.
+- **The float case: every offset step decimal-exact** (`TestTheFloatCase`).
+  On a `float` axis an offset step reads both doubles as their shortest
+  round-trip decimals, adds them exactly and rounds once to the nearest
+  double. What proves it is the values a binary addition cannot give:
+  - built in code, a `float` seconds root with a child at offset `0.2`
+    holding an event at `0.1`: the registry holds `0.3` (binary64 gives
+    `0.30000000000000004`), the child its own `0.1`. A registry row read
+    from a package at `0.3` for that child gives the child `0.1` (binary64
+    gives `0.09999999999999998`), the root's `0.3` kept.
+  - **The package round trip** (`AlignmentBundle.to_file(...,
+    events=True)`, then `from_file`): a root (length 20) with a child
+    `cpt_c` at `0.2` holding `f1` at `0.1`, which holds a grandchild
+    `cpt_g` at `0.7` holding `g1` at `0.45519` (the start MTD0807 lost to
+    binary arithmetic). The written `registry.parquet` holds `f1` at
+    exactly `0.3` and `g1` at exactly `1.35519` (`0.45519 + 0.7 + 0.2`,
+    one step at a time), and the timelines read back hold `f1` at `0.1`
+    (beside `cpt_c`'s Segment row for `cpt_g` at `0.7`) and `g1` at
+    `0.45519`, exactly. **The stored offsets never move**: the
+    manifest's `offset` of `cpt_c` and of `cpt_g` is the JSON number
+    `0.2` and `0.7` on writing, the timelines read back hold the offsets
+    `0.2` and `0.7`, and writing the read bundle again gives the same two
+    JSON numbers: an offset is written as given and never summed with
+    another into a stored value.
+  - **The timeline API agrees with the registry** on that family, built in
+    code: the bundle's MatchStamp at `g1`'s local start `0.45519` on
+    `cpt_g` names `1.15519` on `cpt_c` and `1.35519` on the root, the
+    registry row's start, and a registry filter whose lower bound is
+    `IdCoordinate(0.45519, "seconds", "cpt_g")` (`min_coord`, moved onto
+    the root by the same steps) keeps `g1`, while one at `0.4552` drops
+    it. (A bound one double above `0.45519` is `0.45519000000000005`, 17
+    digits: past the guarantee, its steps land on `1.35519` as well.)
+  - **The documented limit, past 15 significant digits.** A local
+    position `0.30000000000000004` (computed noise) at offset `0.2` is held
+    at `0.5` on the root and reads back `0.3`, not the value it was: the
+    decimal sum `0.50000000000000004` has 17 digits, its nearest double is
+    `0.5`. The test pins both numbers so the guarantee's boundary is
+    tested, not just stated.
+  - Int and fraction axes are untouched: the exact family above
+    (`TestRootPositions`, `TestColumnWise`) and the ticks root read back
+    from a package (`test_rows_read_from_a_package_on_an_int_axis`) keep
+    their values and cells unchanged.
 - **The child shift is column-wise** (`TestColumnWise`). With the per-row
   shift of `core/time.py` (`shift_coordinate`, which `get_event` uses)
   replaced by a function that raises, the root's registry rows and

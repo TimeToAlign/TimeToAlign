@@ -19,15 +19,18 @@ holds two things for every event:
   them, positions local to the timeline.
 
 Both coordinates are held: a root position is a local one shifted by the
-offsets of the timeline's ancestors, in the family's number type
-(:func:`~timetoalign.core.time.combine_number_columns`, column-wise, the
-innermost offset first), and a local one read from a package is a root
-position less those offsets. On an ``int`` or ``fraction`` axis the two
-are exact and agree in both directions. On a ``float`` axis IEEE binary64
-does not always give back what it shifted (``0.1 + 0.2 - 0.2``): built in
-code, both are held as computed; read from a package, the local position
-is what binary64 gives, and a source's own position stays in its own
-columns.
+offsets of the timeline's ancestors, one offset at a time, the innermost
+first (:func:`~timetoalign.core.time.shift_number_column`), and a local one
+read from a package is a root position less those offsets, the outermost
+first. An offset is held as given and never summed with another. On an
+``int`` or ``fraction`` axis each step is exact, so the two agree in both
+directions. On a ``float`` axis each step is decimal-exact: both doubles
+are read as their shortest round-trip decimals, added exactly, and the sum
+becomes the nearest double, so ``0.1`` at offset ``0.2`` is held at
+``0.3``. A local position read back from a package is the one written
+whenever each step's decimal sum has at most 15 significant digits; a
+position beyond that (computed noise such as ``0.30000000000000004``) is
+read back deterministically, as that rule gives it.
 
 A timeline or object built in code holds its own private registry; a
 child joining a parent brings its family's rows into the parent's family,
@@ -78,6 +81,9 @@ from timetoalign.core.time import (
     RATIONAL_STRUCT_TYPE,
     combine_number_columns,
     compare_number_column,
+    express_as,
+    shift_number,
+    shift_number_column,
 )
 
 from .events import (
@@ -626,13 +632,13 @@ def _shifted(
 
     Adding, each offset is added in turn (a child's own first, the
     outermost last), as a family's rows are shifted onto its root step by
-    step; subtracting runs the other way. Null cells stay null.
+    step; subtracting runs the other way. Each step is
+    :func:`~timetoalign.core.time.shift_number_column`: exact on an exact
+    axis, decimal-exact on a float one. Null cells stay null.
     """
     steps = reversed(offsets) if subtract else offsets
     for offset in steps:
-        cells = combine_number_columns(
-            cells, offset, "subtract" if subtract else "add", number_type
-        )
+        cells = shift_number_column(cells, offset, number_type, subtract=subtract)
     return cells
 
 
@@ -963,8 +969,9 @@ class _Family:
         the family's unit too, in another unit it names a position of no
         row of the family (None); an :class:`IdCoordinate` naming a timeline
         of the family is moved onto the root by that timeline's offsets, the
-        innermost first (exact on an exact axis, one double addition per
-        level where the axis or the bound is a float), and one naming a
+        innermost first, one step per level (exact on an exact axis,
+        decimal-exact where the axis or the bound is a float:
+        :func:`~timetoalign.core.time.shift_number`), and one naming a
         timeline the family does not hold names a position of none (None).
         """
         resolved = resolve_coordinate_spec(bound)
@@ -977,7 +984,7 @@ class _Family:
         if path is None:
             return None
         for offset in path:
-            value = value + offset
+            value = shift_number(value, offset, subtract=False)
         return value
 
     # endregion
@@ -1575,8 +1582,8 @@ class _Family:
                 number_type,
                 max,
             )
-            for offset in self.paths[str(timeline_id)]:
-                end = end - offset
+            for offset in reversed(self.paths[str(timeline_id)]):
+                end = express_as(shift_number(end, offset, subtract=True), number_type)
             host._ensure_capacity(end)
 
     def add_rows(

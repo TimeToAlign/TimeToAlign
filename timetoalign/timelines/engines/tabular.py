@@ -22,7 +22,6 @@ from timetoalign.core import (
     NumberType,
     TimeUnit,
     build_number_struct_array,
-    combine_number_columns,
     resolve_coordinate_spec,
 )
 from timetoalign.core.fields import _struct_array, _struct_array_of
@@ -38,6 +37,7 @@ from timetoalign.core.retrieval import (
     resolve_key_collection,
     validate_table_format,
 )
+from timetoalign.core.time import shift_number, shift_number_column
 from timetoalign.core.timestamp import (
     ConversionMapsSpec,
     TimeIntervalStamp,
@@ -67,6 +67,18 @@ def _coordinate_column(values: Any, number_type: NumberType) -> pa.StructArray:
     return build_number_struct_array(
         values, number_type=number_type, rounding="round", on_error="raise"
     )
+
+
+def _shifted_onto_root(
+    cells: pa.StructArray,
+    offsets: Sequence[int | float | Fraction],
+    number_type: NumberType,
+) -> pa.StructArray:
+    """*cells* shifted by *offsets*, the innermost first, one step at a time."""
+    for offset in offsets:
+        if offset != 0:
+            cells = shift_number_column(cells, offset, number_type, subtract=False)
+    return cells
 
 
 def _unique_sorted_coordinates(arrays: Sequence[pa.StructArray]) -> pa.StructArray:
@@ -641,18 +653,20 @@ class TabularExportMixin(_Host):
     def _collect_all_coordinates(
         self,
         recursion_limit: int | None = None,
-        offset: int | float | Fraction = 0,
+        offsets: tuple[int | float | Fraction, ...] = (),
         event_filter: dict[str, Any] | pc.Expression | None = None,
         number_type: NumberType | None = None,
     ) -> pa.StructArray:
         """Collect coordinates from this timeline and all children.
 
-        Recursively collects event coordinates, applying cumulative offset
-        to convert to root-relative coordinates.
+        Recursively collects event coordinates, shifting them by the offsets
+        of the timeline's ancestors, one at a time, to root-relative
+        coordinates.
 
         Args:
             recursion_limit: Maximum depth for child traversal. None = unlimited.
-            offset: Cumulative offset from root timeline (internal use).
+            offsets: The offsets from this timeline up to the root timeline,
+                the innermost first (internal use).
             event_filter: Optional filter applied to each timeline's events.
                 Can be a dict (passed to EventData.filter()) or a pc.Expression
                 (passed to EventData.where()). The same filter is applied to
@@ -668,10 +682,11 @@ class TabularExportMixin(_Host):
         # Get this timeline's coordinates (with optional filter)
         local_coords = self._extract_event_coordinates(event_filter)
 
-        # Shift onto the root axis. The offset is added in the axis's declared
-        # representation, so an exact child position lands on an exact parent.
-        if offset != 0 and len(local_coords) > 0:
-            local_coords = combine_number_columns(local_coords, offset, "add", declared)
+        # Shift onto the root axis one offset at a time, the innermost first,
+        # in the axis's declared representation: an exact child position lands
+        # on an exact parent, a float one decimal-exactly.
+        if len(local_coords) > 0:
+            local_coords = _shifted_onto_root(local_coords, offsets, declared)
 
         arrays = [local_coords]
 
@@ -682,7 +697,7 @@ class TabularExportMixin(_Host):
                 child_offset = self._child_offsets[child_id].value
                 child_coords = child._collect_all_coordinates(
                     recursion_limit=next_limit,
-                    offset=offset + child_offset,
+                    offsets=(child_offset, *offsets),
                     event_filter=event_filter,
                     number_type=declared,
                 )
@@ -696,7 +711,7 @@ class TabularExportMixin(_Host):
     def _collect_boundary_coordinates(
         self,
         recursion_limit: int | None = None,
-        offset: int | float | Fraction = 0,
+        offsets: tuple[int | float | Fraction, ...] = (),
         number_type: NumberType | None = None,
     ) -> pa.StructArray:
         """Collect timeline boundary coordinates (start=0, end=length).
@@ -704,11 +719,12 @@ class TabularExportMixin(_Host):
         A timeline of unknown length contributes its start only.
 
         Recursively collects boundary coordinates from this timeline
-        and all children, applying cumulative offsets.
+        and all children, shifted by the offsets of its ancestors.
 
         Args:
             recursion_limit: Maximum depth for child traversal. None = unlimited.
-            offset: Cumulative offset from root timeline (internal use).
+            offsets: The offsets from this timeline up to the root timeline,
+                the innermost first (internal use).
             number_type: Representation of the axis being built (internal
                 use); defaults to this timeline's own.
 
@@ -717,11 +733,15 @@ class TabularExportMixin(_Host):
         """
         declared = self._number_type if number_type is None else number_type
 
-        # This timeline's boundaries, computed in Python so an exact length on
-        # an exact offset stays exact. An unknown length has no end boundary.
-        bounds = (
-            [offset] if self._length is None else [offset, offset + self._length.value]
-        )
+        # This timeline's boundaries, shifted in Python one offset at a time so
+        # an exact length on an exact offset stays exact. An unknown length has
+        # no end boundary.
+        local = [0] if self._length is None else [0, self._length.value]
+        bounds: list[int | float | Fraction] = []
+        for value in local:
+            for offset in offsets:
+                value = shift_number(value, offset, subtract=False)
+            bounds.append(value)
         arrays = [_coordinate_column(bounds, declared)]
 
         # Recurse into children
@@ -731,7 +751,7 @@ class TabularExportMixin(_Host):
                 child_offset = self._child_offsets[child_id].value
                 child_bounds = child._collect_boundary_coordinates(
                     recursion_limit=next_limit,
-                    offset=offset + child_offset,
+                    offsets=(child_offset, *offsets),
                     number_type=declared,
                 )
                 if len(child_bounds) > 0:
@@ -795,11 +815,11 @@ class TabularExportMixin(_Host):
         if self._number_type is NumberType.fraction:
             within = self._holds_column(parent_coords, number_type, start=offset)
             kept = pc.filter(parent_coords, within)
-            local = combine_number_columns(kept, offset, "subtract", self._number_type)
+            local = shift_number_column(kept, offset, self._number_type, subtract=True)
             return pc.take(local, _positions_within(within))
 
-        shifted = combine_number_columns(
-            parent_coords, offset, "subtract", self._number_type
+        shifted = shift_number_column(
+            parent_coords, offset, self._number_type, subtract=True
         )
         within = self._holds_column(shifted, self._number_type)
         return _null_where(shifted, pc.invert(within))

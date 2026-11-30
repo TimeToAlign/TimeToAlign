@@ -2681,7 +2681,8 @@ def _preimage_shortcut(
        that place value, so no other preimage has fewer digits, and of
        equal ones *first* lies nearest to *nearest*.
     2. Otherwise the window ``[d - w, d + w]`` around *first*'s shortest
-       decimal d, with w a decimal of at least u, holds every preimage's
+       decimal d, with w a decimal above u (the shortest decimal of the
+       double after u, so that the window stays narrow), holds every preimage's
        decimal. At the coarsest place p with a multiple in the window, no
        decimal in it has fewer digits than those multiples (at most nine),
        each of which reads as itself. The multiples the add step carries
@@ -2696,7 +2697,7 @@ def _preimage_shortcut(
         place = digits.adjusted() - _significant_digits(first) + 1
         if Decimal(1).scaleb(place) > unit:
             return first
-    reach = Decimal(repr(2 * math.ulp(abs(value))))
+    reach = Decimal(repr(math.nextafter(math.ulp(abs(value)), math.inf)))
     low = _OFFSET_DECIMAL_CONTEXT.subtract(digits, reach)
     high = _OFFSET_DECIMAL_CONTEXT.add(digits, reach)
     if low <= 0 <= high:
@@ -3078,8 +3079,8 @@ def _added_column(values: pa.Array[Any], offset: float) -> pa.Array[Any]:
 def _significant_digit_counts(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
     """:func:`_significant_digits` of each double, column-wise."""
     text = pc.cast(pa.array(np.abs(values)), pa.string())
-    mantissa = pc.replace_substring_regex(text, r"e.*$|\.", "")
-    digits = pc.replace_substring_regex(mantissa, r"^0+|0+$", "")
+    mantissa = pc.list_element(pc.split_pattern(text, "e", max_splits=1), 0)
+    digits = pc.utf8_trim(pc.replace_substring(mantissa, ".", ""), "0")
     return pc.utf8_length(digits).to_numpy(zero_copy_only=False).astype(np.int64)
 
 
@@ -3147,11 +3148,136 @@ def _decimal_places(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
     return np.floor(np.log10(np.abs(values))).astype(np.int64)
 
 
+def _last_digit_places(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
+    """The place of each nonzero double's last significant digit, at most one too low.
+
+    It is the leading digit's place less the digits after it. The leading
+    place is taken from a logarithm lowered by more than its rounding error,
+    so it is exact or, just above a power of ten, one too low; never too high.
+    """
+    with np.errstate(divide="ignore"):
+        leading = np.floor(np.log10(np.abs(values)) - 1e-12)
+    return leading.astype(np.int64) - _significant_digit_counts(values) + 1
+
+
+def _preimage_shortcuts(
+    values: npt.NDArray[np.float64],
+    nearest: npt.NDArray[np.float64],
+    first: npt.NDArray[np.float64],
+    offset: float,
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.float64]]:
+    """:func:`_preimage_shortcut` for rows with a first preimage *first*, column-wise.
+
+    Returns which rows it settles and their results. The first test runs on
+    floats with a margin that only lets fewer rows through; the window's
+    coarsest place and its multiples are found on ``decimal256``, one pass
+    per place, and a column whose magnitudes the type cannot hold settles
+    by the first test alone.
+    """
+    with np.errstate(over="ignore", under="ignore"):
+        unit = np.spacing(np.abs(values))
+        places = _last_digit_places(first)
+        settled = (first == nearest) & (
+            np.power(10.0, places.astype(np.float64)) > 1.01 * unit
+        )
+    result = first.copy()
+    rows = np.flatnonzero(~settled & np.isfinite(unit))
+    if rows.size == 0:
+        return settled, result
+    reach = np.nextafter(unit[rows], np.inf)
+    # The shortest decimal of reach has at most 17 digits; its leading place
+    # is taken one lower than the logarithm says, to be safe.
+    reach_place = int(_decimal_places(reach).min()) - _SHORTEST_DIGITS
+    scale = max(0, -int(places[rows].min()), -reach_place)
+    top = int(_decimal_places(np.abs(first[rows]) + reach).max()) + 2
+    precision = max(top, 0) + 3 + scale
+    if precision > _DECIMAL_PRECISION_LIMIT:
+        return settled, result
+    decimal_type = pa.decimal256(precision, scale)
+
+    def decimals(numbers: npt.NDArray[np.float64]) -> pa.Array[Any]:
+        return pc.cast(
+            pc.cast(pa.array(numbers, pa.float64()), pa.string()), decimal_type
+        )
+
+    centre, width = decimals(first[rows]), decimals(reach)
+    low, high = pc.subtract(centre, width), pc.add(centre, width)
+    # A window holding 0 is left to the interval search.
+    keep = ~(
+        pc.less_equal(low, 0).to_numpy(zero_copy_only=False)
+        & pc.greater_equal(high, 0).to_numpy(zero_copy_only=False)
+    )
+    rows, reach = rows[keep], reach[keep]
+    low, high = low.filter(pa.array(keep)), high.filter(pa.array(keep))
+    # A closed window of width 2 * reach holds a multiple of every place
+    # up to its width's; the coarsest place is found by going up from there.
+    entry = _decimal_places(2 * reach) - 1
+    coarsest = np.full(rows.size, np.iinfo(np.int64).min)
+    climbing = np.ones(rows.size, bool)
+    place = int(entry.min()) if rows.size else 0
+    while climbing.any():
+        active = np.flatnonzero(climbing & (entry <= place))
+        if active.size:
+            index = pa.array(active)
+            above = pc.round(low.take(index), ndigits=-place, round_mode="up")
+            below = pc.round(high.take(index), ndigits=-place, round_mode="down")
+            holds = pc.less_equal(above, below).to_numpy(zero_copy_only=False)
+            coarsest[active[holds]] = place
+            climbing[active[~holds]] = False
+        place += 1
+    origin = _double_keys(nearest[rows])
+    best = np.full(rows.size, np.nan)
+    best_key = np.full((rows.size, 2), np.iinfo(np.int64).max)
+    found = np.zeros(rows.size, bool)
+    for place in np.unique(coarsest[coarsest > np.iinfo(np.int64).min]):
+        group = np.flatnonzero(coarsest == place)
+        index = pa.array(group)
+        multiple = pc.round(low.take(index), ndigits=-int(place), round_mode="up")
+        ceiling = high.take(index)
+        step = pa.scalar(Decimal(1).scaleb(int(place)), pa.decimal256(precision, scale))
+        while True:
+            inside = pc.less_equal(multiple, ceiling).to_numpy(zero_copy_only=False)
+            if not inside.any():
+                break
+            at = group[inside]
+            candidate = pc.cast(
+                pc.cast(multiple.filter(pa.array(inside)), pa.string()), pa.float64()
+            ).to_numpy(zero_copy_only=False)
+            passed = _qualifying(_double_keys(candidate), values[rows[at]], offset)
+            at, candidate = at[passed], candidate[passed]
+            digits = _significant_digit_counts(candidate)
+            distance = np.abs(_double_keys(candidate) - origin[at])
+            better = (
+                ~found[at]
+                | (digits < best_key[at, 0])
+                | (
+                    (digits == best_key[at, 0])
+                    & (
+                        (distance < best_key[at, 1])
+                        | ((distance == best_key[at, 1]) & (candidate < best[at]))
+                    )
+                )
+            )
+            at = at[better]
+            best[at], best_key[at, 0], best_key[at, 1] = (
+                candidate[better],
+                digits[better],
+                distance[better],
+            )
+            found[at] = True
+            multiple = pc.cast(pc.add(multiple, step), multiple.type)
+    result[rows[found]] = best[found]
+    settled[rows[found]] = True
+    return settled, result
+
+
 def _shortest_preimages(
     values: npt.NDArray[np.float64],
     nearest: npt.NDArray[np.float64],
     members: npt.NDArray[np.int64],
     offset: float,
+    *,
+    exhaustive: bool = False,
 ) -> npt.NDArray[np.float64]:
     """:func:`_shortest_preimage` for rows with a first preimage *members*, column-wise.
 
@@ -3159,12 +3285,20 @@ def _shortest_preimages(
     then one pass over the rows whose interval holds more than one double
     and can hold a multiple of that place, and a row stops at the first
     place too fine to tie its best. Rows whose magnitudes ``decimal256``
-    cannot hold go one at a time.
+    cannot hold go one at a time. :func:`_preimage_shortcuts` settles most
+    rows before the bounds are searched, with the same results; *exhaustive*
+    skips it.
     """
     result = _key_doubles(members)
     zero = values == offset
     result[zero] = 0.0
     rows = np.flatnonzero(~zero)
+    if rows.size and not exhaustive:
+        settled, shortcut = _preimage_shortcuts(
+            values[rows], nearest[rows], result[rows], offset
+        )
+        result[rows[settled]] = shortcut[settled]
+        rows = rows[~settled]
     if rows.size == 0:
         return result
     low = _preimage_bound_column(values[rows], members[rows], offset, -1)
@@ -3184,7 +3318,7 @@ def _shortest_preimages(
     precision = max(top, 0) + 2 - bottom
     if precision > _DECIMAL_PRECISION_LIMIT:
         result[rows] = [
-            _shortest_preimage(float(v), offset, float(n))
+            _shortest_preimage(float(v), offset, float(n), exhaustive=exhaustive)
             for v, n in zip(values[rows], nearest[rows])
         ]
         return result
@@ -3202,7 +3336,7 @@ def _shortest_preimages(
         # Only rows where a multiple of the place can lie in the interval go
         # on; the float test errs on the side of letting a row through.
         lowest, highest = low[active] / 10.0**place, high[active] / 10.0**place
-        slack = (np.abs(lowest) + np.abs(highest)) * 1e-12 + 1e-12
+        slack = (np.abs(lowest) + np.abs(highest)) * 4e-15 + 4e-15
         active = active[np.floor(highest + slack) >= np.ceil(lowest - slack)]
         if active.size:
             rounded_from = decimals.take(active)
@@ -3233,8 +3367,12 @@ def _shortest_preimages(
     return result
 
 
-def _preferred_preimages(
-    values: pa.Array[Any], nearest: pa.Array[Any], offset: float
+def _shortest_preimage_column(
+    values: pa.Array[Any],
+    nearest: pa.Array[Any],
+    offset: float,
+    *,
+    exhaustive: bool = False,
 ) -> pa.Array[Any]:
     """The inverse of the add step, column-wise: :func:`_shift_float` subtracting.
 
@@ -3243,7 +3381,8 @@ def _preferred_preimages(
     first preimage; the others (a few in a hundred) look at their
     neighbours, all of them at once, in :func:`_shortest_preimage`'s order.
     Rows with a first preimage take the shortest
-    (:func:`_shortest_preimages`); the others keep the difference.
+    (:func:`_shortest_preimages`, whose shortcut *exhaustive* skips); the
+    others keep the difference.
     """
     valid = values.is_valid().to_numpy(zero_copy_only=False)
     # Null cells read as NaN; they take 0 and are masked again at the end.
@@ -3265,7 +3404,7 @@ def _preferred_preimages(
     rows = np.flatnonzero(found)
     if rows.size:
         result[rows] = _shortest_preimages(
-            targets[rows], middle[rows], members[rows], offset
+            targets[rows], middle[rows], members[rows], offset, exhaustive=exhaustive
         )
     return pa.array(result, pa.float64(), mask=~valid)
 
@@ -3276,8 +3415,8 @@ def _shift_float_column(
     """The float lane of :func:`shift_number_column` on the doubles *values*.
 
     The decimal step runs column-wise (:func:`_decimal_step_column`);
-    subtracting, the inverse's neighbour search runs column-wise too
-    (:func:`_preferred_preimages`). A column whose magnitudes span more
+    subtracting, the inverse's preimage search runs column-wise too
+    (:func:`_shortest_preimage_column`). A column whose magnitudes span more
     than ``decimal256`` holds, or which holds a non-finite double, is
     shifted one cell at a time by :func:`_shift_float`.
     """
@@ -3291,7 +3430,7 @@ def _shift_float_column(
             pa.float64(),
         )
     if subtract:
-        return _preferred_preimages(values, shifted, offset)
+        return _shortest_preimage_column(values, shifted, offset)
     return shifted
 
 

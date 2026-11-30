@@ -1041,7 +1041,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         (``item_order``) when the manifest is written. So grouping a listed
         root afterwards (``add_timeline(..., grouped_with=...)``) makes it
         an item no longer, and the next ``to_dict`` fails with
-        ``item_order`` until the entry is updated.
+        ``item_order`` until the entry is updated; grouping a root listed in
+        a stack of ``graphical.stacks`` likewise makes the next ``to_dict``
+        fail with ``stack_item`` until the stack is updated.
 
         Setting it requires an id given to the bundle, which the manifest
         then carries; setting None removes the entry.

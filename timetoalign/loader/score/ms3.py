@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import warnings
 from fractions import Fraction
 from numbers import Integral, Real
 from pathlib import Path
@@ -19,6 +18,7 @@ from timetoalign.core.time import (
     rational_to_struct,
 )
 from timetoalign.loader._optional import missing_dependency
+from timetoalign.loader._source_log import warn_for_source
 from timetoalign.loader._sources import (
     Source,
     SourceLike,
@@ -134,6 +134,8 @@ class Ms3Loader(ScoreLoader):
         """
         super().__init__(*args, **kwargs)
         self._auto_discover = auto_discover
+        # The sources auto-discovery found no companion for, warned when read.
+        self._alone: set[Path | tuple[str, str]] = set()
 
     # region Auto-discovery
 
@@ -246,7 +248,8 @@ class Ms3Loader(ScoreLoader):
         source the caller names that holds no table is refused.
         A facet the piece does not have is not looked for further; a source
         for which no companion at all is found raises a ``UserWarning``
-        naming the paths that were looked at, and is loaded alone.
+        naming the paths that were looked at when it is read, and is loaded
+        alone; the warning is in its parse's log.
 
         A member of a ZIP archive (``zipfile.Path``) finds its companions
         among the members of the same archive.
@@ -275,7 +278,9 @@ class Ms3Loader(ScoreLoader):
             expanded.append(path)
             companions = self._discover_companions(path)
             if not companions:
-                self._warn_no_companion(path)
+                self._alone.add(key)
+            else:
+                self._alone.discard(key)
             for companion in companions:
                 companion_key = _source_key(companion)
                 if companion_key not in seen:
@@ -295,7 +300,11 @@ class Ms3Loader(ScoreLoader):
 
     @staticmethod
     def _warn_no_companion(source: Source) -> None:
-        """Warn that auto-discovery found no companion facet for *source*."""
+        """Warn that auto-discovery found no companion facet for *source*.
+
+        Called while *source* is read, so that its parse's log holds the
+        warning (naming no path: the parse names the file).
+        """
         candidates = Ms3Loader._companion_candidates(source)
         if not candidates:
             detail = (
@@ -307,11 +316,13 @@ class Ms3Loader(ScoreLoader):
                 describe_source(path) for paths in candidates.values() for path in paths
             ]
             detail = f"none of these files exists: {looked_at}"
-        warnings.warn(
-            f"auto_discover found no companion facet file for '{describe_source(source)}': {detail}. "
+        warn_for_source(
+            f"auto_discover found no companion facet file for '{describe_source(source)}': "
+            f"{detail}. It is loaded alone.",
+            # The caller of load(), through Loader.load and _load_source.
+            stacklevel=5,
+            logged=f"auto_discover found no companion facet file: {detail}. "
             "It is loaded alone.",
-            UserWarning,
-            stacklevel=3,
         )
 
     # endregion
@@ -333,6 +344,8 @@ class Ms3Loader(ScoreLoader):
         Raises:
             ValueError: If the file holds no table (it is empty).
         """
+        if _source_key(source) in self._alone:
+            self._warn_no_companion(source)
         fname = source.name.lower()
 
         if "measures" in fname:

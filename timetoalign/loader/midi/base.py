@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from abc import abstractmethod
 from collections import deque
 from collections.abc import Callable, Hashable, Sequence
@@ -15,7 +14,7 @@ import pyarrow.compute as pc
 
 from timetoalign.core import TimeUnit
 from timetoalign.loader._optional import missing_dependency
-from timetoalign.loader._source_log import log_for_source, note_for_source
+from timetoalign.loader._source_log import log_for_source, warn_for_source
 from timetoalign.loader._sources import Source, describe_source
 from timetoalign.loader.base import EventLoader, LoadSourceResult, Locator, locate
 
@@ -397,9 +396,10 @@ def _warn_partitura_left_out(mid: mido.MidiFile, source: Source, paired: int) ->
             )
 
         # The log names no path: its parse names the file.
-        note_for_source(message("the file"), UserWarning.__name__)
-        warnings.warn(
-            message(f"'{describe_source(source)}'"), UserWarning, stacklevel=4
+        warn_for_source(
+            message(f"'{describe_source(source)}'"),
+            stacklevel=4,
+            logged=message("the file"),
         )
 
 
@@ -591,9 +591,10 @@ class _StatedMidiNotes:
                 )
 
             # The log names no path: its parse names the file.
-            note_for_source(message("the file"), UserWarning.__name__)
-            warnings.warn(
-                message(f"'{describe_source(self._source)}'"), UserWarning, stacklevel=3
+            warn_for_source(
+                message(f"'{describe_source(self._source)}'"),
+                stacklevel=3,
+                logged=message("the file"),
             )
         return messages
 
@@ -832,8 +833,7 @@ class MidiLoader(EventLoader):
                     f"not ended by a note-off; {ends} with the track, at tick "
                     f"{absolute_time}."
                 )
-                note_for_source(message, UserWarning.__name__)
-                warnings.warn(message)
+                warn_for_source(message)
                 for note_event in unended:
                     note_event["end"] = absolute_time
                     note_event["duration"] = absolute_time - note_event["start"]

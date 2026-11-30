@@ -10,11 +10,18 @@ record reaches a source's log only where its logger lets it through
 (the default levels let ``WARNING`` and above through).
 
 The library's own messages about the source being read are recorded
-whatever the levels and filters: :func:`note_for_source` beside a
-``warnings.warn`` call (the call itself unchanged), :func:`log_for_source`
-in place of a logger call. Warnings are not intercepted: one issued
-with ``warnings.warn`` by another package reaches no log, and every
-warning is shown, raised or ignored as the filters in force decide.
+whatever the levels and filters: :func:`warn_for_source` in place of a
+``warnings.warn`` call (the warning itself unchanged), :func:`log_for_source`
+in place of a logger call, :func:`note_for_source` beside a warning given
+another way. Warnings are not intercepted: one issued by another package
+(music21's ``MusicXMLWarning``, say) reaches no log, and every warning is
+shown, raised or ignored as the filters in force decide. Intercepting
+them is not done because the ``warnings`` module offers no hook at the
+point a warning is issued: ``showwarning`` sees only the warnings the
+filters let through, once per place under the ``"default"`` action, so a
+log built from it would depend on the filters and on what the process
+read before; ``catch_warnings`` replaces the filters and registries of
+every thread for its duration.
 
 Spans nest: an inner span's messages are an outer span's too. A message
 repeated within one span is one line, ``(N times)`` appended where it
@@ -30,10 +37,17 @@ from __future__ import annotations
 
 import logging
 import threading
+import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 
-__all__ = ["SourceLog", "log_for_source", "note_for_source", "source_log"]
+__all__ = [
+    "SourceLog",
+    "log_for_source",
+    "note_for_source",
+    "source_log",
+    "warn_for_source",
+]
 
 #: The logger tree whose records a source's log collects.
 LOGGER_NAME = "timetoalign"
@@ -139,13 +153,33 @@ _OPEN = _OpenSpans()
 def note_for_source(message: object, label: str) -> None:
     """Add ``label: message`` to the log of every span the calling thread has open.
 
-    Nothing outside a span. The library calls this beside its own
-    ``warnings.warn`` about the source being read (*label* the warning's
-    category name), so that the message reaches the log whatever the
-    warning filters do with the warning.
+    Nothing outside a span. The library calls this beside a warning about
+    the source being read that it gives otherwise than through
+    :func:`warn_for_source` (*label* the warning's category name), so that
+    the message reaches the log whatever the warning filters do with it.
     """
     for log in _OPEN.logs:
         log.add(f"{label}: {message}")
+
+
+def warn_for_source(
+    message: str,
+    category: type[Warning] = UserWarning,
+    stacklevel: int = 1,
+    *,
+    logged: str | None = None,
+) -> None:
+    """Warn *message*, and note it for the source being read.
+
+    The warning is ``warnings.warn(message, category, stacklevel)`` as
+    called where this is called (*stacklevel* counts from there); the log
+    of every span the calling thread has open holds ``Category: logged``
+    (*logged* defaulting to *message*) whatever the filters do with the
+    warning. A message naming the file it is about passes *logged*
+    without the name: the parse names the file.
+    """
+    note_for_source(message if logged is None else logged, category.__name__)
+    warnings.warn(message, category, stacklevel=stacklevel + 1)
 
 
 def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
@@ -163,13 +197,17 @@ def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
 
 
 @contextmanager
-def source_log() -> Generator[SourceLog, None, None]:
+def source_log(log: SourceLog | None = None) -> Generator[SourceLog, None, None]:
     """Collect the messages given in the block for the source read in it.
+
+    Args:
+        log: The log to continue (a source's, for messages given about it
+            after it was read); a new one where None.
 
     Yields:
         The log the messages are added to; complete when the block ends.
     """
-    log = SourceLog()
+    log = SourceLog() if log is None else log
     handler = _SpanHandler(log)
     logger = logging.getLogger(LOGGER_NAME)
     logger.addHandler(handler)

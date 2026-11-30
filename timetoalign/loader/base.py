@@ -29,7 +29,8 @@ import logging
 import re
 import zipfile
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
@@ -77,7 +78,7 @@ from timetoalign.display.html import affordance_html, code
 from timetoalign.storage import EventData, EventRegistry, Parse
 from timetoalign.storage.registry import LOCATOR_TYPE, _locator_column
 
-from ._source_log import source_log
+from ._source_log import SourceLog, source_log
 from ._sources import (
     Source,
     SourceLike,
@@ -709,14 +710,13 @@ class Loader(ABC, Generic[PayloadT]):
         held_sources = [as_source(source) for source in sources]
         self._start_minter(*held_sources)
         for held in held_sources:
-            with source_log() as log:
+            with self._parse_log(held):
                 source_meta, payload = self._unpack_source_result(
                     self._load_source(held)
                 )
                 source_meta.update(source_record(held))
                 source_meta["loaded_at"] = datetime.now(timezone.utc).isoformat()
                 self._accept_source(held, source_meta, payload)
-            self._record_log(held, log.text())
         return self
 
     def _reset_minter(self, seed: int | None = None) -> None:
@@ -869,7 +869,7 @@ class Loader(ABC, Generic[PayloadT]):
     def _reset_parses(self) -> None:
         """Forget the parses, their logs and the ``load`` calls recorded."""
         self._parses: dict[str, Parse] = {}
-        self._logs: dict[str, str | None] = {}
+        self._logs: dict[str, SourceLog] = {}
         self._load_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self._loading = False
 
@@ -911,7 +911,25 @@ class Loader(ABC, Generic[PayloadT]):
             + [f"{name} {_distribution_version(name)}" for name in self._backends()]
         )
 
-    def _record_log(self, source: Source, log: str | None) -> None:
+    @contextmanager
+    def _parse_log(self, source: Source, *, after: bool = False) -> Iterator[SourceLog]:
+        """Make the messages given in the block the log of the parse of *source*.
+
+        Every door reading a file reads it in this block (:meth:`load`
+        through :meth:`_load_source`; a loader reading its files by a
+        ``load`` of its own, each file it makes a parse of), so that a new
+        reading's messages replace the log of an earlier one. With *after*,
+        the messages are added to the log *source* has: those a loader
+        gives about a file it read while it creates from it (a score's
+        floating measures, a beat table's metric map). The log is recorded
+        when the block ends without raising.
+        """
+        text = _source_text(source)
+        with source_log(self._logs.get(text) if after else None) as log:
+            yield log
+        self._record_log(source, log)
+
+    def _record_log(self, source: Source, log: SourceLog) -> None:
         """Make *log* the log of the parse of *source*, held or made later.
 
         The parse keeps its ID, so the rows already naming it stay right;
@@ -921,8 +939,8 @@ class Loader(ABC, Generic[PayloadT]):
         text = _source_text(source)
         self._logs[text] = log
         held = self._parses.get(text)
-        if held is not None and held.log != log:
-            self._parses[text] = replace(held, log=log)
+        if held is not None and held.log != log.text():
+            self._parses[text] = replace(held, log=log.text())
 
     def _parse_of(self, source: Source) -> Parse:
         """The parse of this loader's run over the file *source*, made once.
@@ -946,7 +964,8 @@ class Loader(ABC, Generic[PayloadT]):
             "seed": self._seed,
         }
         parse = replace(
-            Parse.of_source(source, source=text, **fields), log=self._logs.get(text)
+            Parse.of_source(source, source=text, **fields),
+            log=None if text not in self._logs else self._logs[text].text(),
         )
         self._parses[text] = parse
         return parse

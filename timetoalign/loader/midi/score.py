@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import warnings
 from typing import Any
 
 import mido
@@ -19,7 +18,7 @@ with suppressed_backend_warnings():
     from partitura.score import Part, PartGroup, Score
 
 from timetoalign.core import NumberType, TimeUnit
-from timetoalign.loader._source_log import note_for_source
+from timetoalign.loader._source_log import warn_for_source
 from timetoalign.loader._sources import Source, describe_source
 from timetoalign.loader.base import LoadSourceResult, Locator
 
@@ -238,9 +237,10 @@ class ScoreMidiLoader(MidiLoader):
                 )
 
             # The log names no path: its parse names the file.
-            note_for_source(message("the file"), UserWarning.__name__)
-            warnings.warn(
-                message(f"'{describe_source(source)}'"), UserWarning, stacklevel=4
+            warn_for_source(
+                message(f"'{describe_source(source)}'"),
+                stacklevel=4,
+                logged=message("the file"),
             )
         return messages
 

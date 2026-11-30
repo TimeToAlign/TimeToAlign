@@ -712,9 +712,13 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   carried onto a parent (adding the offset) reads both doubles as their
   shortest round-trip decimals, adds them exactly and rounds once to the
   nearest double. Carried back (subtracting the offset) it is the inverse
-  of that addition: of the decimal-exact difference and its neighbouring
-  doubles, the one the addition carries back onto the root position (the
-  difference itself where it qualifies, else the shortest decimal). A
+  of that addition: of all doubles the addition carries back onto the root
+  position, the one with the shortest decimal (the shortest preimage; a
+  value no addition gives is carried to the decimal-exact difference). So
+  a rewrite keeps every registry value (write(read(R)) == R), and a
+  position comes back as written whenever it is the shortest preimage of
+  its sum: always where the decimal sum has at most 15 significant digits,
+  and for most short decimals under 17-digit offsets. A
   child's end on its parent is not a carried position: it follows the
   format's rule, the binary64 double sum of offset and length (exact on
   `int` and `fraction` axes), as `tests/timelines/README.md` pins it. What
@@ -758,13 +762,13 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     `78.96448557485995`, `s2` `103.95671459980326`, `g1`
     `89.26797537077832`; read back, `cpt_c` holds `s1` at
     `2.26077097505669` (the 17-digit sum kept fewer digits than the sample
-    position had: the decimal difference qualifies and comes back) and `s2` at `27.253`,
+    position had: its shortest preimage comes back) and `s2` at `27.253`,
     `cpt_g` holds `g1` at `8.92526077097506`; the package written from the
     read bundle holds the same `start` and `duration` cells in every row.
     (Read as the decimal difference alone, `8.925260770975056` at
     `3.639` drifted: held at `12.564260770975055`, read back as
     `8.925260770975054`, rewritten as `12.564260770975054`.)
-  - **The original comes back where it is the preferred preimage**: a
+  - **The original comes back where it is the shortest preimage**: a
     registry row read from a package at `86.9649954648526` for a child at
     `59.711995464852606` gives the child `27.253` (the decimal difference
     alone gives `27.252999999999993`, binary64 too), the root's value kept.
@@ -772,7 +776,7 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     position `0.30000000000000004` (computed noise) at offset `0.2` is held
     at `0.5` on the root and reads back `0.3`, not the value it was: the
     decimal sum `0.50000000000000004` has 17 digits, its nearest double is
-    `0.5`, and `0.3` is its preferred preimage. The test pins both numbers
+    `0.5`, and `0.3` is its shortest preimage. The test pins both numbers
     so the guarantee's boundary is tested, not just stated.
   - Int and fraction axes are untouched: the exact family above
     (`TestRootPositions`, `TestColumnWise`) and the ticks root read back

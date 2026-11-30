@@ -28,15 +28,16 @@ directions. On a ``float`` axis a position is shifted by the decimal
 step (:func:`~timetoalign.core.time.shift_number`). Adding an offset reads
 both doubles as their shortest round-trip decimals, adds them exactly and
 rounds the sum once to the nearest double, so ``0.1`` at offset ``0.2`` is
-held at ``0.3``. Subtracting an offset is the inverse of adding it: of the
-decimal-exact difference and the doubles next to it, the one adding the
-offset carries back onto the root position, the difference itself where
-it qualifies, else the one with the shortest decimal. So a package read
-and written again holds the same root positions, byte for byte, and a
-local position read back is the one written whenever it is that preferred
-preimage, which it always is when each step's decimal sum has at most 15
-significant digits (``27.253`` at ``59.711995464852606`` comes back as
-well). Past that, a position can come back as another preimage: computed
+held at ``0.3``. Subtracting an offset is the inverse of adding it: of all
+doubles which adding the offset carries back onto the root position, the
+one with the shortest decimal (the shortest preimage). So a package read
+and written again holds the same root positions, byte for byte
+(write(read(R)) == R), and a local position read back is the one written
+whenever it is the shortest preimage of its sum (read(write(v)) == v):
+always when each step's decimal sum has at most 15 significant digits, and
+for most short decimals under 17-digit offsets (``27.253`` and ``9.8322``
+at ``59.711995464852606`` come back). Past that, a position can come back
+as another preimage: computed
 noise such as ``0.30000000000000004`` at ``0.2`` is held at ``0.5`` and
 read back as ``0.3``. A child's end is not a position carried across an
 offset: it follows the format's rule, the double sum of the child's offset

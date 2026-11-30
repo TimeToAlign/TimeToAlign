@@ -639,7 +639,7 @@ class TestTheFloatCase:
             == _registry_table(first).select(columns).to_pylist()
         )
 
-    def test_the_original_comes_back_where_it_is_the_preferred_preimage(
+    def test_the_original_comes_back_where_it_is_the_shortest_preimage(
         self,
     ) -> None:
         root = ContinuousPhysicalTimeline(length=100.0, uid="cpt_root")

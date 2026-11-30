@@ -2728,12 +2728,10 @@ def _shift_float(value: float, offset: float, *, subtract: bool) -> float:
 
     The add step reads each double as its shortest round-trip decimal (its
     ``repr``), adds the two decimals exactly and rounds the sum once to the
-    nearest double. The subtract step is its inverse: of the decimal-exact
-    difference ``c0`` and its neighbours up to ``_PREIMAGE_REACH`` doubles
-    away, it keeps those the add step carries back onto *value*, and returns
-    ``c0`` if it is one of them, else the one with the fewest significant
-    digits (ties: the fewest steps from ``c0``, then the smaller). Where none
-    is (*value* is no image of the add step), it returns ``c0``. A zero
+    nearest double. The subtract step is its inverse: of all doubles the
+    add step carries back onto *value*, the one with the fewest significant
+    digits (:func:`_shortest_preimage`); where none is (*value* is no image
+    of the add step), the decimal-exact difference. A zero
     offset gives back the value itself; a non-finite operand gives the plain
     double operation.
     """
@@ -2761,20 +2759,23 @@ def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float
       and rounds the sum once to the nearest double. ``0.1`` at offset
       ``0.2`` is ``0.3``, ``0.45519`` at ``12.3`` is ``12.75519``.
     - **Subtracting** an offset (parent to child) is the inverse of adding
-      it. Of the decimal-exact difference and the doubles next to it (up to
-      two steps away), it takes those which adding the offset carries back
-      onto the value: the difference itself if it is one, else the one
-      with the shortest decimal (ties: the nearest, then the smaller). A
-      value no addition of this offset gives (a position queried on the
-      parent, say) is carried to the decimal-exact difference.
+      it, and prefers the **shortest preimage**: of all doubles which
+      adding the offset carries back onto the value (consecutive doubles,
+      since adding is monotone), the one whose shortest decimal has the
+      fewest significant digits (ties: the nearest to the decimal-exact
+      difference, then the smaller). A value no addition of this offset
+      gives (a position queried on the parent, say) is carried to the
+      decimal-exact difference.
 
     Two guarantees follow. **A value the add step gave is given back by
-    adding again:** ``shift(shift(R, o, subtract=True), o)`` is ``R``, so
-    reading positions and writing them again never changes them. **A
-    position comes back unchanged** from adding and subtracting whenever
-    it is the preferred preimage, which it always is when the decimal sum
-    has at most 15 significant digits; ``27.253`` at
-    ``59.711995464852606`` comes back as well. A computed
+    adding again:** ``shift(shift(R, o, subtract=True), o)`` is ``R``
+    (write(read(R)) == R), so reading positions and writing them again
+    never changes them. **A position comes back unchanged** from adding
+    and subtracting (read(write(v)) == v) whenever it is the shortest
+    preimage of its sum: always when the decimal sum has at most 15
+    significant digits, and for most short decimals under 17-digit
+    offsets: ``27.253`` and ``9.8322`` at ``59.711995464852606`` come back,
+    as does ``48.352`` at ``80.92264145816493``. A computed
     ``0.30000000000000004`` at ``0.2`` adds to ``0.5`` and comes back as
     ``0.3``. A zero offset gives back the value unchanged.
     :func:`shift_number_column` is the same step on a column. A child's end
@@ -2841,11 +2842,15 @@ def shift_number_column(
     :func:`combine_number_columns`, exact. On a ``float`` axis it is the
     decimal step, cell for cell the result :func:`shift_number` gives:
     adding sums the shortest decimals exactly and rounds once; subtracting
-    is the inverse of adding, so a column read off a parent and added back
-    is the column it was. It is computed column-wise in ``decimal256``
-    where the column's magnitudes fit its 76 digits (every axis of
-    positions does), the inverse's neighbour search included, and one cell
-    at a time otherwise. Null cells stay null, and each cell's ratio side
+    is the inverse of adding and takes the shortest preimage, so a column
+    read off a parent and added back is the column it was
+    (write(read(R)) == R), and a position comes back as written whenever
+    it is the shortest preimage of its sum (read(write(v)) == v: always
+    for a decimal sum of at most 15 significant digits, and for most short
+    decimals under 17-digit offsets). It is computed column-wise in
+    ``decimal256`` where the column's magnitudes fit its 76 digits (every
+    axis of positions does), the inverse's preimage search included, and
+    one cell at a time otherwise. Null cells stay null, and each cell's ratio side
     mirrors its result.
 
     Args:
@@ -3075,10 +3080,11 @@ def _shortest_preimages(
 ) -> npt.NDArray[np.float64]:
     """:func:`_shortest_preimage` for rows with a first preimage *members*, column-wise.
 
-    The bounds are searched for all rows at once, and every decimal place
-    any row needs is one pass over the rows whose interval holds more than
-    one double. Rows whose magnitudes ``decimal256`` cannot hold go one at
-    a time.
+    The bounds are searched for all rows at once. Each decimal place is
+    then one pass over the rows whose interval holds more than one double
+    and can hold a multiple of that place, and a row stops at the first
+    place too fine to tie its best. Rows whose magnitudes ``decimal256``
+    cannot hold go one at a time.
     """
     result = _key_doubles(members)
     zero = values == offset
@@ -3093,8 +3099,12 @@ def _shortest_preimages(
     if rows.size == 0:
         return result
     first = result[rows]
-    coarsest = np.maximum(np.abs(low), np.abs(high))
-    top = int(_decimal_places(coarsest).max()) + 2
+    # A row enters at the place just above its interval's leading digit and
+    # leaves once a finer place cannot give as few digits as its best: a
+    # decimal ending at place p has at least (leading place - p + 1) digits.
+    entry = _decimal_places(np.maximum(np.abs(low), np.abs(high))) + 2
+    floor_place = _decimal_places(np.minimum(np.abs(low), np.abs(high))) - 1
+    top = int(entry.max())
     bottom = min(int(_decimal_places(first).min()) - _SHORTEST_DIGITS - 1, 0)
     precision = max(top, 0) + 2 - bottom
     if precision > _DECIMAL_PRECISION_LIMIT:
@@ -3108,31 +3118,42 @@ def _shortest_preimages(
         pa.decimal256(precision, -bottom),
     )
     origin = _double_keys(nearest[rows])
-    best = first
+    best = first.copy()
     best_digits = _significant_digit_counts(first)
     best_distance = np.abs(_double_keys(first) - origin)
+    searching = np.ones(rows.size, bool)
     for place in range(top, bottom - 1, -1):
-        for mode in ("down", "up"):
-            rounded = pc.round(decimals, ndigits=-place, round_mode=mode)
-            candidate = pc.cast(pc.cast(rounded, pa.string()), pa.float64()).to_numpy(
-                zero_copy_only=False
-            )
-            inside = (low <= candidate) & (candidate <= high)
-            digits = _significant_digit_counts(candidate)
-            distance = np.abs(_double_keys(candidate) - origin)
-            better = inside & (
-                (digits < best_digits)
-                | (
-                    (digits == best_digits)
+        active = np.flatnonzero(searching & (entry >= place))
+        # Only rows where a multiple of the place can lie in the interval go
+        # on; the float test errs on the side of letting a row through.
+        lowest, highest = low[active] / 10.0**place, high[active] / 10.0**place
+        slack = (np.abs(lowest) + np.abs(highest)) * 1e-12 + 1e-12
+        active = active[np.floor(highest + slack) >= np.ceil(lowest - slack)]
+        if active.size:
+            rounded_from = decimals.take(pa.array(active))
+            for mode in ("down", "up"):
+                rounded = pc.round(rounded_from, ndigits=-place, round_mode=mode)
+                candidate = pc.cast(
+                    pc.cast(rounded, pa.string()), pa.float64()
+                ).to_numpy(zero_copy_only=False)
+                inside = (low[active] <= candidate) & (candidate <= high[active])
+                at, candidate = active[inside], candidate[inside]
+                digits = _significant_digit_counts(candidate)
+                distance = np.abs(_double_keys(candidate) - origin[at])
+                better = (digits < best_digits[at]) | (
+                    (digits == best_digits[at])
                     & (
-                        (distance < best_distance)
-                        | ((distance == best_distance) & (candidate < best))
+                        (distance < best_distance[at])
+                        | ((distance == best_distance[at]) & (candidate < best[at]))
                     )
                 )
-            )
-            best = np.where(better, candidate, best)
-            best_digits = np.where(better, digits, best_digits)
-            best_distance = np.where(better, distance, best_distance)
+                at = at[better]
+                best[at] = candidate[better]
+                best_digits[at] = digits[better]
+                best_distance[at] = distance[better]
+        searching &= floor_place - place + 2 <= best_digits
+        if not searching.any():
+            break
     result[rows] = best
     return result
 

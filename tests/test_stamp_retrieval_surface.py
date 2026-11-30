@@ -16,9 +16,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from tests.alignment.helpers import match_claim
 from tests.helpers import table_column
-from timetoalign.alignment import AlignmentBundle, MatchClaim
-from timetoalign.alignment.claims import AlignmentAnchor, MatchClaimField
+from timetoalign.alignment import AlignmentBundle
+from timetoalign.alignment.claims import MatchClaimField
 from timetoalign.alignment.graph import MatchStamp
 from timetoalign.core import Coordinate, IdCoordinate, TimeStamp, TimeUnit
 from timetoalign.maps import ScalarMap
@@ -53,28 +54,6 @@ def _group() -> TimelineGroup:
     return TimelineGroup(id="pair", timelines=[pixels, audio])
 
 
-def _claim(
-    timeline_a: str, coordinate_a: Coordinate, timeline_b: str, coordinate_b: Coordinate
-) -> MatchClaim:
-    """A synchronous claim between two fixture events, one at each coordinate.
-
-    The events are names only (``score@50``); the coordinates must already be
-    on their timelines' axes, unit and declared number type.
-    """
-    return MatchClaim(
-        timeline_a_id=timeline_a,
-        timeline_b_id=timeline_b,
-        event_a_id=f"{timeline_a}@{coordinate_a.value}",
-        event_b_id=f"{timeline_b}@{coordinate_b.value}",
-        start_anchor=AlignmentAnchor(
-            timeline_a_id=timeline_a,
-            coordinate_a=coordinate_a,
-            timeline_b_id=timeline_b,
-            coordinate_b=coordinate_b,
-        ),
-    )
-
-
 def _ratio_bundle(*, columnar: bool) -> AlignmentBundle:
     """A bundle whose anchors sit at exact thirds of a quarters axis.
 
@@ -90,7 +69,7 @@ def _ratio_bundle(*, columnar: bool) -> AlignmentBundle:
     bundle.add_timeline(performance, as_group="perf_group")
 
     claims = [
-        _claim(
+        match_claim(
             "clt_1",
             Coordinate(Fraction(third, 3), TimeUnit.quarters),
             "cpt_1",
@@ -116,7 +95,7 @@ def _bundle() -> AlignmentBundle:
     bundle.add_timeline(performance, as_group="perf_group")
     bundle.add_match_claims(
         [
-            _claim(
+            match_claim(
                 "score",
                 Coordinate(float(position), TimeUnit.number),
                 "perf",

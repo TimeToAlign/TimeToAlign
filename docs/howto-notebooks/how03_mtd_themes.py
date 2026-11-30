@@ -27,14 +27,16 @@
 #
 # 1. the CD track, a seconds timeline holding each theme's excerpt as a
 #    child;
-# 2. per theme, one timeline per file, each naming its file and what it was
-#    made from;
-# 3. per theme, four {{< glossary TimelineGroup >}}s, one per encoding;
-# 4. MTD's alignment as {{< glossary Projection >}}s of the notes on the
+# 2. per theme, one timeline per file but the note lists, each naming its
+#    file and what it was made from;
+# 3. per theme, the notes of each note list (CSV) on the timeline of the
+#    file it describes;
+# 4. per theme, four {{< glossary TimelineGroup >}}s, one per encoding;
+# 5. MTD's alignment as {{< glossary Projection >}}s of the notes on the
 #    excerpt or on the CD track (the notes of rows outside the excerpt, and
 #    the last note where its end lies past the excerpt), with a
 #    {{< glossary MatchClaim >}} from each note to its Projection;
-# 5. per theme, MatchClaims between its MIDI files joining the notes that
+# 6. per theme, MatchClaims between its MIDI files joining the notes that
 #    encode the same note of the theme;
 #
 # and writes the {{< glossary AlignmentBundle >}} as a TimeToShare manifest.
@@ -49,9 +51,10 @@
 # cover (the excerpts, the EDM encodings, the MusicXML files) are stand-ins
 # shaped like MTD's own; an excerpt is silence as long as MTD's.
 #
-# Four helpers show what the loader made: `files` one row per timeline of a
-# theme, `members` one row per member of a theme's groups, `projections` one
-# row per Projection on an excerpt or a track, and `claims` one row per
+# Five helpers show what the loader made: `files` one row per timeline of a
+# theme, `listed` one row per note a timeline holds from a note list,
+# `members` one row per member of a theme's groups, `projections` one row
+# per Projection on an excerpt or a track, and `claims` one row per
 # MatchClaim from a timeline.
 
 # %%
@@ -113,6 +116,37 @@ def files(bundle, theme):
             }
         )
     return pd.DataFrame(rows)
+
+
+def listed(timeline):
+    """One row per note *timeline* itself holds from a CSV note list: its start,
+    duration and MIDI pitch, its row and file."""
+    registry = timeline.registry
+    sources = {
+        parse.id: parse.source.rpartition("!/")[2]
+        for parse in registry.parses
+        if "_CSV/" in parse.source
+    }
+    located = {
+        row["id"]: row
+        for row in registry.table.select(["id", "locator", "parse_id"]).to_pylist()
+        if row["parse_id"] in sources
+    }
+    events = timeline.get_events(include_children=False).table.to_pylist()
+    return pd.DataFrame(
+        {
+            "start": event["start"]["value"],
+            "duration": event["duration"]["value"],
+            "MIDI pitch": event["midi_pitch"],
+            "locator": ", ".join(
+                f"{step['name']}={step['value']}"
+                for step in located[event["id"]]["locator"]
+            ),
+            "parse of": sources[located[event["id"]]["parse_id"]],
+        }
+        for event in events
+        if event["id"] in located
+    )
 
 
 def members(bundle, theme):
@@ -248,28 +282,30 @@ track.statements
 # %% [markdown]
 # ## The files of one theme
 #
-# The first theme, B689 in Barlow and Morgenstern, is fourteen timelines:
-# the excerpt and one per file of its four encodings. A MIDI file is the
+# The first theme, B689 in Barlow and Morgenstern, is ten timelines: the
+# excerpt and one per file of its four encodings but the note lists, whose
+# notes lie on the timelines of the files they describe (next section). A
+# MIDI file is the
 # ticks timeline the MIDI loader builds of it, on the file's own axis,
 # with what the file states of that axis: a C-Map to quarters (480 ticks
 # per quarter here), a C-Map to seconds from its tempo map, and a measure
 # map of its bars; the MusicXML file and the Sibelius file are
-# quarters timelines, a note list (CSV) and the excerpt seconds timelines,
-# a PDF a points timeline. Each
+# quarters timelines, the excerpt a seconds timeline, a PDF a points
+# timeline. Each
 # names its file in the archive (`lrmoo:R7i_is_exemplified_by`) and, where
 # MTD's paper states that the file was made from another, that file's
 # timeline (`dcterms:source`): the SCORE exports derive from the Sibelius
-# file, EDM-corr's MIDI file from EDM-orig's, each EDM encoding's note list
-# and PDF from its MIDI file, and EDM-alig's files from EDM-corr's MIDI file.
+# file, EDM-corr's MIDI file from EDM-orig's, each EDM encoding's PDF from
+# its MIDI file, and EDM-alig's MIDI file from EDM-corr's.
 #
 # A timeline is as long as its file states: a MIDI file its end of track
 # (its timeline is locked at that length), the MusicXML file the end of its
-# last bar, the excerpt its seconds. A note
-# list, a PDF and the Sibelius file state no end: their length is unknown
-# (`length` is `None`). Only the MIDI files' timelines hold notes; the
-# excerpt holds the Projections of EDM-corr's notes, which the alignment
-# places on it, and the track those it places outside the excerpt (see
-# below).
+# last bar, the excerpt its seconds. A PDF and the Sibelius file state no
+# end: their length is unknown (`length` is `None`). The MIDI files'
+# timelines hold their notes and those of the note list describing them;
+# the excerpt holds EDM-alig's listed notes and the Projections of
+# EDM-corr's notes, which the alignment places on it, and the track those
+# it places outside the excerpt (see below).
 
 # %%
 theme = excerpts[0].name.removeprefix("Theme ")
@@ -286,10 +322,53 @@ edm_orig = next(
 edm_orig.statements
 
 # %% [markdown]
+# ## The note lists as notes
+#
+# Each encoding but the Sibelius file comes with a note list, a CSV file of
+# `Start;Duration;Pitch` rows in seconds and MIDI pitches. Its rows are
+# notes of the file it describes, so the loader reads them onto that
+# file's timeline, with the CSV as their parse and the row as their
+# locator: EDM-orig's, EDM-corr's and SCORE's onto their MIDI file's ticks,
+# each second converted by the file's ticks → seconds C-Map; EDM-alig's
+# onto the excerpt, in its seconds. On the ticks they are the MIDI file's
+# own notes again: MTD wrote these lists from the files' ticks, so every
+# second lands on a whole tick.
+
+# %%
+listed(edm_orig)
+
+# %% [markdown]
+# Read back through the C-Map, a listed note's tick is the second its row
+# writes: the eighth row starts at `3.3333333333333335` seconds.
+
+# %%
+edm_orig.get_conversion_map("seconds")(3200)
+
+# %% [markdown]
+# EDM-alig's list lies on the excerpt as written. A note whose end lies
+# past the excerpt, here the last, lies on the track instead, at the
+# excerpt's offset plus its second, as the alignment's Projections do: the
+# excerpt keeps its length.
+
+# %%
+listed(excerpts[0])
+
+# %%
+listed(track)
+
+# %% [markdown]
+# The timeline holding a list's notes names the list (`dcterms:hasPart`)
+# and, on the list's item, what MTD's paper says it was made from: here
+# EDM-orig's MIDI file itself.
+
+# %%
+edm_orig.statements["dcterms:hasPart"]
+
+# %% [markdown]
 # ## Four groups, one per encoding
 #
 # Each encoding of the theme is a group: EDM-orig, EDM-corr and SCORE of
-# their files, EDM-alig of its two files and the excerpt, to which
+# their files, EDM-alig of its MIDI file and the excerpt, to which
 # EDM-alig is aligned (its quarter notes are the excerpt's seconds). The
 # members of a group share its start and end. Two pairs of members state
 # different lengths: EDM-alig's MIDI file ends at tick 1369, 25 ticks past
@@ -305,9 +384,19 @@ edm_orig.statements
 members(bundle, theme)
 
 # %% [markdown]
-# Every group holds a member of unknown length (a note list, a PDF or the
-# Sibelius file), so a group converts no position until those lengths are
-# known.
+# The EDM-orig, EDM-corr and SCORE groups each hold a member of unknown
+# length (a PDF or the Sibelius file), so they convert no position until
+# those lengths are known. The EDM-alig group holds the excerpt and the
+# child of EDM-alig's MIDI file, both of known length, and converts: 1.4
+# seconds of the excerpt are tick 672 of the MIDI file's child.
+
+# %%
+alig = next(
+    bundle.get_group(uid)
+    for uid in bundle.group_ids
+    if bundle.get_group(uid).name == f"{theme}, EDM-alig"
+)
+alig.get_timestamp_at(1.4, excerpts[0].id)
 
 # %% [markdown]
 # ## The recording's transposition

@@ -1100,7 +1100,7 @@ equal length) changes one file in a copy of the extracted archive.
   each track (written
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
-  IDs, durations, `projection_of`, locators and parse unchanged; the
+  IDs, durations, `projection_of`, locators and parses unchanged (a track of two themes holds both their parses, compared by ID: their order is not kept); the
   package's `tables/parses.parquet` holds the four alignment files' parses (parser
   `MtdLoader`) and no other, the MIDI files' notes being left out with
   `events=False`. Writing warns that these parses' sources lie outside
@@ -1186,9 +1186,10 @@ seconds < 0`) has no Projection and no claim, and is listed in
 `rows_outside_track` (and, being outside the excerpt, in
 `rows_outside_excerpt`); it is never clamped to `0` nor shifted. The
 track's length is the caller's, given after `load` made the Projections,
-so no row is set aside for lying past the track's end; a track length
-given shorter than a Projection's end on it is refused by the track (a
-`ValueError`, as an excerpt past it is). The corpus holds no such row:
+so no row is set aside for lying past the track's end (a track length
+given shorter than the end of an excerpt or a Projection on it is grown
+to that end, as the library grows a timeline that is not locked; not
+pinned here). The corpus holds no such row:
 the test edits MTD0807's first row `0.12855` → `-0.30000`, `0.2 − 0.3 =
 −0.1` on the track: 9 claims, none naming the first note (notes 2 to 10);
 the excerpt holds rows 1 to 8, the track only the last note's

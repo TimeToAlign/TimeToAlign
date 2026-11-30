@@ -226,8 +226,8 @@ def claims_of(loader: MtdLoader) -> list[dict[str, Any]]:
 
 
 def projections_of(timeline: Any) -> list[dict[str, Any]]:
-    """A timeline's Projection rows, in the order it holds them."""
-    table = timeline.get_events().table
+    """A timeline's own Projection rows (not its children's), in the order it holds them."""
+    table = timeline.get_events(include_children=False).table
     return table.filter(pc.equal(table.column("event_type"), "Projection")).to_pylist()
 
 
@@ -236,14 +236,20 @@ def projection_ids(timeline: Any) -> list[str]:
     return [row["id"] for row in projections_of(timeline)]
 
 
-def locators_of(timeline: Any) -> list[Any]:
-    """The locators of a timeline's Projections, in the order it holds them."""
+def registry_of(timeline: Any) -> pa.Table:
+    """The registry rows of a timeline's own Projections, in the order it holds them."""
     rows = timeline.registry.table
-    return (
-        rows.filter(pc.equal(rows.column("kind"), "Projection"))
-        .column("locator")
-        .to_pylist()
+    return rows.filter(
+        pc.and_(
+            pc.equal(rows.column("kind"), "Projection"),
+            pc.equal(rows.column("timeline_id"), timeline.id),
+        )
     )
+
+
+def locators_of(timeline: Any) -> list[Any]:
+    """The locators of a timeline's own Projections, in the order it holds them."""
+    return registry_of(timeline).column("locator").to_pylist()
 
 
 def excerpts(loader: MtdLoader, timelines: list[Any]) -> list[Any]:
@@ -251,6 +257,11 @@ def excerpts(loader: MtdLoader, timelines: list[Any]) -> list[Any]:
     return [
         child for track in timelines[: len(loader.tracks)] for child in children(track)
     ]
+
+
+def holders(loader: MtdLoader, timelines: list[Any]) -> list[Any]:
+    """The timelines holding Projections: the CD tracks, then the excerpts."""
+    return [*timelines[: len(loader.tracks)], *excerpts(loader, timelines)]
 
 
 def alignment_rows(archive: Path, stem: str) -> list[str]:
@@ -1107,12 +1118,17 @@ class TestClaims:
 
     def test_a_triplet_row_is_the_exact_onset(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
-        found = by_label(loader.create_timelines())
-        score, excerpt = found["EDM-corr MIDI"], found["excerpt"]
+        timelines = loader.create_timelines()
+        found = by_label(timelines)
+        score, excerpt, track = found["EDM-corr MIDI"], found["excerpt"], timelines[0]
         rows = claims_of(loader)
         assert [row["nodes"][0]["timeline_id"] for row in rows] == [score.id] * 10
-        assert [row["nodes"][1]["timeline_id"] for row in rows] == [excerpt.id] * 10
-        assert [row["nodes"][1]["event_id"] for row in rows] == projection_ids(excerpt)
+        assert [row["nodes"][1]["timeline_id"] for row in rows] == [excerpt.id] * 9 + [
+            track.id
+        ]
+        assert [row["nodes"][1]["event_id"] for row in rows] == projection_ids(
+            excerpt
+        ) + projection_ids(track)
         assert [row["is_synchronous"] for row in rows] == [True] * 10
         ticks = [
             Fraction(
@@ -1140,7 +1156,7 @@ class TestClaims:
             2.13951,
             2.20401,
             2.2885,
-            2.35321,
+            2.55321,
         ]
         notes = score.get_events().table
         assert [row["nodes"][0]["event_id"] for row in rows] == notes.column(
@@ -1206,31 +1222,32 @@ class TestProjections:
             notes = by_label(timelines, name)["EDM-corr MIDI"]
             counts[mtd_id] = (
                 len(projections_of(excerpt)),
+                len(projections_of(timelines[0])),
                 len(claims_of(loader)),
                 len(alignment_rows(archive, stem)) - 1,
                 notes.get_events().table.num_rows,
             )
         assert counts == {
-            "MTD0807": (10, 10, 10, 10),
-            "MTD0808": (16, 16, 16, 16),
-            "MTD1044": (10, 10, 10, 10),
-            "MTD1080": (28, 28, 28, 28),
+            "MTD0807": (9, 1, 10, 10, 10),
+            "MTD0808": (15, 1, 16, 16, 16),
+            "MTD1044": (9, 1, 10, 10, 10),
+            "MTD1080": (27, 1, 28, 28, 28),
         }
 
     def test_every_claim_names_the_projection_of_its_note(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive)
         held = {
-            row["id"]: (excerpt.id, row)
-            for excerpt in excerpts(loader, loader.create_timelines())
-            for row in projections_of(excerpt)
+            row["id"]: (holder.id, row)
+            for holder in holders(loader, loader.create_timelines())
+            for row in projections_of(holder)
         }
         rows = claims_of(loader)
         assert [len(rows), len(held)] == [64, 64]
         for row in rows:
             note, projected = row["nodes"]
             assert [len(row["nodes"]), row["is_synchronous"]] == [2, True]
-            excerpt_id, projection = held[projected["event_id"]]
-            assert projected["timeline_id"] == excerpt_id
+            holder_id, projection = held[projected["event_id"]]
+            assert projected["timeline_id"] == holder_id
             assert projection["projection_of"] == {
                 "timeline_id": note["timeline_id"],
                 "event_id": note["event_id"],
@@ -1258,9 +1275,11 @@ class TestProjections:
             2.13951,
             2.20401,
             2.2885,
-            2.35321,
         ]
-        assert [row["projection_of"] for row in rows] == [
+        assert [row["duration"] for row in rows] == [None] * 9
+        assert [
+            row["projection_of"] for row in rows + projections_of(timelines[0])
+        ] == [
             {"timeline_id": notes.id, "event_id": note}
             for note in notes.get_events().table.column("id").to_pylist()
         ]
@@ -1280,10 +1299,13 @@ class TestProjections:
             member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}")),
         )
         assert list(excerpt.registry.parses) == [parse]
-        rows = excerpt.registry.table
-        assert rows.column("parse_id").to_pylist() == [parse.id] * 10
-        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+        track = loader.create_timelines()[0]
+        rows = registry_of(excerpt)
+        assert rows.column("parse_id").to_pylist() == [parse.id] * 9
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(9)]
         assert rows.column("id").to_pylist() == projection_ids(excerpt)
+        assert registry_of(track).column("parse_id").to_pylist() == [parse.id]
+        assert locators_of(track) == [steps("row=9")]
         extracted = MtdLoader.from_file(complete_folder, themes=["MTD0807"])
         assert (
             extracted.parses[-1].source
@@ -1306,23 +1328,22 @@ class TestProjections:
     def test_ids_are_minted_at_load(self, archive: Path, complete_folder: Path) -> None:
         loader = MtdLoader.from_file(archive, seed=0)
         named = [row["nodes"][1]["event_id"] for row in claims_of(loader)]
-        first = [projection_ids(e) for e in excerpts(loader, loader.create_timelines())]
-        second = [
-            projection_ids(e) for e in excerpts(loader, loader.create_timelines())
-        ]
+        first = [projection_ids(e) for e in holders(loader, loader.create_timelines())]
+        second = [projection_ids(e) for e in holders(loader, loader.create_timelines())]
         bundle = loader.create_bundle()
         in_bundle = [
             projection_ids(e)
-            for e in excerpts(loader, bundle.get_timelines(bundle.timeline_ids))
+            for e in holders(loader, bundle.get_timelines(bundle.timeline_ids))
         ]
         again = MtdLoader.from_file(archive, seed=0)
-        fresh = [projection_ids(e) for e in excerpts(again, again.create_timelines())]
+        fresh = [projection_ids(e) for e in holders(again, again.create_timelines())]
         extracted = MtdLoader.from_file(complete_folder, seed=0)
         folder = [
-            projection_ids(e) for e in excerpts(extracted, extracted.create_timelines())
+            projection_ids(e) for e in holders(extracted, extracted.create_timelines())
         ]
-        assert [len(ids) for ids in first] == [10, 16, 10, 28]
-        assert [id for ids in first for id in ids] == named
+        # Three tracks (Brendel's holding two last notes), then four excerpts.
+        assert [len(ids) for ids in first] == [2, 1, 1, 9, 15, 9, 27]
+        assert sorted(id for ids in first for id in ids) == sorted(named)
         assert len(set(named)) == 64
         assert second == first
         assert in_bundle == first
@@ -1337,7 +1358,20 @@ class TestProjections:
 
 
 class TestSecondsOutsideTheExcerpt:
-    """A row whose second lies outside its excerpt has no Projection and no claim."""
+    """A row outside its excerpt places its notes on the CD track; the excerpt never grows."""
+
+    #: MTD0807's excerpt Projections of rows 0 to 8, as the CSV writes them.
+    EXCERPT_0807 = [
+        0.12855,
+        0.45519,
+        0.75268,
+        1.06608,
+        1.38863,
+        1.713,
+        2.13951,
+        2.20401,
+        2.2885,
+    ]
 
     def test_the_last_rows_lie_past_the_excerpt(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive)
@@ -1347,6 +1381,7 @@ class TestSecondsOutsideTheExcerpt:
             ("MTD1044", 10, Fraction("4.99792"), Fraction("7.95")),
             ("MTD1080", 28, Fraction("15.99792"), Fraction("5.6")),
         ]
+        assert loader.rows_outside_track == []
         assert [length(e) for e in excerpts(loader, loader.create_timelines())] == [
             2.8,
             4.5,
@@ -1354,106 +1389,203 @@ class TestSecondsOutsideTheExcerpt:
             5.55,
         ]
 
+    def test_the_last_notes_lie_on_their_tracks(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive)
+        timelines = loader.create_timelines()
+        tracks = timelines[: len(loader.tracks)]
+        placed = [
+            [
+                (row["start"]["value"], row["duration"]["value"])
+                for row in projections_of(track)
+            ]
+            for track in tracks
+        ]
+        # StartTime + the last onset row's second; the last row's second less it.
+        assert placed == [
+            [(2.55321, 0.49679), (88.9931, 0.2569)],
+            [(254.26158, 0.78842)],
+            [(66.05, 0.3)],
+        ]
+        assert [locators_of(track) for track in tracks] == [
+            [steps("row=9"), steps("row=15")],
+            [steps("row=9")],
+            [steps("row=27")],
+        ]
+        assert {
+            (row["unit"], row["number_type"])
+            for track in tracks
+            for row in registry_of(track).select(["unit", "number_type"]).to_pylist()
+        } == {("seconds", "float")}
+        assert all(
+            row["duration"] is None
+            for excerpt in excerpts(loader, timelines)
+            for row in projections_of(excerpt)
+        )
+        on_tracks = {
+            row["id"]: (track.id, row["start"]["value"])
+            for track in tracks
+            for row in projections_of(track)
+        }
+        claimed = {
+            node["event_id"]: (node["timeline_id"], node["start"]["value"])
+            for node in (row["nodes"][1] for row in claims_of(loader))
+            if node["event_id"] in on_tracks
+        }
+        assert claimed == on_tracks
+        for name in ("B689 (MTD 0807)", "B690 (MTD 0808)"):
+            last_note = by_label(timelines, name)["EDM-corr MIDI"].get_events().table
+            assert projections_of(tracks[0])[name.endswith("0808)")]["projection_of"][
+                "event_id"
+            ] == (last_note.column("id").to_pylist()[-1])
+
+    def test_the_end_of_mtd0807_on_its_track(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive, themes=["MTD0807"])
+        track = loader.create_timelines()[0]
+        (last,) = track.get_events(
+            include_children=False, event_type="Projection"
+        ).table.to_pylist()
+        assert (last["start"]["value"], last["duration"]["value"]) == (2.55321, 0.49679)
+        assert (track.unit, track.number_type) == (TimeUnit.seconds, NumberType.float)
+        # It ends at the last row's second of the recording: 0.2 + 2.85 = 61/20.
+        assert last["end"]["value"] == 3.05
+        # Computed exactly, never as the float sum 247.1 + 7.16158 = 254.26157999999998.
+        (mtd1044,) = projections_of(
+            MtdLoader.from_file(archive, themes=["MTD1044"]).create_timelines()[0]
+        )
+        assert mtd1044["start"]["value"] == 254.26158
+
     @staticmethod
-    def loaded(folder: Path, old: str, new: str) -> tuple[MtdLoader, Any, Any]:
-        """MTD0807 with one alignment row edited: the loader, its excerpt, its notes."""
-        edit(folder, ALIGNMENT_0807, old, new)
+    def loaded(
+        folder: Path, *edits: tuple[str, str]
+    ) -> tuple[MtdLoader, Any, Any, Any]:
+        """MTD0807 with alignment rows edited: the loader, its excerpt, its track, its notes."""
+        for old, new in edits:
+            edit(folder, ALIGNMENT_0807, old, new)
         loader = MtdLoader.from_file(folder, themes=["MTD0807"])
         timelines = loader.create_timelines()
         found = by_label(timelines)
-        return loader, found["excerpt"], found["EDM-corr MIDI"]
+        return loader, found["excerpt"], timelines[0], found["EDM-corr MIDI"]
 
     def test_a_negative_second(self, folder: Path) -> None:
-        loader, excerpt, notes = self.loaded(folder, "0.12855", "-0.10000")
+        loader, excerpt, track, notes = self.loaded(folder, ("0.12855", "-0.10000"))
         note_ids = notes.get_events().table.column("id").to_pylist()
         rows = claims_of(loader)
-        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[1:]
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
         assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == (
-            TICKS_0807[1:]
+            TICKS_0807
         )
-        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
-            0.45519,
-            0.75268,
-            1.06608,
-            1.38863,
-            1.713,
-            2.13951,
-            2.20401,
-            2.2885,
-            2.35321,
-        ]
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == (
+            self.EXCERPT_0807[1:]
+        )
+        assert [
+            (row["start"]["value"], row["duration"] and row["duration"]["value"])
+            for row in projections_of(track)
+        ] == [(0.1, None), (2.55321, 0.49679)]
         assert [
             row["projection_of"]["event_id"] for row in projections_of(excerpt)
-        ] == (note_ids[1:])
-        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+        ] == (note_ids[1:-1])
+        assert [row["projection_of"]["event_id"] for row in projections_of(track)] == [
+            note_ids[0],
+            note_ids[-1],
+        ]
+        first, *middle, last = (
+            projection_ids(track)[:1],
+            *projection_ids(excerpt),
+            projection_ids(track)[1],
+        )
+        assert [row["nodes"][1]["event_id"] for row in rows] == [
+            *first,
+            *middle,
+            last,
+        ]
+        assert [row["nodes"][1]["timeline_id"] for row in rows] == [
+            track.id,
+            *[excerpt.id] * 8,
+            track.id,
+        ]
         assert length(excerpt) == 2.8
         assert [tuple(row) for row in loader.rows_outside_excerpt] == [
             ("MTD0807", 0, Fraction(0), Fraction(-1, 10)),
             ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
         ]
-        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(1, 10)]
+        assert loader.rows_outside_track == []
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(1, 9)]
+        assert locators_of(track) == [steps("row=0"), steps("row=9")]
 
     def test_a_second_past_the_end(self, folder: Path) -> None:
-        loader, excerpt, notes = self.loaded(folder, "2.35321", "2.90000")
-        note_ids = notes.get_events().table.column("id").to_pylist()
-        rows = claims_of(loader)
-        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[:-1]
-        assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == (
-            TICKS_0807[:-1]
+        loader, excerpt, track, notes = self.loaded(
+            folder, ("2.35321", "2.90000"), ("2.85000", "3.00000")
         )
-        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
-            0.12855,
-            0.45519,
-            0.75268,
-            1.06608,
-            1.38863,
-            1.713,
-            2.13951,
-            2.20401,
-            2.2885,
-        ]
-        assert [
-            row["projection_of"]["event_id"] for row in projections_of(excerpt)
-        ] == (note_ids[:-1])
-        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
-        assert length(excerpt) == 2.8
-        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
-            ("MTD0807", 9, Fraction(7), Fraction(29, 10)),
-            ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
-        ]
-        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(9)]
-
-    def test_a_second_at_the_end(self, folder: Path) -> None:
-        loader, excerpt, notes = self.loaded(folder, "2.35321", "2.80000")
         note_ids = notes.get_events().table.column("id").to_pylist()
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
-        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
-            0.12855,
-            0.45519,
-            0.75268,
-            1.06608,
-            1.38863,
-            1.713,
-            2.13951,
-            2.20401,
-            2.2885,
-            2.8,
-        ]
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == (
+            self.EXCERPT_0807
+        )
         assert [
-            row["projection_of"]["event_id"] for row in projections_of(excerpt)
-        ] == note_ids
-        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+            (
+                row["start"]["value"],
+                row["duration"]["value"],
+                row["projection_of"]["event_id"],
+            )
+            for row in projections_of(track)
+        ] == [(3.1, 0.1, note_ids[-1])]
+        assert [row["nodes"][1]["event_id"] for row in rows] == projection_ids(
+            excerpt
+        ) + projection_ids(track)
         assert length(excerpt) == 2.8
-        assert projections_of(excerpt)[-1]["start"]["value"] == length(excerpt)
+        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 9, Fraction(7), Fraction(29, 10)),
+            ("MTD0807", 10, Fraction("7.99792"), Fraction(3)),
+        ]
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(9)]
+        assert locators_of(track) == [steps("row=9")]
+
+    def test_seconds_at_the_end(self, folder: Path) -> None:
+        loader, excerpt, track, notes = self.loaded(
+            folder, ("2.28850", "2.80000"), ("2.85000", "2.80000")
+        )
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        rows = claims_of(loader)
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
+        held = projections_of(excerpt)
+        assert [
+            (row["start"]["value"], row["duration"] and row["duration"]["value"])
+            for row in held
+        ] == [
+            *[(second, None) for second in self.EXCERPT_0807[:8]],
+            (2.8, None),
+            (2.35321, 0.44679),
+        ]
+        assert [row["projection_of"]["event_id"] for row in held] == note_ids
+        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+        assert projections_of(track) == []
+        assert length(excerpt) == 2.8
+        assert held[8]["start"]["value"] == length(excerpt)
         assert (excerpt.unit, excerpt.number_type) == (
             TimeUnit.seconds,
             NumberType.float,
         )
+        assert loader.rows_outside_excerpt == []
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+
+    def test_a_second_before_the_track(self, folder: Path) -> None:
+        loader, excerpt, track, notes = self.loaded(folder, ("0.12855", "-0.30000"))
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        rows = claims_of(loader)
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[1:]
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == (
+            self.EXCERPT_0807[1:]
+        )
+        assert [row["start"]["value"] for row in projections_of(track)] == [2.55321]
+        assert [tuple(row) for row in loader.rows_outside_track] == [
+            ("MTD0807", 0, Fraction(0), Fraction(-3, 10)),
+        ]
         assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 0, Fraction(0), Fraction(-3, 10)),
             ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
         ]
-        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+        assert length(excerpt) == 2.8
 
 
 # endregion
@@ -1570,7 +1702,9 @@ class TestIds:
         ] == spans
         assert [group.id for group in loader.create_groups(timelines)] == group_ids
         assert timelines[0].id == track_id
-        assert projection_ids(found["excerpt"]) == projections
+        assert projection_ids(found["excerpt"]) + projection_ids(timelines[0]) == (
+            projections
+        )
         assert [row["id"] for row in claims_of(loader)] == claim_ids
 
     def test_seeded_map_ids_in_the_bundle(self, archive: Path) -> None:
@@ -1728,19 +1862,22 @@ class TestBundle:
         for group in loader.create_groups(timelines):
             assert read.groups[group.id].timeline_ids == group.timeline_ids
             assert read.groups[group.id].name == group.name
-        for excerpt in excerpts(loader, timelines):
-            again = read.get_timeline(excerpt.id)
+        for holder in holders(loader, timelines):
+            again = read.get_timeline(holder.id)
             assert [
                 (row["id"], row["projection_of"], row["duration"])
                 for row in projections_of(again)
             ] == [
                 (row["id"], row["projection_of"], row["duration"])
-                for row in projections_of(excerpt)
-            ], excerpt.name
-            assert again.registry.table.select(["id", "locator", "parse_id"]) == (
-                excerpt.registry.table.select(["id", "locator", "parse_id"])
-            ), excerpt.name
-            assert list(again.registry.parses) == list(excerpt.registry.parses)
+                for row in projections_of(holder)
+            ], holder.name
+            assert registry_of(again).select(["id", "locator", "parse_id"]) == (
+                registry_of(holder).select(["id", "locator", "parse_id"])
+            ), holder.name
+            # A track of two themes holds two parses; their order is not kept.
+            assert sorted(again.registry.parses, key=lambda parse: parse.id) == sorted(
+                holder.registry.parses, key=lambda parse: parse.id
+            )
         parses = pq.read_table(tmp_path / "tables" / "parses.parquet")
         assert sorted(parses.column("parser").to_pylist()) == ["MtdLoader"] * 4
 

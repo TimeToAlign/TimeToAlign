@@ -968,7 +968,8 @@ class TestMidiFilesOnTicks:
         )
         assert set(rows.column("parse_id").to_pylist()) == {parse.id}
         assert [e.parser for e in loader.parses] == ["ScoreMidiLoader"] * 4 + [
-            "MtdLoader"
+            "PartituraLoader",
+            "MtdLoader",
         ]
         assert [e.source for e in loader.parses] == [
             member_uri(zipfile.Path(archive, at=MEMBERS_0807[label]))
@@ -977,6 +978,7 @@ class TestMidiFilesOnTicks:
                 "EDM-corr MIDI",
                 "SCORE MIDI",
                 "EDM-alig MIDI",
+                "SCORE MusicXML",
             )
         ] + [member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}"))]
 

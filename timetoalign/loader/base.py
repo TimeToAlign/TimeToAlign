@@ -701,18 +701,19 @@ class Loader(ABC, Generic[PayloadT]):
         are; a warning another package issues (music21's
         ``MusicXMLWarning``, say) reaches no log, since the ``warnings``
         module offers no way to see it issued without changing whether it
-        is shown. A source whose reading makes no parse (no row names it)
-        keeps no log: ``ListenHereLoader``'s alignment file. The loaders
-        reading their sources by a ``load`` of their own record the logs
-        of the files they read through another loader (that loader's
-        parses: ``MtdLoader``'s MIDI files, ``PerformancePrecisionLoader``'s
+        is shown. Every file read has its parse and its log, whether or
+        not a row names the parse (``ListenHereLoader``'s alignment file,
+        a measures file read for a score's structure alone), and a
+        timeline created from a file whose reading made none of its rows
+        holds the parse all the same (a score's timeline without events).
+        The loaders reading their sources by a ``load`` of their own
+        record the logs of the files they read through another loader
+        (that loader's parses: ``MtdLoader``'s MIDI files and the MusicXML
+        file it reads each theme's length from, ``PerformancePrecisionLoader``'s
         solo file, ``RepoVizzLoader``'s data files), and ``MpmLoader``
         the project's messages as the ``.mpr`` file's log,
         ``ParangonadaLoader`` the score's as the ``part.csv``'s and each
-        performance's as its ``ppart.csv``'s. ``MtdLoader`` reads each
-        theme's MusicXML file for its length only, through a
-        ``PartituraLoader`` whose parse it does not keep: the messages
-        given while that file is read (its floating measures) reach no log.
+        performance's as its ``ppart.csv``'s.
 
         Raises:
             FileNotFoundError: If a ``zipfile.Path`` names a member its
@@ -934,7 +935,11 @@ class Loader(ABC, Generic[PayloadT]):
         Every door reading a file reads it in this block (:meth:`load`
         through :meth:`_load_source`; a loader reading its files by a
         ``load`` of its own, each file it makes a parse of), so that a new
-        reading's messages replace the log of an earlier one. With *after*,
+        reading's messages replace the log of an earlier one. A file
+        read so has its parse (:meth:`_parse_of`) once the block ends,
+        whether or not a row names it: a reading that made no events
+        (a measures file read for a score's structure alone) keeps its
+        parse and its log. With *after*,
         the block's messages join the log *source* has: those a loader
         gives about a file it read while it creates from it (a score's
         floating measures, a beat table's metric map). They are collected
@@ -965,6 +970,8 @@ class Loader(ABC, Generic[PayloadT]):
             merged.merge(log)
             log = merged
         self._record_log(source, log)
+        if not after and source.is_file():
+            self._parse_of(source)
 
     def _record_log(self, source: Source, log: SourceLog) -> None:
         """Make *log* the log of the parse of *source*, held or made later.
@@ -1030,6 +1037,20 @@ class Loader(ABC, Generic[PayloadT]):
                 np.full(len(locator), parse.id, dtype=object), pa.string()
             ),
         }
+
+    @staticmethod
+    def _hold_parses(timeline: Timeline, *parses: Parse) -> None:
+        """Make *timeline* hold *parses*, those of the files it was read from.
+
+        A timeline holds the parse its rows name with them; one read from a
+        file whose reading made no row of it (a score's measures read for
+        its structure alone, a file read for a length) holds the file's
+        parse here all the same (:meth:`EventRegistry.hold_readings
+        <timetoalign.storage.EventRegistry.hold_readings>`), so that a
+        package written from it holds the parse and its log.
+        """
+        if parses:
+            timeline.registry.hold_readings(timeline.id, parses)
 
     def _adopt_parses(self, loader: Loader[Any]) -> None:
         """Hold the parses of *loader*, one this loader composes for a file.

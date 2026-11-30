@@ -371,6 +371,7 @@ class ScoreLoader(EventLoader):
                     ppq=ppq, minter=self._id_minter, measure_map=measure_map
                 ).values():
                     timeline.add_conversion_map(cmap)
+        self._relog(timeline)
         return timeline
 
     def _measure_map(self) -> MeasureMap:
@@ -404,7 +405,9 @@ class ScoreLoader(EventLoader):
         Every score loader builds its timelines' structure here, so the
         messages given while it is built (the flow control's) join the log
         of the file stating the measures (:meth:`_structure_log`), and the
-        timeline holds that file's parse with them (:meth:`_relog`).
+        timeline holds that file's parse with them (:meth:`_relog`), whether
+        or not a row names it (:meth:`_hold_parses`: a timeline without
+        events, a measures file read alone).
 
         Raises:
             ValueError: If the stored measures cannot form a ``MeasureMap``.
@@ -424,6 +427,9 @@ class ScoreLoader(EventLoader):
 
             # After the length: flow control lies within it, the end included.
             timeline.flow_control.add_all(elements)
+        source = self._structure_source()
+        if source is not None:
+            self._hold_parses(timeline, self._parse_of(source))
         self._relog(timeline)
 
     # region Flow Control

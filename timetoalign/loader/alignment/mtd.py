@@ -361,7 +361,9 @@ class _File:
     with the C-Maps the file states; ``length`` is that end of track,
     ``ppq`` its ticks per quarter, and ``cmap`` its ticks → quarters C-Map
     as the MIDI loader states it, attached nowhere: it gives the file's
-    extent in quarters and places extents on the ticks.
+    extent in quarters and places extents on the ticks. A file read for its
+    length alone (the MusicXML file) keeps its ``parse``, which the
+    file's timeline holds though it holds no event.
     """
 
     file: MtdFile
@@ -370,6 +372,7 @@ class _File:
     ppq: int | None = None
     midi: ScoreMidiLoader | None = None
     cmap: TicksToQuarters | None = None
+    parse: Parse | None = None
 
     @property
     def to_ticks(self) -> QuartersToTicks:
@@ -657,7 +660,10 @@ class MtdLoader(AlignmentLoader):
         their notes and their end of track. The MusicXML file is read with
         :class:`~timetoalign.loader.score.PartituraLoader`, which reads a
         measure's length exactly from the file's divisions: the end of its
-        last measure is the sum of the lengths of its measures. The CSV
+        last measure is the sum of the lengths of its measures; its parse of
+        the file, with the messages given while it was read (its floating
+        measures), is this loader's, and the MusicXML file's timeline holds
+        it, though it holds no event. The CSV
         note lists, the PDFs, the Sibelius file and the WAV are named, not
         parsed: their bytes enter the seed of the IDs only.
 
@@ -850,7 +856,7 @@ class MtdLoader(AlignmentLoader):
             for file in THEME_FILES
             if file.kind == "MIDI"
         }
-        score_length = self._read_score_length(
+        score_length, score_parse = self._read_score_length(
             join_source(root, _BY_LABEL["SCORE MusicXML"].member(stem))
         )
 
@@ -874,7 +880,9 @@ class MtdLoader(AlignmentLoader):
                     _quarters_map(midi),
                 )
             elif file.kind == "MusicXML":
-                files[file.label] = _File(file, minted(file), score_length)
+                files[file.label] = _File(
+                    file, minted(file), score_length, parse=score_parse
+                )
             else:
                 files[file.label] = _File(file, minted(file), None)
 
@@ -975,23 +983,27 @@ class MtdLoader(AlignmentLoader):
         self._adopt_parses(midi_loader)
         return midi_loader
 
-    @staticmethod
-    def _read_score_length(musicxml: Source) -> Fraction | None:
-        """The end of the MusicXML file's last measure, in exact quarters.
+    def _read_score_length(self, musicxml: Source) -> tuple[Fraction | None, Parse]:
+        """The end of the MusicXML file's last measure, in exact quarters, and
+        the parse of the file.
 
         Read with :class:`~timetoalign.loader.score.PartituraLoader`, whose
         timeline's measure map states each measure's actual length from the
         file's divisions; their sum is where the last measure ends. A file
-        whose measures leave a length unstated gives ``None``.
+        whose measures leave a length unstated gives ``None``. The
+        PartituraLoader's parse of the file, its log holding the messages
+        given while the file was read and its measures built (its floating
+        measures), is this loader's too, and the file's timeline holds it.
         """
         from timetoalign.loader.score import PartituraLoader
 
-        timeline = PartituraLoader().load(musicxml).create_timeline()
+        score_loader = PartituraLoader().load(musicxml)
+        timeline = score_loader.create_timeline()
+        self._adopt_parses(score_loader)
+        parse = self._parse_of(musicxml)
         measure_map = timeline.measure_map
-        if measure_map is None:
-            return None
-        length = measure_map.total_actual_length
-        return None if length is None else Fraction(length)
+        length = None if measure_map is None else measure_map.total_actual_length
+        return (None if length is None else Fraction(length)), parse
 
     @staticmethod
     def _read_alignment(alignment: Source) -> list[tuple[str, str]]:
@@ -1605,6 +1617,8 @@ class MtdLoader(AlignmentLoader):
                 uid=held.id, minter=self._id_minter
             )
             timeline.name = name
+        if held.parse is not None:
+            self._hold_parses(timeline, held.parse)
         member = file.member(theme.stem)
         timeline.add_statement(
             "lrmoo:R7i_is_exemplified_by",

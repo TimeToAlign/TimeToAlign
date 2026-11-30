@@ -44,18 +44,28 @@ def _off(note: int, channel: int = 0) -> mido.Message:
 
 
 def _notes(loader: MidiLoader) -> Counter:
-    """The loader's notes as ``(start, pitch, duration, velocity, channel, track)``."""
+    """The loader's notes as ``(start, pitch, duration, velocity, channel, track)``.
+
+    Ticks are stored as ``{numerator, denominator}`` structs, each an integer.
+    """
+    rows = [
+        row
+        for row in loader.events.table.to_pylist()
+        if row["event_type"] == "MidiNote"
+    ]
+    for row in rows:
+        assert row["start"]["denominator"] == 1
+        assert row["duration"]["denominator"] == 1
     return Counter(
         (
-            row["start"],
+            row["start"]["numerator"],
             row["midi_pitch"],
-            row["duration"],
+            row["duration"]["numerator"],
             row["velocity"],
             row["channel"],
             row["track"],
         )
-        for row in loader.events.table.to_pylist()
-        if row["event_type"] == "MidiNote"
+        for row in rows
     )
 
 

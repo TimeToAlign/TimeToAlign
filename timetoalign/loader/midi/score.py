@@ -66,9 +66,11 @@ def _partitura_stated_notes(
 
     ``partitura.load_score_midi`` pairs note-ons with note-offs but keeps
     neither velocity, nor channel, nor track. :func:`_stated_notes` pairs
-    the same messages the same way; this orders the notes as Partitura
-    numbers them: tracks and channels in ascending order, each channel's
-    notes in the order they end.
+    the same messages the same way (``as_partitura=True``: a note-on of a
+    pitch still sounding replaces that note, which Partitura does not
+    read); this orders the notes as Partitura numbers them: tracks and
+    channels in ascending order, each channel's notes in the order they
+    end.
 
     Args:
         mid: The parsed MIDI file.
@@ -80,7 +82,11 @@ def _partitura_stated_notes(
         names the note-on message, its steps ``track`` and ``message``.
     """
     unit = quantization_unit
-    notes = _stated_notes(mid, (lambda time: _quantized(time, unit)) if unit else None)
+    notes = _stated_notes(
+        mid,
+        (lambda time: _quantized(time, unit)) if unit else None,
+        as_partitura=True,
+    )
     return [note for key in sorted(notes) for note in notes[key]]
 
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import warnings
 from abc import abstractmethod
+from collections import deque
 from collections.abc import Callable, Hashable, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar, cast
 
 import numpy as np
 import pyarrow as pa
@@ -100,6 +101,58 @@ def _stated_meter_and_tempo(mid: mido.MidiFile) -> dict[str, list[tuple[int, ...
     }
 
 
+_Opened = TypeVar("_Opened")
+
+
+class _SoundingNotes(Generic[_Opened]):
+    """The notes sounding on one track of a MIDI file, by channel and MIDI pitch.
+
+    A note-on of velocity above 0 starts a note even where a note of its
+    channel and pitch is still sounding: every one the file states is a
+    note. Several open notes of one channel and pitch close first on, first
+    off: a note-off, or a note-on of velocity 0, ends the earliest of them.
+    This is the one pairing of note messages in the library; every parser
+    that pairs a file's messages itself pairs them here.
+
+    Partitura's score reading of a MIDI file keeps one sounding note per
+    channel and pitch: a note-on replaces the note still sounding, which
+    Partitura then does not read. ``as_partitura=True`` pairs the messages
+    that way, only to number the file's notes as Partitura numbers its own.
+    """
+
+    def __init__(self, *, as_partitura: bool = False) -> None:
+        """Start a track with no note sounding.
+
+        Args:
+            as_partitura: Replace a sounding note by a note-on of its key,
+                as Partitura's score reading does, instead of opening a
+                second one.
+        """
+        self._as_partitura = as_partitura
+        self._open: dict[tuple[int, int], deque[_Opened]] = {}
+
+    def start(self, key: tuple[int, int], note: _Opened) -> None:
+        """Open *note* under its ``(channel, pitch)`` *key*."""
+        if self._as_partitura:
+            self._open[key] = deque([note])
+        else:
+            self._open.setdefault(key, deque()).append(note)
+
+    def end(self, key: tuple[int, int]) -> _Opened | None:
+        """Close the earliest open note of *key*; None where none is open."""
+        notes = self._open.get(key)
+        if not notes:
+            return None
+        note = notes.popleft()
+        if not notes:
+            del self._open[key]
+        return note
+
+    def unended(self) -> list[_Opened]:
+        """The notes still open, each key's in the order they started."""
+        return [note for notes in self._open.values() for note in notes]
+
+
 # One note of a MIDI file as its messages state it: onset, MIDI pitch,
 # duration, velocity, channel, track and the note-on message's locator.
 _StatedNote = tuple[int | float, int, int | float, int, int, int, Locator]
@@ -109,19 +162,24 @@ _NoteMessages = tuple[int | None, int | None, int | None]
 
 
 def _stated_notes(
-    mid: mido.MidiFile, at: Callable[[int], int | float] | None = None
+    mid: mido.MidiFile,
+    at: Callable[[int], int | float] | None = None,
+    *,
+    as_partitura: bool = False,
 ) -> dict[tuple[int, int], list[_StatedNote]]:
     """Read every note of a MIDI file from its messages, by track and channel.
 
-    A note-on of velocity above 0 starts a note; the next note-off, or
-    note-on of velocity 0, of the same channel and pitch in the same track
-    ends it; a note-off without a sounding note is ignored. This is the
-    pairing Partitura's MIDI import makes.
+    A note-on of velocity above 0 starts a note; a note-off, or note-on of
+    velocity 0, of the same channel and pitch in the same track ends the
+    earliest such note still sounding (:class:`_SoundingNotes`); a note-off
+    without a sounding note is ignored, and so is a note no message ends.
 
     Args:
         mid: The parsed MIDI file.
         at: The time a message's absolute tick is read as (Partitura's
             quantization); the tick itself without it.
+        as_partitura: Pair the messages as Partitura's score reading does
+            (see :class:`_SoundingNotes`).
 
     Returns:
         ``(onset, pitch, duration, velocity, channel, track, locator)`` per
@@ -132,7 +190,9 @@ def _stated_notes(
     notes: dict[tuple[int, int], list[_StatedNote]] = {}
     for track_number, track in enumerate(mid.tracks):
         time = 0
-        sounding: dict[tuple[int, int], tuple[int | float, int, Locator]] = {}
+        sounding = _SoundingNotes[tuple[int | float, int, Locator]](
+            as_partitura=as_partitura
+        )
         for index, message in enumerate(track):
             time += message.time
             if message.type not in ("note_on", "note_off"):
@@ -140,13 +200,16 @@ def _stated_notes(
             onset = at(time) if at is not None else time
             key = (message.channel, message.note)
             if message.type == "note_on" and message.velocity > 0:
-                sounding[key] = (
-                    onset,
-                    message.velocity,
-                    locate(("track", track_number), ("message", index)),
+                sounding.start(
+                    key,
+                    (
+                        onset,
+                        message.velocity,
+                        locate(("track", track_number), ("message", index)),
+                    ),
                 )
-            elif key in sounding:
-                start, velocity, locator = sounding.pop(key)
+            elif (opened := sounding.end(key)) is not None:
+                start, velocity, locator = opened
                 notes.setdefault((track_number, message.channel), []).append(
                     (
                         start,
@@ -361,6 +424,14 @@ class MidiLoader(EventLoader):
     the track's index in the file and the message's in the track, both from
     0 (a note's note-on message), as in ``[{name: track, value: 1}, {name:
     message, value: 4}]``.
+
+    Notes pair as the messages state them: every note-on of velocity above
+    0 starts a note, also where a note of its pitch is still sounding on
+    the same track and channel; several such notes close first on, first
+    off, a note-off (or a note-on of velocity 0) ending the earliest of
+    them. A note-off without a sounding note ends nothing; a note no
+    message ends ends with its track, at the tick of the track's last
+    message, with a warning.
     """
 
     _default_unit: ClassVar[TimeUnit] = TimeUnit.ticks
@@ -455,8 +526,7 @@ class MidiLoader(EventLoader):
 
         for i, track in enumerate(mid.tracks):
             absolute_time = 0
-            # active_notes: (channel, pitch) -> event_dict
-            active_notes: dict[tuple[int, int], dict[str, Any]] = {}
+            active_notes = _SoundingNotes[dict[str, Any]]()
 
             for j, msg in enumerate(track):
                 absolute_time += msg.time
@@ -492,7 +562,7 @@ class MidiLoader(EventLoader):
                             "locator": locator,
                         }
                         if parse_durations:
-                            active_notes[(channel, note)] = note_event
+                            active_notes.start((channel, note), note_event)
                         else:
                             # If not parsing durations, store as instant event (unusual but supported)
                             note_event["temporal_type"] = "instant"
@@ -500,18 +570,12 @@ class MidiLoader(EventLoader):
                             events.append(note_event)
 
                     elif is_note_off:
-                        if parse_durations:
-                            if (channel, note) in active_notes:
-                                note_event = active_notes.pop((channel, note))
-                                note_event["end"] = absolute_time
-                                note_event["duration"] = (
-                                    absolute_time - note_event["start"]
-                                )
-                                events.append(note_event)
-                            else:
-                                # Orphaned note_off - ignore or warn?
-                                # For now, ignore to match legacy behavior
-                                pass
+                        # A note-off without a sounding note ends nothing.
+                        ended = active_notes.end((channel, note))
+                        if parse_durations and ended is not None:
+                            ended["end"] = absolute_time
+                            ended["duration"] = absolute_time - ended["start"]
+                            events.append(ended)
 
                 # Handle Control Changes
                 elif msg.type == "control_change" and include_controls:
@@ -555,13 +619,20 @@ class MidiLoader(EventLoader):
                     }
                     events.append(pc_event)
 
-            # Check for unclosed notes at end of track
-            if parse_durations and active_notes:
-                warnings.warn(
-                    f"{len(active_notes)} events on track {i} in {source.name} "
-                    f"have not been ended by note_off. Duration set to 0."
+            # A note no message ends ends with its track.
+            unended = active_notes.unended()
+            if parse_durations and unended:
+                noun, verb, ends = (
+                    ("note", "is", "it ends")
+                    if len(unended) == 1
+                    else ("notes", "are", "they end")
                 )
-                for note_event in active_notes.values():
+                warnings.warn(
+                    f"{len(unended)} {noun} on track {i} of {source.name} {verb} "
+                    f"not ended by a note-off; {ends} with the track, at tick "
+                    f"{absolute_time}."
+                )
+                for note_event in unended:
                     note_event["end"] = absolute_time
                     note_event["duration"] = absolute_time - note_event["start"]
                     events.append(note_event)

@@ -2810,6 +2810,18 @@ written.
   case above, is the copy's top folder, not listed by a `package.yaml`.
   The copy of the case above moved whole into `sub/` (manifests and
   `tables/` beside each other there) gives each manifest the root `sub`.
+  **Which URLs move the root** follows TimeToShare's `package_root_of`:
+  a relative URL names the file or folder at its path (a folder URL the
+  folder itself, never the folder above it), its fragment no part of
+  the path; a URL with a scheme, a host, a query or a path from `/`
+  names a table outside and moves the root nowhere. For a manifest at
+  `top/sub/m.tts.yaml` with one table resource, no `package.yaml` above
+  it: `/data/t.parquet`, `https://example.org/t.parquet` and
+  `../t.parquet?v=2` give `top/sub` (the first was `/` before: the
+  absolute path joined the common path), `./` gives `top/sub` (was
+  `top`), `../` and `../t.parquet#part` give `top` (`../` was the
+  folder above `top`), and a URL climbing above `/` stops at `/` as the
+  path does, the root `/`.
 - **A MatchClaim belonging to no manifest is read by none.** The fixture
   copied, with a third file in its MatchClaim folder: `claim_5`'s row with
   the ID `claim_10` and its second node on `clt_2` (Handel's score), its

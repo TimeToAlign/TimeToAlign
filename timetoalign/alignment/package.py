@@ -289,8 +289,10 @@ def _package_root(
 
 def _lone_root(manifest: Path, data: Mapping[str, Any] | None) -> Path:
     """The root of the manifest file *manifest* (resolved) that no
-    ``package.yaml`` lists: the nearest folder holding it and every local
-    file or folder its table resources name."""
+    ``package.yaml`` lists: the nearest folder holding it and every file or
+    folder its table resources name by a relative URL. A URL with a scheme,
+    a host, a query or a path from ``/`` names a table outside, and moves
+    the root nowhere; a fragment is no part of the path."""
     if data is None:
         try:
             data = loads(manifest.read_text(encoding="utf-8"))
@@ -303,14 +305,18 @@ def _lone_root(manifest: Path, data: Mapping[str, Any] | None) -> Path:
             resource.get("url"), str
         ):
             continue
-        if not is_table_resource(resource):
+        if not isinstance(resource.get("type"), str) or not is_table_resource(resource):
             continue
-        try:
-            target = resource_path(manifest.parent, resource["url"])
-        except ValueError:
+        parts = urlsplit(resource["url"])
+        if (
+            parts.scheme
+            or parts.netloc
+            or parts.query
+            or not parts.path
+            or parts.path.startswith("/")
+        ):
             continue
-        # A folder or a file is held by the folder it lies in.
-        held.append(Path(os.path.abspath(target)).parent)
+        held.append(Path(os.path.normpath(manifest.parent / unquote(parts.path))))
     return Path(os.path.commonpath(held))
 
 

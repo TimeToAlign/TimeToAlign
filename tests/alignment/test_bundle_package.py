@@ -2604,6 +2604,35 @@ class TestFolderResources:
         for name in ("bach.tts.yaml", "handel.tts.yaml"):
             assert package_module._package_root(sub / name) == (sub.resolve(), False)
 
+    @pytest.mark.parametrize(
+        ("url", "root"),
+        [
+            ("/data/t.parquet", "top/sub"),
+            ("https://example.org/t.parquet", "top/sub"),
+            ("../t.parquet?v=2", "top/sub"),
+            ("./", "top/sub"),
+            ("../", "top"),
+            ("../t.parquet#part", "top"),
+            ("../" * 64 + "t.parquet", "/"),
+        ],
+        ids=[
+            "absolute",
+            "uri",
+            "query",
+            "own_folder",
+            "folder_above",
+            "fragment",
+            "above",
+        ],
+    )
+    def test_the_urls_a_manifest_alone_is_rooted_by(
+        self, tmp_path: Path, url: str, root: str
+    ) -> None:
+        manifest = tmp_path / "top" / "sub" / "m.tts.yaml"
+        data = {"resources": [{"id": "resource_1", "type": "Parse", "url": url}]}
+        expected = Path("/") if root == "/" else tmp_path.resolve() / root
+        assert package_module._package_root(manifest, data) == (expected, False)
+
     def _expect_reads(self, bach: AlignmentBundle, handel: AlignmentBundle) -> None:
         """Expect the two manifests' reads of the fixture: their MatchClaims,
         Projections and notes, each manifest's own."""

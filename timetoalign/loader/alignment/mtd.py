@@ -65,7 +65,11 @@ makes, for the movements or themes selected::
   alignment places events of the MIDI file on the recording, so each
   position it states is the note's Projection, never a position holding
   no event. MTD's last row is the end of the notes ending last: the end
-  of their Projections, the only ones with an end.
+  of their Projections, the only ones with an end;
+* per theme, the MatchClaims of :meth:`MtdLoader.create_encoding_claims`
+  between its MIDI files, joining the notes that encode the same note of
+  the theme in EDM-orig and EDM-corr, EDM-corr and EDM-alig, and EDM-corr
+  and SCORE, each at its onset in ticks.
 
 Each timeline is as long as its file states: a MIDI file its end of track,
 the MusicXML file the end of its last measure, the excerpt
@@ -690,7 +694,9 @@ class MtdLoader(AlignmentLoader):
        selected themes.
     2. ``loader.create_bundle(track_lengths=...)`` — assemble the
        AlignmentBundle; ``create_timelines()`` / ``create_timeline(uid)``
-       give the timelines alone, ``create_groups(timelines)`` their groups.
+       give the timelines alone, ``create_groups(timelines)`` their groups,
+       ``create_encoding_claims()`` the claims between each theme's MIDI
+       files.
 
     Every ID is minted at ``load`` from the bytes of every file of the
     themes read, so a fresh loader reading the same themes mints the same

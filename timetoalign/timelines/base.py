@@ -50,6 +50,7 @@ from timetoalign.core.time import (
     express_scalar_as,
     number_from_json,
     number_to_json,
+    shift_number,
     struct_to_rational,
 )
 from timetoalign.core.timestamp import _format_coordinate_value
@@ -610,7 +611,14 @@ class Timeline(
             elif row.get("start") is not None and row.get("duration") is not None:
                 start = cls._coord_to_value(row["start"])
                 duration = cls._coord_to_value(row["duration"])
-                max_coord = max(max_coord, start + duration)
+                # The end the row is completed with: on a float axis the
+                # decimal offset step, so the length holds it exactly.
+                end = (
+                    shift_number(start, duration, subtract=False)
+                    if isinstance(start, float) or isinstance(duration, float)
+                    else start + duration
+                )
+                max_coord = max(max_coord, end)
 
         timeline = cls(length=max_coord, unit=unit, number_type=number_type, **kwargs)
         timeline._add_stated_events(rows)

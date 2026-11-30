@@ -847,15 +847,27 @@ def test_adding_events_measures_the_end_in_the_axis_type(timeline, row, length) 
     assert type(timeline.length.value) is type(length)
 
 
-def test_a_float_axis_compares_its_doubles() -> None:
-    """On a float axis the double is the value: 0.1 + 0.2 is past 0.3."""
+def test_a_float_axis_ends_at_the_decimal_sum() -> None:
+    """On a float axis start + duration is the decimal sum: 0.1 + 0.2 ends at 0.3."""
+    timeline = ContinuousPhysicalTimeline(length=0.3, locked=True)
+
+    timeline.add_events([{"event_type": "Note", "start": 0.1, "duration": 0.2}])
+
+    assert timeline.n_events == 1
+    assert timeline.length.value == 0.3
+    (end,) = timeline.events.table.column("end").to_pylist()
+    assert end["value"] == 0.3
+
+
+def test_a_float_axis_refuses_an_end_past_its_length() -> None:
+    """A float end past a locked length is refused, named as it will be stored."""
     timeline = ContinuousPhysicalTimeline(length=0.3, locked=True)
 
     with pytest.raises(ValueError) as refusal:
-        timeline.add_events([{"event_type": "Note", "start": 0.1, "duration": 0.2}])
+        timeline.add_events([{"event_type": "Note", "start": 0.1, "duration": 0.21}])
 
     assert str(refusal.value) == (
-        "Adding content ending at 0.30000000000000004 exceeds timeline length 0.3. "
+        "Adding content ending at 0.31 exceeds timeline length 0.3. "
         "Timeline is locked. Use allow_expansion=True to override."
     )
     assert timeline.n_events == 0

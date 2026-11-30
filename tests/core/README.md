@@ -519,11 +519,15 @@ type:
 | quarters, `fraction` | `1` | start `1/3`, duration `1` | length `Fraction(4, 3)` |
 | ticks, `int`, locked | `10` | `10` | added; length `10` |
 | ticks, `int` | `10` | `12` | length `12` (an `int`) |
-| seconds, `float`, locked | `0.3` | `0.1 + 0.2` | refused, as before (`0.30000000000000004` exceeds `0.3`) |
+| seconds, `float`, locked | `0.3` | `0.1 + 0.2` | added; length `0.3`, stored end `0.3` |
+| seconds, `float`, locked | `0.3` | `0.1 + 0.21` | refused (`0.31` exceeds `0.3`) |
 | seconds, `float` | `1.0` | `1.5` | length `1.5` (a `float`) |
 
-The float rows keep today's behaviour on purpose: on a float axis the double
-is the value, and `0.1 + 0.2` is past `0.3`.
+On a float axis `start + duration` is the decimal sum the row will store
+(the shortest decimals of the two doubles summed exactly, rounded once), so
+`0.1 + 0.2` ends at `0.3` and fits a locked `0.3`; binary64 gives
+`0.30000000000000004`, which the row never stores. An end past the length is
+still refused, named as stored.
 
 **Range and point queries.** `get_events(min_coord=, max_coord=)` and
 `get_events_at` compared doubles, so on a fraction axis two positions closer

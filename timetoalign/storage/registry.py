@@ -92,7 +92,6 @@ from timetoalign.core.fields import (
 from timetoalign.core.ids import ID_LENGTH, ID_MINTER, IdMinter, quote_id, seed_from
 from timetoalign.core.time import (
     RATIONAL_STRUCT_TYPE,
-    combine_number_columns,
     compare_number_column,
     express_as,
     shift_number,
@@ -1702,8 +1701,10 @@ class _Family:
     def fit_lengths(self, rows: pa.Table, timelines: pa.Array) -> None:
         """Hold each host timeline of *rows* long enough for its rows.
 
-        The largest end of each timeline's rows (``start + duration``, the
-        ``start`` of an instant), decided exactly on an exact axis, made
+        The largest end of each timeline's rows (``start + duration`` by the
+        offset step, :func:`~timetoalign.core.time.shift_number_column`, as
+        the events complete it; the ``start`` of an instant), decided
+        exactly on an exact axis, made
         local by the offsets of the timeline's ancestors, is held by the
         timeline as the end of rows it adds (:meth:`RegistryHost._ensure_capacity`).
         A timeline without a host is not held.
@@ -1720,7 +1721,7 @@ class _Family:
             part = rows.take(pa.array(at, pa.int64()))
             start = part.column("start").combine_chunks()
             duration = part.column("duration").combine_chunks()
-            ends = combine_number_columns(start, duration, "add", number_type)
+            ends = shift_number_column(start, duration, number_type, subtract=False)
             ends = pc.if_else(duration.is_valid(), ends, start)
             values = pc.struct_field(ends, "value")
             if values.null_count == len(values):
@@ -1844,7 +1845,9 @@ class _Family:
             ),
             "event_type": kinds,
             "start": start,
-            "end": combine_number_columns(start, duration, "add", number_type),
+            # An interval's end is its start shifted by its duration: on a
+            # float axis the decimal step, as the events completed it.
+            "end": shift_number_column(start, duration, number_type, subtract=False),
             "duration": duration,
         }
         events = pa.Table.from_arrays(

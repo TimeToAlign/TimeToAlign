@@ -24,29 +24,56 @@ Completion fills `duration = end − start` where a row has no duration (or the
 policy recomputes it) and `end = start + duration` where it has no end; the
 tabular loader's `duration_column` takes the second form. A row without a
 `start` is not completed. The arithmetic runs in the number type the table
-declares and nowhere else: a float axis subtracts its doubles and mirrors the
-result once, an exact axis (`int`, `fraction`) computes on its ratios with
-arithmetic that cannot overflow. What proves it, in `test_events.py`
-(`TestIntervalCompletion`):
+declares and nowhere else. An exact axis (`int`, `fraction`) computes on its
+ratios with arithmetic that cannot overflow. A float axis is decimal-exact,
+because a stated decimal stays that decimal: `end` is `start` shifted by
+`duration` with the offset step (the shortest round-trip decimals of the two
+doubles summed exactly, rounded once), and `duration` is its inverse, the
+double with the shortest decimal that `start` adds onto `end` again. A
+registry keeps `start` and `duration` and recomputes `end` by the same step,
+so a stated `end` survives a write and a read. Each result is mirrored once.
+What proves it, in `test_events.py` (`TestIntervalCompletion`):
 
 - **The struct invariant on every completed cell.** For every completed cell:
   `denominator > 0`; on a float axis `Fraction(numerator, denominator) ==
   Fraction(value)` exactly (the ratio is the exact mirror of the stored
   double, never a ratio computed beside it); on an exact axis `value ==
   float(Fraction(numerator, denominator))`.
-- **Float axes give the float result.** Seconds with three decimals, the shape
-  of every real annotation file: the completed `value` is the IEEE result of
-  the operation on the stored doubles, stated as a literal
-  (`2.718 - 1.234 == 1.484`, `3.1 - 2.718 == 0.3820000000000001`, `1.234 +
-  1.484 == 2.718`), on both construction paths. Two rows span magnitudes,
-  `1.5 - 0.003 == 1.497` and `123.457 - 0.001 == 123.45599999999999`: the
-  exact difference of their dyadic mirrors needs more than 53 bits, so a
-  completion that computed it would store a ratio that is not the mirror of
-  its double (the first) or fail on a numerator past int64 (the second).
-- **Scale.** 10,000 rows of three-decimal seconds (seeded generator): zero
-  cells with a non-positive denominator, every ratio the mirror of its value,
-  every value equal to `end − start` computed by numpy on the same doubles,
-  and `to_parquet` / `from_parquet` return identical cells.
+- **Float axes give the decimal result.** Seconds with three decimals, the
+  shape of every real annotation file: the completed `value` is the decimal
+  difference or sum, stated as a literal, on both construction paths, where
+  binary64 arithmetic on the doubles gives another double:
+  `3.1 - 2.718 == 0.382` (binary `0.3820000000000001`),
+  `123.457 - 0.001 == 123.456` (binary `123.45599999999999`),
+  `54.028 - 3.404 == 50.624` (binary `50.623999999999995`, the BPSD event
+  whose stated end was lost), `0.3 - 0.1 == 0.2` (binary
+  `0.19999999999999998`); and back, `0.1 + 0.2 == 0.3` (binary
+  `0.30000000000000004`), `3.404 + 50.624 == 54.028`, `2.718 + 0.382 ==
+  3.1`, `0.001 + 123.456 == 123.457`. The completed end of every duration
+  completed from an end is that end again. Two rows span magnitudes
+  (`1.5 - 0.003 == 1.497`, `123.457 - 0.001`): the exact difference of their
+  dyadic mirrors needs more than 53 bits, so a completion that computed on
+  the ratios would store a ratio that is not the mirror of its double or
+  fail on a numerator past int64; the ratio is the mirror of the double.
+- **No double adds onto the end.** `start = 2.38`, `end =
+  58.980630276635665` (17 significant digits): no double `d` has `2.38 + d`
+  rounding onto that end. Completion still gives a value, the decimal-exact
+  difference rounded once, `duration == 56.60063027663566`, and the end
+  computed back from it is `58.98063027663566`, one rounding from the
+  stated end. Pinned on both paths, so the limit is tested, not only stated.
+- **An event scalar ends where its row does.** `Event.end` (the scalar a
+  package's `resolve` returns) takes the same step: an `Event` at seconds
+  `3.404` lasting `50.624` ends at `54.028`, one at `0.1` lasting `0.2` at
+  `0.3`; on quarters (`fraction`) `7/2` lasting `3/4` ends at `17/4`.
+- **Scale.** 10,000 rows of three-decimal seconds (seeded generator, ends
+  rounded to three decimals too): zero cells with a non-positive
+  denominator, every ratio the mirror of its value, every value equal to
+  the decimal difference computed independently with Python's `Decimal` on
+  the shortest decimals of the two doubles (`float(Decimal(repr(end)) -
+  Decimal(repr(start)))`), the completed end from each start and completed
+  duration equal to the stated end, and `to_parquet` / `from_parquet` return
+  identical cells. The column path computes column-wise; the oracle is
+  per-row decimal arithmetic outside the library.
 - **Exact axes beyond int64 cross-products.** On quarters, `end =
   (3·2⁴⁰ + 1)/(3·2⁴⁰)` and `start = 1/(5·2⁴⁰)`:
   the denominators' product is past `2⁶³`, the result is not:
@@ -778,6 +805,23 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     decimal sum `0.50000000000000004` has 17 digits, its nearest double is
     `0.5`, and `0.3` is its shortest preimage. The test pins both numbers
     so the guarantee's boundary is tested, not just stated.
+  - **A stated interval end survives the package round trip.** A float
+    seconds root `db84` (no length) holding a LocalKey stated by `start =
+    3.404`, `end = 54.028`: in memory and after `to_file(...,
+    serialization="json", events=True)` and `AlignmentBundle.from_file`,
+    the event's `start` is `3.404`, its `end` exactly `54.028` and its
+    `duration` `50.624`, and the registry table written holds `duration`
+    `50.624`. A registry keeps start and duration and recomputes the end,
+    so a duration completed as the binary difference (`50.623999999999995`)
+    read back as the end `54.02799999999999`: the expectations are the
+    decimals as stated, compared with `==`. The same holds with a float
+    child at offset `0.644` (length `777.135`) beside the event, and for
+    the same event held by that child (held on the root at `4.048`
+    lasting `50.624`, in memory and in the registry table written, read
+    back on the child as `3.404` to `54.028`). On a
+    `fraction` quarters
+    root, a Note at `7/2` lasting `3/4` reads back ending at `17/4` with
+    the same cells: exact axes are unchanged.
   - Int and fraction axes are untouched: the exact family above
     (`TestRootPositions`, `TestColumnWise`) and the ticks root read back
     from a package (`test_rows_read_from_a_package_on_an_int_axis`) keep

@@ -2908,10 +2908,11 @@ def child_end_number(
 
 def shift_number_column(
     cells: pa.Array[Any] | pa.ChunkedArray[Any],
-    offset: int | float | Fraction,
+    offset: int | float | Fraction | pa.Array[Any] | pa.ChunkedArray[Any],
     number_type: NumberType,
     *,
     subtract: bool,
+    row_numbers: Sequence[int] | np.ndarray | None = None,
 ) -> pa.StructArray:
     """Shift a column of storage cells by an offset: :func:`shift_number` on a column.
 
@@ -2930,23 +2931,44 @@ def shift_number_column(
     one cell at a time otherwise. Null cells stay null, and each cell's ratio side
     mirrors its result.
 
+    The offset can also be a column holding each row's own offset, as when
+    an interval is completed (``end`` is ``start`` shifted by ``duration``,
+    ``duration`` is ``end`` shifted back by ``start``): each row is then
+    the step :func:`shift_number` takes on its two values, and a row with a
+    null operand is null.
+
     Args:
         cells: A column of :data:`RATIONAL_STRUCT_TYPE`.
-        offset: The offset, a number on the same axis.
+        offset: The offset, a number on the same axis, or a column of
+            :data:`RATIONAL_STRUCT_TYPE` as long as *cells*.
         number_type: The representation the axis declares.
         subtract: Subtract the offset (parent to child) rather than add it.
+        row_numbers: The caller's number of the row at each position of
+            *cells*, by which an exact axis names a refused row
+            (:func:`combine_number_columns`).
 
     Returns:
         A ``pa.StructArray`` of :data:`RATIONAL_STRUCT_TYPE`.
+
+    Raises:
+        ValueError: On an exact axis, naming the row, if a result's lowest
+            terms do not fit int64.
     """
     if number_type is not NumberType.float:
         return combine_number_columns(
-            cells, offset, "subtract" if subtract else "add", number_type
+            cells,
+            offset,
+            "subtract" if subtract else "add",
+            number_type,
+            row_numbers=row_numbers,
         )
-    right = float(parse_number(offset))
     values = _float_side(cells)
-    if right != 0:
-        values = _shift_float_column(values, right, subtract=subtract)
+    if isinstance(offset, (pa.Array, pa.ChunkedArray)):
+        values = _shift_float_rows(values, _float_side(offset), subtract=subtract)
+    else:
+        right = float(parse_number(offset))
+        if right != 0:
+            values = _shift_float_column(values, right, subtract=subtract)
     return build_number_struct_array(values, number_type=NumberType.float)
 
 
@@ -3035,21 +3057,28 @@ _DECIMAL_PRECISION_LIMIT = 75
 
 
 def _decimal_step_column(
-    values: pa.Array[Any], offset: float, *, subtract: bool
+    values: pa.Array[Any], offset: float | pa.Array[Any], *, subtract: bool
 ) -> pa.Array[Any] | None:
     """The decimal-exact sum or difference of *values* and *offset*, column-wise.
 
+    *offset* is one double, or a column of doubles holding each row's own.
     PyArrow writes a double as its shortest round-trip decimal; read into a
     ``decimal256`` whose scale holds every digit of the smallest magnitude
     (one more than its shortest decimal can need) and whose precision holds
     the largest, the sum is exact, and its decimal string is read back as
-    the nearest double. ``None`` where the column's magnitudes span more
-    than the type holds or a double is not finite.
+    the nearest double. A row with a null operand is null. ``None`` where
+    the magnitudes span more than the type holds or a double is not finite.
     """
     magnitudes = np.abs(pc.drop_null(values).to_numpy(zero_copy_only=False))
-    if not (np.all(np.isfinite(magnitudes)) and math.isfinite(offset)):
+    if isinstance(offset, pa.Array):
+        offsets = np.abs(pc.drop_null(offset).to_numpy(zero_copy_only=False))
+    else:
+        offsets = np.array([abs(offset)])
+    if not (np.all(np.isfinite(magnitudes)) and np.all(np.isfinite(offsets))):
         return None
-    nonzero = np.append(magnitudes[magnitudes != 0], abs(offset))
+    nonzero = np.append(magnitudes[magnitudes != 0], offsets[offsets != 0])
+    if nonzero.size == 0:
+        nonzero = np.array([1.0])
     lowest = math.floor(math.log10(float(nonzero.min())))
     highest = math.floor(math.log10(float(nonzero.max())))
     scale = max(0, _SHORTEST_DIGITS - lowest)
@@ -3058,7 +3087,12 @@ def _decimal_step_column(
         return None
     decimal_type = pa.decimal256(precision, scale)
     decimals = pc.cast(pc.cast(values, pa.string()), decimal_type)
-    step = pa.scalar(Decimal(repr(offset)), decimal_type)
+    if isinstance(offset, pa.Array):
+        step: pa.Array[Any] | pa.Scalar[Any] = _array_of(
+            _cast_column(_cast_column(offset, pa.string()), decimal_type)
+        )
+    else:
+        step = pa.scalar(Decimal(repr(offset)), decimal_type)
     result = (pc.subtract if subtract else pc.add)(decimals, step)
     return pc.cast(pc.cast(result, pa.string()), pa.float64())
 
@@ -3444,6 +3478,63 @@ def _shift_float_column(
     if subtract:
         return _shortest_preimage_column(values, shifted, offset)
     return shifted
+
+
+def _shift_float_rows(
+    values: pa.Array[Any], offsets: pa.Array[Any], *, subtract: bool
+) -> pa.Array[Any]:
+    """The float lane of :func:`shift_number_column` with an offset per row.
+
+    Each row is :func:`_shift_float` on its value and its offset. Adding is
+    the decimal step, column-wise (:func:`_decimal_step_column`).
+    Subtracting, a row is settled column-wise where its decimal-exact
+    difference is its shortest preimage by :func:`_preimage_shortcut`'s
+    first test (the difference adds back onto the value and its last
+    significant digit has a place value above the value's ulp: every short
+    decimal), and where value and offset are equal (0); the other rows,
+    and a column ``decimal256`` cannot hold, go one at a time.
+    """
+    valid = values.is_valid().to_numpy(
+        zero_copy_only=False
+    ) & offsets.is_valid().to_numpy(zero_copy_only=False)
+    left = np.where(valid, values.to_numpy(zero_copy_only=False), 0.0)
+    right = np.where(valid, offsets.to_numpy(zero_copy_only=False), 0.0)
+    stepped = _decimal_step_column(
+        pa.array(left, pa.float64()), pa.array(right, pa.float64()), subtract=subtract
+    )
+    if stepped is None:
+        result = np.zeros(len(left))
+        pending = np.flatnonzero(valid)
+    else:
+        result = stepped.to_numpy(zero_copy_only=False).copy()
+        if not subtract:
+            return pa.array(result, pa.float64(), mask=~valid)
+        result[right == 0] = left[right == 0]
+        result[(left == right) & (right != 0)] = 0.0
+        open_rows = np.flatnonzero(valid & (right != 0) & (left != right))
+        settled = np.zeros(len(left), bool)
+        if open_rows.size:
+            nearest = result[open_rows]
+            added = _decimal_step_column(
+                pa.array(nearest, pa.float64()),
+                pa.array(right[open_rows], pa.float64()),
+                subtract=False,
+            )
+            if added is not None:
+                with np.errstate(over="ignore", under="ignore", divide="ignore"):
+                    unit = np.spacing(np.abs(left[open_rows]))
+                    places = _last_digit_places(nearest)
+                    short = (nearest != 0) & (
+                        np.power(10.0, places.astype(np.float64)) > 1.01 * unit
+                    )
+                back = added.to_numpy(zero_copy_only=False) == left[open_rows]
+                settled[open_rows] = back & short
+        pending = open_rows[~settled[open_rows]]
+    for row in pending:
+        result[row] = _shift_float(
+            float(left[row]), float(right[row]), subtract=subtract
+        )
+    return pa.array(result, pa.float64(), mask=~valid)
 
 
 def shift_coordinate(value: Any, offset: Any, *, subtract: bool) -> dict[str, Any]:

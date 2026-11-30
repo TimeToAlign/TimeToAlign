@@ -42,6 +42,7 @@ from timetoalign.core.time import (
     exact_coordinate_value,
     express_as,
     shift_coordinate,
+    shift_number,
     shift_number_column,
     to_canonical,
 )
@@ -1065,7 +1066,9 @@ class EventsMixin(_Host):
 
         The end is written in this timeline's number type, as the row will
         be stored: on an ``int`` or ``fraction`` axis it is exact (``start +
-        duration`` added on the ratios), on a ``float`` axis a float.
+        duration`` added on the ratios), on a ``float`` axis the decimal
+        offset step (:func:`~timetoalign.core.time.shift_number`), as the
+        stored row's end is completed.
 
         Args:
             row: Event dictionary. Coordinate fields may be raw numbers
@@ -1081,12 +1084,11 @@ class EventsMixin(_Host):
         elif row.get("end") is not None:
             end = self._coord_to_value(row["end"])
         elif start is not None and row.get("duration") is not None:
-            return combine_numbers(
-                self._coord_to_value(start),
-                self._coord_to_value(row["duration"]),
-                "add",
-                number_type,
-            )
+            start_value = self._coord_to_value(start)
+            duration_value = self._coord_to_value(row["duration"])
+            if number_type is NumberType.float:
+                return float(shift_number(start_value, duration_value, subtract=False))
+            return combine_numbers(start_value, duration_value, "add", number_type)
         else:
             end = 0 if start is None else self._coord_to_value(start)
         return to_canonical(end, number_type)

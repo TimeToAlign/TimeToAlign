@@ -54,7 +54,7 @@ from timetoalign.core.fields import (
 from timetoalign.core.time import (
     RATIONAL_STRUCT_TYPE,
     build_number_struct_array,
-    combine_number_columns,
+    shift_number_column,
 )
 from timetoalign.loader._sources import Source, describe_source, readable
 from timetoalign.loader.base import (
@@ -1154,16 +1154,18 @@ class TabularLoader(EventLoader):
                 return pa.nulls(n, type=columns["start"].type)
 
         # The duration column through the one number builder, then end =
-        # start + duration in the declared number type: a float axis adds its
-        # doubles and mirrors each sum once, an exact axis adds its ratios
-        # exactly and refuses only a sum whose lowest terms int64 cannot hold.
+        # start + duration in the declared number type, as events complete
+        # it: a float axis takes the decimal offset step (the shortest
+        # decimals summed exactly, rounded once) and mirrors each sum once,
+        # an exact axis adds its ratios exactly and refuses only a sum whose
+        # lowest terms int64 cannot hold.
         if not isinstance(dur_values, pa.Array) and dur_values.dtype == object:
             dur_values = np.where(pd.isna(dur_values), np.asarray(None), dur_values)
         duration = build_number_struct_array(dur_values, number_type=self._number_type)
         columns["duration"] = duration
         try:
-            return combine_number_columns(
-                columns["start"], duration, "add", self._number_type
+            return shift_number_column(
+                columns["start"], duration, self._number_type, subtract=False
             )
         except ValueError as error:
             raise ValueError(

@@ -713,6 +713,96 @@ class TestTheFloatCase:
         assert _values(other_child.events.table) == [0.3]
 
 
+def _interval(table: pa.Table, event_id: str) -> tuple[Any, Any, Any]:
+    """The ``start``, ``end`` and ``duration`` values of *event_id* in *table*."""
+    (row,) = [
+        row
+        for row in table.select(["id", "start", "end", "duration"]).to_pylist()
+        if row["id"] == event_id
+    ]
+    return tuple(row[name]["value"] for name in ("start", "end", "duration"))
+
+
+def _db84(holder: str | None) -> Timeline:
+    """A float seconds root ``db84`` holding the LocalKey ``k1`` from 3.404 to
+    54.028, or, given *holder*, a child ``cpt_k`` at 0.644 (length 777.135)
+    beside it (``"root"``) or holding it (``"child"``)."""
+    root = ContinuousPhysicalTimeline(length=None, name="DB84", uid="db84")
+    key = {"id": "k1", "event_type": "LocalKey", "start": 3.404, "end": 54.028}
+    if holder is None or holder == "root":
+        root.add_events([key])
+    if holder is not None:
+        child = ContinuousPhysicalTimeline(length=777.135, uid="cpt_k")
+        if holder == "child":
+            child.add_events([key])
+        root.add_child(child, offset=0.644)
+    return root
+
+
+class TestStatedIntervalEnds:
+    @pytest.mark.parametrize("holder", [None, "root"])
+    def test_a_float_end_survives_the_package_round_trip(
+        self, tmp_path: Path, holder: str | None
+    ) -> None:
+        root = _db84(holder)
+        assert _interval(root.events.table, "k1") == (3.404, 54.028, 50.624)
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        written = bundle.to_file(
+            tmp_path / "x.tts.yaml", serialization="json", events=True
+        )
+        registry = _registry_table(written).to_pylist()
+        (row,) = [row for row in registry if row["id"] == "k1"]
+        assert (row["start"]["value"], row["duration"]["value"]) == (3.404, 50.624)
+
+        read = AlignmentBundle.from_file(written)
+        table = read.get_timeline("db84").events.table
+        assert _interval(table, "k1") == (3.404, 54.028, 50.624)
+
+    def test_a_child_s_float_end_survives_the_package_round_trip(
+        self, tmp_path: Path
+    ) -> None:
+        root = _db84("child")
+        (row,) = root.registry.filter(kinds="LocalKey").table.to_pylist()
+        assert (row["start"]["value"], row["duration"]["value"]) == (4.048, 50.624)
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        written = bundle.to_file(
+            tmp_path / "x.tts.yaml", serialization="json", events=True
+        )
+        (row,) = [
+            row for row in _registry_table(written).to_pylist() if row["id"] == "k1"
+        ]
+        assert (row["start"]["value"], row["duration"]["value"]) == (4.048, 50.624)
+
+        read = AlignmentBundle.from_file(written)
+        table = read.get_timeline("cpt_k").events.table
+        assert _interval(table, "k1") == (3.404, 54.028, 50.624)
+
+    def test_an_exact_end_is_unchanged_by_the_round_trip(self, tmp_path: Path) -> None:
+        root = _quarters("clt_q", 8)
+        root.add_events(
+            [
+                {
+                    "id": "n1",
+                    "event_type": "Note",
+                    "start": Fraction(7, 2),
+                    "duration": Fraction(3, 4),
+                }
+            ]
+        )
+        before = root.events.table.select(["start", "end", "duration"]).to_pylist()
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        written = bundle.to_file(
+            tmp_path / "q.tts.yaml", serialization="json", events=True
+        )
+
+        table = AlignmentBundle.from_file(written).get_timeline("clt_q").events.table
+        assert table.select(["start", "end", "duration"]).to_pylist() == before
+        assert _exact(table.column("end").to_pylist()) == [Fraction(17, 4)]
+
+
 class TestColumnWise:
     def test_no_row_takes_the_per_row_shift(self, monkeypatch) -> None:
         def refused(*_: Any, **__: Any) -> Any:

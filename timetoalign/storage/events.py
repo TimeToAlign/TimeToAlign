@@ -98,6 +98,8 @@ from timetoalign.core.time import (
     in_lowest_terms,
     number_cell,
     number_from_json,
+    shift_number,
+    shift_number_column,
     struct_to_coordinate,
     struct_to_rational,
 )
@@ -583,23 +585,31 @@ def _completed_column(
     """*cells*, holding ``left <operation> right`` in the selected *rows*.
 
     Interval completion (``duration = end - start``, ``end = start +
-    duration``) runs in the number type the table declares, through the
-    library's column arithmetic (:func:`combine_number_columns`): a float
-    axis computes on its doubles and mirrors each result once, an exact
-    axis computes on its ratios, exactly, and refuses (naming the row) only
-    a result whose lowest terms do not fit int64. The rows not selected
-    keep their cells.
+    duration``) runs in the number type the table declares, as the offset
+    step between positions (:func:`shift_number_column`, one offset per
+    row). An exact axis computes on its ratios, exactly, and refuses
+    (naming the row) only a result whose lowest terms do not fit int64. A
+    float axis is decimal-exact: ``end`` is the decimal sum of the shortest
+    decimals of ``start`` and ``duration``, rounded once, and ``duration``
+    is its inverse, the double with the shortest decimal that ``start``
+    adds onto ``end`` again, so ``3.404`` to ``54.028`` lasts ``50.624``
+    and ends at ``54.028`` again after a write and read that keeps start
+    and duration. Where no double adds onto ``end`` (an ``end`` with 16
+    or 17 significant digits can lie between two sums), ``duration`` is
+    the decimal-exact difference rounded once, and ``start + duration``
+    can lie one rounding from the stated ``end``. Each result is mirrored
+    once. The rows not selected keep their cells.
     """
     if not rows.any():
         return cells
     selected = np.flatnonzero(rows)
     target = "duration (end - start)" if operation == "subtract" else "end"
     with _naming_the_computation(f"Completing the events' {target}", number_type):
-        computed = combine_number_columns(
+        computed = shift_number_column(
             left.take(selected),
             right.take(selected),
-            operation,
             number_type,
+            subtract=operation == "subtract",
             row_numbers=selected,
         )
     positions = np.arange(len(cells))
@@ -623,16 +633,20 @@ def _completed_cell(
     operation: str,
     number_type: NumberType,
 ) -> dict[str, Any]:
-    """One cell of :func:`_completed_column`, by the same rule."""
-    return number_cell(
-        combine_numbers(
-            struct_to_coordinate(left, number_type),
-            struct_to_coordinate(right, number_type),
-            operation,
-            number_type,
-        ),
-        number_type,
-    )
+    """One cell of :func:`_completed_column`, by the same rule.
+
+    A float axis takes the offset step (:func:`shift_number`); an exact axis
+    the exact sum or difference (:func:`combine_numbers`).
+    """
+    left_value = struct_to_coordinate(left, number_type)
+    right_value = struct_to_coordinate(right, number_type)
+    if number_type is NumberType.float:
+        result: Any = shift_number(
+            left_value, right_value, subtract=operation == "subtract"
+        )
+    else:
+        result = combine_numbers(left_value, right_value, operation, number_type)
+    return number_cell(result, number_type)
 
 
 _FLOAT_TOLERANCE = 1e-9

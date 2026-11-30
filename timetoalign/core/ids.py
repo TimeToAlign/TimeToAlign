@@ -10,8 +10,8 @@ Includes:
 - content_minter: The process's minter of a content seed;
   ``reset_content_minters`` forgets their counts.
 - validate_id: The rule every given id obeys.
-- NOMATCH, CHUNK: The two sentinels a MatchClaim names on a side without an
-  event, strings no element may take as its id.
+- NOMATCH, CHUNK: The two sentinels a MatchClaim node names as its event ID
+  where it names no event, strings no element may take as its id.
 - resolve_id: Resolve an exact id or a regular expression to a single ID.
 - resolve_ids: Resolve a pattern to all matching IDs.
 """
@@ -50,18 +50,19 @@ if TYPE_CHECKING:
 _REFUSED_ID_CHARACTERS = re.compile(r"[\x00-\x1f]")
 
 NOMATCH = "NOMATCH_SENTINEL"
-"""The NOMATCH sentinel: the side of a MatchClaim that is not synchronous
-where the event named on the other side has no counterpart. Reserved: no
-element takes it as its id (:func:`validate_id`)."""
+"""The NOMATCH sentinel: the event ID of a MatchClaim node whose timeline
+holds nothing for the claim's other nodes. Reserved: no element takes it as
+its id (:func:`validate_id`)."""
 
 CHUNK = "CHUNK_SENTINEL"
-"""The CHUNK sentinel: a side of a synchronous MatchClaim whose timeline
-holds no event for the position the claim states there; the anchor holds
-that side's coordinate. Reserved: no element takes it as its id
+"""The CHUNK sentinel: the event ID of a MatchClaim node naming a position
+on its timeline where the timeline holds no event; the node's coordinate
+states the position. Reserved: no element takes it as its id
 (:func:`validate_id`)."""
 
 SENTINELS: tuple[str, ...] = (NOMATCH, CHUNK)
-"""The reserved strings a MatchClaim names as a side without an event."""
+"""The reserved strings a MatchClaim node names as its event ID where it
+names no event."""
 
 
 def validate_id(element_id: object) -> str:
@@ -69,8 +70,8 @@ def validate_id(element_id: object) -> str:
 
     An id is any non-empty string without a control character (U+0000 to
     U+001F, which an XML attribute cannot carry) that is not one of the
-    sentinels a MatchClaim names on a side without an event (:data:`NOMATCH`,
-    :data:`CHUNK`). Whitespace, slashes, colons, dots, URIs and unicode are
+    sentinels a MatchClaim node names where it names no event
+    (:data:`NOMATCH`, :data:`CHUNK`). Whitespace, slashes, colons, dots, URIs and unicode are
     permitted.
 
     Args:

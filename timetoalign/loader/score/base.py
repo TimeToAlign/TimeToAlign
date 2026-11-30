@@ -304,7 +304,12 @@ class ScoreLoader(EventLoader):
         Building a score timeline's structure (its floating measures, its
         flow control) gives messages about the measures the file states:
         they join that file's parse's log (:meth:`_parse_log`), which the
-        timeline then holds (:meth:`_relog`).
+        timeline then holds (:meth:`_relog`). The structure itself is built
+        in this block by :meth:`_populate_timeline_structure`, whichever
+        loader builds it; :meth:`create_timeline` and
+        :meth:`_structure_timeline` open it around the C-Maps too, whose
+        floating measures :meth:`ScoreStore.get_cmaps` reads, the inner
+        block then being part of theirs.
         """
         source = self._structure_source()
         with nullcontext() if source is None else self._parse_log(source, after=True):
@@ -396,23 +401,30 @@ class ScoreLoader(EventLoader):
         or whose measures leave a length unstated, keeps the length its last
         event gives and stays unlocked.
 
+        Every score loader builds its timelines' structure here, so the
+        messages given while it is built (the flow control's) join the log
+        of the file stating the measures (:meth:`_structure_log`), and the
+        timeline holds that file's parse with them (:meth:`_relog`).
+
         Raises:
             ValueError: If the stored measures cannot form a ``MeasureMap``.
         """
-        if measure_map is None:
-            if len(self._store.measures) == 0:
-                return
-            measure_map = self._measure_map()
-        timeline.add_measure_map(measure_map)
-        elements = self._flow_control_elements(measure_map, timeline.id)
+        if measure_map is None and len(self._store.measures) == 0:
+            return
+        with self._structure_log():
+            if measure_map is None:
+                measure_map = self._measure_map()
+            timeline.add_measure_map(measure_map)
+            elements = self._flow_control_elements(measure_map, timeline.id)
 
-        notated_length = measure_map.total_actual_length
-        if notated_length is not None:
-            timeline.length = max(timeline.length.value, notated_length)
-            timeline.lock()
+            notated_length = measure_map.total_actual_length
+            if notated_length is not None:
+                timeline.length = max(timeline.length.value, notated_length)
+                timeline.lock()
 
-        # After the length: flow control lies within it, the end included.
-        timeline.flow_control.add_all(elements)
+            # After the length: flow control lies within it, the end included.
+            timeline.flow_control.add_all(elements)
+        self._relog(timeline)
 
     # region Flow Control
 

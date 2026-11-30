@@ -1154,8 +1154,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         two or more linked items is one stack: first the items that hang on
         a root (a group one of whose members lies inside a root, at any
         depth; a member that is the root itself does not count), then the
-        others, each part in drawing order; the stacks among themselves in
-        the drawing order of their first items. Drawing order is
+        others, each part in drawing order; the stacks among themselves by
+        the place of their earliest item in drawing order, where the
+        drawing gathers each stack. Drawing order is
         :attr:`item_order` first, then the groups, then the ungrouped
         roots, then the virtual timelines no group names, each by name
         (the ``name``, else the id, by code point), then by id
@@ -1163,9 +1164,13 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         8.1).
 
         The stacks are recorded once: stacks already stated are kept, and
-        returned, unless *overwrite* is True. Only the timeline ids of the
-        claims' nodes are read; no event is loaded. A bundle without
-        MatchClaims records ``()``.
+        returned, unless *overwrite* is True. With *overwrite* the stacks
+        are computed afresh from the drawing order above, which leaves out
+        the stacks stated before (the drawing gathers each stated stack at
+        its earliest item); a first recording, where none are stated, is
+        the same either way. Only the timeline ids of the claims' nodes are
+        read; no event is loaded. A bundle without MatchClaims records
+        ``()``.
 
         Args:
             overwrite: Replace stacks already stated by the ones computed.

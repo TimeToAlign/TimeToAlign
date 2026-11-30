@@ -3415,6 +3415,19 @@ steps, then the smaller). What proves it:
   and at `3.639`), including a column holding a stray `1e-60` beside
   seconds, which spans more decades than `decimal256` holds and takes the
   per-cell lane. Equality is exact.
+- **A held position is carried down into the child**: `shift_held_number`
+  (and `shift_held_number_column`) is the subtracting step clamped into
+  `[0, extent]`, for positions a child holds by the format's boundaries.
+  Where the step alone lands outside, the clamp gives the bound exactly:
+  `48.35199999999999` at `48.352` (extent `10.0`) is `0.0` where the step
+  gives `-1e-14`; `61.37011306564307` at `60.21362779750172` (extent
+  `1.1564852681413496`) is `1.1564852681413496` where the step gives
+  `1.15648526814135`, and stays `1.15648526814135` without an extent (only 0
+  bounds an unbounded child). Inside the span nothing changes: `0.3` at `0.1`
+  (extent `0.2`) is `0.2`, `50.0` at `48.352` is `1.648`, as the step gives.
+  An exact axis needs no clamp (the step and the format's end are one exact
+  sum): `3/10` at `1/10` (extent `1/5`) is `1/5`. The column gives the
+  scalar's result cell for cell on these cases, a null cell kept null.
 - **A difference is not an offset step**: `subtract_coordinates(0.3, 0.1)`
   is the binary64 difference `0.19999999999999998` (on bare floats and on
   storage cells), `subtract_coordinates(Fraction(1, 3), Fraction(1, 6))`

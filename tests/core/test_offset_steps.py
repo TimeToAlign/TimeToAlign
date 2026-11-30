@@ -13,6 +13,8 @@ from timetoalign.core.enums import NumberType
 from timetoalign.core.time import (
     build_number_struct_array,
     coordinate_to_struct,
+    shift_held_number,
+    shift_held_number_column,
     shift_number,
     shift_number_column,
     subtract_coordinates,
@@ -111,3 +113,41 @@ def test_a_difference_is_binary_not_an_offset_step() -> None:
     assert cells["value"] == 0.19999999999999998
     exact = subtract_coordinates(Fraction(1, 3), Fraction(1, 6))
     assert (exact["numerator"], exact["denominator"]) == (1, 6)
+
+
+# (position, offset, extent, the step alone, the held position carried down)
+HELD = [
+    (48.35199999999999, 48.352, 10.0, -1e-14, 0.0),
+    (
+        61.37011306564307,
+        60.21362779750172,
+        1.1564852681413496,
+        1.15648526814135,
+        1.1564852681413496,
+    ),
+    (61.37011306564307, 60.21362779750172, None, 1.15648526814135, 1.15648526814135),
+    (0.3, 0.1, 0.2, 0.2, 0.2),
+    (50.0, 48.352, 10.0, 1.648, 1.648),
+]
+
+
+@pytest.mark.parametrize(("position", "offset", "extent", "step", "held"), HELD)
+def test_a_held_position_is_carried_down_into_the_child(
+    position: float, offset: float, extent: float | None, step: float, held: float
+) -> None:
+    assert _subtract(position, offset) == step
+    assert shift_held_number(position, offset, extent) == held
+    cells = build_number_struct_array(
+        pa.array([position, None], pa.float64()), number_type=NumberType.float
+    )
+    column = shift_held_number_column(cells, offset, extent, NumberType.float)
+    assert [None if cell is None else cell["value"] for cell in column.to_pylist()] == [
+        held,
+        None,
+    ]
+
+
+def test_an_exact_held_position_needs_no_clamp() -> None:
+    assert shift_held_number(
+        Fraction(3, 10), Fraction(1, 10), Fraction(1, 5)
+    ) == Fraction(1, 5)

@@ -758,7 +758,7 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
     `78.96448557485995`, `s2` `103.95671459980326`, `g1`
     `89.26797537077832`; read back, `cpt_c` holds `s1` at
     `2.26077097505669` (the 17-digit sum kept fewer digits than the sample
-    position had: the shortest preimage comes back) and `s2` at `27.253`,
+    position had: the decimal difference qualifies and comes back) and `s2` at `27.253`,
     `cpt_g` holds `g1` at `8.92526077097506`; the package written from the
     read bundle holds the same `start` and `duration` cells in every row.
     (Read as the decimal difference alone, `8.925260770975056` at

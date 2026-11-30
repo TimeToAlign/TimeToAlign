@@ -93,7 +93,7 @@ class TestTimeStampWithChildren:
             ts_after.get_coordinate_for("child:1")
 
         # Just before child end (parent 74.999) -- still inside, carried
-        # across the offset decimal-exactly (74.999 - 25 is 49.999)
+        # across the offset by the offset step (74.999 - 25 is 49.999)
         ts_just_before = parent.get_timestamp(74.999)
         assert ts_just_before.get_coordinate_for("child:1", format="float") == 49.999
 

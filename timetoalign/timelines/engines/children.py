@@ -1852,9 +1852,20 @@ class ChildrenMixin(_Host):
                 the copied maps (:func:`~timetoalign.core.ids.minting_from`);
                 without one, each from its content. Not stored.
 
+        A child the slice covers is held whole, at its offset in the slice,
+        so the slice grows to the child's end as the format places it: on a
+        ``float`` axis this can lie one rounding past ``end - start``. A
+        parent holding a child at ``0.1`` of length ``0.2``, sliced from
+        ``0.0`` to ``0.3``, gives a slice of length ``0.30000000000000004``
+        holding the child's whole ``0.2`` at ``0.1`` (the parent's ``0.3`` is
+        the child's ``0.2``, as its stamp says), not a child cut to
+        ``0.19999999999999998``.
+
         Returns:
             New Timeline (same concrete subclass) with length = end - start,
-            coordinates shifted to [0, end-start).
+            or the end of a child it holds where that lies one rounding
+            beyond on a ``float`` axis (see above); coordinates shifted to
+            [0, end-start).
 
         Raises:
             ValueError: If start >= end or either is outside timeline bounds

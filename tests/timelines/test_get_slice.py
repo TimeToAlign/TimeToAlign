@@ -362,6 +362,25 @@ class TestGetSlice:
         sliced = tl.get_slice(0.3, 0.6)
         assert len(sliced._children) == 1
 
+    def test_a_slice_holds_each_covered_child_whole(self):
+        """A float slice can be one rounding longer than ``end - start``."""
+        tl = ContinuousPhysicalTimeline(length=1.0, uid="P")
+        tl.add_child(ContinuousPhysicalTimeline(length=0.2, uid="A"), 0.1)
+        line = ContinuousPhysicalTimeline(uid="S")
+        for uid, length in (("X", 0.1), ("Y", 0.2), ("Z", 0.5)):
+            line.append_child(ContinuousPhysicalTimeline(length=length, uid=uid))
+
+        for source, children in ((tl, [(0.1, 0.2)]), (line, [(0.0, 0.1), (0.1, 0.2)])):
+            sliced = source.get_slice(0.0, 0.3)
+            # A's overlap [0.1, 0.3) is the whole of A, embedded at the double
+            # sum end 0.1 + 0.2.
+            assert sliced.length.value == 0.30000000000000004
+            assert [
+                (sliced._child_offsets[child_id].value, child.length.value)
+                for child_id, child in sliced._children.items()
+            ] == children
+        assert tl.get_timestamp_at(0.3).coordinates["A"].value == 0.2
+
     def test_invalid_range_start_ge_end(
         self, simple_logical_timeline: ContinuousLogicalTimeline
     ):

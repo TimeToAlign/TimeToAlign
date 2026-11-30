@@ -579,7 +579,8 @@ the library writes back against the same literal text.
   child does not grow the page: its length stays `932.2326510101616`, the
   child's end placed on the page by the same double sum the validator
   computes (`test_a_float_child_ending_at_the_double_sum_keeps_the_length`).
-  A position carried across an offset is decimal-exact instead; whether a
+  A position carried across an offset takes the offset step instead
+  (`shift_number`: the decimal sum adding, its inverse subtracting); whether a
   child holds it is decided against this end (`test_offset_arithmetic.py`,
   "Float siblings tile"). The same values
   as Fraction pairs on a `fraction` page are refused with the exact end
@@ -2767,9 +2768,10 @@ tables, `get_children_at`, `get_events_at` and a bundle's stamps across the
 tree. Each decides on the axis the position was queried on, against the
 child's boundaries as the format places them there (its start, and its end as
 the format's sum of offset and length, the double sum on a `float` axis); only
-a position held is then carried down to a local coordinate, by the
-decimal-exact step. A bundle queried on a member decides each relative on the
-axis of the nearest timeline on the way up that it descends from (the member
+a position held is then carried down to a local coordinate, by the offset
+step (`shift_number`: the decimal sum adding, its inverse subtracting), kept
+in `[0, extent]` (`shift_held_number`). A bundle queried on a member decides
+each relative on the axis of the nearest timeline on the way up that it descends from (the member
 itself for its own descendants), so it names a relative exactly where that
 timeline's own stamp does. A test proves the rule only if all readers give the
 same answer on cases where a lane deciding otherwise would differ:
@@ -2820,6 +2822,29 @@ same answer on cases where a lane deciding otherwise would differ:
   `0.1`, `0.2`, `0.5` places its segments at `0.0`, `0.1` and
   `0.30000000000000004` (the double sums), and its stamp and table row at
   `0.3` name the second segment at `0.2`.
+- **A held position lies in the child.** A position is decided against the
+  format's boundaries but carried down by the offset step, which can land one
+  rounding outside `[0, extent]` where the two differ; since the position is
+  held, its local coordinate is clamped into the span, and equals 0 or the
+  length exactly there. Two trees from the probes where the step alone goes
+  outside, each read by every lane, because a lane carrying down without the
+  clamp shows the defect:
+  - Depth 2: `P` (seconds, length `200.0`) holds `C` (length `100.0`) at
+    `80.92264145816493`, `C` holds `G` (length `10.0`) at `48.352`, and `G`
+    holds an `Onset` at `0.0`. `G`'s start on `P`, the add step twice, is
+    `129.27464145816492`; carried down, `C` is `48.35199999999999` (the
+    inverse step's preferred preimage, not the stored offset), from which
+    the step alone gives `G` `-1e-14`. The stamp at that position, the
+    bundle's stamp from `P` and the table row of `G`'s onset (with and
+    without `include_boundaries`) all name `G` `0.0` exactly, and `C`
+    `48.35199999999999`: no value inside the span changes.
+  - Depth 1: `Q` (length `200.0`) holds `A` (length `1.1564852681413496`) at
+    `60.21362779750172`. `61.37011306564307` lies below `A`'s format end
+    `61.370113065643075`, so `A` holds it; the step alone gives
+    `1.15648526814135`, past the length. `_get_child_coordinate`, the stamp,
+    the table row and the bundle's stamp all name `A` `1.1564852681413496`.
+  - The helpers alone (`tests/core/test_offset_steps.py`): see
+    `tests/core/README.md`.
 - **A zero-length child** is held at its offset, which is its end, even where
   a sibling starts there too; it takes no position from the child ending
   there either: `Z` (length 0) and `C` (length 4) at 4 with `A` (length 4) at
@@ -5637,7 +5662,9 @@ half-open stretch out of a timeline, and the assembly of slices into a
    - A child's slice and its events are carried by one rule: the overlap is
      decided on the parent's axis against the child's end as the format
      places it, and its bounds, the child's offset in the slice and the
-     events are carried by the decimal-exact step. A parent (seconds, length
+     events are carried by the offset step (`shift_number`: the decimal sum
+     adding, its inverse subtracting), the bounds kept in the child's
+     `[0, extent]` (`shift_held_number`). A parent (seconds, length
      `1.0`) holding a child at `0.1` of length `0.5`, with an instant at `0.25`
      and an interval `[0.15, 0.35)`, sliced from `0.3` to `0.8`: the child's
      slice lies at offset `0` with length `0.3` (local `0.2` to `0.5`; its
@@ -5649,6 +5676,19 @@ half-open stretch out of a timeline, and the assembly of slices into a
      child at `0.1` of length `0.2`, whose format end `0.30000000000000004`
      lies one rounding above the slice's start `0.3`) is left out, where a
      binary step had asked it for a slice ending past its length.
+   - A slice holds each child it covers whole, so on a `float` axis it can
+     be one rounding longer than `end - start`: a parent (seconds, length
+     `1.0`) holding `A` at `0.1` of length `0.2`, sliced from `0.0` to
+     `0.3`. `A`'s overlap `[0.1, 0.3)` carries down to `[0, 0.2)`, the whole
+     of `A` (the parent's `0.3` is `A`'s `0.2`, as its stamp says), and the
+     slice of `A` embedded at `0.1` ends at the format's double sum
+     `0.30000000000000004`, so the slice is `0.30000000000000004` long with
+     `A`'s slice of length `0.2` at `0.1`. The same holds for the segment
+     line built by `append_child` of lengths `0.1`, `0.2`, `0.5`, sliced from
+     `0.0` to `0.3` (children of lengths `0.1` and `0.2` at `0.0` and `0.1`).
+     Capping the child's slice to fit `end - start` would end `A` at
+     `0.19999999999999998`, against the stamp naming `A` `0.2` at `0.3`; the
+     slice and the stamp follow one rule instead.
 
 2. **SegmentLine Assembly Integration Tests** (5 tests)
    - Contiguity enforcement (each segment starts where previous ended)

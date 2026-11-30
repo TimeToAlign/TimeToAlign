@@ -539,6 +539,63 @@ class TestFloatSiblingsTile:
         assert _row(line, 0.3) == expected
 
 
+def _onset_rows(root: Timeline, position: float, include_boundaries: bool) -> list:
+    """The table rows of *root* at *position*, as dicts of the non-null values."""
+    table = root.get_timestamp_table(
+        format="dataframe", include_boundaries=include_boundaries
+    )
+    column = f"{root.id} (seconds)"
+    rows = table[table[column] == position]
+    return [
+        {
+            name.rsplit(" (", 1)[0]: value
+            for name, value in row.items()
+            if not pd.isna(value)
+        }
+        for _, row in rows.iterrows()
+    ]
+
+
+class TestHeldPositionLiesInTheChild:
+    """A held position carries down into ``[0, extent]``, never one rounding past."""
+
+    def test_a_grandchild_start_reads_zero(self) -> None:
+        """``G``'s own onset at 0 reads 0.0, not ``-1e-14``, in every lane."""
+        root = ContinuousPhysicalTimeline(length=200.0, uid="P")
+        child = ContinuousPhysicalTimeline(length=100.0, uid="C")
+        grandchild = ContinuousPhysicalTimeline(length=10.0, uid="G")
+        grandchild.add_events([{"event_type": "Onset", "instant": 0.0}])
+        child.add_child(grandchild, 48.352)
+        root.add_child(child, 80.92264145816493)
+        position = 129.27464145816492
+        expected = {"P": position, "C": 48.35199999999999, "G": 0.0}
+
+        assert _present(root.get_timestamp_at(position)) == expected
+        assert _row(root, position) == expected
+        for include_boundaries in (False, True):
+            assert _onset_rows(root, position, include_boundaries) == [expected]
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        assert _present(bundle.get_matchstamp_at(position, "P")) == expected
+
+    def test_a_held_position_carries_down_to_the_length(self) -> None:
+        """Below ``A``'s format end, the step alone would land past its length."""
+        root = ContinuousPhysicalTimeline(length=200.0, uid="Q")
+        root.add_child(
+            ContinuousPhysicalTimeline(length=1.1564852681413496, uid="A"),
+            60.21362779750172,
+        )
+        position = 61.37011306564307
+        expected = {"Q": position, "A": 1.1564852681413496}
+
+        assert root._get_child_coordinate("A", position) == 1.1564852681413496
+        assert _present(root.get_timestamp_at(position)) == expected
+        assert _row(root, position) == expected
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        assert _present(bundle.get_matchstamp_at(position, "Q")) == expected
+
+
 class TestZeroLengthChild:
     """A zero-length child is held at its offset and takes no end away."""
 

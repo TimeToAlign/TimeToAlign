@@ -99,6 +99,7 @@ from .fields import (
     ScalarVocabulary,
     SemanticField,
     StructField,
+    _cast_column,
     _compared,
     _ComparisonKernel,
     _filled,
@@ -2714,7 +2715,7 @@ def _preimage_shortcut(
         if lowest <= highest:
             break
         place -= 1
-    candidates = []
+    candidates: list[float] = []
     multiple = lowest
     while multiple <= highest:
         candidate = float(multiple)
@@ -3160,6 +3161,13 @@ def _last_digit_places(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]
     return leading.astype(np.int64) - _significant_digit_counts(values) + 1
 
 
+def _array_of(column: pa.Array[Any] | pa.ChunkedArray[Any]) -> pa.Array[Any]:
+    """*column* as one array, a chunked array's chunks combined."""
+    if isinstance(column, pa.ChunkedArray):
+        return column.combine_chunks()
+    return column
+
+
 def _preimage_shortcuts(
     values: npt.NDArray[np.float64],
     nearest: npt.NDArray[np.float64],
@@ -3185,6 +3193,13 @@ def _preimage_shortcuts(
     if rows.size == 0:
         return settled, result
     reach = np.nextafter(unit[rows], np.inf)
+    # A window holding 0 is left to the interval search. Shortest decimals
+    # keep the order of their doubles, so |d| <= w exactly where
+    # |first| <= reach.
+    keep = np.abs(first[rows]) > reach
+    rows, reach = rows[keep], reach[keep]
+    if rows.size == 0:
+        return settled, result
     # The shortest decimal of reach has at most 17 digits; its leading place
     # is taken one lower than the logarithm says, to be safe.
     reach_place = int(_decimal_places(reach).min()) - _SHORTEST_DIGITS
@@ -3196,19 +3211,12 @@ def _preimage_shortcuts(
     decimal_type = pa.decimal256(precision, scale)
 
     def decimals(numbers: npt.NDArray[np.float64]) -> pa.Array[Any]:
-        return pc.cast(
-            pc.cast(pa.array(numbers, pa.float64()), pa.string()), decimal_type
-        )
+        text = _cast_column(pa.array(numbers, pa.float64()), pa.string())
+        return _array_of(_cast_column(text, decimal_type))
 
     centre, width = decimals(first[rows]), decimals(reach)
-    low, high = pc.subtract(centre, width), pc.add(centre, width)
-    # A window holding 0 is left to the interval search.
-    keep = ~(
-        pc.less_equal(low, 0).to_numpy(zero_copy_only=False)
-        & pc.greater_equal(high, 0).to_numpy(zero_copy_only=False)
-    )
-    rows, reach = rows[keep], reach[keep]
-    low, high = low.filter(pa.array(keep)), high.filter(pa.array(keep))
+    low = _array_of(pc.subtract(centre, width))
+    high = _array_of(pc.add(centre, width))
     # A closed window of width 2 * reach holds a multiple of every place
     # up to its width's; the coarsest place is found by going up from there.
     entry = _decimal_places(2 * reach) - 1
@@ -3218,10 +3226,13 @@ def _preimage_shortcuts(
     while climbing.any():
         active = np.flatnonzero(climbing & (entry <= place))
         if active.size:
-            index = pa.array(active)
-            above = pc.round(low.take(index), ndigits=-place, round_mode="up")
-            below = pc.round(high.take(index), ndigits=-place, round_mode="down")
-            holds = pc.less_equal(above, below).to_numpy(zero_copy_only=False)
+            above = _array_of(
+                pc.round(low.take(active), ndigits=-place, round_mode="up")
+            )
+            below = _array_of(
+                pc.round(high.take(active), ndigits=-place, round_mode="down")
+            )
+            holds = _compared("less_equal", above, below).to_numpy(zero_copy_only=False)
             coarsest[active[holds]] = place
             climbing[active[~holds]] = False
         place += 1
@@ -3231,18 +3242,20 @@ def _preimage_shortcuts(
     found = np.zeros(rows.size, bool)
     for place in np.unique(coarsest[coarsest > np.iinfo(np.int64).min]):
         group = np.flatnonzero(coarsest == place)
-        index = pa.array(group)
-        multiple = pc.round(low.take(index), ndigits=-int(place), round_mode="up")
-        ceiling = high.take(index)
+        multiple = _array_of(
+            pc.round(low.take(group), ndigits=-int(place), round_mode="up")
+        )
+        ceiling = high.take(group)
         step = pa.scalar(Decimal(1).scaleb(int(place)), pa.decimal256(precision, scale))
         while True:
-            inside = pc.less_equal(multiple, ceiling).to_numpy(zero_copy_only=False)
+            inside = _compared("less_equal", multiple, ceiling).to_numpy(
+                zero_copy_only=False
+            )
             if not inside.any():
                 break
             at = group[inside]
-            candidate = pc.cast(
-                pc.cast(multiple.filter(pa.array(inside)), pa.string()), pa.float64()
-            ).to_numpy(zero_copy_only=False)
+            text = _cast_column(multiple.take(np.flatnonzero(inside)), pa.string())
+            candidate = _cast_column(text, pa.float64()).to_numpy(zero_copy_only=False)
             passed = _qualifying(_double_keys(candidate), values[rows[at]], offset)
             at, candidate = at[passed], candidate[passed]
             digits = _significant_digit_counts(candidate)
@@ -3265,7 +3278,7 @@ def _preimage_shortcuts(
                 distance[better],
             )
             found[at] = True
-            multiple = pc.cast(pc.add(multiple, step), multiple.type)
+            multiple = _array_of(_cast_column(pc.add(multiple, step), decimal_type))
     result[rows[found]] = best[found]
     settled[rows[found]] = True
     return settled, result
@@ -3322,10 +3335,8 @@ def _shortest_preimages(
             for v, n in zip(values[rows], nearest[rows])
         ]
         return result
-    decimals = pc.cast(
-        pc.cast(pa.array(first, pa.float64()), pa.string()),
-        pa.decimal256(precision, -bottom),
-    )
+    text = _cast_column(pa.array(first, pa.float64()), pa.string())
+    decimals = _array_of(_cast_column(text, pa.decimal256(precision, -bottom)))
     origin = _double_keys(nearest[rows])
     best = first.copy()
     best_digits = _significant_digit_counts(first)
@@ -3342,9 +3353,10 @@ def _shortest_preimages(
             rounded_from = decimals.take(active)
             for mode in ("down", "up"):
                 rounded = pc.round(rounded_from, ndigits=-place, round_mode=mode)
-                candidate = pc.cast(
-                    pc.cast(rounded, pa.string()), pa.float64()
-                ).to_numpy(zero_copy_only=False)
+                text = _cast_column(rounded, pa.string())
+                candidate = _cast_column(text, pa.float64()).to_numpy(
+                    zero_copy_only=False
+                )
                 inside = (low[active] <= candidate) & (candidate <= high[active])
                 at, candidate = active[inside], candidate[inside]
                 digits = _significant_digit_counts(candidate)

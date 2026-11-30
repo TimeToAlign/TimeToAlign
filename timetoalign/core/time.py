@@ -65,8 +65,10 @@ import json
 import math
 import operator
 import re
+import struct
 from abc import abstractmethod
 from collections.abc import Callable, Iterable, Sequence
+from decimal import ROUND_CEILING, ROUND_FLOOR
 from decimal import Context as DecimalContext
 from decimal import Decimal
 from fractions import Fraction
@@ -2603,9 +2605,14 @@ def coordinate_numeric_value(value: Any) -> Fraction | float:
 _OFFSET_DECIMAL_CONTEXT = DecimalContext(prec=1000)
 
 # How far, in steps to the next double, the inverse of an offset step looks
-# around its decimal-exact difference for a preimage. Measured: wherever a
-# preimage exists, the nearest lies within one step of that difference.
+# around its decimal-exact difference for a first preimage. Measured: wherever
+# a preimage exists, the nearest lies within one step of that difference.
 _PREIMAGE_REACH = 2
+
+# The largest key of a finite double (``_double_key``) and the sign bit.
+_FINITE_KEY_LIMIT = 0x7FEF_FFFF_FFFF_FFFF
+_SIGN_BIT = 1 << 63
+_MAGNITUDE_BITS = _SIGN_BIT - 1
 
 
 def _decimal_add(value: float, offset: float) -> float:
@@ -2618,6 +2625,102 @@ def _significant_digits(value: float) -> int:
     """How many significant digits the shortest round-trip decimal of *value* has."""
     mantissa = repr(abs(value)).split("e")[0].replace(".", "")
     return len(mantissa.strip("0"))
+
+
+def _double_key(value: float) -> int:
+    """An integer that orders doubles as their values do, one apart for neighbours."""
+    bits = int.from_bytes(struct.pack("<d", value), "little", signed=True)
+    return bits if bits >= 0 else -(bits & _MAGNITUDE_BITS)
+
+
+def _key_double(key: int) -> float:
+    """The double :func:`_double_key` gives *key* for."""
+    bits = key if key >= 0 else (-key) | _SIGN_BIT
+    return struct.unpack("<d", bits.to_bytes(8, "little"))[0]
+
+
+def _preimage_bound(value: float, offset: float, member: int, direction: int) -> int:
+    """The key of the last preimage of *value* from *member* towards *direction*.
+
+    The preimages of a value under the add step are consecutive doubles,
+    because the add step is monotone. The search doubles its stride while
+    it stays inside them and then bisects the last stride.
+    """
+
+    def qualifies(steps: int) -> bool:
+        if direction * member > _FINITE_KEY_LIMIT - steps:
+            return False
+        return _decimal_add(_key_double(member + direction * steps), offset) == value
+
+    good, bad = 0, 1
+    while qualifies(bad):
+        good, bad = bad, min(2 * bad, _FINITE_KEY_LIMIT)
+    while bad - good > 1:
+        middle = (good + bad) // 2
+        if qualifies(middle):
+            good = middle
+        else:
+            bad = middle
+    return member + direction * good
+
+
+def _shortest_preimage(value: float, offset: float, nearest: float) -> float:
+    """The inverse of the add step: the preimage of *value* with the shortest decimal.
+
+    *nearest* is the decimal-exact difference of *value* and *offset*. A
+    first preimage is the difference itself or its nearest neighbour that
+    qualifies (up to ``_PREIMAGE_REACH`` steps, the lower first); without
+    one, *value* is no image and *nearest* is returned. The preimages form
+    an interval of doubles, whose bounds :func:`_preimage_bound` finds. The
+    shortest decimal a double of the interval reads as is found directly:
+    at every decimal place, the multiples of that place just below and
+    just above the first preimage are candidates, and those whose double
+    lies in the interval qualify. The one with the fewest significant
+    digits wins (ties: the fewest steps from *nearest*, then the smaller).
+    Every preimage with the fewest digits lies between the first preimage
+    and such a multiple, so the multiples hold the best one. Where the
+    offset itself adds to *value*, 0 is a preimage and is returned.
+    """
+    if _decimal_add(nearest, offset) == value:
+        member = _double_key(nearest)
+    else:
+        start = _double_key(nearest)
+        found = [
+            start + sign * step
+            for step in range(1, _PREIMAGE_REACH + 1)
+            for sign in (-1, 1)
+            if abs(start + sign * step) <= _FINITE_KEY_LIMIT
+            and _decimal_add(_key_double(start + sign * step), offset) == value
+        ]
+        if not found:
+            return nearest
+        member = found[0]
+    if offset == value:
+        return 0.0
+    low = _key_double(_preimage_bound(value, offset, member, -1))
+    high = _key_double(_preimage_bound(value, offset, member, 1))
+    first = _key_double(member)
+    digits = Decimal(repr(first))
+    coarsest = max(abs(low), abs(high))
+    places = range(
+        Decimal(repr(coarsest)).adjusted() + 1, digits.adjusted() - _SHORTEST_DIGITS, -1
+    )
+    candidates = [first]
+    for place in places:
+        quantum = Decimal(1).scaleb(place)
+        for rounding in (ROUND_FLOOR, ROUND_CEILING):
+            candidate = float(
+                digits.quantize(
+                    quantum, rounding=rounding, context=_OFFSET_DECIMAL_CONTEXT
+                )
+            )
+            if low <= candidate <= high:
+                candidates.append(candidate)
+    origin = _double_key(nearest)
+    return min(
+        candidates,
+        key=lambda c: (_significant_digits(c), abs(_double_key(c) - origin), c),
+    )
 
 
 def _shift_float(value: float, offset: float, *, subtract: bool) -> float:
@@ -2643,27 +2746,7 @@ def _shift_float(value: float, offset: float, *, subtract: bool) -> float:
     nearest = float(
         _OFFSET_DECIMAL_CONTEXT.subtract(Decimal(repr(value)), Decimal(repr(offset)))
     )
-    if _decimal_add(nearest, offset) == value:
-        return nearest
-    steps, candidates = [], []
-    for direction in (-math.inf, math.inf):
-        candidate = nearest
-        for step in range(1, _PREIMAGE_REACH + 1):
-            candidate = math.nextafter(candidate, direction)
-            if math.isfinite(candidate) and _decimal_add(candidate, offset) == value:
-                steps.append(step if direction > 0 else -step)
-                candidates.append(candidate)
-    if not candidates:
-        return nearest
-    best = min(
-        range(len(candidates)),
-        key=lambda i: (
-            _significant_digits(candidates[i]),
-            abs(steps[i]),
-            candidates[i],
-        ),
-    )
-    return candidates[best]
+    return _shortest_preimage(value, offset, nearest)
 
 
 def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float:
@@ -2920,66 +3003,174 @@ def _significant_digit_counts(values: npt.NDArray[np.float64]) -> npt.NDArray[np
     return pc.utf8_length(digits).to_numpy(zero_copy_only=False).astype(np.int64)
 
 
+def _double_keys(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
+    """:func:`_double_key` of each double, column-wise."""
+    bits = values.astype(np.float64).view(np.int64)
+    return np.where(bits >= 0, bits, -(bits & np.int64(_MAGNITUDE_BITS)))
+
+
+def _key_doubles(keys: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
+    """:func:`_key_double` of each key, column-wise."""
+    sign = np.int64(-_SIGN_BIT)
+    bits = np.where(keys >= 0, keys, (-keys) | sign)
+    return bits.astype(np.int64).view(np.float64)
+
+
+def _qualifying(
+    keys: npt.NDArray[np.int64], targets: npt.NDArray[np.float64], offset: float
+) -> npt.NDArray[np.bool_]:
+    """Which finite keyed doubles the add step carries onto their *targets*."""
+    finite = np.abs(keys) <= _FINITE_KEY_LIMIT
+    doubles = np.where(finite, _key_doubles(np.where(finite, keys, 0)), 0.0)
+    added = _added_column(pa.array(doubles, pa.float64()), offset)
+    return finite & (added.to_numpy(zero_copy_only=False) == targets)
+
+
+def _preimage_bound_column(
+    targets: npt.NDArray[np.float64],
+    members: npt.NDArray[np.int64],
+    offset: float,
+    direction: int,
+) -> npt.NDArray[np.int64]:
+    """:func:`_preimage_bound` for each row, column-wise over the rows still searching."""
+    limit = np.int64(_FINITE_KEY_LIMIT)
+    good = np.zeros(members.size, np.int64)
+    bad = np.ones(members.size, np.int64)
+
+    def test(
+        rows: npt.NDArray[np.intp], steps: npt.NDArray[np.int64]
+    ) -> npt.NDArray[np.bool_]:
+        inside = direction * members[rows] <= limit - steps
+        keys = np.where(
+            inside, members[rows] + direction * np.where(inside, steps, 0), 0
+        )
+        return inside & _qualifying(keys, targets[rows], offset)
+
+    rows = np.arange(members.size)
+    while rows.size:
+        passed = test(rows, bad[rows])
+        rows = rows[passed]
+        good[rows] = bad[rows]
+        bad[rows] = np.minimum(bad[rows] * 2, limit)
+    rows = np.flatnonzero(bad - good > 1)
+    while rows.size:
+        middle = good[rows] + (bad[rows] - good[rows]) // 2
+        passed = test(rows, middle)
+        good[rows[passed]] = middle[passed]
+        bad[rows[~passed]] = middle[~passed]
+        rows = rows[bad[rows] - good[rows] > 1]
+    return members + direction * good
+
+
+def _decimal_places(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
+    """The decimal exponent of each nonzero double's leading digit, at most one too low."""
+    return np.floor(np.log10(np.abs(values))).astype(np.int64)
+
+
+def _shortest_preimages(
+    values: npt.NDArray[np.float64],
+    nearest: npt.NDArray[np.float64],
+    members: npt.NDArray[np.int64],
+    offset: float,
+) -> npt.NDArray[np.float64]:
+    """:func:`_shortest_preimage` for rows with a first preimage *members*, column-wise.
+
+    The bounds are searched for all rows at once, and every decimal place
+    any row needs is one pass over the rows whose interval holds more than
+    one double. Rows whose magnitudes ``decimal256`` cannot hold go one at
+    a time.
+    """
+    result = _key_doubles(members)
+    zero = values == offset
+    result[zero] = 0.0
+    rows = np.flatnonzero(~zero)
+    if rows.size == 0:
+        return result
+    low = _preimage_bound_column(values[rows], members[rows], offset, -1)
+    high = _preimage_bound_column(values[rows], members[rows], offset, 1)
+    wide = high > low
+    rows, low, high = rows[wide], _key_doubles(low[wide]), _key_doubles(high[wide])
+    if rows.size == 0:
+        return result
+    first = result[rows]
+    coarsest = np.maximum(np.abs(low), np.abs(high))
+    top = int(_decimal_places(coarsest).max()) + 2
+    bottom = min(int(_decimal_places(first).min()) - _SHORTEST_DIGITS - 1, 0)
+    precision = max(top, 0) + 2 - bottom
+    if precision > _DECIMAL_PRECISION_LIMIT:
+        result[rows] = [
+            _shortest_preimage(float(v), offset, float(n))
+            for v, n in zip(values[rows], nearest[rows])
+        ]
+        return result
+    decimals = pc.cast(
+        pc.cast(pa.array(first, pa.float64()), pa.string()),
+        pa.decimal256(precision, -bottom),
+    )
+    origin = _double_keys(nearest[rows])
+    best = first
+    best_digits = _significant_digit_counts(first)
+    best_distance = np.abs(_double_keys(first) - origin)
+    for place in range(top, bottom - 1, -1):
+        for mode in ("down", "up"):
+            rounded = pc.round(decimals, ndigits=-place, round_mode=mode)
+            candidate = pc.cast(pc.cast(rounded, pa.string()), pa.float64()).to_numpy(
+                zero_copy_only=False
+            )
+            inside = (low <= candidate) & (candidate <= high)
+            digits = _significant_digit_counts(candidate)
+            distance = np.abs(_double_keys(candidate) - origin)
+            better = inside & (
+                (digits < best_digits)
+                | (
+                    (digits == best_digits)
+                    & (
+                        (distance < best_distance)
+                        | ((distance == best_distance) & (candidate < best))
+                    )
+                )
+            )
+            best = np.where(better, candidate, best)
+            best_digits = np.where(better, digits, best_digits)
+            best_distance = np.where(better, distance, best_distance)
+    result[rows] = best
+    return result
+
+
 def _preferred_preimages(
     values: pa.Array[Any], nearest: pa.Array[Any], offset: float
 ) -> pa.Array[Any]:
     """The inverse of the add step, column-wise: :func:`_shift_float` subtracting.
 
     *nearest* is the decimal-exact difference of *values* and *offset*. A
-    row whose difference the add step carries back onto its value keeps
-    it; the others (a few in a hundred) look at their neighbours, all of
-    them at once, and take the preferred preimage, or keep the difference
-    where there is none.
+    row whose difference the add step carries back onto its value has its
+    first preimage; the others (a few in a hundred) look at their
+    neighbours, all of them at once, in :func:`_shortest_preimage`'s order.
+    Rows with a first preimage take the shortest
+    (:func:`_shortest_preimages`); the others keep the difference.
     """
-    back = _added_column(nearest, offset)
-    kept = pc.fill_null(pc.equal(back, values), True)
-    missed = np.flatnonzero(~kept.to_numpy(zero_copy_only=False))
-    if missed.size == 0:
-        return nearest
-    targets = values.take(pa.array(missed)).to_numpy(zero_copy_only=False)
-    middle = nearest.take(pa.array(missed)).to_numpy(zero_copy_only=False)
-    reach = _PREIMAGE_REACH
-    steps = [step for step in range(-reach, reach + 1) if step != 0]
-    candidates = np.empty((len(steps), missed.size))
-    for row, step in enumerate(steps):
-        toward = np.inf if step > 0 else -np.inf
-        candidate = middle
-        for _ in range(abs(step)):
-            candidate = np.nextafter(candidate, toward)
-        candidates[row] = candidate
-    finite = np.isfinite(candidates)
-    qualifies = np.zeros_like(finite)
-    for row in range(len(steps)):
-        added = _added_column(
-            pa.array(np.where(finite[row], candidates[row], 0.0)), offset
+    valid = values.is_valid().to_numpy(zero_copy_only=False)
+    targets = pc.fill_null(values, 0.0).to_numpy(zero_copy_only=False)
+    middle = pc.fill_null(nearest, 0.0).to_numpy(zero_copy_only=False)
+    start = _double_keys(middle)
+    members = start.copy()
+    found = valid & _qualifying(start, targets, offset)
+    for step in range(1, _PREIMAGE_REACH + 1):
+        for sign in (-1, 1):
+            rows = np.flatnonzero(valid & ~found)
+            if rows.size == 0:
+                break
+            keys = start[rows] + sign * step
+            passed = _qualifying(keys, targets[rows], offset)
+            members[rows[passed]] = keys[passed]
+            found[rows[passed]] = True
+    result = middle.copy()
+    rows = np.flatnonzero(found)
+    if rows.size:
+        result[rows] = _shortest_preimages(
+            targets[rows], middle[rows], members[rows], offset
         )
-        qualifies[row] = finite[row] & (added.to_numpy(zero_copy_only=False) == targets)
-    digits = np.stack(
-        [
-            _significant_digit_counts(np.where(finite[row], candidates[row], 0.0))
-            for row in range(len(steps))
-        ]
-    )
-    distance = np.abs(np.array(steps))[:, None]
-    # The preferred qualifier: fewest digits, then fewest steps, then the
-    # smaller value, which lexsort takes as its last key first.
-    big = np.iinfo(np.int64).max
-    order = np.lexsort(
-        (
-            np.where(qualifies, candidates, np.inf),
-            np.broadcast_to(distance, digits.shape),
-            np.where(qualifies, digits, big),
-        ),
-        axis=0,
-    )
-    best = order[0]
-    columns = np.arange(missed.size)
-    chosen = np.where(qualifies[best, columns], candidates[best, columns], middle)
-    result = nearest.to_numpy(zero_copy_only=False).copy()
-    result[missed] = chosen
-    return pa.array(
-        result, pa.float64(), mask=~values.is_valid().to_numpy(zero_copy_only=False)
-    )
+    return pa.array(result, pa.float64(), mask=~valid)
 
 
 def _shift_float_column(

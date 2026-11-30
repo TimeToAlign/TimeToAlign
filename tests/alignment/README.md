@@ -3944,9 +3944,11 @@ naming it, a merge (`from_bundles`) dropping its sources' claim parses.
   given (parses=); nothing is added.`, the claim's ID the one the seed
   mints; the table and `match_claim_parses` stay empty. The same through
   `add_match_claims`. Two different parses under the ID `parse_beats`
-  given together, and a parse given under the ID of one the bundle holds
-  with other content (its date aside): `ValueError` `parse 'parse_beats'
-  is held already, of other content`, the registry's wording.
+  given together (their dates aside): `ValueError` `parse 'parse_beats'
+  is given twice, of other content`. A parse given under the ID of one
+  the bundle holds with other content (its date aside): `ValueError`
+  `parse 'parse_beats' is held already, of other content`, the
+  registry's wording; the claim held before stays the one row.
 - **A parse of the bundle's events.** A Beat added to `cp_score` with
   `parses=[measures]` (its row naming it): the claim is admitted with
   `parses=[beats]` alone, and `match_claim_parses` is `[beats, measures]`.

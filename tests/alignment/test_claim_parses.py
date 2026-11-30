@@ -127,7 +127,7 @@ class TestRefused:
         with pytest.raises(ValueError) as raised:
             bundle.add_match_claim_field(field, parses=[_BEATS, _MEASURES, other])
         assert (
-            str(raised.value) == "parse 'parse_beats' is held already, of other content"
+            str(raised.value) == "parse 'parse_beats' is given twice, of other content"
         )
         assert len(bundle.match_claim_table) == 0
 

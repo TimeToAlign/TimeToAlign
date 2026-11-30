@@ -722,7 +722,7 @@ def _claim_parses(
         kept = given.setdefault(parse.id, parse)
         if _without_date(kept) != _without_date(parse):
             raise ValueError(
-                f"parse {quote_id(parse.id)} is held already, of other content"
+                f"parse {quote_id(parse.id)} is given twice, of other content"
             )
     held: dict[str, Parse] = dict(bundle._claim_parses)
     if given or any(parse_id not in held for parse_id in named):

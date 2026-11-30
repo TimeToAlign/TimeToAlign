@@ -834,18 +834,11 @@ class TestMusic21ExactPositions:
         ]
         assert first == second
 
-    @pytest.mark.parametrize(
-        ("name", "text", "n_notes"),
-        [
-            ("tune.abc", "X:1\nT:tune\nM:4/4\nL:1/4\nK:C\nCDEF|GABc|\n", 8),
-            ("unnamed.musicxml", None, 1),
-        ],
-    )
-    def test_a_part_music21_names_by_no_id_is_named_by_its_index(
-        self, tmp_path, name, text, n_notes
-    ):
-        path = tmp_path / name
-        path.write_text(text or _one_whole_note("<part-name/>"), encoding="utf-8")
+    def test_a_part_music21_names_by_no_id_is_named_by_its_index(self, tmp_path):
+        path = tmp_path / "tune.abc"
+        path.write_text(
+            "X:1\nT:tune\nM:4/4\nL:1/4\nK:C\nCDEF|GABc|\n", encoding="utf-8"
+        )
 
         def part_ids() -> list[str]:
             return (
@@ -855,16 +848,60 @@ class TestMusic21ExactPositions:
                 .to_pylist()
             )
 
-        assert part_ids() == ["P1"] * n_notes
-        assert part_ids() == ["P1"] * n_notes
+        assert part_ids() == ["P1"] * 8
+        assert part_ids() == ["P1"] * 8
 
-    def test_a_part_named_by_its_file_keeps_the_name(self, tmp_path):
+    @pytest.mark.parametrize(
+        "part_name", ["<part-name>Violin</part-name>", "<part-name/>"]
+    )
+    def test_a_musicxml_part_is_named_by_its_score_part_id(self, tmp_path, part_name):
         path = tmp_path / "violin.musicxml"
-        path.write_text(
-            _one_whole_note("<part-name>Violin</part-name>"), encoding="utf-8"
-        )
+        path.write_text(_one_whole_note(part_name), encoding="utf-8")
         table = Music21Loader().load(path).store.notes.table
-        assert table.column("part_id").to_pylist() == ["Violin"]
+        assert table.column("part_id").to_pylist() == ["Vn"]
+        assert table.column("staff").to_pylist() == [None]
+
+    @pytest.mark.parametrize(
+        ("relative", "part_ids", "note_parts"),
+        [
+            (
+                "couperin_concerts/c05n05_musete.musicxml",
+                ["P1"],
+                {("P1", 1), ("P1", 2)},
+            ),
+            (
+                "beethoven_op18-4iv_multimodal/ABC/n04op18-4_04.musicxml",
+                ["P1", "P2", "P3", "P4"],
+                None,
+            ),
+        ],
+    )
+    def test_musicxml_part_ids_agree_with_partitura(
+        self, relative, part_ids, note_parts
+    ):
+        path = ensure_data("score") / relative
+
+        def first_seen(store: ScoreStore) -> list[str]:
+            return list(dict.fromkeys(store.notes.table.column("part_id").to_pylist()))
+
+        def pairs(store: ScoreStore) -> set[tuple[str, int | None]]:
+            table = store.notes.table
+            return set(
+                zip(
+                    table.column("part_id").to_pylist(),
+                    table.column("staff").to_pylist(),
+                )
+            )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            music21 = Music21Loader().load(path).store
+            partitura = PartituraLoader().load(path).store
+        assert first_seen(music21) == part_ids
+        assert first_seen(partitura) == part_ids
+        if note_parts is not None:
+            assert pairs(music21) == note_parts
+            assert pairs(partitura) == note_parts
 
 
 def _one_whole_note(part_name: str) -> str:

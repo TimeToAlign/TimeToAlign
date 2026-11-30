@@ -5985,7 +5985,10 @@ The shape of a track with its excerpt: the root `T` holds the child `E`
 (offset 10, length 20); the group `A` holds `E`; the groups `B`, `C`
 and `D` hold the roots `b`, `c` and `d` of their own. The items, in
 drawing order, are `A`, `B`, `C`, `D` (groups by name); `T` is no item,
-since it holds a member, and is drawn only as `A`'s ancestor card.
+since it holds a member, and is drawn only as `A`'s ancestor card. An
+ancestor of members of one item alone is drawn in that item, since its
+card stands behind that item's frame alone; an ancestor of members of two
+or more items is drawn in none of them, nor is a once card.
 
 - (a) claims `E ↔ b` and `E ↔ c` give `(("A", "B", "C"),)`: the three
   groups are one connected component, `A` hangs on the root `T` (its
@@ -5994,8 +5997,20 @@ since it holds a member, and is drawn only as `A`'s ancestor card.
 - (b) a claim `b ↔ c` alone gives `(("B", "C"),)`.
 - (c) no claim gives `()`, and the manifest written holds
   `"stacks": []`: recorded, none.
-- (d) a claim on `T` and `b` gives `()`: `T` is drawn in no item (an
-  ancestor card counts for none), so the claim links `B` to nothing.
+- (d) a claim on `T` and `b` gives `(("A", "B"),)`: `T` is an ancestor
+  of `A`'s member `E` and of no member of another item, so it is drawn in
+  `A`, and the claim links `A` and `B`.
+- (h) the shape of a theme group whose MIDI file is no member: on the
+  track, the root `m` holds the span child `s` (offset 0, length 20), and
+  the group `A` holds `E` and `s`, so `m` is drawn only as an ancestor
+  card behind `A`'s frame. The claims `m ↔ b` and `m ↔ c` give
+  `(("A", "B", "C"),)`: `m` is drawn in `A` alone, so both claims link
+  `A`, which hangs and leads.
+- (i) a shared root links nothing: on the track, the root `T` also holds
+  the child `F` (offset 0, length 10), and the group `B` holds `b` and
+  `F`; `T` is now an ancestor of members of `A` and of `B`, drawn in
+  neither, so the claims `T ↔ c` and `T ↔ d` give `()`, and the claim
+  `T ↔ b` gives `()` as well (`b` alone is touched, one item).
 - Drawing order decides inside each part: with the item order `[C, B]`
   stated, (b) gives `(("C", "B"),)`; a group named `Zed` with id `B`
   sorts after `C` by its name.

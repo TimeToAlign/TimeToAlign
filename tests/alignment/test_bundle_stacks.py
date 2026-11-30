@@ -21,19 +21,38 @@ from timetoalign.timelines.types import ContinuousLogicalTimeline
 from .helpers import conceptual_claim, nomatch_claim
 
 
-def _track(*claims: tuple[str, str], b_name: str | None = None) -> AlignmentBundle:
+def _track(
+    *claims: tuple[str, str],
+    b_name: str | None = None,
+    midi: bool = False,
+    shared: bool = False,
+) -> AlignmentBundle:
     """The shape of a track with its excerpt: the root ``T`` holding ``E``
     (offset 10, length 20); group ``A`` of ``E``; groups ``B``, ``C``, ``D`` of
-    the roots ``b``, ``c``, ``d``; one conceptual claim per pair in *claims*."""
+    the roots ``b``, ``c``, ``d``; one conceptual claim per pair in *claims*.
+
+    With *midi*, the root ``m`` holds the span child ``s`` (offset 0, length
+    20), a member of ``A``; with *shared*, ``T`` also holds ``F`` (offset 0,
+    length 10), a member of ``B``."""
     bundle = AlignmentBundle(id="track")
     track = ContinuousLogicalTimeline(length=40, uid="T")
     excerpt = ContinuousLogicalTimeline(length=20, uid="E")
     track.add_child(excerpt, offset=10)
-    bundle.add_group(TimelineGroup(id="A", timelines=[excerpt]))
+    first = [excerpt]
+    if midi:
+        root = ContinuousLogicalTimeline(length=20, uid="m")
+        span = ContinuousLogicalTimeline(length=20, uid="s")
+        root.add_child(span, offset=0)
+        first.append(span)
+    bundle.add_group(TimelineGroup(id="A", timelines=first))
     for group_id, root_id in (("B", "b"), ("C", "c"), ("D", "d")):
-        root = ContinuousLogicalTimeline(length=20, uid=root_id)
+        members = [ContinuousLogicalTimeline(length=20, uid=root_id)]
+        if shared and group_id == "B":
+            second = ContinuousLogicalTimeline(length=10, uid="F")
+            track.add_child(second, offset=0)
+            members.append(second)
         name = b_name if group_id == "B" else None
-        bundle.add_group(TimelineGroup(id=group_id, name=name, timelines=[root]))
+        bundle.add_group(TimelineGroup(id=group_id, name=name, timelines=members))
     bundle.add_match_claims(_claims(claims))
     return bundle
 
@@ -52,7 +71,7 @@ def _claims(pairs: tuple[tuple[str, str], ...]) -> list[MatchClaim]:
         ((("E", "b"), ("E", "c")), (("A", "B", "C"),)),
         ((("b", "c"),), (("B", "C"),)),
         ((), ()),
-        ((("T", "b"),), ()),
+        ((("T", "b"),), (("A", "B"),)),
     ],
     ids=["hanging-first", "two-roots", "no-claim", "ancestor-card"],
 )
@@ -67,6 +86,19 @@ def test_stacks_follow_the_rule(
     assert bundle.stacks == expected
     written = bare(bundle.to_dict())
     assert written["graphical"]["stacks"] == [list(stack) for stack in expected]
+
+
+def test_an_ancestor_card_counts_for_its_one_group() -> None:
+    """Case (h): the root ``m``, no member and drawn only behind ``A``'s
+    frame, is drawn in ``A``, so claims on it link ``A``."""
+    bundle = _track(("m", "b"), ("m", "c"), midi=True)
+    assert bundle.record_stacks() == (("A", "B", "C"),)
+
+
+def test_a_shared_root_links_nothing() -> None:
+    """Case (i): ``T``, above members of ``A`` and ``B``, is drawn in neither."""
+    bundle = _track(("T", "c"), ("T", "d"), ("T", "b"), shared=True)
+    assert bundle.record_stacks() == ()
 
 
 def test_drawing_order_decides_within_a_part() -> None:

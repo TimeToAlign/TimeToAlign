@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import InitVar, dataclass, field, replace
 from fractions import Fraction
@@ -1150,9 +1151,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         MatchClaim of the bundle's table has nodes on timelines drawn in
         both, whatever its kind or belief. A timeline is drawn in an
         ungrouped root or virtual timeline that it is, or in a group whose
-        member it is, and in every item a timeline above it is drawn in; a
-        root drawn only as the ancestor card of a member is drawn in no
-        item, so a node on it links nothing. Each connected component of
+        member it is, and in every item a timeline above it is drawn in; an
+        ancestor of members of one group and of no member of another item
+        is drawn in that group, its card standing behind that group's frame
+        alone, while an ancestor of members of two or more items is drawn in
+        none of them, so a node on it links nothing. Each connected component of
         two or more linked items is one stack: first the items that hang on
         a root (a group one of whose members lies inside a root, at any
         depth; a member that is the root itself does not count), then the
@@ -1232,9 +1235,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         or any timeline below them) and the virtual timelines no group
         names; drawing order is :attr:`item_order`, then the groups, the
         ungrouped roots and the virtual timelines, each by name (else id,
-        by code point), then by id. A group's timelines are its members and
-        every timeline below one; it hangs on a root when one of its members
-        has a parent. Reads the trees only.
+        by code point), then by id. A group's timelines are its members,
+        every timeline below one, and every ancestor of one that is an
+        ancestor of no member of another group; it hangs on a root when one
+        of its members has a parent. Reads the trees only.
         """
 
         def below(timeline: "Timeline") -> set[str]:
@@ -1243,9 +1247,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         members = {
             member for group in self.groups.values() for member in group.timeline_ids
         }
-        found: list[tuple[int, str, str, frozenset[str], bool]] = []
+        drawn_by_group: list[tuple[str, str, set[str], bool]] = []
+        ancestors_by_group: list[set[str]] = []
         for group in self.groups.values():
             drawn: set[str] = set()
+            above: set[str] = set()
             hangs = False
             for member_id in group.timeline_ids:
                 member = self._known_timeline(member_id)
@@ -1254,7 +1260,21 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                     continue
                 drawn |= below(member)
                 hangs = hangs or member._parent is not None
-            found.append((0, group.name or group.id, group.id, frozenset(drawn), hangs))
+                ancestor = member._parent
+                while ancestor is not None:
+                    above.add(ancestor.id)
+                    ancestor = ancestor._parent
+            drawn_by_group.append((group.name or group.id, group.id, drawn, hangs))
+            ancestors_by_group.append(above)
+        holders = Counter(
+            ancestor_id for above in ancestors_by_group for ancestor_id in above
+        )
+        found: list[tuple[int, str, str, frozenset[str], bool]] = []
+        for (name, group_id, drawn, hangs), above in zip(
+            drawn_by_group, ancestors_by_group, strict=True
+        ):
+            alone = {ancestor_id for ancestor_id in above if holders[ancestor_id] == 1}
+            found.append((0, name, group_id, frozenset(drawn | alone), hangs))
         roots = self._roots()
         for root in roots:
             drawn = below(root)

@@ -3774,6 +3774,32 @@ resource of the written manifest still names.
   without a log keeps that row as it is when a manifest naming the parse
   with a log is written into it (the package adds rows to its Parse
   table and never rewrites one): a known limit, pinned by its own test.
+- **A reading that made no events comes back from its package.** A
+  reading of a file for a timeline's structure alone (a score's
+  measures) holds its parse without any row naming it, and the package
+  writes that Parse row. Nothing in the registry links the row to a
+  timeline, so a reader that keeps it only beside the bundle loses it
+  as soon as the bundle read is merged, or a manifest of a package is
+  written elsewhere. What proves it held: the root `score` (quarters,
+  length 4) with the child `bar` (length 2, offset 2), neither holding an
+  event, `score` holding as a reading the parse of `measures.tsv`
+  (`m\n1\n`, parser `TestParser` 1, date `2026-11-27T21:30:00Z`, log
+  `"UserWarning: a short bar"`). Written as the lone manifest `lone/a.yaml`
+  and read back, the bundle's registry, `score`'s and `bar`'s each give
+  exactly that parse, every field equal, `log` included. The read bundle
+  written as `again/a.yaml`, and `AlignmentBundle.from_bundles([read])`
+  written as `merged/a.yaml` (each folder holding its own copy of
+  `measures.tsv`, so the source is written as the same relative path),
+  write a `tables/parses.parquet` byte for byte equal to the first. In a
+  package, `a.tts.yaml` holding `score` as above beside `b.tts.yaml`
+  holding a Note made by the parse of `notes.csv`: `a.tts.yaml` read
+  from the package gives exactly `measures.tsv`'s parse (the parse
+  `b`'s Note names never joins it, though nothing names it in `a`
+  either), and written alone into `out/a.yaml` (with its copy of
+  `measures.tsv`) writes exactly that one Parse row, `log` included.
+  What would show it broken: an empty `registry.parses` after a read, a
+  missing or second Parse row after a merge or a write elsewhere, the
+  parse a sibling's Note names joining the manifest read.
 - **A package without logs writes the Parse bytes it wrote before.**
   Column names alone would let a changed type, order or metadata pass,
   so the bytes are pinned: the parse of `sources/notes.csv` (`a\n1\n`,

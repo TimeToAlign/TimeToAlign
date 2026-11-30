@@ -1457,6 +1457,84 @@ class TestParseSources:
         again.to_file(lone / "a.yaml", events=True)
         assert (lone / table_url("Parse")).read_bytes() == before
 
+    @staticmethod
+    def _structure_read(folder: Path) -> tuple[Timeline, Parse]:
+        """The root ``score`` with the child ``bar``, neither holding an
+        event, ``score`` holding as a reading the parse of ``measures.tsv``
+        written into *folder* (README, "A reading that made no events comes
+        back from its package"), and that parse."""
+        folder.mkdir(parents=True, exist_ok=True)
+        source = (folder / "measures.tsv").resolve()
+        source.write_bytes(b"m\n1\n")
+        parse = replace(
+            Parse.of_source(source, parser="TestParser", parser_version="1"),
+            date="2026-11-27T21:30:00Z",
+            log="UserWarning: a short bar",
+        )
+        score = ContinuousLogicalTimeline(length=Fraction(4), uid="score")
+        score.add_child(ContinuousLogicalTimeline(length=Fraction(2), uid="bar"), 2)
+        score.registry.hold_readings("score", [parse])
+        return score, parse
+
+    def test_a_reading_without_events_comes_back_from_a_lone_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        data = (tmp_path / "data").resolve()
+        score, parse = self._structure_read(data)
+        published = {data: _FOLDER_URL}
+        _bundle_of(score).to_file(tmp_path / "lone" / "a.yaml", published=published)
+        first = (tmp_path / "lone" / table_url("Parse")).read_bytes()
+
+        read = AlignmentBundle.from_file(tmp_path / "lone" / "a.yaml")
+
+        (held,) = read.registry.parses
+        assert read.get_timeline("score").registry.parses == [held]
+        assert read.get_timeline("bar").registry.parses == [held]
+        assert held == replace(parse, source=f"{_FOLDER_URL}/measures.tsv")
+        assert (held.parser, held.date, held.log) == (
+            "TestParser",
+            "2026-11-27T21:30:00Z",
+            "UserWarning: a short bar",
+        )
+        for name, bundle in (
+            ("again", read),
+            ("merged", AlignmentBundle.from_bundles([read], id="piece")),
+        ):
+            bundle.to_file(tmp_path / name / "a.yaml", published=published)
+            written = (tmp_path / name / table_url("Parse")).read_bytes()
+            assert written == first, name
+
+    def test_a_reading_without_events_comes_back_from_a_package(
+        self, tmp_path: Path
+    ) -> None:
+        root = (tmp_path / "package").resolve()
+        score, parse = self._structure_read(root)
+        (root / "notes.csv").write_bytes(b"a\n1\n")
+        notes, named = _sourced("notes", root / "notes.csv")
+        package = Package()
+        package.write_bundle(_bundle_of(score), "a.tts.yaml")
+        package.write_bundle(_bundle_of(notes), "b.tts.yaml")
+        path = package.to_file(root / "package.yaml")
+        rows = pq.read_table(_one_part(root, "tables/parses")).to_pylist()
+        assert sorted(row["id"] for row in rows) == sorted([parse.id, named.id])
+
+        read = Package.from_file(path).bundle("a.tts.yaml")
+
+        assert read.registry.parses == [parse]
+        assert read.get_timeline("bar").registry.parses == [parse]
+        out = (tmp_path / "out").resolve()
+        out.mkdir()
+        elsewhere = Package()
+        elsewhere.write_bundle(read, "a.tts.yaml", published={root: _FOLDER_URL})
+        elsewhere.to_file(out / "package.yaml")
+        (row,) = pq.read_table(_one_part(out, "tables/parses")).to_pylist()
+        assert (row["id"], row["source"], row["date"], row["log"]) == (
+            parse.id,
+            f"{_FOLDER_URL}/measures.tsv",
+            "2026-11-27T21:30:00Z",
+            "UserWarning: a short bar",
+        )
+
     def test_a_parse_without_a_log_writes_no_log_columns(self, tmp_path: Path) -> None:
         root = (tmp_path / "package").resolve()
         (root / "sources").mkdir(parents=True)

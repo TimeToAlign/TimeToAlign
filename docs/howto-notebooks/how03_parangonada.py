@@ -217,7 +217,7 @@ claims = bundle.get_match_claims()
 }
 
 # %% [markdown]
-# A synchronous claim carries an anchor: a score quarter on one side, the
+# A synchronous claim relates two nodes: a score quarter on one, the
 # performed second on the other. This is Szegedi's note at score quarter 40,
 # played 38.18 seconds into the recording:
 
@@ -227,8 +227,8 @@ szegedi_synchronous = [
     for c in claims
     if c.is_synchronous
     and c.connects(szegedi_cpt.id)
-    and c.start_anchor is not None
-    and float(c.start_anchor.coordinate_a) == 40.0
+    and score_clt.id in c.timelines
+    and c.get_coordinate_for(score_clt.id, format="float") == 40.0
 ]
 szegedi_synchronous[0]
 

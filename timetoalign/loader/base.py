@@ -709,7 +709,10 @@ class Loader(ABC, Generic[PayloadT]):
         solo file, ``RepoVizzLoader``'s data files), and ``MpmLoader``
         the project's messages as the ``.mpr`` file's log,
         ``ParangonadaLoader`` the score's as the ``part.csv``'s and each
-        performance's as its ``ppart.csv``'s.
+        performance's as its ``ppart.csv``'s. ``MtdLoader`` reads each
+        theme's MusicXML file for its length only, through a
+        ``PartituraLoader`` whose parse it does not keep: the messages
+        given while that file is read (its floating measures) reach no log.
 
         Raises:
             FileNotFoundError: If a ``zipfile.Path`` names a member its

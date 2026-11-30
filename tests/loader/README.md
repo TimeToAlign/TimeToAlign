@@ -467,7 +467,10 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     the short-bar log; no event row names the Ms3Loader parse. Read back
     with `AlignmentBundle.from_file` and written again, the Parse table
     is byte for byte the file written first, and the registry holds the
-    same rows. (Its row order is compared as a set: a Music21 score's
+    same rows. Written without events (`to_file()`, Projections and Boxes
+    only), the measures timeline's package still holds its one Parse row
+    (`source` `"p.measures.tsv"`, the log above): its structure is written
+    either way. (Its row order is compared as a set: a Music21 score's
     tree, read back and written again, orders its Measure and
     TimeSignature rows differently, with or without a parse no row
     names.)

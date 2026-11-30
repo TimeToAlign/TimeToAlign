@@ -1741,6 +1741,7 @@ class TestReadings:
         assert len(timeline.registry) == 0
         assert timeline.registry.parses == [e1]
         assert timeline.registry.written().parses == (e1,)
+        assert timeline.registry.written("Note").parses == (e1,)
         assert timeline._registry._family.readings == {"clt_s": [e1.id]}
         bundle = AlignmentBundle()
         bundle.add_timeline(timeline)

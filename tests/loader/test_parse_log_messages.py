@@ -512,6 +512,18 @@ class TestReadingWithoutEvents:
         assert (tables / "parses.parquet").read_bytes() == parses
         assert _sorted_rows(tables / "registry.parquet") == registry
 
+    def test_a_package_without_events_holds_it(self, tmp_path: Path) -> None:
+        _, measures = self._measures_timeline(tmp_path)
+        bundle = tta.AlignmentBundle(id="b")
+        bundle.add_timeline(measures)
+
+        bundle.to_file(tmp_path / "b.tts.yaml")
+
+        rows = pq.read_table(tmp_path / "tables" / "parses.parquet").to_pylist()
+        assert [(row["parser"], row["source"], row["log"]) for row in rows] == [
+            ("Ms3Loader", "p.measures.tsv", self.SHORT_LOG)
+        ]
+
 
 def _sorted_rows(path: Path) -> list[dict[str, Any]]:
     """The rows of the table lying at *path*, sorted by ``id`` and ``kind``."""

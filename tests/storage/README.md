@@ -1062,7 +1062,9 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   view that asks for a kind or a position, which no structure is. Checks,
   exact: a timeline `clt_s` with no rows holding `e1` through
   `registry.hold_readings` lists exactly `[e1]`, and
-  `registry.written().parses` is `(e1,)`; holding it twice holds it once.
+  `registry.written().parses` is `(e1,)`, and so is
+  `registry.written("Note").parses` (a writer writes the timeline's
+  structure whatever kinds it writes, so the parse it was read from too); holding it twice holds it once.
   Its view filtered by kind (`kinds="Note"`) or to another timeline
   (`within="clt_x"`) lists nothing, by `within="clt_s"` `[e1]`. A child
   holding `e2` so, added to a parent with rows of `e1`, keeps `e2`: the

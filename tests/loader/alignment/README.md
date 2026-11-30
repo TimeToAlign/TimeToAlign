@@ -1249,11 +1249,10 @@ is decimal-exact (each double read as its shortest decimal, the sum taken
 exactly, rounded once to the nearest double), so a start of at most 15
 significant digits comes back as written: MTD0807's `0.45519` reads back
 `0.45519`, not the `0.45518999999999993` binary subtraction gave.
-`test_projection_starts_survive_the_round_trip` asserts every Projection's
-start read back equal to the start written, `(id, start)` pair for pair,
-for all four excerpts (64 Projections, 49 of which binary arithmetic used
-to change), so the claims' seconds and their Projections' starts agree
-after the round trip as before it.
+`test_projection_starts_survive_the_round_trip` asserts that every
+Projection start on the excerpts reads back as written, `(id, start)` pair
+for pair, for all four excerpts, so the claims' seconds and their
+Projections' starts agree after the round trip as before it.
 
 ### Refusals
 

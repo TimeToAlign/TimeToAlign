@@ -24,13 +24,16 @@ first (:func:`~timetoalign.core.time.shift_number_column`), and a local one
 read from a package is a root position less those offsets, the outermost
 first. An offset is held as given and never summed with another. On an
 ``int`` or ``fraction`` axis each step is exact, so the two agree in both
-directions. On a ``float`` axis each step is decimal-exact: both doubles
-are read as their shortest round-trip decimals, added exactly, and the sum
-becomes the nearest double, so ``0.1`` at offset ``0.2`` is held at
-``0.3``. A local position read back from a package is the one written
-whenever each step's decimal sum has at most 15 significant digits; a
-position beyond that (computed noise such as ``0.30000000000000004``) is
-read back deterministically, as that rule gives it.
+directions. On a ``float`` axis each step of a position is decimal-exact:
+both doubles are read as their shortest round-trip decimals, added
+exactly, and the sum becomes the nearest double, so ``0.1`` at offset
+``0.2`` is held at ``0.3``. A local position read back from a package is
+the one written whenever each step's decimal sum has at most 15
+significant digits; a position beyond that (computed noise such as
+``0.30000000000000004``) is read back deterministically, as that rule
+gives it. A child's end is not a position carried across an offset: it
+follows the format's rule, the double sum of the child's offset and length
+on a ``float`` axis (:func:`~timetoalign.core.time.child_end_number`).
 
 A timeline or object built in code holds its own private registry; a
 child joining a parent brings its family's rows into the parent's family,

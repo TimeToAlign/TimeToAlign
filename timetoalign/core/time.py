@@ -2636,7 +2636,8 @@ def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float
     for a computed ``0.30000000000000004``, the step is still deterministic,
     but need not give back the digits it started from. Either way a zero
     offset gives back the value unchanged. :func:`shift_number_column` is
-    the same step on a column.
+    the same step on a column. A child's end on its parent is not such a
+    step: it is :func:`child_end_number`, the format's sum.
     """
     value_exact = exact_coordinate_value(value)
     offset_exact = exact_coordinate_value(offset)

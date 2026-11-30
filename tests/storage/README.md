@@ -707,10 +707,14 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   which both read `n1`, `n2`, pitches `61`, `65`. (A locator `row=1` is the
   list of one step `{name: row, value: "1"}`; this README writes a locator
   as its steps `name=value`, joined by `, `.)
-- **The float case: every offset step decimal-exact** (`TestTheFloatCase`).
-  On a `float` axis an offset step reads both doubles as their shortest
-  round-trip decimals, adds them exactly and rounds once to the nearest
-  double. What proves it is the values a binary addition cannot give:
+- **The float case: positions decimal-exact, child ends the format's
+  double sum** (`TestTheFloatCase`). On a `float` axis a position carried
+  across an offset reads both doubles as their shortest round-trip
+  decimals, adds them exactly and rounds once to the nearest double. A
+  child's end on its parent is not a carried position: it follows the
+  format's rule, the binary64 double sum of offset and length (exact on
+  `int` and `fraction` axes), as `tests/timelines/README.md` pins it. What
+  proves the position rule is the values a binary addition cannot give:
   - built in code, a `float` seconds root with a child at offset `0.2`
     holding an event at `0.1`: the registry holds `0.3` (binary64 gives
     `0.30000000000000004`), the child its own `0.1`. A registry row read

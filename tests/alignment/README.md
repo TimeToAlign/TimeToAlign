@@ -3721,6 +3721,18 @@ resource of the written manifest still names.
   without a log keeps that row as it is when a manifest naming the parse
   with a log is written into it (the package adds rows to its Parse
   table and never rewrites one): a known limit, pinned by its own test.
+- **A package without logs writes the Parse bytes it wrote before.**
+  Column names alone would let a changed type, order or metadata pass,
+  so the bytes are pinned: the parse of `sources/notes.csv` (`a\n1\n`,
+  parser `TestParser` 1, date `2026-11-27T21:30:00Z`, no log), its root
+  `score` holding the Note `score_n`, written as the lone manifest
+  `sources/a.yaml` and as the package `package.yaml` (`score.tts.yaml`),
+  gives the parse `parse_18hpm55kyvg6d`, a `sources/parses.parquet` of
+  SHA-256 `a8772d59…cddd749` and a Parse part of SHA-256
+  `0451ca4d…f17ca8` (full digests in the test): the digests the same
+  writing gives with the code from before the format had log columns,
+  read once from that code with the same pyarrow (25.0.0), whose version
+  the files record.
 - **Staging many bundles checks each against them all.** Six bundles
   `s0` … `s5`, each a root `s<i>_score` holding the Note `s<i>_n1`, staged
   in order; a seventh at `s6.tts.yaml` holding the Note `s0_n1` is

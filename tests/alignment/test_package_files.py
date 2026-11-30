@@ -1079,15 +1079,18 @@ def _sourced(
     log: str | None = None,
     log_url: str | None = None,
     row: int = 0,
+    date: str | None = None,
 ) -> tuple[Timeline, Parse]:
     """The root *uid* (quarters) holding the Note ``<uid>_n`` made by the
     parse of *source*, at the locator ``row=<row>``, and that parse (with
-    *log* and *log_url*)."""
+    *log* and *log_url*, and *date* where given)."""
     parse = replace(
         Parse.of_source(source, parser="TestParser", parser_version="1"),
         log=log,
         log_url=log_url,
     )
+    if date is not None:
+        parse = replace(parse, date=date)
     score = ContinuousLogicalTimeline(length=Fraction(4), uid=uid)
     score.add_events(
         [
@@ -1474,6 +1477,34 @@ class TestParseSources:
             "id_length",
             "seed",
             "date",
+        ]
+
+    def test_a_package_without_logs_writes_the_parse_bytes_of_before(
+        self, tmp_path: Path
+    ) -> None:
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
+        score, parse = _sourced(
+            "score", root / "sources" / "notes.csv", date="2026-11-27T21:30:00Z"
+        )
+        bundle = _bundle_of(score)
+        bundle.to_file(root / "sources" / "a.yaml", events=True)
+        package = Package()
+        package.write_bundle(bundle, "score.tts.yaml")
+
+        package.to_file(root / "package.yaml")
+
+        assert parse.id == "parse_18hpm55kyvg6d"
+        assert [
+            hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (
+                root / "sources" / "parses.parquet",
+                _one_part(root, "tables/parses"),
+            )
+        ] == [
+            "a8772d59984f6c78d7a0f9bd81a6631a50729464b29ed8e67f01074e3cddd749",
+            "0451ca4d9b95031ada223e718500f290dd4c11db46a1e38e9ec3f9671ff17ca8",
         ]
 
     def test_a_package_keeps_a_held_row_without_a_log(self, tmp_path: Path) -> None:

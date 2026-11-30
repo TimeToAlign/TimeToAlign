@@ -1423,6 +1423,38 @@ class TestSecondsOutsideTheExcerpt:
         ]
         assert locators_of(excerpt) == [steps(f"row={n}") for n in range(9)]
 
+    def test_a_second_at_the_end(self, folder: Path) -> None:
+        loader, excerpt, notes = self.loaded(folder, "2.35321", "2.80000")
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        rows = claims_of(loader)
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
+            0.12855,
+            0.45519,
+            0.75268,
+            1.06608,
+            1.38863,
+            1.713,
+            2.13951,
+            2.20401,
+            2.2885,
+            2.8,
+        ]
+        assert [
+            row["projection_of"]["event_id"] for row in projections_of(excerpt)
+        ] == note_ids
+        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+        assert length(excerpt) == 2.8
+        assert projections_of(excerpt)[-1]["start"]["value"] == length(excerpt)
+        assert (excerpt.unit, excerpt.number_type) == (
+            TimeUnit.seconds,
+            NumberType.float,
+        )
+        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 10, Fraction("7.99792"), Fraction("2.85")),
+        ]
+        assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+
 
 # endregion
 
@@ -1714,6 +1746,7 @@ class TestBundle:
 
     @pytest.mark.xfail(
         strict=True,
+        raises=AssertionError,
         reason=(
             "A child timeline's events are written on its root's axis and read back "
             "by float subtraction, so a float axis does not keep the values it wrote."

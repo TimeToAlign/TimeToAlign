@@ -1124,6 +1124,16 @@ treated alike. Each test edits one onset row of MTD0807 in a copy:
   grown to `2.9` would show the row added); `rows_outside_excerpt` is
   `("MTD0807", 9, 7, 29/10)` then `("MTD0807", 10, 7.99792, 2.85)`; the
   nine Projections' locators are `row=0` … `row=8`.
+* the same row `2.35321` → `2.80000`, exactly the excerpt's length: the
+  upper bound is inclusive, as the lower one is (the first rows at
+  `0.00000` above). 10 Projections and 10 claims, every note named; the
+  first nine Projections start at `0.12855` … `2.2885`, unchanged, and
+  the last at `2.8` (a float, the excerpt's number type), exactly the
+  excerpt's length; the excerpt stays `2.8` seconds long;
+  `rows_outside_excerpt` is the last row `("MTD0807", 10, 7.99792, 2.85)`
+  alone; the ten Projections' locators are `row=0` … `row=9`. A bound
+  turned exclusive, or compared in floats that miss `2.8`, sets the row
+  aside and shows here.
 
 ### Known issue: Projection starts after the package round trip
 
@@ -1140,8 +1150,10 @@ second and its Projection's start differ.
 Projection's ID, `projection_of` and duration, their number); the
 separate `test_projection_starts_survive_the_round_trip` asserts every
 Projection's start read back equal to the start written, for all four
-excerpts, and is marked `xfail(strict=True)`, so that a fix of the library
-shows as an unexpected pass.
+excerpts, and is marked `xfail(strict=True, raises=AssertionError)`, so
+that a fix of the library shows as an unexpected pass, and a failure for
+any other reason (the write's warning changed, an exception while writing
+or reading) fails the test instead of counting as the known issue.
 
 ### Refusals
 

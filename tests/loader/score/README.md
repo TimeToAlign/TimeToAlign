@@ -693,8 +693,10 @@ eight, which no measure map accepts (two measures of one ID).
 
 ## Music21 positions are music21's exact values
 
-music21 states every offset and length exactly: as a float where the value is a binary
-fraction (`0.5`), as a `Fraction` otherwise (a triplet eighth lasts `Fraction(1, 3)`).
+music21 holds every offset and length as an exact rational: a float where the value is a
+binary fraction (`0.5`), a `Fraction` otherwise (a triplet eighth lasts `Fraction(1, 3)`).
+music21 makes it so itself (it limits other floats' denominators and quantizes MIDI), so for a
+MIDI file the value is music21's reading; the loader guesses no ratio.
 `Music21Loader` used to turn every value into a float before building a `Fraction` from it, so
 a third became the binary fraction nearest to it (`6004799503160661/2**54`), and a note's end,
 the sum of two such values with different denominators, needed a numerator past int64 once

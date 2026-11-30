@@ -59,9 +59,9 @@ class Music21Loader(ScoreLoader):
     (``mn``; ``mn_int`` where the label is an integer), the time signature
     in force (``timesig``), its position and its length.
 
-    Positions and lengths are music21's own exact values: music21 states a
-    binary fraction as a float and any other ratio (a tuplet's third) as a
-    ``Fraction``, and both are stored as the exact ratio. A note, control
+    Positions and lengths are music21's own values: music21 holds an exact
+    rational, a binary fraction as a float and any other ratio (a tuplet's
+    third) as a ``Fraction``, and both are stored as that exact ratio. A note, control
     or text names the measure holding it (``mc``, ``mn``) as the measure
     table does: the last measure starting at or before its position.
 
@@ -205,7 +205,7 @@ class Music21Loader(ScoreLoader):
                 else mei_measure_info
             )
 
-            # music21 states every offset exactly: a float only where the value
+            # music21 holds every offset as an exact rational: a float only where the value
             # is a binary fraction, a Fraction otherwise (a tuplet's third).
             # ``Fraction(x)`` keeps either as it is; a float in between would
             # turn a third into a 54-bit binary fraction.

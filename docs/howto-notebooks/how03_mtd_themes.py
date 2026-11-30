@@ -34,6 +34,8 @@
 #    excerpt or on the CD track (the notes of rows outside the excerpt, and
 #    the last note where its end lies past the excerpt), with a
 #    {{< glossary MatchClaim >}} from each note to its Projection;
+# 5. per theme, MatchClaims between its MIDI files joining the notes that
+#    encode the same note of the theme;
 #
 # and writes the {{< glossary AlignmentBundle >}} as a TimeToShare manifest.
 
@@ -391,8 +393,8 @@ pd.DataFrame(loader.rows_outside_excerpt)
 projections(track)
 
 # %% [markdown]
-# The bundle holds the same claims (`bundle.match_claim_table`) beside its
-# groups, whose members of unknown length leave its matchstamps without an
+# The bundle holds these claims (`bundle.match_claim_table`), and those of
+# the next section, beside its groups, whose members of unknown length leave its matchstamps without an
 # answer. A bundle of the timelines and the claims without the groups
 # answers one: from the triplet's onset, the excerpt's second and, through
 # the excerpt's offset, the track's.
@@ -403,6 +405,36 @@ for timeline in loader.create_timelines():
     plain.add_timeline(timeline)
 plain.add_match_claim_field(field)
 plain.get_matchstamp_at(3200, edm_corr.id)
+
+# %% [markdown]
+# ## Claims between a theme's encodings
+#
+# The four MIDI files of a theme encode the same notes: EDM-corr is
+# corrected from EDM-orig, EDM-alig is EDM-corr's notes with the timing of
+# the recording, and SCORE is an independent encoding. `create_encoding_claims()`
+# joins the notes that are the same note of the theme in two of them, each
+# at its onset in ticks on its own MIDI timeline: EDM-orig and EDM-corr by
+# equal onset, MIDI pitch and duration (or one to one where EDM-corr is
+# EDM-orig moved by whole octaves), EDM-corr and EDM-alig by equal MIDI
+# pitch, EDM-corr and SCORE where a theme matcher finds EDM-corr's notes in
+# SCORE's. A note without a partner gets no claim. `encoding_pairings`
+# counts, per theme and pair of files, the claims and the notes of each
+# file left without a partner; in this sample every note has its partner.
+
+# %%
+pd.DataFrame(loader.encoding_pairings)
+
+# %% [markdown]
+# Each theme and pair of files is one field of claims, whose provenance
+# note says how the notes were paired. `create_bundle()` adds them to the
+# bundle beside the alignment's claims.
+
+# %%
+encoding_fields = loader.create_encoding_claims()
+encoding_fields[2].to_claims()[0].provenance.note
+
+# %%
+len(field), sum(len(f) for f in encoding_fields), len(bundle.match_claim_table)
 
 # %% [markdown]
 # ## Track lengths from elsewhere

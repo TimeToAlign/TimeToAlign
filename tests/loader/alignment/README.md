@@ -966,9 +966,10 @@ equal length) changes one file in a copy of the extracted archive.
   tells the two files apart). Provenance `imported`, basis the DOI, note
   `MTD 1.0.0 data_ALIGNMENT`. A row meeting no onset within half a tick
   is refused.
-* **The Projections are the loader's, minted at `load`.** The dataset
-  build writes the timelines of `create_timelines()` and the claims of
-  `get_field(MatchClaim)` without `create_bundle()`, so the excerpts of
+* **The Projections are the loader's, minted at `load`.** A caller
+  writing a package of the timelines of `create_timelines()` and the
+  claims of `get_field(MatchClaim)` without `create_bundle()` needs the
+  claims' events in those timelines, so the excerpts of
   `create_timelines()` already hold their Projections, and the claims name
   them: the excerpt's Projection IDs equal the claims' node-2 event IDs.
   A second `create_timelines()` of the same loader gives excerpts holding

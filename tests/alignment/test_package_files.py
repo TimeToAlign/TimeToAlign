@@ -57,6 +57,7 @@ from timetoalign.timelines.manifest import (
     event_tables,
     pre_parsed_schema,
     resource_path,
+    table_url,
 )
 from timetoalign.timelines.types import (
     ContinuousLogicalTimeline,
@@ -1445,16 +1446,16 @@ class TestParseSources:
 
         lone = root / "sources"
         _bundle_of(score).to_file(lone / "a.yaml", events=True)
-        (row,) = pq.read_table(lone / "parses.parquet").to_pylist()
+        (row,) = pq.read_table(lone / table_url("Parse")).to_pylist()
         assert (row["log"], row["log_url"]) == (log, "logs/notes.log")
-        before = (lone / "parses.parquet").read_bytes()
+        before = (lone / table_url("Parse")).read_bytes()
         again = AlignmentBundle.from_file(lone / "a.yaml")
         assert (again.registry.parses[0].log, again.registry.parses[0].log_url) == (
             log,
             "logs/notes.log",
         )
         again.to_file(lone / "a.yaml", events=True)
-        assert (lone / "parses.parquet").read_bytes() == before
+        assert (lone / table_url("Parse")).read_bytes() == before
 
     def test_a_parse_without_a_log_writes_no_log_columns(self, tmp_path: Path) -> None:
         root = (tmp_path / "package").resolve()
@@ -1499,7 +1500,7 @@ class TestParseSources:
         assert [
             hashlib.sha256(path.read_bytes()).hexdigest()
             for path in (
-                root / "sources" / "parses.parquet",
+                root / "sources" / table_url("Parse"),
                 _one_part(root, "tables/parses"),
             )
         ] == [
@@ -1539,11 +1540,11 @@ class TestParseSources:
         again, _ = _sourced("score", source, "INFO: a third run", "logs/third.log")
 
         _bundle_of(plain).to_file(folder / "a.yaml", events=True)
-        (first,) = pq.read_table(folder / "parses.parquet").to_pylist()
+        (first,) = pq.read_table(folder / table_url("Parse")).to_pylist()
         _bundle_of(logged).to_file(folder / "a.yaml", events=True)
-        (second,) = pq.read_table(folder / "parses.parquet").to_pylist()
+        (second,) = pq.read_table(folder / table_url("Parse")).to_pylist()
         _bundle_of(again).to_file(folder / "a.yaml", events=True)
-        (third,) = pq.read_table(folder / "parses.parquet").to_pylist()
+        (third,) = pq.read_table(folder / table_url("Parse")).to_pylist()
 
         assert "log" not in first
         assert second == {**first, "log": "INFO: another run"}

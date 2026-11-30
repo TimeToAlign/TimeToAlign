@@ -3130,7 +3130,7 @@ def _shortest_preimages(
         slack = (np.abs(lowest) + np.abs(highest)) * 1e-12 + 1e-12
         active = active[np.floor(highest + slack) >= np.ceil(lowest - slack)]
         if active.size:
-            rounded_from = decimals.take(pa.array(active))
+            rounded_from = decimals.take(active)
             for mode in ("down", "up"):
                 rounded = pc.round(rounded_from, ndigits=-place, round_mode=mode)
                 candidate = pc.cast(
@@ -3171,8 +3171,9 @@ def _preferred_preimages(
     (:func:`_shortest_preimages`); the others keep the difference.
     """
     valid = values.is_valid().to_numpy(zero_copy_only=False)
-    targets = pc.fill_null(values, 0.0).to_numpy(zero_copy_only=False)
-    middle = pc.fill_null(nearest, 0.0).to_numpy(zero_copy_only=False)
+    # Null cells read as NaN; they take 0 and are masked again at the end.
+    targets = np.where(valid, values.to_numpy(zero_copy_only=False), 0.0)
+    middle = np.where(valid, nearest.to_numpy(zero_copy_only=False), 0.0)
     start = _double_keys(middle)
     members = start.copy()
     found = valid & _qualifying(start, targets, offset)

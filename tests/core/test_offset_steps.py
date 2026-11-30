@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from fractions import Fraction
 
 import numpy as np
@@ -11,6 +12,15 @@ import pytest
 
 from timetoalign.core.enums import NumberType
 from timetoalign.core.time import (
+    _OFFSET_DECIMAL_CONTEXT,
+    _decimal_step_column,
+    _double_keys,
+    _key_doubles,
+    _preimage_shortcuts,
+    _qualifying,
+    _shift_float_column,
+    _shortest_preimage,
+    _shortest_preimage_column,
     build_number_struct_array,
     coordinate_to_struct,
     shift_held_number,
@@ -154,6 +164,104 @@ def test_column_and_scalar_agree_on_a_seeded_sample(offset: float) -> None:
     ]
 
 
+def _shortcut_classes() -> dict[str, tuple[np.ndarray, float]]:
+    """Seeded positions and their offset, one class per way the read can part."""
+    generator = np.random.default_rng(20261130)
+    size = 300
+    return {
+        "k/44100": (
+            generator.integers(0, 44100 * 600, size) / 44100,
+            76.70371459980326,
+        ),
+        "5 decimals": (
+            np.round(generator.uniform(0, 600, size), 5),
+            59.711995464852606,
+        ),
+        "under 1 ms": (generator.uniform(0, 1e-3, size), 39702.67),
+        "under 1e-12": (generator.uniform(0, 1e-12, size), 1234.57),
+        "under 1e-200": (generator.uniform(0, 1e-200, size), 1e-190),
+        "near 1e308": (generator.uniform(0, 7e307, size), 1e308),
+        "subnormal": (generator.integers(1, 10_000, size) * 5e-324, 1e-320),
+        "negative position": (-generator.uniform(0, 50, size), 80.92264145816493),
+        "negative offset": (generator.uniform(0, 50, size), -80.92264145816493),
+        "17 digits": (generator.uniform(0, 200, size), 48.35496079128638),
+    }
+
+
+# Rows the column shortcut settles, of 2 * 300 values plus the offset's three.
+SHORTCUT_SETTLED = {
+    "k/44100": 420,
+    "5 decimals": 387,
+    "under 1 ms": 439,
+    "under 1e-12": 352,
+    "17 digits": 478,
+    "negative position": 457,
+    "negative offset": 466,
+}
+
+
+def _difference(value: float, offset: float) -> float:
+    return float(
+        _OFFSET_DECIMAL_CONTEXT.subtract(Decimal(repr(value)), Decimal(repr(offset)))
+    )
+
+
+def _settled_by_shortcut(values: np.ndarray, offset: float) -> int:
+    """How many rows with a first preimage the column shortcut settles."""
+    nearest = np.array([_difference(float(value), offset) for value in values])
+    start = _double_keys(nearest)
+    members, found = start.copy(), _qualifying(start, values, offset)
+    for step in (1, 2):
+        for sign in (-1, 1):
+            rows = np.flatnonzero(~found)
+            keys = start[rows] + sign * step
+            passed = _qualifying(keys, values[rows], offset)
+            members[rows[passed]], found[rows[passed]] = keys[passed], True
+    rows = np.flatnonzero(found & (values != offset))
+    settled, _ = _preimage_shortcuts(
+        values[rows], nearest[rows], _key_doubles(members[rows]), offset
+    )
+    return int(settled.sum())
+
+
+@pytest.mark.parametrize("name", list(_shortcut_classes()))
+def test_the_shortcut_gives_the_full_search_result(name: str) -> None:
+    positions, offset = _shortcut_classes()[name]
+    images = [_add(float(position), offset) for position in positions]
+    values = (
+        images
+        + [math.nextafter(image, math.inf) for image in images]
+        + [offset, math.nextafter(offset, -math.inf), math.nextafter(offset, math.inf)]
+    )
+    full = [
+        _shortest_preimage(value, offset, _difference(value, offset), exhaustive=True)
+        for value in values
+    ]
+    fast = [
+        _shortest_preimage(value, offset, _difference(value, offset))
+        for value in values
+    ]
+    assert fast == full
+    assert [math.copysign(1.0, item) for item in fast] == [
+        math.copysign(1.0, item) for item in full
+    ]
+    # The float lane of the column step: storage cells cannot mirror 1e308.
+    column = pa.array(values, pa.float64())
+    assert _shift_float_column(column, offset, subtract=True).to_pylist() == full
+    nearest = _decimal_step_column(column, offset, subtract=True)
+    if name in SHORTCUT_SETTLED:
+        assert nearest is not None
+        for exhaustive in (False, True):
+            read = _shortest_preimage_column(
+                column, nearest, offset, exhaustive=exhaustive
+            )
+            assert read.to_pylist() == full
+        assert _settled_by_shortcut(np.array(values), offset) == SHORTCUT_SETTLED[name]
+    else:
+        # Magnitudes decimal256 cannot hold: the column reads one cell at a time.
+        assert nearest is None
+
+
 def test_a_difference_is_binary_not_an_offset_step() -> None:
     assert subtract_coordinates(0.3, 0.1)["value"] == 0.19999999999999998
     cells = subtract_coordinates(coordinate_to_struct(0.3), coordinate_to_struct(0.1))
@@ -164,7 +272,7 @@ def test_a_difference_is_binary_not_an_offset_step() -> None:
 
 # (position, offset, extent, the step alone, the held position carried down)
 HELD = [
-    (48.35199999999999, 48.352, 10.0, -1e-14, 0.0),
+    (54.87869330429922, 54.87869330429923, 10.0, -1e-14, 0.0),
     (
         61.37011306564307,
         60.21362779750172,

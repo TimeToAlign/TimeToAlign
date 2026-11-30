@@ -224,8 +224,8 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   `{"MidiNote": 3}` through both `PartituraLoader` and `Music21Loader`, the MIDI pitches 61, 64,
   67 in order; and
   `beethoven_op18.mid` (`ensure_data("midi")`, slow) gives `{"MidiNote": 4186}` through
-  `PartituraLoader`. Music21 is not run on that file: its MIDI reader quantizes the file and
-  gives 3868 notes where Partitura reads 4186, so the tally is not shared.
+  `PartituraLoader` and `{"MidiNote": 3868}` through `Music21Loader` (slow as well): music21's
+  MIDI reader quantizes the file, so the two tallies differ, and each is pinned on its own.
   `VerovioLoader`'s tally stands in
   `test_verovio_loader.py`: the Eroica variation's events are exactly `{"ScoreNote": 297, "Rest":
   36, "tempo indication": 2}`.

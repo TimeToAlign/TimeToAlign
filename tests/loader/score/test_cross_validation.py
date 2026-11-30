@@ -372,6 +372,13 @@ class TestNoteTypes:
             zip(table.column("channel").to_pylist(), table.column("track").to_pylist())
         ) == {(0, 1): 1325, (1, 2): 1163, (2, 3): 934, (3, 4): 764}
 
+    @pytest.mark.slow
+    def test_music21_reads_the_midi_score_as_midi_notes(self):
+        source = ensure_data("midi") / "score" / "beethoven_op18.mid"
+        store = Music21Loader().load(source).store
+        assert _types(store) == {"MidiNote": 3868}
+        assert _kept_as_notes(store) == {"MidiNote": 3868}
+
 
 def _midi_file(folder: Path, name: str, *tracks: list[tuple[int, ...]]) -> Path:
     """Write a 4/4 MIDI file: a conductor track 0, then one track per *tracks*.

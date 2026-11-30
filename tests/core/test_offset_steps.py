@@ -58,7 +58,7 @@ def test_adding_again_gives_back_every_sum(
     assert _add(back, offset) == total
 
 
-def test_a_neighbour_is_taken_where_the_difference_does_not_qualify() -> None:
+def test_the_shortest_preimage_is_taken_beyond_the_neighbours() -> None:
     offset, total = 59.711995464852606, 69.5441954648526
     difference = 9.832199999999993
     above = [math.nextafter(difference, math.inf)]
@@ -67,9 +67,51 @@ def test_a_neighbour_is_taken_where_the_difference_does_not_qualify() -> None:
 
     assert _add(difference, offset) != total
     assert [_add(value, offset) == total for value in above] == [True] * 4
-    assert above[0] == 9.832199999999995
     assert above[3] == 9.8322
-    assert _subtract(total, offset) == 9.832199999999995
+    assert _add(9.8322, offset) == total
+    assert _subtract(total, offset) == 9.8322
+
+
+def test_a_shorter_preimage_wins_over_a_qualifying_difference() -> None:
+    position = _add(_add(0.0, 48.352), 80.92264145816493)
+    assert position == 129.27464145816492
+    difference = 48.35199999999999
+    assert _add(difference, 80.92264145816493) == position
+    assert _subtract(position, 80.92264145816493) == 48.352
+    assert _subtract(48.352, 48.352) == 0.0
+    assert _column([position], 80.92264145816493, subtract=True) == [48.352]
+
+
+def _rewrite_sample() -> tuple[list[float], float]:
+    generator = np.random.default_rng(20261130)
+    samples = generator.integers(0, 44100 * 600, 1000) / 44100
+    doubles = generator.uniform(0, 600, 1000)
+    offset = 76.70371459980326
+    values = [float(value) for value in np.concatenate([samples, doubles])]
+    return [_add(value, offset) for value in values], offset
+
+
+def test_a_rewrite_gives_back_every_sum_on_a_seeded_sample() -> None:
+    totals, offset = _rewrite_sample()
+    assert [_add(_subtract(total, offset), offset) for total in totals] == totals
+    read = _column(totals, offset, subtract=True)
+    assert _column(read, offset, subtract=False) == totals
+
+
+def test_short_decimals_come_back_under_long_offsets() -> None:
+    generator = np.random.default_rng(20261130)
+    decimals = generator.choice([3, 5], 2000)
+    positions = [
+        round(float(value), int(places))
+        for value, places in zip(generator.uniform(0, 600, 2000), decimals)
+    ]
+    offsets = [float(value) for value in generator.uniform(1, 200, 2000)]
+    recovered = sum(
+        _subtract(_add(position, offset), offset) == position
+        for position, offset in zip(positions, offsets)
+    )
+    # The decimal difference alone gives back 1,198 of them.
+    assert recovered == 2000
 
 
 def test_a_value_no_addition_gives_is_carried_to_the_decimal_difference() -> None:
@@ -99,6 +141,11 @@ def test_column_and_scalar_agree_on_a_seeded_sample(offset: float) -> None:
     ]
     assert _column(values, offset, subtract=True) == [
         _subtract(value, offset) for value in values
+    ]
+    short = [round(value, 5) for value in doubles[:2000].tolist()]
+    sums = [_add(value, 59.711995464852606) for value in short]
+    assert _column(sums, 59.711995464852606, subtract=True) == [
+        _subtract(total, 59.711995464852606) for total in sums
     ]
     # A stray 1e-60 spans more decades than decimal256 holds: one cell at a time.
     spread = totals[:50] + [1e-60]

@@ -568,7 +568,7 @@ class TestHeldPositionLiesInTheChild:
         child.add_child(grandchild, 48.352)
         root.add_child(child, 80.92264145816493)
         position = 129.27464145816492
-        expected = {"P": position, "C": 48.35199999999999, "G": 0.0}
+        expected = {"P": position, "C": 48.352, "G": 0.0}
 
         assert _present(root.get_timestamp_at(position)) == expected
         assert _row(root, position) == expected

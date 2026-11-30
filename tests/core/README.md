@@ -3426,10 +3426,9 @@ shows as a value that does not add back. What proves it:
   `76.70371459980326`), adding the read value back gives `R` exactly.
 - **The share of short decimals recovered** is pinned as an exact count:
   of 2,000 positions with 3 or 5 decimals in `[0, 600)` (seed `20261130`),
-  each at its own 17-digit offset drawn in `[1, 200)`, the number read back
-  unchanged is pinned. The decimal difference alone (the previous rule)
-  recovered about two thirds of them; a regression of the preference shows
-  as a lower count.
+  each at its own 17-digit offset drawn in `[1, 200)`, all 2,000 are read
+  back unchanged; the decimal difference alone gives back 1,198. A
+  regression of the preference shows as a lower count.
 - **A value no addition gives is carried to the decimal difference**:
   `0.30000000000000004` at offset `1.0` gives `-0.7`, at `-1.0` gives
   `1.3` (neither adds back to it).

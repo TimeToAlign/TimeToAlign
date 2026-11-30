@@ -736,7 +736,7 @@ its abbreviation or instrument name), and the loader reads the score-part id mus
 the part's instrument instead. music21 reads each staff of a part with several staves as a part
 of its own (`P1-Staff1`, `P1-Staff2`); both staves keep the score-part id (`P1`), as Partitura's
 one part does, and the staff goes to the `staff` column of the notes, controls and annotations
-(the file's staff number, 1 and 2), where Partitura puts it too. Any other part music21 gives no
+(the file's staff number, 1 and 2); Partitura states a note's staff there too. Any other part music21 gives no
 id of its own (an ABC tune) answers `Part.id` with the Python object id of the part, a number
 that changes from run to run, so the loader names it `P<n>` by its 1-based index.
 What proves it (`TestMusic21ExactPositions`): a MusicXML with one part `Vn`, written in

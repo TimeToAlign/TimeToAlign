@@ -42,6 +42,9 @@ from .stores import (
 
 module_logger = logging.getLogger(__name__)
 
+#: The suffixes music21 reads as MusicXML.
+_MUSICXML_SUFFIXES = frozenset({".xml", ".musicxml", ".mxl"})
+
 
 class Music21Loader(ScoreLoader):
     """Load symbolic scores using music21.
@@ -75,10 +78,13 @@ class Music21Loader(ScoreLoader):
     holds (one ``UserWarning`` per file). A MIDI file's part's ``part_id`` is the number of
     the track it is joined to (music21's n-th part, the n-th track holding notes), or the
     part's index from 0 where music21 reads more parts than the file has tracks holding
-    notes; any other file's is music21's id of the part (for MusicXML the part's name, never
-    its ``score-part`` id), else ``P<n>`` for the n-th part counted from 1: music21 answers a
-    part it gives no id (an ABC tune, an empty ``part-name``) with the Python object id, which
-    changes from run to run.
+    notes. A MusicXML part's (``.xml``, ``.musicxml``, ``.mxl``) is its ``score-part`` id, as
+    ``PartituraLoader`` reads it; music21 reads each staff of a part with several staves as a
+    part of its own, and both keep the part's ``score-part`` id, the staff's number going to
+    ``staff`` on the notes, controls and annotations (null for a part with one staff). Any other
+    file's is music21's id of the part, else ``P<n>`` for the n-th
+    part counted from 1: music21 answers a part it gives no id (an ABC tune) with the Python
+    object id, which changes from run to run.
     A score's note stores its spelling as ``specific_pitch``
     ``{fifths, octave}``, and a microtone or a fractional alteration the source states as the
     note's ``cents`` (a quarter-tone flat is ``-50.0``).
@@ -153,6 +159,7 @@ class Music21Loader(ScoreLoader):
         # 2. Volta (ending) detection: <ending> elements containing volta measures
         #    are not translated to RepeatBracket spanners by music21.
         is_mei = source.suffix.lower() == ".mei"
+        is_musicxml = source.suffix.lower() in _MUSICXML_SUFFIXES
         # A MIDI file states MIDI pitches; music21's spelling is its estimate.
         note_type = ScoreEventType.note_for(source.suffix)
         mei_measure_info: dict[int, dict[str, Any]] = (
@@ -169,9 +176,13 @@ class Music21Loader(ScoreLoader):
         for part_idx, part in enumerate(parts):
             # Ensure part_id is always a string (MEI may return int IDs). A
             # MIDI file's part is its track. music21 answers a part it gave
-            # no id with id(part), which differs between runs.
+            # no id with id(part), which differs between runs. A MusicXML
+            # part is its score-part (a staff of it in ``staff``).
+            staff = None
             if stated is not None:
                 part_id = stated.part_id(part_idx)
+            elif is_musicxml and (score_part := _score_part(part)) is not None:
+                part_id, staff = score_part
             elif part.id and part.id != id(part):
                 part_id = str(part.id)
             else:
@@ -356,6 +367,7 @@ class Music21Loader(ScoreLoader):
                                 mc_onset,
                                 part_id,
                                 note_type=note_type,
+                                staff=staff,
                             )
                         )
                         note_rows[-1][LOCATOR] = locate(*place, key=_stated_id(obj))
@@ -376,6 +388,7 @@ class Music21Loader(ScoreLoader):
                                     part_id,
                                     chord_id=str(id(obj)),
                                     note_type=note_type,
+                                    staff=staff,
                                 )
                             )
                             note_rows[-1][LOCATOR] = locate(
@@ -417,7 +430,7 @@ class Music21Loader(ScoreLoader):
                             "value": None,
                             "text": str(obj),
                             "voice": None,
-                            "staff": None,
+                            "staff": staff,
                             "part_id": part_id,
                         }
                     )
@@ -443,7 +456,7 @@ class Music21Loader(ScoreLoader):
                             "mn_onset": None,
                             "subtype": "TextExpression",
                             "text": getattr(obj, "content", str(obj)),
-                            "staff": None,
+                            "staff": staff,
                             "part_id": part_id,
                         }
                     )
@@ -533,6 +546,7 @@ class Music21Loader(ScoreLoader):
         chord_id: str | None = None,
         *,
         note_type: str,
+        staff: int | None = None,
     ) -> dict[str, Any]:
         """Create note row dict, typed *note_type* unless *is_rest*.
 
@@ -606,7 +620,7 @@ class Music21Loader(ScoreLoader):
             "gracenote": None,
             "chord_id": chord_id,
             "voice": getattr(obj, "voice", None),
-            "staff": getattr(obj, "staff", None),
+            "staff": staff,
             "part_id": part_id,
         }
 
@@ -836,6 +850,26 @@ def _measure_label(measure: Any) -> str:
     if suffix.startswith("X") and suffix[1:].isdigit():
         return suffix
     return f"{measure.number}{suffix}"
+
+
+def _score_part(part: Any) -> tuple[str, int | None] | None:
+    """The ``score-part`` id of a MusicXML *part* and its staff, else None.
+
+    music21 names a MusicXML part by its name and keeps the ``score-part``
+    id on the part's instrument (``partId``). A part with several staves it
+    reads as one part per staff (``PartStaff``), each named
+    ``<score-part id>-Staff<n>`` after the file's staff number ``n``; such a
+    part answers that number as its staff, a part with one staff None.
+    """
+    instrument = part.getInstrument(returnDefault=False)
+    part_id = getattr(instrument, "partId", None)
+    if not isinstance(part_id, str) or not part_id:
+        return None
+    staff = None
+    if isinstance(part, m21.stream.PartStaff):
+        number = str(part.id).removeprefix(f"{part_id}-Staff")
+        staff = int(number) if number.isdigit() else None
+    return part_id, staff
 
 
 def _stated_id(obj: Any) -> str | None:

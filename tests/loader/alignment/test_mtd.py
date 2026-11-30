@@ -31,6 +31,7 @@ import timetoshare
 from tests.helpers import steps
 from tests.loader.minting import minted
 from timetoalign import AlignmentBundle, MatchClaim
+from timetoalign.alignment import Package
 from timetoalign.core import CHUNK, NumberType, Provenance, TimeUnit
 from timetoalign.core.ids import seed_from
 from timetoalign.loader._sources import member_uri
@@ -2738,6 +2739,37 @@ class TestNoteLists:
                 steps(f"row={i}") for i in range(n)
             ], folder
             assert parse in holder.registry.parses
+
+    def test_identical_lists_of_two_themes_are_two_parses(self, folder: Path) -> None:
+        stem_0808 = STEMS["MTD0808"][0]
+        members = [f"data_EDM-orig_CSV/{stem}.csv" for stem in (STEM_0807, stem_0808)]
+        mtd = folder / "MTD"
+        shutil.copyfile(mtd / members[0], mtd / members[1])
+        loader = MtdLoader.from_file(folder, themes=["MTD0807", "MTD0808"], seed=0)
+        bundle = loader.create_bundle()
+        parses = [
+            next(p for p in loader.parses if p.source.endswith(member))
+            for member in members
+        ]
+        assert parses[0].source_integrity == parses[1].source_integrity
+        assert parses[0].id != parses[1].id
+        assert [p.seed for p in parses] == [
+            str(seed_from(0, member)) for member in members
+        ]
+        timelines = loader.create_timelines()
+        registry = bundle.registry.table
+        for parse, theme in zip(parses, ("MTD0807", "MTD0808"), strict=True):
+            holder = by_label(timelines, STEMS[theme][1])["EDM-orig MIDI"]
+            rows = registry.filter(pc.equal(registry.column("parse_id"), parse.id))
+            assert rows.column("timeline_id").unique().to_pylist() == [holder.id]
+            assert rows.column("locator").to_pylist() == [
+                steps(f"row={i}") for i in range(10)
+            ]
+        for theme in ("MTD0807", "MTD0808"):
+            member = f"data_ALIGNMENT/{STEMS[theme][0]}.csv"
+            (alignment,) = [p for p in loader.parses if p.source.endswith(member)]
+            assert alignment.seed == str(seed_from(0, member))
+        Package().write_bundle(bundle, "mtd.tts.yaml")
 
     def test_a_list_unlike_its_midi_file_is_logged(self, folder: Path) -> None:
         member = folder / "MTD" / f"data_EDM-corr_CSV/{STEM_0807}.csv"

@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from fractions import Fraction
 from pathlib import Path
+from types import EllipsisType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -986,7 +987,9 @@ class Loader(ABC, Generic[PayloadT]):
         if held is not None and held.log != log.text():
             self._parses[text] = replace(held, log=log.text())
 
-    def _parse_of(self, source: Source) -> Parse:
+    def _parse_of(
+        self, source: Source, *, seed: int | None | EllipsisType = ...
+    ) -> Parse:
         """The parse of this loader's run over the file *source*, made once.
 
         A file read twice (two ``load`` calls) has one parse: its ID
@@ -994,6 +997,10 @@ class Loader(ABC, Generic[PayloadT]):
         the parameters, the minter and the seed, never from the date or
         the log (the messages given while the file was read, which a
         parse made before they are known gains when the reading ends).
+        The seed is the loader's ``seed`` unless *seed* is given: a loader
+        reading byte-identical files that stand for different things (two
+        themes' copies of one note list) gives each its own seed, so that
+        each has its own parse; the first call making the parse decides.
         """
         text = _source_text(source)
         held = self._parses.get(text)
@@ -1005,7 +1012,7 @@ class Loader(ABC, Generic[PayloadT]):
             "parameters": _canonical(self._seed_config()),
             "minter": ID_MINTER,
             "id_length": self._id_minter.length,
-            "seed": self._seed,
+            "seed": self._seed if seed is ... else seed,
         }
         parse = replace(
             Parse.of_source(source, source=text, **fields),

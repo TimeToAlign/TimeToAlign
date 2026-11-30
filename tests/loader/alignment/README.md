@@ -1228,6 +1228,22 @@ catch:
   a MIDI timeline holds its file's parse and its list's, the excerpt the
   alignment's and EDM-alig's list's. Every list's log is None: the
   reading noticed nothing.
+* **Byte-identical lists of two themes are two parses.** A parse's ID
+  comes from the file's bytes, never its path, and MTD ships identical
+  files for different themes. Were the two lists one parse, its locator
+  `row=0` would name a note on each theme's timeline, which a package
+  refuses to write. So with a `seed` each list's parse is seeded from
+  the loader's seed and the list's path below `MTD/`, as the MIDI
+  files' loaders are: MTD0807's EDM-orig list copied over MTD0808's
+  (`seed=0`, both themes) gives two parses with one digest and two
+  different IDs, recording the seeds `seed_from(0, "data_EDM-orig_CSV/<stem>.csv")`
+  of their own paths; the rows naming each lie on its own theme's
+  EDM-orig MIDI timeline only, as `row=0` … `row=9`; the alignment
+  files' parses record `seed_from(0, "data_ALIGNMENT/<stem>.csv")` too
+  (their Projections carry row locators the same way); and the bundle
+  writes as a package (`Package.write_bundle`), which, with one shared
+  parse, raised naming the locator `row=0`. Without a `seed` the seed is
+  None, as for the MIDI files.
 * **What the reading notices is logged.** Where a list holds another
   number of notes, or other pitches, than the MIDI file it describes,
   its parse's log says so and the list is read as it is: MTD0807's

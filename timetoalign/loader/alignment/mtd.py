@@ -1129,6 +1129,7 @@ class MtdLoader(AlignmentLoader):
         read = [
             self._read_note_list(
                 join_source(root, file.member(stem)),
+                file.member(stem),
                 files[NOTES_ON[file.label]].midi,
                 _BY_LABEL[NOTES_ON[file.label]].member(stem),
             )
@@ -1202,7 +1203,9 @@ class MtdLoader(AlignmentLoader):
             placed=placed,
             outside=outside,
             outside_track=outside_track,
-            alignment=self._parse_of(alignment),
+            alignment=self._parse_of(
+                alignment, seed=self._member_seed(f"data_ALIGNMENT/{stem}.csv")
+            ),
             note_lists=tuple(note_lists),
         )
 
@@ -1223,8 +1226,9 @@ class MtdLoader(AlignmentLoader):
         """
         from timetoalign.loader.midi import ScoreMidiLoader
 
-        seed = None if self._seed is None else seed_from(self._seed, member)
-        midi_loader = ScoreMidiLoader(parser="mido", seed=seed).load(midi)
+        midi_loader = ScoreMidiLoader(
+            parser="mido", seed=self._member_seed(member)
+        ).load(midi)
         if not midi_loader.ticks_per_beat or midi_loader.end_of_track is None:
             raise ValueError(f"{describe_source(midi)} states no ticks per quarter")
         table = _notes(midi_loader)
@@ -1236,6 +1240,17 @@ class MtdLoader(AlignmentLoader):
             )
         self._adopt_parses(midi_loader)
         return midi_loader
+
+    def _member_seed(self, member: str) -> int | None:
+        """The seed of the file *member*, its path below ``MTD/``: None without a ``seed``.
+
+        Where this loader was given a ``seed``, each file it reads is
+        seeded from it and *member*, so that byte-identical files of two
+        themes (MTD ships such copies) have two parses, each naming the
+        events of its own theme, and their IDs do not depend on where the
+        dataset lies.
+        """
+        return None if self._seed is None else seed_from(self._seed, member)
 
     def _read_score_length(self, musicxml: Source) -> tuple[Fraction | None, Parse]:
         """The end of the MusicXML file's last measure, in exact quarters, and
@@ -1260,7 +1275,11 @@ class MtdLoader(AlignmentLoader):
         return (None if length is None else Fraction(length)), parse
 
     def _read_note_list(
-        self, source: Source, midi: ScoreMidiLoader | None, described: str
+        self,
+        source: Source,
+        member: str,
+        midi: ScoreMidiLoader | None,
+        described: str,
     ) -> tuple[list[tuple[float, float, int]], Parse]:
         """The rows of a CSV note list as ``(start, duration, MIDI pitch)``, and its parse.
 
@@ -1270,12 +1289,14 @@ class MtdLoader(AlignmentLoader):
         in the parse's log: where *midi*, the MIDI file the list describes
         (*described*, its path below ``MTD/``), holds another number of
         notes or other MIDI pitches than the list, the log says so; the
-        list is read as it is.
+        list is read as it is. The parse is seeded from *member*, the
+        list's path below ``MTD/`` (:meth:`_member_seed`).
 
         Raises:
             ValueError: If the file does not start with the header, or a
                 row is not two numbers and an integer.
         """
+        self._parse_of(source, seed=self._member_seed(member))
         with self._parse_log(source):
             with source.open("rb") as handle:
                 text = io.TextIOWrapper(handle, encoding="utf-8").read()

@@ -359,7 +359,7 @@ class TestMatchClaims:
         )
         bundle.add_match_claims([claim])
         (held,) = bundle.get_match_claims(timeline_id="virtual_1")
-        assert (held.timeline_a_id, held.timeline_b_id) == ("virtual_1", "recording")
+        assert held.timelines == ("virtual_1", "recording")
         stamp = bundle.get_matchstamp_at(28, "virtual_1")
         assert stamp.coordinates == {"virtual_1": q(28), "recording": s(72.0)}
 

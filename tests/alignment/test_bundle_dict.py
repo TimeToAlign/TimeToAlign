@@ -189,6 +189,7 @@ def test_bundle_dict_is_exact() -> None:
             "order": {"g1": ["score", "audio"], "g2": ["holes", "midi"]},
             "styles": {},
             "rules": [],
+            "stacks": [],
             "timestamps": [],
             "matchstamps": [],
             "elisions": [],
@@ -301,6 +302,7 @@ def test_styling_round_trips_unchanged() -> None:
     assert bare(rebuilt.to_dict(minimal=False))["graphical"] == {
         "order": {"g1": ["score", "audio"], "g2": ["holes", "midi"]},
         **STYLING,
+        "stacks": [],
         "timestamps": [],
         "matchstamps": [],
         "elisions": [],
@@ -979,6 +981,21 @@ def test_item_order_naming_no_item_is_refused_unchanged(
     with pytest.raises(ValueError) as refused:
         bundle.to_dict()
     assert refusal(refused.value) == expected
+
+
+def test_stacks_round_trip_byte_for_byte(tmp_path: Path) -> None:
+    """graphical.stacks is kept as styling and written back as read."""
+    data = _item_order_manifest(["third", "g"])
+    data["graphical"]["stacks"] = [["g", "third", "first"]]
+    text = dumps(filed(data))
+    path = tmp_path / "op35.tts.yaml"
+    path.write_text(text, encoding="utf-8")
+
+    bundle = AlignmentBundle.from_file(path)
+    assert dumps(bundle.to_dict()) == text
+    complete = bundle.to_dict(minimal=False)
+    assert complete["graphical"]["stacks"] == [["#g", "#third", "#first"]]
+    assert AlignmentBundle.from_dict(complete).to_dict(minimal=False) == complete
 
 
 # endregion

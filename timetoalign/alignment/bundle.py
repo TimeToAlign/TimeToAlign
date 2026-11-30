@@ -1038,7 +1038,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         keyed by the bundle's id, read with the manifest and written back
         exactly as set: no writer reorders, completes or prunes it, and
         TimeToShare's validator refuses an entry that is no item
-        (``item_order``) when the manifest is written.
+        (``item_order``) when the manifest is written. So grouping a listed
+        root afterwards (``add_timeline(..., grouped_with=...)``) makes it
+        an item no longer, and the next ``to_dict`` fails with
+        ``item_order`` until the entry is updated.
 
         Setting it requires an id given to the bundle, which the manifest
         then carries; setting None removes the entry.

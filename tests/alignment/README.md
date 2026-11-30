@@ -4507,6 +4507,16 @@ from every assertion here.
    `to_dict`. What would prove it wrong: the entry dropped or altered on a
    round trip, read as a band order of an absent timeline, completed or
    reordered on writing, kept under a minted id, or the refusal reworded.
+8. **The stacks are carried byte for byte.** `graphical.stacks` lists the
+   stacks of the block, lists of items drawn together in one column; the
+   library reads no meaning from them and keeps them, with every other
+   key of `graphical` but the orders, as the manifest's styling. What
+   proves it: the manifest `op35` of item 7 with the stack `["g", "third",
+   "first"]` beside its item order, written by `dumps` to a file, reads
+   with `from_file`, and `dumps` of `to_dict()` is that file's text, byte
+   for byte; `to_dict(minimal=False)` carries the same stack, and reading
+   that back writes it again unchanged. What would prove it wrong: the
+   stacks dropped, reordered, or their ids written without the `#`.
 
 ---
 

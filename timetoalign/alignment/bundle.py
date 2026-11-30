@@ -290,8 +290,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     # Whether the manifest read held a ``graphical`` object, written back
     # even with every member at its default.
     _has_graphical: bool = field(default=False, init=False, repr=False, compare=False)
-    # The band orders of the manifest read, keyed by timeline id, kept as
-    # given beside the styling and written back with their timelines.
+    # The band orders of the manifest read, keyed by timeline id, and its
+    # item order, keyed by its own id (see ``item_order``), kept as given
+    # beside the styling and written back with their timelines.
     _band_orders: dict[str, Any] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
@@ -1029,6 +1030,62 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             ['score', 'audio', 'midi']
         """
         return [self.get_timeline(timeline_id) for timeline_id in ids]
+
+    @property
+    def item_order(self) -> tuple[str, ...] | None:
+        """The item order of the bundle's block, or None when none is stated.
+
+        The ids of the items drawn first, top to bottom, in this order: any
+        of the bundle's groups, of its ungrouped roots (a root no group
+        names as a member and that contains no member) and of its virtual
+        timelines no group names, each once; every item not listed follows
+        in the drawing's own order (TimeToShare's drawing specification,
+        section 8.1). It is the entry of the manifest's ``graphical.order``
+        keyed by the bundle's id, read with the manifest and written back
+        exactly as set: no writer reorders, completes or prunes it, and
+        TimeToShare's validator refuses an entry that is no item
+        (``item_order``) when the manifest is written.
+
+        Setting it requires an id given to the bundle, which the manifest
+        then carries; setting None removes the entry.
+
+        Raises:
+            ValueError: On setting, if the bundle's id was minted, not
+                given: its manifest is written without an id and so cannot
+                state an item order.
+            TypeError: On setting a string in place of a sequence of ids.
+
+        Examples:
+            >>> from timetoalign.alignment import AlignmentBundle
+            >>> from timetoalign.timelines.types import ContinuousLogicalTimeline
+            >>> bundle = AlignmentBundle(id="edition")
+            >>> for uid in ("first", "second", "third"):
+            ...     _ = bundle.add_timeline(ContinuousLogicalTimeline(length=4, uid=uid))
+            >>> bundle.item_order = ["third"]
+            >>> bundle.item_order
+            ('third',)
+            >>> bundle.to_dict()["graphical"]["order"]
+            {'#edition': ['#third']}
+        """
+        entry = self._band_orders.get(self.id) if self._id_given else None
+        return None if entry is None else tuple(entry)
+
+    @item_order.setter
+    def item_order(self, order: Sequence[str] | None) -> None:
+        if not self._id_given:
+            raise ValueError(
+                f"The bundle's id {self.id!r} was minted, not given, and its "
+                "manifest is written without an id; give the bundle an id to "
+                "state an item order."
+            )
+        if isinstance(order, str):
+            raise TypeError(
+                f"An item order is a sequence of ids, not the string {order!r}."
+            )
+        if order is None:
+            self._band_orders.pop(self.id, None)
+        else:
+            self._band_orders[self.id] = list(order)
 
     @property
     def n_timelines(self) -> int:

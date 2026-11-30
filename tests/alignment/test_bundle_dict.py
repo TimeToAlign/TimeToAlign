@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from timetoshare import FORMAT_CONTEXT
+from timetoshare import FORMAT_CONTEXT, dumps
 
 from tests.helpers import bare, filed, refusal
 from timetoalign.alignment import AlignmentBundle
@@ -874,6 +874,111 @@ def test_from_bundles_keeps_each_members_lock(locked: bool) -> None:
     }
     assert source.get_timeline("line").is_locked is locked
     assert bare(source.to_dict(minimal=False)) == before
+
+
+# endregion
+
+
+# region Item order
+
+
+def _item_order_manifest(order: list[str]) -> dict[str, Any]:
+    """The bare manifest ``op35``: the ungrouped roots ``first`` (with the child
+    ``verse``), ``second`` and ``third``, the group ``g`` of ``score`` and
+    ``audio``, and the item order *order* beside ``g``'s member order."""
+    bundle = AlignmentBundle(id="op35")
+    first = ContinuousLogicalTimeline(length=8, uid="first")
+    first.add_child(ContinuousLogicalTimeline(length=4, uid="verse"), offset=0)
+    for timeline in (
+        first,
+        *(ContinuousLogicalTimeline(length=8, uid=u) for u in ("second", "third")),
+    ):
+        bundle.add_timeline(timeline)
+    bundle.add_timeline(ContinuousLogicalTimeline(length=8, uid="score"))
+    bundle.add_timeline(
+        ContinuousPhysicalTimeline(length=4.0, uid="audio"), grouped_with="score"
+    )
+    data = bare(bundle.to_dict())
+    (group_id,) = [group["id"] for group in data["groups"]]
+    data["groups"][0]["id"] = "g"
+    data["graphical"] = {
+        "order": {"g": data["graphical"]["order"][group_id], "op35": order}
+    }
+    return data
+
+
+@pytest.mark.parametrize("minimal", [True, False])
+def test_item_order_round_trips_exactly(minimal: bool) -> None:
+    """A stated item order reads to the property and is written back as stated."""
+    data = _item_order_manifest(["third", "g"])
+    bundle = AlignmentBundle.from_dict(filed(data))
+
+    assert bundle.item_order == ("third", "g")
+    written = bundle.to_dict(minimal=minimal)
+    assert written["graphical"]["order"]["#op35"] == ["#third", "#g"]
+    assert (
+        written["graphical"]["order"]["#g"] == filed(data)["graphical"]["order"]["#g"]
+    )
+    assert sorted(written["graphical"]["order"]) == ["#g", "#op35"]
+    assert AlignmentBundle.from_dict(written).to_dict(minimal=minimal) == written
+
+
+def test_item_order_is_set_and_removed_through_the_property() -> None:
+    """Setting writes the list exactly; None removes the entry."""
+    bundle = AlignmentBundle.from_dict(filed(_item_order_manifest(["third", "g"])))
+
+    bundle.item_order = ["second", "first"]
+    assert bundle.item_order == ("second", "first")
+    assert bare(bundle.to_dict())["graphical"]["order"]["op35"] == ["second", "first"]
+    bundle.item_order = None
+    assert bundle.item_order is None
+    assert "op35" not in bare(bundle.to_dict())["graphical"]["order"]
+
+    plain = AlignmentBundle(id="edition")
+    plain.add_timeline(ContinuousLogicalTimeline(length=4, uid="third"))
+    plain.item_order = ["third"]
+    assert bare(plain.to_dict())["graphical"] == {"order": {"edition": ["third"]}}
+    plain.item_order = None
+    assert "graphical" not in plain.to_dict()
+
+
+def test_item_order_needs_a_given_id() -> None:
+    """A minted id is never written, so it cannot key an item order."""
+    bundle = AlignmentBundle()
+    bundle.add_timeline(ContinuousLogicalTimeline(length=4, uid="third"))
+
+    assert bundle.item_order is None
+    with pytest.raises(ValueError, match="was minted, not given"):
+        bundle.item_order = ["third"]
+    with pytest.raises(TypeError, match="not the string 'third'"):
+        AlignmentBundle(id="op35").item_order = "third"
+
+
+@pytest.mark.parametrize("entry", ["verse", "score"])
+def test_item_order_naming_no_item_is_refused_unchanged(
+    entry: str, tmp_path: Path
+) -> None:
+    """TimeToShare's item_order refusal reaches from_dict, from_file and to_dict as is."""
+    data = filed(_item_order_manifest(["third", entry]))
+    expected = (
+        "item_order",
+        "#/graphical/order/op35/1",
+        f"'{entry}' is not an item of the bundle 'op35'",
+    )
+
+    with pytest.raises(ValueError) as refused:
+        AlignmentBundle.from_dict(data)
+    assert refusal(refused.value) == expected
+    path = tmp_path / "op35.tts.yaml"
+    path.write_text(dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError) as refused:
+        AlignmentBundle.from_file(path)
+    assert refusal(refused.value) == expected
+    bundle = AlignmentBundle.from_dict(filed(_item_order_manifest(["third"])))
+    bundle.item_order = ["third", entry]
+    with pytest.raises(ValueError) as refused:
+        bundle.to_dict()
+    assert refusal(refused.value) == expected
 
 
 # endregion

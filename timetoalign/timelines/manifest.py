@@ -1560,8 +1560,8 @@ class Manifest(_OpenObject):
     The manifest's ``id`` (absent when it has none), ``name`` and ``meta``,
     its statements and provenance with the prefixes it declares, the members
     of its ``graphical`` other than ``order``
-    (``styling``) and the band orders of its timelines (``band_orders``),
-    both kept as given and never interpreted (the format's validator checks
+    (``styling``) and the band orders of its timelines with the item order
+    of its block (``band_orders``), both kept as given and never interpreted (the format's validator checks
     them as it checks the whole manifest read and written), whether it holds
     ``graphical`` at all, the measure maps no timeline names, and every key
     the library does not read.
@@ -1581,7 +1581,10 @@ class Manifest(_OpenObject):
             a named timestamp's ``display`` is written in canonical order,
             its default stated in the complete form only.
         band_orders: The entries of ``graphical.order`` keyed by a
-            timeline's id, each that timeline's band order, kept as given.
+            timeline's id, each that timeline's band order, and the entry
+            keyed by the manifest's own id, the item order of its block (the
+            groups, ungrouped roots and virtual timelines drawn first, in
+            that order), each kept as given.
         has_graphical: Whether the manifest holds a ``graphical`` object,
             which is then written back even with every member at its
             default.
@@ -1789,9 +1792,12 @@ class Manifest(_OpenObject):
         timeline written, each sorted by id, and are written only when
         there is one. ``graphical.order`` holds the
         groups' member orders and, unchanged, the band order of every
-        written timeline that has one; the band order of a timeline not
-        written, removed or given another id, is left out, so that every
-        key names a timeline or group of the manifest. ``graphical`` is
+        written timeline that has one and the item order keyed by the
+        manifest's id; the band order of a timeline not written, removed or
+        given another id, is left out, and so is an item order when the
+        manifest has no id or another one, so that every key names a
+        timeline or group of the manifest or the manifest itself. The item
+        order is written exactly as kept. ``graphical`` is
         written when there is an order to keep, styling, or a ``graphical``
         read with the manifest; ``id`` only when the manifest has one.
         ``resources`` holds the manifest's resources in canonical order, by
@@ -1973,7 +1979,7 @@ class Manifest(_OpenObject):
         band_orders = {
             key: copy.deepcopy(entry)
             for key, entry in self.band_orders.items()
-            if key in written
+            if key in written or (self.id is not None and key == self.id)
         }
         order = dict(sorted({**band_orders, **(order or {})}.items()))
         if order or self.styling or self.has_graphical:

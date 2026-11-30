@@ -4442,6 +4442,32 @@ from every assertion here.
    `graphical.order`, keyed by a timeline's id, are carried beside the
    styling; their tests, the bundle's included, are those of "Manifests" in
    `tests/timelines/README.md`.
+7. **The item order is carried exactly and refused by the format's
+   words.** The entry of `graphical.order` keyed by the manifest's own id
+   is the item order of the block: the groups, ungrouped roots and virtual
+   timelines drawn first, in its order. `AlignmentBundle.item_order` reads
+   and sets it. What proves it: a manifest `op35` with the ungrouped roots
+   `first`, `second` and `third`, the group `g` of `score` and `audio`,
+   and the item order `["third", "g"]` (a subset) reads to `item_order ==
+   ("third", "g")`, and `to_dict` writes the entry back as the same list
+   under `#op35`, every other key of `graphical.order` unchanged, both in
+   the minimal and in the complete form, and `from_dict` of what it wrote
+   writes the same manifest again. Set to `["second", "first"]` the
+   property writes that list exactly (no completion with the unlisted
+   items, no reordering); set to `None` the entry is gone from
+   `graphical.order`, and a bundle without any order and without styling
+   writes no `graphical`. A bundle whose id was minted refuses the setter
+   with `ValueError` (its manifest carries no id, so no key could hold the
+   order) and answers `None`; a string in place of a sequence is a
+   `TypeError`. A manifest stating an entry that is no item (the child
+   `verse` of `first`, or the grouped root `score`) is refused by
+   `from_dict` with TimeToShare's refusal unchanged (`item_order`,
+   `#/graphical/order/op35/1`, `'verse' is not an item of the bundle
+   'op35'`), and so is `from_file` of that manifest written to disk; a
+   bundle whose property names a non-item is refused the same way by
+   `to_dict`. What would prove it wrong: the entry dropped or altered on a
+   round trip, read as a band order of an absent timeline, completed or
+   reordered on writing, kept under a minted id, or the refusal reworded.
 
 ---
 
@@ -5650,7 +5676,7 @@ python -m pytest tests/alignment/ -v
 | `test_bundle.py` | 131 | AlignmentBundle: linear alignment, a child joining with its root, cross-group transfer, timestamps, commensurability, caching, the MatchClaim table and its entry checks, Projections, the belief filter, coordinate-type parity (raw/Coordinate/IdCoordinate) |
 | `test_from_bundles_resources.py` | — | A merge keeps its sources' resources: IDs and fields kept, one entry per table type, a shared ID refused before anything is merged, the merged package written and read back |
 | `test_package_layout.py` | — | The Parquet layouts of a package (`"file"`, `"per_write"`, `Chunks`): URLs, byte-identical rewrites, parts rolled by size in the order staged, conversion between a file and a folder, refused layouts |
-| `test_bundle_dict.py` | — | AlignmentBundle dictionary form and identity: round trips of direct constructions and of every alignment loader's bundle, minted ids, collisions, a child bringing its root, refusals |
+| `test_bundle_dict.py` | — | AlignmentBundle dictionary form and identity: round trips of direct constructions and of every alignment loader's bundle, minted ids, collisions, a child bringing its root, refusals, the item order |
 | `test_anchors.py` | 62 | AlignmentAnchor, MatchClaim (incl. NOMATCH coordinate preservation + repr), Provenance |
 | `test_graph.py` | 93 | MatchGraph operations (inferred edges, filtering, the belief filter, stamps); imports Thoresen fixtures from conftest |
 | Robustness coverage | — | Bundle graph stamp units/context, coordinate-bearing claim factories, Fraction serialization, inferred-edge completeness, and MatchStamp container isolation/axis handling |

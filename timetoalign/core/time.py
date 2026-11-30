@@ -67,6 +67,7 @@ import operator
 import re
 from abc import abstractmethod
 from collections.abc import Callable, Iterable, Sequence
+from decimal import Context as DecimalContext
 from decimal import Decimal
 from fractions import Fraction
 from typing import (
@@ -2597,12 +2598,45 @@ def coordinate_numeric_value(value: Any) -> Fraction | float:
     return float(value)
 
 
+# The exact sum of two shortest decimals of doubles has at most some 650
+# digits; this context never rounds it.
+_OFFSET_DECIMAL_CONTEXT = DecimalContext(prec=1000)
+
+
+def _shift_float(value: float, offset: float, *, subtract: bool) -> float:
+    """One offset step on a float axis, decimal-exact.
+
+    Each double is read as its shortest round-trip decimal (its ``repr``),
+    the two decimals are added or subtracted exactly, and the exact result
+    becomes the nearest double. A zero offset gives back the value itself.
+    """
+    if offset == 0:
+        return value
+    if not (math.isfinite(value) and math.isfinite(offset)):
+        return value - offset if subtract else value + offset
+    left, right = Decimal(repr(value)), Decimal(repr(offset))
+    context = _OFFSET_DECIMAL_CONTEXT
+    return float(
+        context.subtract(left, right) if subtract else context.add(left, right)
+    )
+
+
 def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float:
     """Shift a coordinate by an offset: one step between a parent and a child.
 
     The step runs on the exact side whenever both operands have one, so it
-    stays exact on an exact axis; otherwise it is one float addition or
-    subtraction. Either way a zero offset gives back the value unchanged.
+    stays exact on an exact axis. Where either operand is a float, the step
+    is **decimal-exact**: each operand is read as its shortest round-trip
+    decimal (``repr``), the decimals are added or subtracted exactly, and
+    the exact result becomes the nearest double. ``0.1 + 0.2`` is ``0.3``,
+    and ``0.45519`` shifted by ``12.3`` is ``12.75519`` and shifted back
+    ``0.45519``. A position shifted onto a parent and back is therefore the
+    position it was whenever the decimal sum has at most 15 significant
+    digits (its double's shortest decimal is then that sum); beyond that, as
+    for a computed ``0.30000000000000004``, the step is still deterministic,
+    but need not give back the digits it started from. Either way a zero
+    offset gives back the value unchanged. :func:`shift_number_column` is
+    the same step on a column.
     """
     value_exact = exact_coordinate_value(value)
     offset_exact = exact_coordinate_value(offset)
@@ -2610,7 +2644,85 @@ def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float
         return value_exact - offset_exact if subtract else value_exact + offset_exact
     left = float(coordinate_numeric_value(value))
     right = float(coordinate_numeric_value(offset))
-    return left - right if subtract else left + right
+    return _shift_float(left, right, subtract=subtract)
+
+
+def shift_number_column(
+    cells: pa.Array[Any] | pa.ChunkedArray[Any],
+    offset: int | float | Fraction,
+    number_type: NumberType,
+    *,
+    subtract: bool,
+) -> pa.StructArray:
+    """Shift a column of storage cells by an offset: :func:`shift_number` on a column.
+
+    On an ``int`` or ``fraction`` axis the step is
+    :func:`combine_number_columns`, exact. On a ``float`` axis it is
+    decimal-exact, cell for cell the result :func:`shift_number` gives,
+    computed column-wise in ``decimal256`` where the column's magnitudes fit
+    its 76 digits (every axis of positions does) and one cell at a time
+    otherwise. Null cells stay null, and each cell's ratio side mirrors its
+    result.
+
+    Args:
+        cells: A column of :data:`RATIONAL_STRUCT_TYPE`.
+        offset: The offset, a number on the same axis.
+        number_type: The representation the axis declares.
+        subtract: Subtract the offset (parent to child) rather than add it.
+
+    Returns:
+        A ``pa.StructArray`` of :data:`RATIONAL_STRUCT_TYPE`.
+    """
+    if number_type is not NumberType.float:
+        return combine_number_columns(
+            cells, offset, "subtract" if subtract else "add", number_type
+        )
+    right = float(parse_number(offset))
+    values = _float_side(cells)
+    if right != 0:
+        values = _shift_float_column(values, right, subtract=subtract)
+    return build_number_struct_array(values, number_type=NumberType.float)
+
+
+# Digits a double's shortest decimal can carry, and the widest decimal type.
+_SHORTEST_DIGITS = 17
+_DECIMAL_PRECISION_LIMIT = 75
+
+
+def _shift_float_column(
+    values: pa.Array[Any], offset: float, *, subtract: bool
+) -> pa.Array[Any]:
+    """The float lane of :func:`shift_number_column` on the doubles *values*.
+
+    PyArrow writes a double as its shortest round-trip decimal; read into a
+    ``decimal256`` whose scale holds every digit of the smallest magnitude
+    (one more than its shortest decimal can need) and whose precision holds
+    the largest, the sum is exact, and its decimal string is read back as
+    the nearest double. A column whose magnitudes span more than the type
+    holds, or which holds a non-finite double, is shifted one cell at a
+    time by :func:`_shift_float`.
+    """
+    magnitudes = np.abs(pc.drop_null(values).to_numpy(zero_copy_only=False))
+    nonzero = magnitudes[magnitudes != 0]
+    if np.all(np.isfinite(magnitudes)) and math.isfinite(offset):
+        nonzero = np.append(nonzero, abs(offset))
+        lowest = math.floor(math.log10(float(nonzero.min())))
+        highest = math.floor(math.log10(float(nonzero.max())))
+        scale = max(0, _SHORTEST_DIGITS - lowest)
+        precision = max(highest, 0) + 3 + scale
+        if precision <= _DECIMAL_PRECISION_LIMIT:
+            decimal_type = pa.decimal256(precision, scale)
+            decimals = pc.cast(pc.cast(values, pa.string()), decimal_type)
+            step = pa.scalar(Decimal(repr(offset)), decimal_type)
+            result = (pc.subtract if subtract else pc.add)(decimals, step)
+            return pc.cast(pc.cast(result, pa.string()), pa.float64())
+    return pa.array(
+        [
+            None if item is None else _shift_float(item, offset, subtract=subtract)
+            for item in values.to_pylist()
+        ],
+        pa.float64(),
+    )
 
 
 def shift_coordinate(value: Any, offset: Any, *, subtract: bool) -> dict[str, Any]:

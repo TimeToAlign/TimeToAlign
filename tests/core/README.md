@@ -3383,10 +3383,20 @@ helper's annotation is false and its test fails.
 `shift_number` and `shift_number_column` carry a position across a child's
 offset. On a `float` axis adding the offset reads both doubles as their
 shortest decimals, adds them exactly and rounds once; subtracting is the
-inverse of that addition: of the decimal-exact difference and the doubles
-up to two steps from it, those the addition carries back onto the value,
-the difference first, else the fewest significant digits (then the fewest
-steps, then the smaller). What proves it:
+inverse of that addition, and prefers the **shortest preimage**: of all
+doubles the addition carries back onto the value (an interval of
+consecutive doubles, since the addition is monotone), the one whose
+shortest decimal has the fewest significant digits (then the fewest steps
+from the decimal-exact difference, then the smaller). A value no addition
+gives is carried to the decimal-exact difference. Two guarantees follow,
+and the tests below check each on fixed cases and seeded samples:
+**write(read(R)) == R** for every value R the addition gave (rewrites are
+byte-stable), and **read(write(v)) == v** whenever v is the shortest
+preimage of write(v): always where the decimal sum has at most 15
+significant digits, and for most short decimals under 17-digit offsets.
+A wrong preference shows as a longer decimal than a qualifying shorter one
+(a reference enumerating the interval would find it); a wrong interval
+shows as a value that does not add back. What proves it:
 
 - **Adding again gives back every value the addition gave.** For a fixed
   list of positions and offsets, adding, subtracting and adding again gives
@@ -3399,20 +3409,36 @@ steps, then the smaller). What proves it:
   back `0.1`), `1.0` at `-0.3` (`0.7`, back `1.0`).
 - **The documented limit**: `0.30000000000000004` at `0.2` adds to `0.5`
   and comes back as `0.3`.
-- **A neighbour is taken where the difference does not qualify**:
+- **The shortest preimage is taken, near the difference or far from it**:
   `69.5441954648526` at `59.711995464852606` has the decimal difference
-  `9.832199999999993`, which adds to another double; the doubles one and
-  two steps above qualify, both of 16 digits, and the nearer,
-  `9.832199999999995`, is taken. (`9.8322` itself, four steps above, adds
-  to the same root position but lies outside the search.)
+  `9.832199999999993`, which adds to another double; the doubles one to
+  four steps above all qualify, and `9.8322`, four steps above, is the
+  shortest: it is read back, the value that was written. Where the
+  difference qualifies and a shorter preimage lies further in, the shorter
+  one wins: `129.27464145816492` at `80.92264145816493` (the depth-2 case of
+  `tests/timelines/README.md`: `48.352` added to that offset) reads back
+  `48.352`, where the difference is `48.35199999999999`; carried on down by
+  the grandchild's offset `48.352`, that gives `0.0`, the grandchild's
+  onset.
+- **Rewrites stay byte-stable on a seeded sample**: for 2,000 values `R`
+  that the addition gave (`numpy.random.default_rng(20261130)`: 1,000
+  sample positions `k/44100`, 1,000 doubles in `[0, 600)`, at the offset
+  `76.70371459980326`), adding the read value back gives `R` exactly.
+- **The share of short decimals recovered** is pinned as an exact count:
+  of 2,000 positions with 3 or 5 decimals in `[0, 600)` (seed `20261130`),
+  each at its own 17-digit offset drawn in `[1, 200)`, the number read back
+  unchanged is pinned. The decimal difference alone (the previous rule)
+  recovered about two thirds of them; a regression of the preference shows
+  as a lower count.
 - **A value no addition gives is carried to the decimal difference**:
   `0.30000000000000004` at offset `1.0` gives `-0.7`, at `-1.0` gives
   `1.3` (neither adds back to it).
 - **Column and scalar agree cell for cell**, adding and subtracting, on the
-  fixed list (one offset at a time, a null cell kept null) and on a seeded
+  fixed list (one offset at a time, a null cell kept null), on a seeded
   sample (`numpy.random.default_rng(20261130)`, 2,000 sample positions
   `k/44100` and 2,000 doubles in `[0, 600)`, each at `76.70371459980326`
-  and at `3.639`), including a column holding a stray `1e-60` beside
+  and at `3.639`) and on 2,000 positions with 5 decimals at `59.711995464852606`,
+  including a column holding a stray `1e-60` beside
   seconds, which spans more decades than `decimal256` holds and takes the
   per-cell lane. Equality is exact.
 - **A held position is carried down into the child**: `shift_held_number`

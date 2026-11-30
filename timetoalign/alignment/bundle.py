@@ -1100,9 +1100,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         written back exactly as set. None means the stacks are not recorded
         yet (the manifest has no ``stacks``); ``()`` means they are recorded
         and there are none (``"stacks": []``). Setting None removes the key.
-        TimeToShare's validator refuses a stack naming no item when the
-        manifest is written. :meth:`record_stacks` states them from the
-        MatchClaims.
+        Setting refuses only strings (below); the rest is left to
+        TimeToShare's validator, which refuses, when the manifest is
+        written, a stack of fewer than two items, an item in more than one
+        stack, and an id that is no item of the block. :meth:`record_stacks`
+        states them from the MatchClaims.
 
         Raises:
             TypeError: On setting a string in place of a sequence of stacks,

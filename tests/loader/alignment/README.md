@@ -1244,9 +1244,10 @@ Projection; `rows_outside_track` is `("MTD0807", 0, 0, -3/10)` alone,
 A child timeline's events are written on its root's axis and read back by
 subtracting the offsets again. The excerpt is a child of its CD track: a
 package writes each Projection's start as the excerpt's offset plus its
-second, and reading subtracts the offset. On a float axis each offset step
+second, and reading subtracts the offset. On a float axis the writing step
 is decimal-exact (each double read as its shortest decimal, the sum taken
-exactly, rounded once to the nearest double), so a start of at most 15
+exactly, rounded once to the nearest double) and the reading step is the
+inverse of the add step, so a start of at most 15
 significant digits comes back as written: MTD0807's `0.45519` reads back
 `0.45519`, not the `0.45518999999999993` binary subtraction gave.
 `test_projection_starts_survive_the_round_trip` asserts that every

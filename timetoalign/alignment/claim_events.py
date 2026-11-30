@@ -1,6 +1,6 @@
 """MatchClaims from events: event lookup, Projections and claim creation.
 
-The sides of a claimed pair (an event id, an event dict, or a sentinel) are
+The nodes a claim names (an event id, an event dict, or a sentinel) are
 resolved to the events their timelines hold; a position no event holds is
 stood for by a Projection. :func:`_claims_between_events` is the one
 projection operation of the library, behind
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from timetoalign.alignment.claims import MatchClaim, MatchClaimField
     from timetoalign.storage import Parse
 
-#: The keys of a side stating a position that name where a source file
+#: The keys of a node stating a position that name where a source file
 #: states it: the registry columns of the Projection standing there.
 _SOURCE_KEYS = ("locator", "parse_id")
 
@@ -63,10 +63,10 @@ def _event_coordinate(raw: Any) -> Any:
 
 
 def _refuse_sentinel_id(event_id: object, where: str) -> None:
-    """Refuse a sentinel given as the id of the event a side names.
+    """Refuse a sentinel given as the id of the event a node names.
 
-    A sentinel is no event: a CHUNK side states its position without an
-    ``id``, a NOMATCH side is :data:`NOMATCH` itself.
+    A sentinel is no event: a CHUNK node states its position without an
+    ``id``, a NOMATCH node is :data:`NOMATCH` itself.
 
     Raises:
         ValueError: If *event_id* is :data:`NOMATCH` or :data:`CHUNK`.
@@ -74,8 +74,8 @@ def _refuse_sentinel_id(event_id: object, where: str) -> None:
     if event_id in SENTINELS:
         raise ValueError(
             f"{where} names {quote_id(str(event_id))} as an event, a string "
-            f"reserved for a sentinel: a CHUNK side is an event dict stating its "
-            f"position without 'id', a NOMATCH side the constant NOMATCH."
+            f"reserved for a sentinel: a CHUNK node is an event dict stating its "
+            f"position without 'id', a NOMATCH node the constant NOMATCH."
         )
 
 
@@ -106,8 +106,8 @@ def _node_id(event: dict[str, Any], where: str) -> str:
     return CHUNK if event_id is None else str(event_id)
 
 
-def _side_text(event_id: str) -> str:
-    """A side's event ID as text renderings show it: a sentinel by its name."""
+def _event_text(event_id: str) -> str:
+    """A node's event ID as text renderings show it: a sentinel by its name."""
     return {NOMATCH: "NOMATCH", CHUNK: "CHUNK"}.get(event_id, event_id)
 
 
@@ -186,7 +186,7 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
     claims = bundle.match_claim_table
     # Per holder kind: the holders, the ID and timeline each names, and per
     # entry where it names them (a MatchClaim's node, a Projection's source).
-    sides: list[tuple[str, pa.Array, pa.Array, pa.Array, pa.Array | None]] = []
+    references: list[tuple[str, pa.Array, pa.Array, pa.Array, pa.Array | None]] = []
     if len(claims):
         from timetoalign.alignment.claims import _flat_nodes
 
@@ -197,7 +197,7 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
         )
         offsets = np.concatenate(([0], np.cumsum(lengths)[:-1]))
         parent_rows = parents.to_numpy(zero_copy_only=False)
-        sides.append(
+        references.append(
             (
                 "MatchClaim",
                 rows.field("id").take(parents),
@@ -209,7 +209,7 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
     projected = registry.filter(pc.is_valid(registry.column("projection_of")))
     if projected.num_rows:
         source = projected.column("projection_of").combine_chunks()
-        sides.append(
+        references.append(
             (
                 "Projection",
                 projected.column("id").combine_chunks(),
@@ -220,7 +220,7 @@ def refuse_unheld_events(bundle: AlignmentBundle) -> None:
         )
     gone = _tree_keys(bundle, removed)
     found: list[str] = []
-    for what, holders, events, timelines, node_indices in sides:
+    for what, holders, events, timelines, node_indices in references:
         keys = _joined_strings(events, timelines, _KEY_SEPARATOR)
         missing = _filled(pc.is_in(keys, value_set=gone), pa.scalar(False))
         if not pc.any(missing).as_py():

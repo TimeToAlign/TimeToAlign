@@ -361,7 +361,7 @@ def _from_columns(
     ev_b = cls._string_array(event_b_ids)
     if (end_coordinate_a is None) != (end_coordinate_b is None):
         raise ValueError(
-            "from_columns takes the end columns of both sides, or neither."
+            "from_columns takes the end columns of both nodes, or neither."
         )
     columns = {
         "timeline_a_id": tl_a,

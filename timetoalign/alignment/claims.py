@@ -83,6 +83,7 @@ from timetoalign.alignment.claim_events import (  # noqa: F401
     _event_id,
     _event_name,
     _event_position,
+    _event_text,
     _held_events,
     _is_projection,
     _kept_names,
@@ -96,7 +97,6 @@ from timetoalign.alignment.claim_events import (  # noqa: F401
     _refuse_unstorable,
     _resolved_side,
     _Side,
-    _side_text,
 )
 from timetoalign.alignment.claim_io import (  # noqa: F401
     _COORDINATE_DICT_KEYS,
@@ -374,7 +374,7 @@ class ClaimNode(BaseModel):
 
     def __repr__(self) -> str:
         position = _node_position(self).replace(" -- ", "-")
-        return f"ClaimNode({self.timeline_id}{position}: {_side_text(self.event_id)})"
+        return f"ClaimNode({self.timeline_id}{position}: {_event_text(self.event_id)})"
 
     def __str__(self) -> str:
         """The node with exact, unit-bearing coordinates."""
@@ -537,7 +537,7 @@ class MatchClaim(BaseModel):
                 raise ValueError(
                     f"MatchClaim nodes[{seen[key]}] and nodes[{index}] are "
                     f"identical (timeline {quote_id(node.timeline_id)}, event "
-                    f"{_side_text(node.event_id)}, same start and end)."
+                    f"{_event_text(node.event_id)}, same start and end)."
                 )
             seen[key] = index
         for index, node in enumerate(nodes):
@@ -865,7 +865,7 @@ class MatchClaim(BaseModel):
         if node.start is None:
             raise ValueError(
                 f"The node on timeline {quote_id(node.timeline_id)} (event "
-                f"{_side_text(node.event_id)}) holds no coordinate."
+                f"{_event_text(node.event_id)}) holds no coordinate."
             )
         return IdCoordinate.from_coordinate(node.start, node.timeline_id)
 
@@ -1536,7 +1536,7 @@ class MatchClaim(BaseModel):
                 f"  {f'Node {number}:':<12} {node.timeline_id}"
                 + (f"  {position}" if position else "")
             )
-            event = _side_text(node.event_id)
+            event = _event_text(node.event_id)
             if node.event_name:
                 event = f'{event} "{node.event_name}"'
             lines.append(f"  {f'Event {number}:':<12} {event}")
@@ -1589,7 +1589,7 @@ class MatchClaim(BaseModel):
                 f"<tr><td>Node {number}</td><td>{timeline}</td>"
                 f"<td>{position}</td></tr>"
             )
-            shown = html_mod.escape(_side_text(node.event_id))
+            shown = html_mod.escape(_event_text(node.event_id))
             if node.event_name:
                 rows.append(
                     f"<tr style='color: #555; font-size: 0.9em;'>"
@@ -1778,13 +1778,13 @@ class MatchClaimField(SemanticField[MatchClaim]):
                 claim.
             event_b_ids: The event on timeline B, or :data:`CHUNK`, one per
                 claim.
-            coordinate_a: The position of side A on timeline A.
-            coordinate_b: The position of side B on timeline B.
+            coordinate_a: The position of the first node, on timeline A.
+            coordinate_b: The position of the second node, on timeline B.
             timelines: Every timeline the rows name: timelines, or a mapping
                 from a timeline id to a timeline or its ``(unit,
                 number_type)`` pair.
             end_coordinate_a: The end of each event on timeline A (null on
-                both sides for an instant claim).
+                both nodes for an instant claim).
             end_coordinate_b: The end of each event on timeline B.
             certainty: How certain every claim is, in [0, 1].
             provenance: Shared provenance for every claim in the field.

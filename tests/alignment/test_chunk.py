@@ -507,8 +507,8 @@ def _sentinel_id_message(where: str, sentinel: str) -> str:
     """The one refusal of a sentinel given as the event a side names."""
     return (
         f"{where} names '{sentinel}' as an event, a string reserved for a "
-        f"sentinel: a CHUNK side is an event dict stating its position without "
-        f"'id', a NOMATCH side the constant NOMATCH."
+        f"sentinel: a CHUNK node is an event dict stating its position without "
+        f"'id', a NOMATCH node the constant NOMATCH."
     )
 
 

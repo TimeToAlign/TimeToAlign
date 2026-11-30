@@ -320,7 +320,7 @@ class TestFromColumns:
         with pytest.raises(
             ValueError,
             match=re.escape(
-                "from_columns takes the end columns of both sides, or neither."
+                "from_columns takes the end columns of both nodes, or neither."
             ),
         ):
             MatchClaimField.from_columns(

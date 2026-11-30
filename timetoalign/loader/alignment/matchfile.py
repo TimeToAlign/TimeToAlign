@@ -802,6 +802,7 @@ class MatchfileLoader(AlignmentLoader):
             raise RuntimeError(
                 "No files loaded yet. Call load() before " "create_bundle()."
             )
+        self._relog(self._score_timeline, *self._performance_timelines)
 
         actual_score = (
             score_timeline if score_timeline is not None else self._score_timeline
@@ -869,6 +870,7 @@ class MatchfileLoader(AlignmentLoader):
             raise RuntimeError(
                 "No files loaded yet. Call load() before create_timeline()."
             )
+        self._relog(self._score_timeline, *self._performance_timelines)
 
         # Direct match: "score" role
         if uid == "score":
@@ -938,6 +940,7 @@ class MatchfileLoader(AlignmentLoader):
         """
         if self._score_timeline is None:
             return []
+        self._relog(self._score_timeline, *self._performance_timelines)
         timelines: list[Timeline] = [
             self._score_timeline,
             *self._performance_timelines,

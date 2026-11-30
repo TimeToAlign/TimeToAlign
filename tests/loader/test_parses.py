@@ -1012,3 +1012,44 @@ class TestTheLogReachesWhatIsHandedOut:
         ]
         assert handed == [(parse,)] * 4
         assert [held[0].log for held in handed] == [parse.log] * 4
+
+    def test_matchfile_timelines_and_package(self, tmp_path: Path) -> None:
+        root = tmp_path / "package"
+        (root / "sources").mkdir(parents=True)
+        vienna = root / "sources" / MATCH_FILE.name
+        vienna.write_bytes(MATCH_FILE.read_bytes())
+        text = MATCH_FILE.read_text(encoding="utf-8")
+        first = "snote(n1,[B,n],3,0:1,0,1/8,-0.5000,0.0000,[v1,staff1])"
+        last = "snote(n454,[E,n],3,21:1,0,1/4,40.0000,41.0000,[v4,staff2])"
+        assert (text.count(first), text.count(last)) == (1, 1)
+        added = "snote(n9001,[C,n],4,0:1,0,1/8,-0.5000,0.0000,[v1,staff1])-deletion.\n"
+        moved = last.replace("40.0000,41.0000", "40.5000,41.5000")
+        shifted = root / "sources" / "shifted.match"
+        shifted.write_text(
+            text.replace(first, added + first).replace(last, moved), encoding="utf-8"
+        )
+        log = (
+            "WARNING: File 'shifted.match': snote 'n454' has onset 41 but timeline "
+            "stores 81/2 — file rejected.\n"
+            "WARNING: File 'shifted.match' rejected due to incompatible score "
+            "coordinates."
+        )
+
+        loader = MatchfileLoader().load(vienna, shifted)
+
+        plain, logged = loader.parses
+        assert (plain.log, logged.log) == (None, log)
+        score, performance = loader.create_timelines()
+        assert [(p, p.log) for p in score.registry.parses] == [
+            (plain, None),
+            (logged, log),
+        ]
+        assert performance.registry.parses == [plain]
+        package = Package()
+        package.write_bundle(loader.create_bundle(), "match.tts.yaml")
+        package.to_file(root / "package.yaml")
+        rows = pq.read_table(root / "tables" / "parses").to_pylist()
+        assert {row["id"]: row["log"] for row in rows} == {
+            plain.id: None,
+            logged.id: log,
+        }

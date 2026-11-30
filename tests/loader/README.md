@@ -356,6 +356,24 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     the store's notes and measures, `events` and the created timeline's
     registry carry exactly the loader's parse, log
     `"WARNING: late score.musicxml"`.
+  * *`MatchfileLoader`*, which builds its timelines while it reads, so its
+    timelines' families are given the parse before its log exists and must
+    take the logged one where the loader hands them out. A real warning of
+    the loader, no subclass: the Vienna file `Chopin_op10_no3_p01.match`
+    and a copy of it, `shifted.match`, with one score note more before
+    every other (`n9001`, a deletion at the first onset) and the last score
+    note `n454` moved half a beat later (onsets `40.5000`, `41.5000`), both
+    in the package's `sources/`. The copy adds `n9001` to the score
+    timeline under its own parse, then is rejected at `n454`, its parse's
+    log exactly `WARNING: File 'shifted.match': snote 'n454' has onset 41
+    but timeline stores 81/2 — file rejected.` and `WARNING: File
+    'shifted.match' rejected due to incompatible score coordinates.`, one
+    line each; the Vienna file's parse has no log. The score timeline of
+    `create_timelines()` holds exactly the loader's two parses, logs
+    included (`None`, that text); the performance timeline the Vienna
+    file's; the bundle of `create_bundle()` written as a package holds two
+    Parse rows, the copy's with that text as its `log`, the Vienna file's
+    with none.
 
 ## Single-source loaders
 

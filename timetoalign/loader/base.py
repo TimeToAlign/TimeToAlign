@@ -1046,6 +1046,21 @@ class Loader(ABC, Generic[PayloadT]):
         carried = [e for e in self._parses.values() if e.id in named]
         return data.with_parses(*carried) if carried else data
 
+    def _relog(self, *timelines: Timeline) -> None:
+        """Give *timelines* the parses of this loader as they stand, logs included.
+
+        A loader that builds its timelines while it reads a file gives
+        their rows the parse before that reading's log is known, and a
+        timeline's family keeps the parse it was first given. The methods
+        handing such timelines out pass them through here, as tables pass
+        through :meth:`_carrying`: the families holding a parse of this
+        loader take it with its log (:meth:`EventRegistry.relog
+        <timetoalign.storage.EventRegistry.relog>`).
+        """
+        parses = self.parses
+        for timeline in timelines:
+            timeline.registry.relog(parses)
+
     @classmethod
     def _config_of(cls, parameters: Mapping[str, Any]) -> dict[str, Any]:
         """The constructor arguments a parse's *parameters* record.

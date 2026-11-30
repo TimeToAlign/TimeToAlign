@@ -728,6 +728,15 @@ two `TimeSignature` controls, each at its position, `mn` `"1"` at 0 and `"131a"`
 equal rows. One process cannot show a cross-run difference; the loader no longer reads
 `measureNumber` at all, which the fixed expectation `"131a"` (never music21's `131`) pins.
 
+A part music21 gives no id of its own answers `Part.id` with the Python object id of the part,
+a number that changes from run to run, so the loader names such a part `P<n>` by its 1-based
+index. For a MusicXML part music21's id is the part's name (`part-name`, else its abbreviation
+or instrument name), never the `score-part` id, so an empty `<part-name/>` leaves the default.
+What proves it (`TestMusic21ExactPositions`): an ABC tune written in `tmp_path` (one voice, no
+id) and a MusicXML with one part `Vn` whose `part-name` is empty, each loaded twice, give
+`part_id` exactly `"P1"` on every note both times; the same MusicXML with the `part-name`
+`Violin` gives `"Violin"`, which the index would make `"P1"`.
+
 ## MS3 files that hold no table
 
 An empty file states no table, not an empty one: an ms3 TSV states its columns in its first line,

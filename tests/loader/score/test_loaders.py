@@ -834,6 +834,51 @@ class TestMusic21ExactPositions:
         ]
         assert first == second
 
+    @pytest.mark.parametrize(
+        ("name", "text", "n_notes"),
+        [
+            ("tune.abc", "X:1\nT:tune\nM:4/4\nL:1/4\nK:C\nCDEF|GABc|\n", 8),
+            ("unnamed.musicxml", None, 1),
+        ],
+    )
+    def test_a_part_music21_names_by_no_id_is_named_by_its_index(
+        self, tmp_path, name, text, n_notes
+    ):
+        path = tmp_path / name
+        path.write_text(text or _one_whole_note("<part-name/>"), encoding="utf-8")
+
+        def part_ids() -> list[str]:
+            return (
+                Music21Loader()
+                .load(path)
+                .store.notes.table.column("part_id")
+                .to_pylist()
+            )
+
+        assert part_ids() == ["P1"] * n_notes
+        assert part_ids() == ["P1"] * n_notes
+
+    def test_a_part_named_by_its_file_keeps_the_name(self, tmp_path):
+        path = tmp_path / "violin.musicxml"
+        path.write_text(
+            _one_whole_note("<part-name>Violin</part-name>"), encoding="utf-8"
+        )
+        table = Music21Loader().load(path).store.notes.table
+        assert table.column("part_id").to_pylist() == ["Violin"]
+
+
+def _one_whole_note(part_name: str) -> str:
+    """A MusicXML score: one part ``Vn`` with *part_name*, one 4/4 bar holding C4."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<score-partwise version="3.1">'
+        f'<part-list><score-part id="Vn">{part_name}</score-part>'
+        '</part-list><part id="Vn"><measure number="1"><attributes>'
+        f"<divisions>1</divisions>{_FOUR_FOUR}</attributes>"
+        "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>"
+        "<type>whole</type></note></measure></part></score-partwise>"
+    )
+
 
 # region Parquet Serialization Tests
 

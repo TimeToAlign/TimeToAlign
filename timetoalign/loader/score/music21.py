@@ -75,8 +75,10 @@ class Music21Loader(ScoreLoader):
     holds (one ``UserWarning`` per file). A MIDI file's part's ``part_id`` is the number of
     the track it is joined to (music21's n-th part, the n-th track holding notes), or the
     part's index from 0 where music21 reads more parts than the file has tracks holding
-    notes; any other file's is music21's id of the part (a MusicXML ``score-part`` id),
-    else ``P<n>`` for the n-th part.
+    notes; any other file's is music21's id of the part (for MusicXML the part's name, never
+    its ``score-part`` id), else ``P<n>`` for the n-th part counted from 1: music21 answers a
+    part it gives no id (an ABC tune, an empty ``part-name``) with the Python object id, which
+    changes from run to run.
     A score's note stores its spelling as ``specific_pitch``
     ``{fifths, octave}``, and a microtone or a fractional alteration the source states as the
     note's ``cents`` (a quarter-tone flat is ``-50.0``).
@@ -166,12 +168,14 @@ class Music21Loader(ScoreLoader):
 
         for part_idx, part in enumerate(parts):
             # Ensure part_id is always a string (MEI may return int IDs). A
-            # MIDI file's part is its track: music21's id of it is a Python
-            # object's.
+            # MIDI file's part is its track. music21 answers a part it gave
+            # no id with id(part), which differs between runs.
             if stated is not None:
                 part_id = stated.part_id(part_idx)
+            elif part.id and part.id != id(part):
+                part_id = str(part.id)
             else:
-                part_id = str(part.id) if part.id else f"P{part_idx+1}"
+                part_id = f"P{part_idx+1}"
 
             # Get measure list for MC lookup
             measure_list = list(part.getElementsByClass(m21.stream.Measure))

@@ -329,8 +329,9 @@ class RowOutsideExcerpt(NamedTuple):
     Attributes:
         theme: The theme's MTD ID (``MTD0807``).
         row: The row's place among the alignment file's data rows, counted
-            from 0, the header ``"MID";"WAV"`` not counted (as a locator
-            ``row`` step counts it).
+            from 0, the header ``"MID";"WAV"`` and empty lines not counted
+            (as a locator ``row`` step counts it), so it is the file's line
+            number less one only where the file holds no empty line.
         quarters: The quarters the row writes (``MID``), the exact value
             of its decimal.
         seconds: The second the row writes (``WAV``), the exact value of
@@ -1596,7 +1597,8 @@ class MtdLoader(AlignmentLoader):
 
         Each under the ID minted at ``load``, naming the parse of the
         theme's alignment file and, as its locator, the data row it was
-        read from (``row=<n>``, counted from 0 after the header).
+        read from (``row=<n>``, counted from 0 after the header, empty lines
+        not counted, as :attr:`RowOutsideExcerpt.row` counts).
         """
         projected = self._projected[theme.stem]
         unit = _AXES[EXCERPT_FILE.kind][1]

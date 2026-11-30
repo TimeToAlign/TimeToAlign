@@ -1762,8 +1762,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    seed<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Generate the default reading of a measure map’s time signatures.</p>
-<p>The map holds one meter per distinct signature and one reading, the default one: an oscillator per stretch of measures of one signature. A meter’s pulse is the signature’s unit; its beats are the default beats of the signature, provisionally music21’s: a stated sum (<code>3+2/8</code>) groups the stated sizes, a numerator that is a multiple of three above three makes beats of three units (<code>6/8</code>, <code>6/4</code>, <code>12/8</code>), <code>3/8</code> and <code>3/16</code> are one beat to the measure, every other signature beats its unit; the measure groups the beats. No other layer is added.</p>
-<p>The first oscillator starts with the first measure, at its <code>qstamp</code> (stated as <code>from</code> where it is not 0). A first measure shorter than its signature (a pickup) is measure 0, ending where the signature’s measure ends: the oscillator’s <code>start_beat</code> names the beat the pickup begins on. Every later oscillator starts at the measure where the signature changes, an address counting measures on the oscillator before it (<code>{previous: {measure: n}}</code>), and that one stops there (<code>until: {measure: n}</code>). Measures are counted, not measured: a measure of irregular length other than the pickup is counted as a measure of its signature.</p>
+<p>The map holds one meter per distinct signature and one reading, the default one: an oscillator per stretch of measures in phase with one signature’s meter. A meter’s pulse is the signature’s unit; its beats are the default beats of the signature, provisionally music21’s: a stated sum (<code>3+2/8</code>) groups the stated sizes, a numerator that is a multiple of three above three makes beats of three units (<code>6/8</code>, <code>6/4</code>, <code>12/8</code>), <code>3/8</code> and <code>3/16</code> are one beat to the measure, every other signature beats its unit; the measure groups the beats. No other layer is added.</p>
+<p>Every measure begins on a downbeat (a cycle start, <code>|</code>) of the oscillator covering it, except where it begins inside its bar: the first measure that floating measures read as an anacrusis (a pickup), and a part of a split bar. The pickup is measure 0, ending where the signature’s measure ends: the oscillator’s <code>start_beat</code> names the beat at its offset within the bar, the one its source states or, where it states none, <code>nominal_length - actual_length</code> (the anacrusis convention of :meth:<code>QuartersToFloatingMeasures.from_measure_map &lt;timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map&gt;</code>). A short first measure stating the offset 0, and the first part of a split first bar, begin at the downbeat: measure 1. A later part of a split bar begins at the offset its source states, or, where it states none and floating measures join it to the measure before it (by their number, or as the record completing the bar that measure leaves incomplete, as a repeated upbeat completes the short bar closing a repeat played out), where that measure ends.</p>
+<p>An oscillator runs on while each measure begins where the meter puts it: one cycle after the bar before it, or at its offset in the same bar. Wherever that fails, a new oscillator starts at the measure’s start: where the signature changes, after a bar whose length differs from its signature’s (an irregular bar, a first ending shorter than its signature, two parts of a split bar adding up to more or less than one), and after measures without an oscillator. The bar after a first ending is the second ending’s first, which begins on a downbeat. Every later oscillator starts at an address counting on the oscillator before it, which ends there (<code>until</code>): <code>{previous: {measure: n}}</code> where the new one begins at a cycle start of the old one, with <code>beat</code> (and <code>pulse</code>) where it begins inside a measure of it (<code>{previous: {measure: 4, beat: 4}}</code>). An address names a tick, so where the measure’s start is no pulse tick of the oscillator before it (a bar of seven eighths in 2/2), the new oscillator starts at the last pulse tick before the measure, with the <code>start_beat</code> that puts its cycle start at the measure’s start; that tick then belongs to neither oscillator. A bar longer than its signature holds the meter’s cycles that fit in it, so the reading has a cycle start inside it.</p>
 <section id="parameters-1" class="level4 doc-section doc-section-parameters">
 <h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-1">Parameters</h4>
 <table class="caption-top table">
@@ -1853,9 +1854,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h4 class="doc-section doc-section-raises anchored" data-anchor-id="raises-1">Raises</h4>
 <table class="caption-top table">
 <colgroup>
-<col style="width: 10%">
-<col style="width: 35%">
-<col style="width: 54%">
+<col style="width: 5%">
+<col style="width: 19%">
+<col style="width: 75%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -1868,7 +1869,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td></td>
 <td><code>ValueError</code></td>
-<td>If <em>unit</em> is not quarters or whole notes.</td>
+<td>If <em>unit</em> is not quarters or whole notes, or a measure states no <code>qstamp</code> and the measure before it no end.</td>
 </tr>
 </tbody>
 </table>

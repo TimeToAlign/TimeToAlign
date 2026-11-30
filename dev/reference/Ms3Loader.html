@@ -1557,6 +1557,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ol>
 <p>A facet the piece lacks is skipped; a file for which no companion is found at all raises a <code>UserWarning</code> and is loaded alone.</p>
 <p>TSV columns (notes.tsv gold standard): - mc, mn: Measure count/number - quarterbeats: Continuous logical time (Fraction string) - duration_qb: Duration in quarter beats (float) - mc_onset, mn_onset: Measure-relative offsets (Fraction string) - timesig: Time signature context - staff, voice: Part context - duration, nominal_duration, scalar: Symbolic duration - tpc, midi, name, octave: Pitch info - tied, gracenote, chord_id: Note attributes</p>
+<p>Every event names the parse of its facet file and, as its <code>locator</code>, its data row there: the step <code>row</code>, counted from 0 below the header line; a measure’s is followed by its own key in the facet, its <code>mc</code>, as the step <code>key</code> (<code>row=0, key=1</code>).</p>
 <section id="attributes" class="level2">
 <h2 class="anchored" data-anchor-id="attributes">Attributes</h2>
 <table class="caption-top table">
@@ -1603,18 +1604,19 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    flatten<span class="op">=</span><span class="va">False</span>,</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    ppq<span class="op">=</span><span class="va">None</span>,</span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    attach_cmaps<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    events<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">**</span>kwargs,</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Create a score timeline carrying the parsed measure structure.</p>
-<p>The timeline carries the C-Maps the tables state (floating measures from the measure table, seconds from tempo markings); a ticks map only at the <code>ppq</code> the caller names, since a DCML table states no tick resolution. Only measures that cannot be joined into one floating measure and share a nominal downbeat leave the floating-measure conversion absent.</p>
+<p>The timeline carries the C-Maps the tables state (floating measures from the measure table, seconds from tempo markings); a ticks map only at the <code>ppq</code> the caller names, since a DCML table states no tick resolution. Records of one number join into one floating measure, and so does a record of any number, none included, that completes the bar the record before it leaves incomplete, at the offset where that record ends or stating none. Only measures that cannot be joined and share a nominal downbeat leave the floating-measure conversion absent, and a <code>UserWarning</code> says so; measures that do not add up to their bars are listed in one <code>UserWarning</code> (see :meth:<code>QuartersToFloatingMeasures.from_measure_map &lt;timetoalign.maps.interval.QuartersToFloatingMeasures.from_measure_map&gt;</code>).</p>
 <section id="parameters" class="level4 doc-section doc-section-parameters">
 <h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters">Parameters</h4>
 <table class="caption-top table">
 <colgroup>
-<col style="width: 8%">
-<col style="width: 12%">
-<col style="width: 72%">
 <col style="width: 6%">
+<col style="width: 10%">
+<col style="width: 77%">
+<col style="width: 5%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -1656,6 +1658,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>True</code></td>
 </tr>
 <tr class="even">
+<td>events</td>
+<td><code>bool</code></td>
+<td>If True (default), the timeline holds the tables’ events; if False, none: only the structure the measure table states, as a measure table loaded alone gives.</td>
+<td><code>True</code></td>
+</tr>
+<tr class="odd">
 <td>**kwargs</td>
 <td><code>Any</code></td>
 <td>Further arguments of :meth:<code>ScoreLoader.create_timeline</code>.</td>

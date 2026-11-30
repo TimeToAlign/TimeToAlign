@@ -279,8 +279,8 @@ class ScoreLoader(EventLoader):
                 minter=self._id_minter,
                 measure_map=measure_map,
             )
-            self._populate_timeline_structure(timeline, measure_map)
-        self._relog(timeline)
+            built = self._add_structure(timeline, measure_map)
+        self._hold_structure_parse(timeline, built)
         return timeline
 
     def _structure_source(self) -> Source | None:
@@ -307,9 +307,9 @@ class ScoreLoader(EventLoader):
         timeline then holds (:meth:`_relog`). The structure itself is built
         in this block by :meth:`_populate_timeline_structure`, whichever
         loader builds it; :meth:`create_timeline` and
-        :meth:`_structure_timeline` open it around the C-Maps too, whose
-        floating measures :meth:`ScoreStore.get_cmaps` reads, the inner
-        block then being part of theirs.
+        :meth:`_structure_timeline` open it once around the C-Maps too, whose
+        floating measures :meth:`ScoreStore.get_cmaps` reads, and build the
+        structure in it by :meth:`_add_structure`.
         """
         source = self._structure_source()
         with nullcontext() if source is None else self._parse_log(source, after=True):
@@ -365,13 +365,13 @@ class ScoreLoader(EventLoader):
         )
         with self._structure_log():
             measure_map = self._measure_map()
-            self._populate_timeline_structure(timeline, measure_map)
+            built = self._add_structure(timeline, measure_map)
             if attach_cmaps:
                 for cmap in self._store.get_cmaps(
                     ppq=ppq, minter=self._id_minter, measure_map=measure_map
                 ).values():
                     timeline.add_conversion_map(cmap)
-        self._relog(timeline)
+        self._hold_structure_parse(timeline, built)
         return timeline
 
     def _measure_map(self) -> MeasureMap:
@@ -412,22 +412,43 @@ class ScoreLoader(EventLoader):
         Raises:
             ValueError: If the stored measures cannot form a ``MeasureMap``.
         """
-        if measure_map is None and len(self._store.measures) == 0:
-            return
         with self._structure_log():
-            if measure_map is None:
-                measure_map = self._measure_map()
-            timeline.add_measure_map(measure_map)
-            elements = self._flow_control_elements(measure_map, timeline.id)
+            built = self._add_structure(timeline, measure_map)
+        self._hold_structure_parse(timeline, built)
 
-            notated_length = measure_map.total_actual_length
-            if notated_length is not None:
-                timeline.length = max(timeline.length.value, notated_length)
-                timeline.lock()
+    def _add_structure(
+        self, timeline: Timeline, measure_map: MeasureMap | None = None
+    ) -> bool:
+        """Build the structure :meth:`_populate_timeline_structure` attaches,
+        inside the caller's :meth:`_structure_log`, the parse left to
+        :meth:`_hold_structure_parse`.
 
-            # After the length: flow control lies within it, the end included.
-            timeline.flow_control.add_all(elements)
-        source = self._structure_source()
+        Returns:
+            Whether a structure was built: False for a store without
+            measures and no *measure_map*.
+        """
+        if measure_map is None and len(self._store.measures) == 0:
+            return False
+        if measure_map is None:
+            measure_map = self._measure_map()
+        timeline.add_measure_map(measure_map)
+        elements = self._flow_control_elements(measure_map, timeline.id)
+
+        notated_length = measure_map.total_actual_length
+        if notated_length is not None:
+            timeline.length = max(timeline.length.value, notated_length)
+            timeline.lock()
+
+        # After the length: flow control lies within it, the end included.
+        timeline.flow_control.add_all(elements)
+        return True
+
+    def _hold_structure_parse(self, timeline: Timeline, built: bool) -> None:
+        """Give *timeline* this loader's parses with their logs (:meth:`_relog`),
+        once its :meth:`_structure_log` has ended; where a structure was
+        *built*, it holds the parse of the file stating the measures whether
+        or not a row names it (:meth:`_hold_parses`)."""
+        source = self._structure_source() if built else None
         if source is not None:
             self._hold_parses(timeline, self._parse_of(source))
         self._relog(timeline)

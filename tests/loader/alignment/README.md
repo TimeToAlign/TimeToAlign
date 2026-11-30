@@ -1065,8 +1065,10 @@ equal length) changes one file in a copy of the extracted archive.
   every timeline's statements and length unchanged, the four groups per
   theme with their members, and each excerpt's Projections (written
   although `events=False`: the Projections table holds them, so the
-  claims' events resolve) read back with their IDs, starts, durations and
-  `projection_of` unchanged.
+  claims' events resolve) read back, as many as were written, with their
+  IDs, durations and `projection_of` unchanged. Their starts do not
+  survive (see "Known issue: Projection starts after the package round
+  trip").
 
 ### Rows outside the excerpt
 
@@ -1092,6 +1094,24 @@ treated alike. Each test edits one onset row of MTD0807 in a copy:
   `2.2885`, unchanged; the excerpt stays `2.8` seconds long (an excerpt
   grown to `2.9` would show the row added); `rows_outside_excerpt` is
   `("MTD0807", 10, 7, 29/10)` then `("MTD0807", 11, 7.99792, 2.85)`.
+
+### Known issue: Projection starts after the package round trip
+
+A child timeline's events are written on its root's axis and read back by
+float subtraction, so a float axis does not keep the values it wrote. The
+excerpt is a child of its CD track: a package writes each Projection's
+start as the excerpt's offset plus its second, and reading subtracts the
+offset again. 49 of the 64 Projection starts of the corpus come back
+changed in the last digits (MTD0807's `0.45519` as
+`0.45518999999999993`). The claims keep their seconds (their anchors are
+written on the excerpt's own axis), so after the round trip a claim's
+second and its Projection's start differ.
+`test_package_round_trip` asserts what holds (the claims, each
+Projection's ID, `projection_of` and duration, their number); the
+separate `test_projection_starts_survive_the_round_trip` asserts every
+Projection's start read back equal to the start written, for all four
+excerpts, and is marked `xfail(strict=True)`, so that a fix of the library
+shows as an unexpected pass.
 
 ### Refusals
 

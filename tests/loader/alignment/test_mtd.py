@@ -1656,6 +1656,26 @@ class TestBundle:
                 for row in projections_of(excerpt)
             ], excerpt.name
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "A child timeline's events are written on its root's axis and read back "
+            "by float subtraction, so a float axis does not keep the values it wrote."
+        ),
+    )
+    def test_projection_starts_survive_the_round_trip(
+        self, archive: Path, tmp_path: Path
+    ) -> None:
+        loader = MtdLoader.from_file(archive)
+        manifest = tmp_path / "mtd.tts.json"
+        loader.create_bundle().to_file(manifest, serialization="json", events=False)
+        read = AlignmentBundle.from_file(manifest)
+        for excerpt in excerpts(loader, loader.create_timelines()):
+            again = read.get_timeline(excerpt.id)
+            assert [(row["id"], row["start"]) for row in projections_of(again)] == [
+                (row["id"], row["start"]) for row in projections_of(excerpt)
+            ], excerpt.name
+
 
 # endregion
 

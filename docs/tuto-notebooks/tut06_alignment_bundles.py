@@ -103,8 +103,9 @@ observed_pairs
 # %% [markdown]
 # ## A {{< glossary MatchClaim >}}
 #
-# One claim says that an event on one timeline corresponds to an event on
-# another. `create_match_claims()` accepts several such pairs; its
+# One claim relates two or more **nodes**, each an event (or a position) on
+# one timeline: here, that an event on the score corresponds to an event on
+# the performance. `create_match_claims()` accepts several such pairs; its
 # {{< glossary Provenance >}} records who stated them and how. A person who
 # states a claim believes it: name that person with `actor=`, and the entry
 # also holds their `Belief`, `"true"`, dated `date=`.
@@ -131,10 +132,10 @@ shown_claim = evidence_claims[1]
 shown_claim
 
 # %% [markdown]
-# The rendered claim names both events, both timelines, both coordinates, and
-# its provenance. It is an assertion about one observed correspondence, not a
-# rule for the whole performance. The bundle gave it its id, which never
-# changes.
+# The rendered claim lists its nodes, each with its timeline, its event and
+# its coordinate, and its provenance. It is an assertion about one observed
+# correspondence, not a rule for the whole performance. It was minted its id
+# when it was made, and that id never changes.
 
 # %%
 single_event_claim = MatchClaim.from_events(
@@ -152,8 +153,8 @@ construction_comparison
 # %% [markdown]
 # Reach for `MatchClaim.from_events()` when you have one event pair and want a
 # standalone claim: it takes each event with its timeline and places the
-# event's coordinate on that timeline's own axis. A standalone claim has no id
-# until a bundle it joins gives it one. Use `create_match_claims()` when you
+# event's coordinate on that timeline's own axis, one node per event. A claim
+# made without an id is minted one, `claim_…`. Use `create_match_claims()` when you
 # have several pairs in a bundle: it finds each event by its id in the
 # registered timelines and adds all four claims here to the bundle, as the
 # output shows.
@@ -205,21 +206,21 @@ belief_view
 #
 # {{< glossary ClaimType >}} is derived from a claim's structure; it is never
 # stored separately. The possibilities are `event_match`,
-# {{< glossary NOMATCH >}} and `conceptual`. Each side of a claim names an
-# event or a sentinel. When one side has no event of its
-# own, give a position instead: a {{< glossary Projection >}} is added there,
-# an event standing for the other side's event on this timeline. A NOMATCH
-# names its absent side with the sentinel `NOMATCH`. When both sides of a
-# synchronous claim are bare positions, each side is the sentinel CHUNK: the
-# anchor states its coordinate, and no Projection is added. A MatchClaim
-# table writes the two sentinels into its event ID columns as
-# `NOMATCH_SENTINEL` and `CHUNK_SENTINEL`.
+# {{< glossary NOMATCH >}} and `conceptual`. Each node of a claim names an
+# event or a sentinel. When a timeline has no event of its own for the
+# claim, give a position instead: a {{< glossary Projection >}} is added
+# there, an event standing for the other node's event on this timeline. A
+# NOMATCH names the timeline that lacks the event with a node holding the
+# sentinel `NOMATCH`. When both nodes of a synchronous claim are bare
+# positions, each node names the sentinel CHUNK and holds its position, and
+# no Projection is added. A MatchClaim table writes the two sentinels as a
+# node's event ID, `NOMATCH_SENTINEL` and `CHUNK_SENTINEL`.
 
 # %%
 projected_claim = claim_bundle.create_match_claims(
     [({"start": Fraction(9)}, score.id, "perf-ornament", performance.id)]
 )[0]
-projection = score.get_event(projected_claim.event_a_id)
+projection = score.get_event(projected_claim.nodes_on(score.id)[0].event_id)
 absence_claim = claim_bundle.create_match_claims(
     [(NOMATCH, score.id, "perf-ornament", performance.id)]
 )[0]
@@ -237,8 +238,8 @@ derived_types = {kind.value: claim.claim_type for kind, claim in claim_examples.
 
 # %% [markdown]
 # The score has no event for the ornament, so to say where it falls in score
-# time the score side was given as a position, quarter 9. The claim is still
-# an event match: it joins `perf-ornament` and the Projection added to the
+# time the score node was given as a position, quarter 9. The claim is still
+# an event match: it relates `perf-ornament` and the Projection added to the
 # score at quarter 9, whose `projection_of` names the performance event it
 # stands for. Asking again with the same pair reuses that Projection rather
 # than adding another.
@@ -511,9 +512,8 @@ first_note_claim = next(
     for claim in vienna_bundle.get_match_claims()
     if claim.is_synchronous and claim.connects(vienna_score_id)
 )
-note_onset = first_note_claim.start_anchor.get_coordinate_for(vienna_score_id)
-note_offset = first_note_claim.end_anchor.get_coordinate_for(vienna_score_id)
-vienna_coordinate = (note_onset.value + note_offset.value) / 2
+note_interval = first_note_claim.get_interval_for(vienna_score_id)
+vienna_coordinate = (note_interval.start.value + note_interval.end.value) / 2
 vienna_stamp = vienna_bundle.get_matchstamp_at(vienna_coordinate, vienna_score_id)
 vienna_performance_ids = [
     timeline_id
@@ -526,7 +526,7 @@ vienna_cross_section = {
     for timeline_id in vienna_shown_ids
 }
 vienna_result = {
-    "first note in the score": (note_onset, note_offset),
+    "first note in the score": note_interval,
     "queried position": vienna_coordinate,
     "queried cross-section": vienna_cross_section,
     "is_interpolated": vienna_stamp.is_interpolated,
@@ -550,8 +550,8 @@ vienna_result
 # and claims in a new bundle, every claim keeping its id. A MatchClaim is
 # addressed by its id alone, so two sources holding one claim id are refused
 # before anything is merged. It does not invent
-# evidence between the sources; add bridge claims when you know how the two
-# sides correspond. The facsimile has no events, so each bridge claim gives
+# evidence between the sources; add bridge claims when you know how the
+# timelines of the two sources correspond. The facsimile has no events, so each bridge claim gives
 # its page position and a Projection of the score cue is added there.
 
 # %%
@@ -601,7 +601,7 @@ merge_summary
 #   provenance.
 # - You can record who believes a claim and filter claims by those beliefs,
 #   without deleting any.
-# - You can give a side without an event a Projection, distinguish every
+# - You can give a node without an event a Projection, distinguish every
 #   derived ClaimType, and orient a NOMATCH correctly.
 # - You can start and extend timeline groups inside an AlignmentBundle.
 # - You can turn claims into a MatchLine and a WarpMap.

@@ -250,7 +250,7 @@ def _conversion_maps() -> list[ConversionMap[Any]]:
 
 
 def _claim() -> MatchClaim:
-    """A synchronous claim whose A-side coordinate is exact."""
+    """A synchronous claim whose first node's coordinate is exact."""
     return MatchClaim.from_events(
         {"id": "e1", "name": "Note C4", "start": Fraction(1, 3)},
         Timeline(length=16, unit=TimeUnit.quarters, uid="score"),
@@ -508,8 +508,7 @@ def _stamp_cases() -> list[tuple[str, dict[str, Any]]]:
 def _json_safety_cases() -> list[tuple[str, dict[str, Any]]]:
     """Every ``to_dict`` payload a caller is expected to persist."""
     claim = _claim()
-    anchor = claim.start_anchor
-    assert anchor is not None
+    (anchor,) = claim.anchors()
     provenance = Provenance(
         method="inferred",
         note="dtw v2",
@@ -581,8 +580,8 @@ class TestClaimDictForm:
     def test_claim_coordinate_survives_json_exactly(self) -> None:
         claim = _claim()
         restored = MatchClaim.from_dict(json.loads(json.dumps(claim.to_dict())))
-        assert restored.start_anchor is not None
-        assert restored.start_anchor.coordinate_a.value == Fraction(1, 3)
+        assert restored.nodes[0].start is not None
+        assert restored.nodes[0].start.value == Fraction(1, 3)
 
     def test_claim_to_dict_is_a_json_fixpoint(self) -> None:
         data = _claim().to_dict()

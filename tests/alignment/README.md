@@ -6012,7 +6012,13 @@ since it holds a member, and is drawn only as `A`'s ancestor card.
   with nodes on both (the rule names no claim kind), and no event is
   loaded or looked up (the claims name events none of the timelines
   hold).
-- (g) the real MTD manifest `bach/bwv1065.tts.yaml`, read with its
-  package, is recorded with its exact stack when its MatchClaims link
-  its groups; the case is skipped when the manifest is absent from the
-  checkout, and states what it found otherwise.
+- (g) the real Musical Themes Dataset manifest `bach/bwv1065.tts.yaml`,
+  read with its package (the dataset's checkout named by
+  `MUSICAL_THEMES_DATASET`, else a sibling of this repository's), is
+  recorded with its exact stack: its package's claims link the group
+  `EDM-alig` (whose member hangs on the recording's root) with
+  `EDM-corr`, and the claims on the recording's root, an ancestor card,
+  link nothing, so the one stack is `EDM-alig`, `EDM-corr` (groups
+  compared by name, as no item order is stated). Skipped when the
+  checkout or its claims are absent; when claims linking further groups
+  land in the package, the expected stack changes with them.

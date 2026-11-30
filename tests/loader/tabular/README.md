@@ -76,10 +76,9 @@ file.
 A `duration_column` is completed as `end = start + duration` in the number
 type the loader declares, and every computed cell carries both sides. In
 `test_vectorized.py`: a fraction axis given a float duration (`7/2 + 0.75`)
-gives the exact `17/4`; a seconds axis gives the decimal sums of the stored
-doubles (their shortest decimals summed exactly, rounded once) as literals
-(`1.234 + 1.484 == 2.718`, `2.718 + 0.382 == 3.1`, `0.001 + 123.456 ==
-123.457`, where binary64 gives `123.45700000000001`) with every ratio the exact mirror of its
+gives the exact `17/4`; a seconds axis gives the IEEE sums of the stored
+doubles as literals (`1.234 + 1.484 == 2.718`, `2.718 + 0.382 == 3.1`, `0.001 +
+123.456 == 123.45700000000001`) with every ratio the exact mirror of its
 double (`Fraction(numerator, denominator) == Fraction(value)`, denominator
 positive); a quarters axis whose operands' denominators multiply past `2⁶³`
 (`1/(5·2⁴⁰) + (15·2³⁹ + 1)/(15·2³⁹)`) gives exactly `(3·2⁴⁰ + 1)/(3·2⁴⁰)`.
@@ -87,8 +86,8 @@ A duration a `column_specs` producer synthesises as number cells is taken
 whole, each side in the role the axis's number type gives it: on seconds, a
 sub-millisecond `0.000123` (whose mirror is capped at a `2⁶²` denominator, so
 `float(mirror) != value`) keeps `duration == 0.000123` and gives `end ==
-0.000123` from `start = 0` and `end == 1.5 + 0.000123` from `start = 1.5`
-(the decimal sums, which binary64 gives here too). Reading the mirror as the number would store
+0.000123` from `start = 0` and `end == 1.5 + 0.000123` from `start = 1.5`, the
+IEEE sums. Reading the mirror as the number would store
 `0.00012300000000000006`.
 
 The how-to's configuration (a `TsvLoader` with `start_column =

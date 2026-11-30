@@ -183,7 +183,7 @@ class TestCoordinateTypeParsing:
         assert end.field("denominator").to_pylist() == [4]
 
     def test_duration_column_on_seconds_adds_floats(self, tmp_path: Path) -> None:
-        """end = start + duration on a float axis is the decimal sum, mirrored."""
+        """end = start + duration on a float axis is the IEEE sum, mirrored."""
 
         class SecondsDurationLoader(TabularLoader):
             start_column = "start"
@@ -200,7 +200,7 @@ class TestCoordinateTypeParsing:
         loader.load(path)
 
         ends = loader.events.table.column("end").combine_chunks().to_pylist()
-        assert [cell["value"] for cell in ends] == [2.718, 3.1, 123.457]
+        assert [cell["value"] for cell in ends] == [2.718, 3.1, 123.45700000000001]
         for name in ("start", "end", "duration"):
             for cell in loader.events.table.column(name).combine_chunks().to_pylist():
                 assert cell["denominator"] > 0

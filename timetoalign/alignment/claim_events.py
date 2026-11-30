@@ -33,12 +33,7 @@ from timetoalign.core.fields import _filled, _joined_strings
 from timetoalign.core.ids import CHUNK, NOMATCH, SENTINELS, quote_id
 from timetoalign.core.provenance import Belief, Provenance
 from timetoalign.core.retrieval import coordinate_from_dict
-from timetoalign.core.time import (
-    number_cell,
-    shift_number,
-    struct_to_coordinate,
-    struct_to_rational,
-)
+from timetoalign.core.time import number_cell, struct_to_coordinate, struct_to_rational
 from timetoalign.timelines.statements import _day
 
 if TYPE_CHECKING:
@@ -379,7 +374,7 @@ def _projection_values(projections: Sequence[Projection]) -> list[Any]:
         if duration is not None:
             values.append(duration)
             if isinstance(start, float) and isinstance(duration, float):
-                values.append(shift_number(start, duration, subtract=False))
+                values.append(start + duration)
     return values
 
 

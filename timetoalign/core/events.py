@@ -81,7 +81,6 @@ from .protocols import TwelveTETPitchMixin
 from .time import (
     Coordinate,
     Duration,
-    IdCoordinate,
     SharedAxisField,
     TimeScalar,
     cell_coordinate,
@@ -92,7 +91,6 @@ from .time import (
     format_number,
     number_from_json,
     number_to_json,
-    shift_number,
     struct_to_coordinate,
     struct_to_rational,
 )
@@ -5393,26 +5391,10 @@ class Event(_OnOneAxis, ScalarVocabulary, BaseModel, frozen=True):
 
     @property
     def end(self) -> Coordinate | None:
-        """``start + duration``; ``None`` for an instant.
-
-        On a ``float`` axis the sum is the decimal offset step
-        (:func:`~timetoalign.core.time.shift_number`), as a timeline
-        completes an event's end: ``3.404`` lasting ``50.624`` ends at
-        ``54.028``.
-        """
+        """``start + duration``; ``None`` for an instant."""
         if self.duration is None:
             return None
-        end = self.start + self.duration
-        if self.number_type is not NumberType.float:
-            return end
-        value = float(
-            shift_number(self.start.value, self.duration.value, subtract=False)
-        )
-        if isinstance(end, IdCoordinate):
-            return IdCoordinate(
-                value, end.unit, end.timeline_id, number_type=NumberType.float
-            )
-        return Coordinate(value, end.unit, number_type=NumberType.float)
+        return self.start + self.duration
 
     def _refuse_off_the_start_axis(self, what: str, held: Any) -> None:
         """Refuse *held* (it has a ``unit`` and a ``number_type``) when it is

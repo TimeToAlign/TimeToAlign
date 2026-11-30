@@ -314,17 +314,9 @@ class TestIntervalFractionFidelity:
 # needs more than 53 bits (and, for the last, a numerator past int64).
 _SECONDS_STARTS = [0.0, 1.234, 2.718, 0.003, 0.001]
 _SECONDS_ENDS = [1.234, 2.718, 3.1, 1.5, 123.457]
-# The decimal differences (binary64 gives 0.3820000000000001 and
-# 123.45599999999999 for the third and fifth), and the decimal sums back.
-_SECONDS_DURATIONS = [1.234, 1.484, 0.382, 1.497, 123.456]
+# The IEEE differences of the stored doubles, and the sums back.
+_SECONDS_DURATIONS = [1.234, 1.484, 0.3820000000000001, 1.497, 123.45599999999999]
 _SECONDS_SUMS = [1.234, 2.718, 3.1, 1.5, 123.457]
-
-# Rows whose binary64 difference or sum is another double than the decimal
-# one: the BPSD LocalKey (binary 50.623999999999995) and 0.3 - 0.1 (binary
-# 0.19999999999999998); summed back, 0.1 + 0.2 (binary 0.30000000000000004).
-_DECIMAL_STARTS = [3.404, 0.1]
-_DECIMAL_ENDS = [54.028, 0.3]
-_DECIMAL_DURATIONS = [50.624, 0.2]
 
 # Two quarter positions whose denominators multiply past 2**63; their
 # difference does not need that much.
@@ -432,7 +424,7 @@ class TestIntervalCompletion:
     """Completion of ``end`` / ``duration`` in the declared number type."""
 
     @pytest.mark.parametrize("path", ["row", "column"])
-    def test_seconds_durations_of_three_decimal_rows(self, path: str) -> None:
+    def test_seconds_duration_is_the_float_difference(self, path: str) -> None:
         data = _build(path, _SECONDS_STARTS, TimeUnit.seconds, end=_SECONDS_ENDS)
         durations = _cells(data, "duration")
         assert [cell["value"] for cell in durations] == _SECONDS_DURATIONS
@@ -440,7 +432,7 @@ class TestIntervalCompletion:
             _assert_mirrors_value(_cells(data, name))
 
     @pytest.mark.parametrize("path", ["row", "column"])
-    def test_seconds_ends_of_three_decimal_rows(self, path: str) -> None:
+    def test_seconds_end_is_the_float_sum(self, path: str) -> None:
         data = _build(
             path, _SECONDS_STARTS, TimeUnit.seconds, duration=_SECONDS_DURATIONS
         )
@@ -449,63 +441,12 @@ class TestIntervalCompletion:
         for name in ("start", "end", "duration"):
             _assert_mirrors_value(_cells(data, name))
 
-    @pytest.mark.parametrize("path", ["row", "column"])
-    def test_seconds_duration_is_the_decimal_difference(self, path: str) -> None:
-        data = _build(path, _DECIMAL_STARTS, TimeUnit.seconds, end=_DECIMAL_ENDS)
-        assert [cell["value"] for cell in _cells(data, "duration")] == (
-            _DECIMAL_DURATIONS
-        )
-        assert [cell["value"] for cell in _cells(data, "end")] == _DECIMAL_ENDS
-        for name in ("start", "end", "duration"):
-            _assert_mirrors_value(_cells(data, name))
-
-    @pytest.mark.parametrize("path", ["row", "column"])
-    def test_seconds_end_is_the_decimal_sum(self, path: str) -> None:
-        data = _build(
-            path, _DECIMAL_STARTS, TimeUnit.seconds, duration=_DECIMAL_DURATIONS
-        )
-        assert [cell["value"] for cell in _cells(data, "end")] == _DECIMAL_ENDS
-        for name in ("start", "end", "duration"):
-            _assert_mirrors_value(_cells(data, name))
-
-    @pytest.mark.parametrize("path", ["row", "column"])
-    def test_an_end_no_double_adds_onto_keeps_the_decimal_difference(
-        self, path: str
-    ) -> None:
-        by_end = _build(path, [2.38], TimeUnit.seconds, end=[58.980630276635665])
-        (duration,) = _cells(by_end, "duration")
-        assert duration["value"] == 56.60063027663566
-        by_duration = _build(
-            path, [2.38], TimeUnit.seconds, duration=[duration["value"]]
-        )
-        (end,) = _cells(by_duration, "end")
-        assert end["value"] == 58.98063027663566
-        _assert_mirrors_value([duration, end])
-
-    def test_an_event_scalar_ends_where_its_row_does(self) -> None:
-        def end(start: Any, duration: Any, unit: str, number_type: str) -> Any:
-            event = Event(
-                start=Coordinate(start, unit, number_type=number_type),
-                duration=Duration(duration, unit, number_type=number_type),
-            )
-            assert event.end is not None
-            assert event.end.number_type is NumberType(number_type)
-            return event.end.value
-
-        assert end(3.404, 50.624, "seconds", "float") == 54.028
-        assert end(0.1, 0.2, "seconds", "float") == 0.3
-        assert end(Fraction(7, 2), Fraction(3, 4), "quarters", "fraction") == (
-            Fraction(17, 4)
-        )
-
     def test_ten_thousand_seconds_rows(self, tmp_path) -> None:
-        from decimal import Decimal
-
         import numpy as np
 
         rng = np.random.default_rng(0)
         starts = np.round(rng.uniform(0, 300, 10_000), 3)
-        ends = np.round(starts + np.round(rng.uniform(0.05, 2, 10_000), 3), 3)
+        ends = starts + np.round(rng.uniform(0.05, 2, 10_000), 3)
         data = EventData.from_arrays(
             {"event_type": np.array(["Note"] * 10_000), "start": starts, "end": ends},
             unit=TimeUnit.seconds,
@@ -513,15 +454,7 @@ class TestIntervalCompletion:
         durations = _cells(data, "duration")
         assert sum(1 for cell in durations if cell["denominator"] <= 0) == 0
         _assert_mirrors_value(durations)
-        completed = [cell["value"] for cell in durations]
-        assert completed == [
-            float(Decimal(repr(end)) - Decimal(repr(start)))
-            for start, end in zip(starts.tolist(), ends.tolist())
-        ]
-        assert [
-            float(Decimal(repr(start)) + Decimal(repr(duration)))
-            for start, duration in zip(starts.tolist(), completed)
-        ] == ends.tolist()
+        assert [cell["value"] for cell in durations] == (ends - starts).tolist()
 
         path = tmp_path / "seconds.parquet"
         data.to_parquet(path)

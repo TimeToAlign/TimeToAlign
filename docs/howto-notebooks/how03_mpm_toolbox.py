@@ -316,8 +316,8 @@ quarter_half_claims = [
     c
     for c in claims
     if c.is_synchronous
-    and c.start_anchor is not None
-    and float(c.start_anchor.coordinate_a) == 0.5
+    and score_clt.id in c.timelines
+    and c.get_coordinate_for(score_clt.id, format="float") == 0.5
 ]
 quarter_half_claims[0]
 

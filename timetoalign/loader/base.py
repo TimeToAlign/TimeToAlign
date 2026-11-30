@@ -434,21 +434,6 @@ def _source_text(source: Source) -> str:
     return member_uri(source)
 
 
-def _relogged(data: _EventDataT, parse: Parse) -> _EventDataT:
-    """*data* carrying *parse* in place of the parse of its ID it carries.
-
-    The rows are shared; *data* is left as it is. *data* itself where it
-    carries no parse of that ID.
-    """
-    if all(held.id != parse.id for held in data.parses):
-        return data
-    derived = data._derived(data.table)
-    derived._parses = tuple(
-        parse if held.id == parse.id else held for held in data.parses
-    )
-    return derived
-
-
 def _source_of_text(text: str, root: Path | None) -> Source:
     """The source a parse names (:func:`_source_text`), relative ones under *root*."""
     if text.startswith("jar:"):
@@ -929,22 +914,15 @@ class Loader(ABC, Generic[PayloadT]):
     def _record_log(self, source: Source, log: str | None) -> None:
         """Make *log* the log of the parse of *source*, held or made later.
 
-        The parse keeps its ID, so the rows already naming it stay right.
+        The parse keeps its ID, so the rows already naming it stay right;
+        a table read from the file names it by that ID only, and takes the
+        parse itself where the loader hands the table out (:meth:`_carrying`).
         """
         text = _source_text(source)
         self._logs[text] = log
         held = self._parses.get(text)
         if held is not None and held.log != log:
             self._parses[text] = replace(held, log=log)
-            self._relog(self._parses[text])
-
-    def _relog(self, parse: Parse) -> None:
-        """Carry *parse* in place of the parse of its ID the loader's tables carry.
-
-        A table made while its source was read carries the parse as it
-        was before its log was known. A loader holding tables extends
-        this (:func:`_relogged`).
-        """
 
     def _parse_of(self, source: Source) -> Parse:
         """The parse of this loader's run over the file *source*, made once.
@@ -1053,9 +1031,13 @@ class Loader(ABC, Generic[PayloadT]):
     def _carrying(self, data: _EventDataT) -> _EventDataT:
         """*data* carrying the parses of this loader that its rows name.
 
-        A timeline made from *data* (by the timeline factory, as
-        :meth:`create_timeline` makes it) holds them with the rows
-        (:attr:`EventData.parses <timetoalign.storage.EventData.parses>`).
+        The tables a loader makes while it reads name their parse by
+        ``parse_id`` only: the parse gains its log when the reading ends.
+        Every table the loader hands out (its ``events``, its ``store``)
+        passes through here, so it carries the parses as they stand then,
+        logs included. A timeline made from *data* (by the timeline
+        factory, as :meth:`create_timeline` makes it) holds them with the
+        rows (:attr:`EventData.parses <timetoalign.storage.EventData.parses>`).
         """
         table = data.table
         if PARSE_ID not in table.column_names or not self._parses:
@@ -1405,8 +1387,8 @@ class EventLoader(Loader[LoadSourceResult]):
 
     @property
     def events(self) -> EventData:
-        """The EventData containing all loaded events."""
-        return self._events
+        """The EventData containing all loaded events, carrying their parses."""
+        return self._carrying(self._events)
 
     @property
     def unit(self) -> TimeUnit:
@@ -1446,7 +1428,7 @@ class EventLoader(Loader[LoadSourceResult]):
         """
         from timetoalign.storage.store import SingleStore
 
-        return SingleStore(self._events, name="events")
+        return SingleStore(self.events, name="events")
 
     def create_timeline(
         self,
@@ -1585,7 +1567,7 @@ class EventLoader(Loader[LoadSourceResult]):
         3. Non-canonical fields (in field_specs order)
         4. Property fields (controlled by the *properties* parameter)
 
-        The default implementation returns ``self._events`` unmodified
+        The default implementation returns :attr:`events` unmodified
         when ``properties=True``.  Subclasses with ``field_specs`` can
         override to produce filtered/reordered tables.
 
@@ -1597,11 +1579,11 @@ class EventLoader(Loader[LoadSourceResult]):
         """
         if isinstance(properties, str):
             properties = (properties,)
+        events = self.events
         if properties is True:
-            return self._events
+            return events
 
         # Determine which fields to keep
-        events = self._events
         if len(events) == 0:
             return events
 
@@ -1689,7 +1671,7 @@ class EventLoader(Loader[LoadSourceResult]):
             extra_fields=extra_fields,
             interval_policy=self._interval_policy,
             minter=self._id_minter,
-        ).with_parses(self._parse_of(path))
+        )
         if len(self._events) == 0:
             self._events = new_data
         else:
@@ -1699,10 +1681,6 @@ class EventLoader(Loader[LoadSourceResult]):
         """Clear all loaded sources and events."""
         super().clear()
         self._events = self._event_data_class.empty(self._unit, self._number_type)
-
-    def _relog(self, parse: Parse) -> None:
-        """The loader's events carry *parse*, logged, in place of its earlier form."""
-        self._events = _relogged(self._events, parse)
 
     # endregion
 
@@ -2046,7 +2024,7 @@ class EventLoader(Loader[LoadSourceResult]):
         Args:
             path: Path to write the Parquet file.
         """
-        write_events(self._carrying(self.events), path)
+        write_events(self.events, path)
 
     @classmethod
     def from_parquet(cls, path: Path | str, *, seed: int | None = None) -> Self:

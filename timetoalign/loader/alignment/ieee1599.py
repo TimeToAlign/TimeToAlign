@@ -1362,9 +1362,7 @@ class Ieee1599Loader(XmlLoader):
                 ),
             )
             return
-        self._store.add(
-            name, self._carrying(EventData(_table_from_rows(rows), unit, number_type))
-        )
+        self._store.add(name, EventData(_table_from_rows(rows), unit, number_type))
 
     # endregion
 

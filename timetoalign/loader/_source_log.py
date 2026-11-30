@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 __all__ = ["SourceLog", "log_for_source", "note_for_source", "source_log"]
@@ -113,7 +113,7 @@ def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
 
 
 @contextmanager
-def source_log() -> Iterator[SourceLog]:
+def source_log() -> Generator[SourceLog, None, None]:
     """Collect the messages given in the block for the source read in it.
 
     Yields:

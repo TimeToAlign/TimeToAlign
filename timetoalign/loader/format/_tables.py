@@ -41,6 +41,22 @@ class NormalisedTablesLoader(EventLoader):
         """Return the number of normalised tables."""
         return len(self._store)
 
+    @property
+    def store(self) -> DictStore:
+        """The normalised tables: one ``EventData`` per principal key or tag.
+
+        Each table carries the parses its rows name; the store is made
+        anew on each access, its tables sharing the loader's rows.
+        """
+        return DictStore(
+            {name: self._carrying(data) for name, data in self._store.items()}
+        )
+
+    @property
+    def tables(self) -> dict[str, pa.Table]:
+        """The normalised ``pa.Table`` of each principal key or tag, by name."""
+        return {name: data.table for name, data in self._store.items()}
+
     def keys(self) -> list[str]:
         """Return the names of the available tables."""
         return list(self._store.keys())
@@ -94,7 +110,8 @@ class NormalisedTablesLoader(EventLoader):
     def _wrap_table(self, table: pa.Table) -> EventData:
         """Wrap a raw ``pa.Table`` in an ``EventData`` for store compatibility.
 
-        The ``EventData`` carries the parses its rows name.
+        Its rows name their parse by ``parse_id``; :attr:`store` gives the
+        table the parse itself.
 
         Args:
             table: The normalised PyArrow table.
@@ -102,4 +119,4 @@ class NormalisedTablesLoader(EventLoader):
         Returns:
             An ``EventData`` wrapping the table.
         """
-        return self._carrying(EventData(table, self._unit, self._number_type))
+        return EventData(table, self._unit, self._number_type)

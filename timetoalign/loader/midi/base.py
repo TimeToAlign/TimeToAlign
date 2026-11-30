@@ -654,7 +654,7 @@ class MidiLoader(EventLoader):
     @property
     def events(self) -> MidiEventData:
         """The MidiEventData containing all loaded events."""
-        return cast(MidiEventData, self._events)
+        return cast(MidiEventData, super().events)
 
     def clear(self) -> None:
         """Clear all loaded sources and events, and the file read last's state.

@@ -436,27 +436,6 @@ class JsonLoader(NormalisedTablesLoader):
     # region Properties
 
     @property
-    def store(self) -> DictStore:
-        """The ``DictStore`` containing all normalised tables.
-
-        Each principal key maps to an ``EventData`` wrapping the
-        normalised ``pa.Table``.
-
-        Returns:
-            A ``DictStore`` with one entry per principal key.
-        """
-        return self._store
-
-    @property
-    def tables(self) -> dict[str, pa.Table]:
-        """Dict mapping key names to normalised ``pa.Table`` objects.
-
-        Convenience accessor that unwraps the raw PyArrow tables from
-        the ``EventData`` wrappers in the store.
-        """
-        return {name: ed.table for name, ed in self._store.items()}
-
-    @property
     def raw_data(self) -> dict[str, Any] | None:
         """The raw parsed JSON data from the last loaded file."""
         return self._raw_data

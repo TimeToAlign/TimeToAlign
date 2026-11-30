@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from abc import abstractmethod
 from collections.abc import Mapping
+from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
 from pathlib import Path
@@ -15,8 +16,8 @@ from typing_extensions import Self
 from timetoalign.core import TimeUnit
 from timetoalign.core.enums import FlowManifestation
 from timetoalign.loader._sources import Source
-from timetoalign.loader.base import EventLoader, _relogged
-from timetoalign.storage import EventData, Parse
+from timetoalign.loader.base import EventLoader
+from timetoalign.storage import EventData
 
 from .store import ScoreStore
 from .stores.notes import NoteEventData
@@ -145,13 +146,24 @@ class ScoreLoader(EventLoader):
 
     @property
     def store(self) -> ScoreStore:
-        """The ScoreStore containing all loaded score elements."""
-        return self._store
+        """The ScoreStore containing all loaded score elements.
+
+        Each table carries the parses its rows name; the store is made
+        anew on each access, its tables sharing the loader's rows.
+        """
+        held = self._store
+        return replace(
+            held,
+            notes=self._carrying(held.notes),
+            measures=self._carrying(held.measures),
+            controls=self._carrying(held.controls),
+            annotations=self._carrying(held.annotations),
+        )
 
     @property
     def events(self) -> NoteEventData:
         """The primary event data (notes), for compatibility."""
-        return self._store.notes
+        return self._carrying(self._store.notes)
 
     def get_events(self, properties: bool | str | tuple[str, ...] = True) -> EventData:
         """Return note events with field control.
@@ -191,31 +203,15 @@ class ScoreLoader(EventLoader):
     def _accept_source(
         self, path: Source, source_meta: dict[str, Any], payload: ScoreStore
     ) -> None:
-        """Record one source and extend the loader's store with its data.
-
-        Each table of *payload* carries the parses its rows name.
-        """
+        """Record one source and extend the loader's store with its data."""
         self._sources.append(path)
         self._source_metadata.append(source_meta)
-        payload.notes = self._carrying(payload.notes)
-        payload.measures = self._carrying(payload.measures)
-        payload.controls = self._carrying(payload.controls)
-        payload.annotations = self._carrying(payload.annotations)
         self._store.extend(payload)
 
     def clear(self) -> None:
         """Clear all loaded sources and store data."""
         super().clear()
         self._store = ScoreStore.empty()
-
-    def _relog(self, parse: Parse) -> None:
-        """The store's tables carry *parse*, logged, in place of its earlier form."""
-        super()._relog(parse)
-        store = self._store
-        store.notes = _relogged(store.notes, parse)
-        store.measures = _relogged(store.measures, parse)
-        store.controls = _relogged(store.controls, parse)
-        store.annotations = _relogged(store.annotations, parse)
 
     def create_timeline(
         self,

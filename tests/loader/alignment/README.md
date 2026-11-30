@@ -15,7 +15,7 @@ module level so the corpus is materialised once, before collection.
 |------|-------------------|
 | `test_ieee1599.py` | `Ieee1599Loader` against all six IEEE 1599 specimens — spine delta accumulation, the four projection layers, verbatim media references, and the spine-hub claim topology. Zero-tolerance counts and coordinates (see below). |
 | `test_ieee1599_structural.py` | The `<structural>` layer of the gymnopédie specimen — the segment ↔ Petri-net-place resolution and the `external_references` rows it produces on the spine. Exact row counts and exact resolutions (see below). |
-| `test_mtd.py` | `MtdLoader` on the `mtd` corpus (four themes of the Musical Theme Dataset, all sixteen files each, in an archive of MTD's layout): one timeline per file and its length, the groups by encoding and the children through which a longer member takes part, the items, derivations and statements, the notes, one Projection on the excerpt and one MatchClaim per aligned note, the MatchClaims between a theme's MIDI encodings (and, slow-marked, their counts over the whole MTD archive), the selection, the archive and an extracted folder alike, the package round trip, and every refusal (see below). |
+| `test_mtd.py` | `MtdLoader` on the `mtd` corpus (four themes of the Musical Theme Dataset, all sixteen files each, in an archive of MTD's layout): one timeline per file but the CSV note lists and its length, the CSV note lists as notes on the timelines they describe (and, slow-marked, their counts over the whole MTD archive), the groups by encoding and the children through which a longer member takes part, the items, derivations and statements, the notes, one Projection on the excerpt and one MatchClaim per aligned note, the MatchClaims between a theme's MIDI encodings (and, slow-marked, their counts over the whole MTD archive), the selection, the archive and an extracted folder alike, the package round trip, and every refusal (see below). |
 | `test_trompa_maps.py` | `MapsLoader` on a MEI score and a MAPS file the tests write — one claim per listed `xml:id`, both sides of every claim, retrieval through a bundle on a samples and on a seconds performance, and every refusal (see below). |
 
 Fast lane: gymnopédie, animals, khomus.  The three large specimens
@@ -770,9 +770,19 @@ the files hold, per folder:
   2/2 bars (17), MTD1044 three 2/4 bars (6), MTD1080 a pickup and four 4/4
   bars (17); each ends after its SCORE MIDI's end of track, as MTD's own
   files of these themes do.
-* the CSV note lists, the PDFs, the Sibelius file and the WAV: never parsed
-  by the loader; it names these files and reads their bytes only into the
-  ID seed.
+* the CSV note lists: `Start;Duration;Pitch` rows, seconds and MIDI
+  pitches, the header quoted (`"Start";"Duration";"Pitch"`) in EDM-orig,
+  EDM-corr and SCORE, unquoted in EDM-alig, as MTD writes them. EDM-orig
+  and EDM-corr are byte for byte MTD's own (written from the MIDI file of
+  their encoding at its tempo, a tick's second `tick × seconds per
+  quarter / 480` as Python writes a float, a duration the end's second
+  less the onset's); SCORE's is MTD's own (copied), its rows those of
+  EDM-orig for these four themes (the SCORE MIDI file plays at EDM-orig's
+  120 bpm); EDM-alig's is a stand-in written from the EDM-alig MIDI
+  file's ticks, a quarter per second. Every list holds one row per note of
+  its encoding's MIDI file: 10, 16, 10, 28.
+* the PDFs, the Sibelius file and the WAV: never parsed by the loader; it
+  names these files and reads their bytes only into the ID seed.
 
 Most tests read the corpus archive as it is. A test that needs what the
 corpus does not hold (a missing file, an edited row or time, an excerpt
@@ -781,16 +791,19 @@ equal length) changes one file in a copy of the extracted archive.
 
 ### What would prove the loader right
 
-* **One timeline per file, fourteen per theme.** `create_timelines()` for
-  MTD0807 is the CD track (holding the excerpt as its child), then the 13
-  timelines of `THEME_FILES` in its order, named `B689 (MTD 0807), EDM-orig
-  MIDI` … `B689 (MTD 0807), EDM-alig CSV`; the excerpt keeps `Theme B689
-  (MTD 0807)`. A MIDI timeline is on the file's own axis, ticks, int
+* **One timeline per file but the CSV note lists, ten per theme.**
+  `create_timelines()` for MTD0807 is the CD track (holding the excerpt as
+  its child), then the 9 timelines of `THEME_FILES` in its order, named
+  `B689 (MTD 0807), EDM-orig MIDI` … `B689 (MTD 0807), EDM-alig MIDI`; the
+  excerpt keeps `Theme B689 (MTD 0807)`. No timeline is a seconds timeline
+  but the track and the excerpt: a CSV note list has no timeline (its
+  notes lie on the timeline it describes, below). A MIDI timeline is on the file's own axis, ticks, int
   (`dlt`, a `DiscreteLogicalTimeline`), never quarters (a timeline takes
   its file's own unit; quarters reach it through a C-Map); MusicXML and
-  Sibelius timelines are quarters, fraction (`clt`); CSVs and the excerpt
+  Sibelius timelines are quarters, fraction (`clt`); the excerpt
   seconds, float (`cpt`); PDFs points, float (`cgt`). For all four themes:
-  1 + 4 × 13 roots in the bundle's order of tracks first.
+  3 tracks + 4 × 9 roots in the bundle's order of tracks first, four
+  fewer per theme than with a timeline per CSV.
 * **A MIDI file's timeline is the MIDI loader's.** Each MIDI timeline is
   the one `ScoreMidiLoader(parser="mido")` builds of the file: its notes
   hold the IDs that loader mints for the file read alone (equal lists),
@@ -819,7 +832,7 @@ equal length) changes one file in a copy of the extracted archive.
   the
   MusicXML: the end of its last measure (`9`, `17`, `6`, `17`); the
   excerpt `EndTime − StartTime` from the decimal strings (`2.8`, `4.5`,
-  `7.9`, `5.55`, the last the float of `"5.55"`); every CSV, PDF and the
+  `7.9`, `5.55`, the last the float of `"5.55"`); every PDF and the
   Sibelius file `None`. A length that is the last note's end and not the
   end of track (`3839` for EDM-corr) would show the MIDI loader's length
   not taken.
@@ -862,22 +875,24 @@ equal length) changes one file in a copy of the extracted archive.
   never a derivation target and never named by an item.
 * **Grouped by encoding.** `create_groups(timelines)` gives per theme four
   groups, named `B689 (MTD 0807), EDM-orig`, `…, EDM-corr`, `…, SCORE`,
-  `…, EDM-alig`, with members in this order: EDM-orig {MIDI, CSV, PDF},
-  EDM-corr {MIDI, CSV, PDF}, SCORE {Sibelius, MusicXML or its child, MIDI
-  or its child, CSV, PDF}, EDM-alig {the excerpt or its child, the MIDI
-  or its child, CSV}; each member is the object of the timelines passed
+  `…, EDM-alig`, with members in this order: EDM-orig {MIDI, PDF},
+  EDM-corr {MIDI, PDF}, SCORE {Sibelius, MusicXML or its child, MIDI
+  or its child, PDF}, EDM-alig {the excerpt or its child, the MIDI
+  or its child} (2, 2, 4, 2 members); each member is the object of the timelines passed
   (identity, not equality), so the groups and the roots form one set of
   trees. `create_bundle()` holds these roots and these groups.
 * **Positions convert between the excerpt and the EDM-alig MIDI without a
-  stretch.** Their group also holds the EDM-alig CSV, whose length is
-  unknown, and a group converts no position while a member's length is
-  unknown: the group's `get_timestamp_at` raises `UnknownLengthError`
-  naming the CSV's timeline, and so does the bundle's matchstamp at any
-  claim, since its closure passes through the excerpt's group. That is
-  the library's rule for members of unknown length, pinned here so that
-  a change of it shows. The conversion is tested on the two members of
-  known length grouped alone: the excerpt (`2.8` seconds, float) and the
-  child (`1344` ticks, int, on the MIDI file's own axis). Start and end
+  stretch.** With the CSV gone, the EDM-alig group holds the excerpt
+  (`2.8` seconds, float) and the MIDI file's child (`1344` ticks, int, on
+  the MIDI file's own axis) alone, both of known length, and the loader's
+  group itself converts. The other groups each hold a member of unknown
+  length (a PDF, the Sibelius file), and a group converts no position
+  while a member's length is unknown: the EDM-corr group's
+  `get_timestamp_at` raises `UnknownLengthError` naming its PDF's
+  timeline, and so does the bundle's matchstamp at any claim, since every
+  claim names the EDM-corr MIDI file. That is the library's rule for
+  members of unknown length, pinned here so that a change of it shows.
+  Start and end
   meet exactly (`0.0` s →
   `0`, `2.8` s → `1344`, `1344` → `2.8` s), and so does `1.4` s → `672`;
   `1.0` s gives the int tick `480`. The other way a position carries the
@@ -892,12 +907,13 @@ equal length) changes one file in a copy of the extracted archive.
   (the excerpt `MTD/data_AUDIO/<stem>.wav`), provenance `imported`, basis
   the DOI, the note `MTD 1.0.0 MTD/<folder>/<stem>.<ext>`.
 * **Derivations only where MTD's paper states one.** `dcterms:source`
-  `{"id": "#<id>"}`: SCORE MusicXML, MIDI, CSV and PDF name the Sibelius
-  timeline; EDM-orig CSV and PDF the EDM-orig MIDI; EDM-corr MIDI the
-  EDM-orig MIDI; EDM-corr CSV and PDF the EDM-corr MIDI; EDM-alig MIDI and
-  CSV the EDM-corr MIDI, the note saying `aligned to the excerpt by
+  `{"id": "#<id>"}`: SCORE MusicXML, MIDI and PDF name the Sibelius
+  timeline; EDM-orig PDF the EDM-orig MIDI; EDM-corr MIDI the
+  EDM-orig MIDI; EDM-corr PDF the EDM-corr MIDI; EDM-alig MIDI
+  the EDM-corr MIDI, the note saying `aligned to the excerpt by
   data_ALIGNMENT`. The EDM-orig MIDI, the Sibelius file and the excerpt
-  state none. The ID named is the file timeline's, also where a child of
+  state none. The CSV note lists' derivations are stated on their items
+  (next section), never as the holder's own `dcterms:source`. The ID named is the file timeline's, also where a child of
   it is the group member. The references survive the package round trip.
 * **The theme is stated on the derivation roots alone.** EDM-orig MIDI
   and SCORE Sibelius state `schema:isPartOf` the movement and the MTD and
@@ -1062,10 +1078,13 @@ equal length) changes one file in a copy of the extracted archive.
   MatchClaim tables, IDs included), **two fresh loaders mint equal IDs**.
 * **IDs are the minters'.** With `seed=0` the IDs are those a fresh
   `IdMinter(0)` mints in the loader's order: per theme in file-name order
-  the excerpt (`cpt`), the 13 file timelines (`dlt cpt cgt dlt cpt cgt clt
-  clt dlt cpt cgt dlt cpt`), the children a longer member takes part
+  the excerpt (`cpt`), the 9 file timelines (`dlt cgt dlt cgt clt clt dlt
+  cgt dlt`), the children a longer member takes part
   through (excerpt/EDM-alig pair first, a `dlt`, then MusicXML/SCORE
-  MIDI, a `clt`), the four groups (`group`); then the tracks (`cpt`);
+  MIDI, a `clt`), the four groups (`group`), the CSV notes (`midinote`,
+  one batch of 40 for MTD0807, list by list in the order EDM-orig,
+  EDM-corr, SCORE, EDM-alig, each in its rows' order, so EDM-alig's are
+  the excerpt's nine, then the track's one); then the tracks (`cpt`);
   then the Projections (`projection`, one batch, in the order of the
   claims); then the claims (`claim`). Then, when `create_timelines()` builds them,
   the maps of each MIDI file's timeline, in the order of `THEME_FILES`
@@ -1076,7 +1095,9 @@ equal length) changes one file in a copy of the extracted archive.
   the measure map, its `MeasureRecordMap` link, and the `ChainMap`
   (`cmap` but the measure map). `create_timelines()` shows the first
   three of each file through the timeline (its two C-Maps by unit, its
-  `measure_map`); `create_bundle()` of a fresh loader mints its own ID
+  `measure_map`): six apart, so placing the CSV notes on the ticks, whose
+  conversion builds the inverse of the seconds C-Map for each query,
+  draws no ID from the loader's minter; `create_bundle()` of a fresh loader mints its own ID
   (`bundle`) after the claims and then builds the timelines, so its
   manifest holds exactly the 24 map IDs that follow. The maps are the
   MIDI loader's and only their IDs this loader's: a MIDI loader seeded
@@ -1101,17 +1122,20 @@ equal length) changes one file in a copy of the extracted archive.
 * **A derived timeline or group is written in its bundle, not alone.** A
   `dcterms:source` names a timeline of the same manifest, and a timeline
   or group written alone is a manifest of its own members only. So the
-  EDM-corr CSV timeline of `create_timelines()` or of
+  EDM-corr PDF timeline of `create_timelines()` or of
   `create_timeline(uid)` refuses `to_dict()` with a
   `timetoshare.SchemaValidationError` naming `#<EDM-corr MIDI id>`, and
-  so do the EDM-corr group (its MIDI names the EDM-orig MIDI) and the
-  EDM-alig group (its MIDI and CSV name the EDM-corr MIDI) of
+  so do the CD track (its excerpt's EDM-alig note list item names the
+  EDM-corr MIDI), the EDM-corr group (its MIDI names the EDM-orig MIDI) and the
+  EDM-alig group (its MIDI and the excerpt's item name the EDM-corr MIDI) of
   `create_groups()`; the EDM-orig and SCORE groups, whose derivations
-  stay inside them, write. The same CSV timeline taken from the bundle of
+  stay inside them (EDM-orig's list item names its own MIDI file,
+  SCORE's the Sibelius file), write. The same PDF timeline taken from the bundle of
   `create_bundle()`, the bundle held, writes, its `statements` holding the item and no
-  `dcterms:source` (the library leaves out a reference into the
-  bundle's manifest when a timeline is written alone). Pinned so that a
-  change of either rule shows.
+  `dcterms:source`, and the track written so holds the excerpt's list item
+  without its `dcterms:source` (the library leaves out a reference into the
+  bundle's manifest when a timeline is written alone, also inside a
+  value node). Pinned so that a change of either rule shows.
 * **The package round trip keeps it all.** The bundle written with
   `to_file(..., events=False)` validates with `timetoshare.validate`,
   reads back with 64 claims, equal row for row to `get_field(MatchClaim)`,
@@ -1122,7 +1146,8 @@ equal length) changes one file in a copy of the extracted archive.
   claims' events resolve) read back, as many as were written, with their
   IDs, durations, `projection_of` and locators unchanged; the read
   bundle's parses equal, field for field, the bundle's parses but the
-  MIDI files' (compared by ID: their order is not kept). The parses are
+  MIDI files' and the CSV note lists' (compared by ID: their order is not
+  kept), whose notes `events=False` leaves out. The parses are
   compared on the bundle because a parse that no row names (a MusicXML
   file's structure reading) is the manifest's on reading: it is held at
   the manifest's registry and surfaces on every timeline of its trees,
@@ -1137,6 +1162,112 @@ equal length) changes one file in a copy of the extracted archive.
   Their starts do not
   survive (see "Known issue: Projection starts after the package round
   trip").
+
+### The CSV note lists are notes on the timelines they describe
+
+A CSV note list states notes of its encoding in seconds; MTD wrote the
+EDM and SCORE lists from the MIDI file of their encoding (or exported
+them beside it), EDM-alig's from the alignment. So its rows are notes of
+the timeline of the file they describe, never a timeline of their own:
+the EDM-orig, EDM-corr and SCORE lists on their MIDI file's ticks (their
+seconds through the file's ticks → seconds C-Map), EDM-alig's on the
+excerpt in its seconds. What would prove it, and what each check would
+catch:
+
+* **No CSV timeline.** No timeline of `create_timelines()` or of the
+  bundle is a seconds timeline but the tracks and excerpts, none is named
+  after a CSV, and the bundle holds four timelines fewer per theme than
+  before (3 + 4 × 9 roots). A CSV timeline surviving shows here.
+* **Every row is one note, on the timeline the list describes.** The
+  events read from a list are those whose registry rows name the list's
+  parse (parser `MtdLoader`, source the CSV's `jar:` URI). Per theme and
+  list they are as many as the CSV's data rows, which the test counts
+  itself with `csv` from the archive (10, 16, 10, 28 per list), and they
+  lie on the EDM-orig, EDM-corr and SCORE MIDI timelines and on the
+  excerpt (with the CD track, below), nowhere else. A row dropped, read
+  twice or put on another timeline shows.
+* **Values: pitch, start and duration as the row writes them.** Each
+  note is a `MidiNote` (the type of a note stated by its MIDI pitch, as
+  the MIDI files' notes are) with the row's pitch in `midi_pitch`. On the
+  ticks, the CSV notes of all four themes equal their MIDI timeline's own
+  notes in onset, duration and pitch, row for row: the lists were written
+  from these notes, so a second converted to the wrong tick, or a
+  duration taken as an end, shows. Pinned by hand for MTD0807's row 7:
+  EDM-orig `3.3333333333333335;0.08229166666666643;77` is tick `3200`,
+  `79` ticks long (120 bpm: 960 ticks per second); EDM-corr
+  `6.666666666666667;0.16458333333333286;77` is tick `3200`, `79` ticks
+  long (60 bpm: 480 per second); SCORE's row 7 is EDM-orig's and gives
+  the same. Read back through the C-Map, EDM-orig's note starts at
+  `3.3333333333333335` seconds, the row's float, and ends at `3.415625`,
+  so its duration in seconds is `79/960` where the row writes
+  `0.08229166666666643`: the binary rounding of the list's own float
+  subtraction, not a value lost to the tick grid (every position of
+  every list of MTD 1.0.0 lies on a whole tick, counted independently
+  over the archive). EDM-alig's notes on the excerpt keep the floats as
+  written: row 0 `0.12916666666666665;0.325;60` starts at
+  `0.12916666666666665` seconds and lasts `0.325`.
+* **EDM-alig notes outside the excerpt lie on the CD track.** As the
+  Projections do (below), and for the same reason: the excerpt keeps
+  META's length. A note lies on the excerpt when its start and end (the
+  float sum the excerpt's axis takes) lie within `0 … EndTime −
+  StartTime`. MTD0807's row 9 `2.3541666666666665;0.49583333333333357;77`
+  ends at `2.85`, past the excerpt's `2.8`, so the excerpt holds nine CSV
+  notes (rows 0–8) and the track the tenth, at `StartTime` plus its
+  second computed exactly from the two decimals and rounded once,
+  `2.5541666666666667`, lasting `0.49583333333333357`; every theme's last
+  note lies on its track (Brendel's track two, each Abbado track one).
+  An edited row 0 starting at `-0.1` lies on the track at `0.1`; at
+  `-0.3`, before the track's start (`StartTime` `0.2`), it has a place
+  on neither and is refused, naming the row and the file. MTD 1.0.0 has
+  no such row.
+* **The file each note was read from.** Each note's registry row names
+  its list's parse and, as its locator, its data row (`row=0` …),
+  counted from 0 after the header. The loader's `parses` are, per theme,
+  the four MIDI files', the MusicXML file's, the four lists' (in the
+  order EDM-orig, EDM-corr, SCORE, EDM-alig) and the alignment file's;
+  a MIDI timeline holds its file's parse and its list's, the excerpt the
+  alignment's and EDM-alig's list's. Every list's log is None: the
+  reading noticed nothing.
+* **What the reading notices is logged.** Where a list holds another
+  number of notes, or other pitches, than the MIDI file it describes,
+  its parse's log says so and the list is read as it is: MTD0807's
+  EDM-corr list without its last row gives 9 notes on the EDM-corr MIDI
+  timeline and the log `WARNING: The note list holds 9 notes, MIDI
+  pitches […]; the MIDI file it describes, MTD/data_EDM-corr_MID/<stem>.mid,
+  holds 10, MIDI pitches […]. The list is read as it is.` A list whose
+  notes end after its MIDI file's end of track (MTD0807's EDM-orig MIDI
+  file copied over MTD0808's, MTD0808's list kept) is logged the same way
+  at `load`, and its notes are refused by the locked MIDI timeline when
+  the timelines are made (`exceeds timeline length 3839`); MTD 1.0.0 has
+  no such list. Both header forms read (the corpus holds both); a header
+  `Onset;Duration;Pitch` and a row `x;0.5;60` are refused, naming the
+  file.
+* **What a list was made from survives.** The timeline holding a list's
+  notes states `dcterms:hasPart` the list's item (`MTD/<folder>/<stem>.csv`
+  in the archive, provenance note `MTD 1.0.0 MTD/<folder>/<stem>.csv`),
+  which states `dcterms:source` the timeline of the file the list was made
+  from, with the statement of MTD's paper as its provenance note: EDM-orig's
+  and EDM-corr's list their own MIDI file (`made from the encoding's MIDI
+  file`), SCORE's the Sibelius file (`exported from the Sibelius file`),
+  EDM-alig's (on the excerpt) the EDM-corr MIDI file (`aligned to the
+  excerpt by data_ALIGNMENT`). The four holders state it, no other
+  timeline does.
+* **The notes survive the round trip.** `to_dict(events=True)` →
+  `from_dict`: every CSV note of the four themes (4 × 64) is read back on
+  its timeline with its ID, type, start, duration and MIDI pitch
+  unchanged. The dictionary form writes no registry, so locators and
+  parses are compared on the package (`events=False` leaves the notes and
+  their parses out; see the package round trip above).
+* **The whole archive.** Slow-marked, in the run of the claim counts
+  below: the CSV notes per list kind are every data row of MTD 1.0.0, as
+  an independent count with `zipfile` and `csv` gives them: EDM-orig
+  39,459, EDM-corr 39,393, SCORE 38,483, EDM-alig 39,393; 2,071 EDM-alig
+  notes lie on CD tracks; the three themes of Op. 106 hold 16 (MTD0949),
+  20 (MTD0950) and 11 (MTD0951) notes per list; no list's log holds a
+  message. The independent count also found every list's notes equal in
+  number and pitches to its MIDI file's, every position on a whole tick,
+  no note past its MIDI file's end of track and no EDM-alig note before
+  its track.
 
 ### Rows outside the excerpt: Projections on the CD track
 

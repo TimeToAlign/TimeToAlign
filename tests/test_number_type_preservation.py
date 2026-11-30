@@ -16,11 +16,11 @@ from fractions import Fraction
 import pytest
 
 from timetoalign.alignment import (
-    AlignmentAnchor,
     AlignmentBundle,
     MatchClaim,
     MatchStamp,
 )
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.alignment.warpmap import WarpMap
 from timetoalign.core import Coordinate, IdCoordinate, NumberType, TimeUnit
 from timetoalign.maps import (
@@ -367,7 +367,7 @@ def test_claim_and_its_matchstamp_report_one_position() -> None:
 def test_anchor_coordinates_are_positions_on_their_timelines() -> None:
     """Anchor storage, access and rendering all carry the declared type."""
     _, claims = _claimed_bundle()
-    anchor = claims[1].start_anchor
+    (anchor,) = claims[1].anchors()
 
     assert anchor.coordinate_b == Coordinate(2.5, TimeUnit.seconds)
     assert isinstance(anchor.coordinate_b.value, float)
@@ -691,8 +691,8 @@ def test_a_claim_is_placed_on_its_axes_when_it_is_made() -> None:
         {"id": "t1", "start": Coordinate(Fraction(1, 3), TimeUnit.quarters)},
         ticks,
     )
-    assert to_ticks.start_anchor.coordinate_b == Coordinate(160, TimeUnit.ticks)
-    assert type(to_ticks.start_anchor.coordinate_b.value) is int
+    assert to_ticks.nodes[1].start == Coordinate(160, TimeUnit.ticks)
+    assert type(to_ticks.nodes[1].start.value) is int
 
     to_quarters = MatchClaim.from_events(
         {"id": "n1", "start": Coordinate(160, TimeUnit.ticks)},
@@ -700,10 +700,8 @@ def test_a_claim_is_placed_on_its_axes_when_it_is_made() -> None:
         {"id": "t1", "start": 160},
         ticks,
     )
-    assert to_quarters.start_anchor.coordinate_a == Coordinate(
-        Fraction(1, 3), TimeUnit.quarters
-    )
-    assert type(to_quarters.start_anchor.coordinate_a.value) is Fraction
+    assert to_quarters.nodes[0].start == Coordinate(Fraction(1, 3), TimeUnit.quarters)
+    assert type(to_quarters.nodes[0].start.value) is Fraction
 
     to_samples = MatchClaim.from_events(
         {"id": "n1", "start": Fraction(1, 3)},
@@ -711,8 +709,8 @@ def test_a_claim_is_placed_on_its_axes_when_it_is_made() -> None:
         {"id": "s1", "start": Coordinate(1.5, TimeUnit.seconds)},
         samples,
     )
-    assert to_samples.start_anchor.coordinate_b == Coordinate(66150, TimeUnit.samples)
-    assert type(to_samples.start_anchor.coordinate_b.value) is int
+    assert to_samples.nodes[1].start == Coordinate(66150, TimeUnit.samples)
+    assert type(to_samples.nodes[1].start.value) is int
 
 
 def test_a_projected_claim_reaches_the_table_in_the_declared_types() -> None:
@@ -735,7 +733,7 @@ def test_a_projected_claim_reaches_the_table_in_the_declared_types() -> None:
             )
         ]
     )
-    projection = bundle.get_timeline("ticks").get_event(claim.event_b_id)
+    projection = bundle.get_timeline("ticks").get_event(claim.nodes[1].event_id)
     assert projection["event_type"] == "Projection"
     assert projection["projection_of"] == {"timeline_id": "score", "event_id": "n1"}
     assert projection["start"] == {
@@ -765,16 +763,14 @@ def test_a_claim_off_its_axes_is_refused_when_added() -> None:
 
     def claim(timeline_b: str, coordinate_a: Coordinate, coordinate_b: Coordinate):
         return MatchClaim(
-            timeline_a_id="score",
-            timeline_b_id=timeline_b,
-            event_a_id="n1",
-            event_b_id=f"{timeline_b}_event",
-            start_anchor=AlignmentAnchor(
-                timeline_a_id="score",
-                coordinate_a=coordinate_a,
-                timeline_b_id=timeline_b,
-                coordinate_b=coordinate_b,
-            ),
+            nodes=(
+                ClaimNode(timeline_id="score", event_id="n1", start=coordinate_a),
+                ClaimNode(
+                    timeline_id=timeline_b,
+                    event_id=f"{timeline_b}_event",
+                    start=coordinate_b,
+                ),
+            )
         )
 
     on_axes = claim(
@@ -795,16 +791,12 @@ def test_a_claim_off_its_axes_is_refused_when_added() -> None:
 
     with pytest.raises(ValueError) as refused:
         bundle.add_match_claims([on_axes, seconds_on_samples])
-    assert "start_anchor.coordinate_b is in seconds (float), but timeline " in str(
-        refused.value
-    )
+    assert "nodes[1].start is in seconds (float), but timeline " in str(refused.value)
     assert "'samples' counts in samples (int)" in str(refused.value)
 
     with pytest.raises(ValueError) as refused:
         bundle.add_match_claims([float_on_quarters, on_axes])
-    assert "start_anchor.coordinate_a is in quarters (float), but timeline " in str(
-        refused.value
-    )
+    assert "nodes[0].start is in quarters (float), but timeline " in str(refused.value)
     assert "'score' counts in quarters (fraction)" in str(refused.value)
 
     assert len(bundle.match_claim_table) == 0

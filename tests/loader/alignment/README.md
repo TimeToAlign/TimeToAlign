@@ -206,9 +206,10 @@ document, built with `MatchClaimField.from_columns`, never one `MatchClaim`
 object per row.  The three layers are measured in ticks, pixels and seconds
 respectively, which one field can hold because the coordinate storage carries a
 unit *per row*; the tests materialise the first claim of each layer and assert
-its `coordinate_a.unit` (ticks / pixels / seconds) against `coordinate_b.unit`
-(always ticks, always the spine's uid).  Per-layer row counts are recovered by
-counting the field's `timeline_a_id` column against the loader's `los_uid` /
+its first node's `start.unit` (ticks / pixels / seconds) against its second
+node's (always ticks, always on the spine's uid).  Per-layer row counts are
+recovered by counting the first nodes' `timeline_id` in the field's `nodes`
+column against the loader's `los_uid` /
 `edition_uids` / `track_uids`, which is what the arithmetic above is asserted
 through.  The bundle's MatchClaim table (`len(bundle.match_claim_table)`)
 holds the totals above.
@@ -220,11 +221,12 @@ loaded with `seed=0`, animals' LOS timeline holds the 3rd to 10th ids of a
 fresh `IdMinter(0)` as `rest_…` and the 11th to 18th as `syllable_…`, the
 spine's and the LOS's timeline ids being the 1st and 2nd).
 For animals and khomus the test builds every timeline and checks, claim by
-claim: `(timeline_a_id, event_a_id)` is exactly one layer event (the set of
-claimed events equals the set of layer events, children included, so none is
-named twice or missed); `event_b_id` is that event's own `event_ref`; and the
-anchor equals `(timeline.get_coordinate_for(event_a_id),
-spine.get_coordinate_for(event_b_id))`. A graphic event lives on an accolade
+claim: the first node's `(timeline_id, event_id)` is exactly one layer event
+(the set of claimed events equals the set of layer events, children included,
+so none is named twice or missed); the second node's `event_id` is that
+event's own `event_ref`; and the two nodes' starts equal
+`(timeline.get_coordinate_for(<first event>),
+spine.get_coordinate_for(<second event>))`. A graphic event lives on an accolade
 of its edition and the claim names it on the edition, at its edition-wide x:
 the edition's own lookup through its pages and accolades agreeing with the
 claim proves the running offsets the loader computes. Provenance is shared by
@@ -564,11 +566,11 @@ stated all the same.
 * **Both sides of every claim are events.** The recording holds no event of
   its own, so each listed id of a row at a non-negative onset becomes a
   `Projection` added to the performance timeline, and the claim joins the
-  score note to it. For each claim: the score timeline's id and the event's
-  `xml:id` as `event_a_id`; the score coordinate, a `Fraction` in quarters,
+  score note to it. For each claim: a first node holding the score timeline's id and
+  the event's `xml:id` as `event_id`; the score coordinate, a `Fraction` in quarters,
   equal to the table above (`Fraction(1, 2)` for all four ids of row 1,
-  `Fraction(15, 2)` for row 7); the performance timeline's id and
-  the Projection's minted ID (`projection_…`) as `event_b_id`; the performance coordinate **on the performance timeline's
+  `Fraction(15, 2)` for row 7); a second node holding the performance
+  timeline's id and the Projection's minted ID (`projection_…`) as `event_id`; the performance coordinate **on the performance timeline's
   own axis**: on the samples timeline the integer sample of the table (the
   onset converted through `SamplesToSeconds(44100)` before the claim
   exists), on the seconds timeline the onset as a float. A claim keeping
@@ -596,23 +598,23 @@ stated all the same.
 * **Every stated row, kept** (second fixture). `rows` is the eleven dicts
   verbatim, the bare string included. The claims are 17 = 1 + 13 + 1 + 2, in
   row order:
-  * claim 1, a NOMATCH from the score: not synchronous, no anchor, timeline
-    a the score and b the performance, `event_a_id` `n4`, `event_b_id` the
-    NOMATCH sentinel `NOMATCH_SENTINEL` (the claim holds no
+  * claim 1, a NOMATCH from the score: not synchronous, no anchor, its
+    first node on the score naming `n4`, its second on the performance
+    naming the NOMATCH sentinel `NOMATCH_SENTINEL` (no node holds a
     coordinate: the note's position is its own on the score; a loader
     dropping the row would give 16 claims; one placing it at -1 s would give
     an anchor);
   * claims 2–14, the thirteen synchronous claims of the first fixture;
   * claim 15, synchronous, `n7` at quarter `Fraction(15, 2)` and 5.5 s: the
     repeated id gives its own claim, not a refusal and not a merge;
-  * claims 16 and 17, NOMATCH from the performance: timeline a the
-    performance and b the score, `event_a_id` two minted `projection_…`,
-    `event_b_id` `NOMATCH_SENTINEL`,
+  * claims 16 and 17, NOMATCH from the performance: the first node on
+    the performance naming one of two minted `projection_…`, the second on
+    the score naming `NOMATCH_SENTINEL`,
     Projections standing for no score note (`projection_of`
     null) at 2.75 and 4.75 seconds (the Projections' `start`, as floats; the
     claims hold no coordinate). The file
     gives both notes one id, which can name neither event, so the timeline
-    mints theirs; the claim states no name (`event_a_name` null): the
+    mints theirs; the claim states no name (the first node's `event_name` null): the
     file's id is kept in each Projection's locator (next item), not in the
     MatchClaim table. The performance holds 16 Projections.
 * **Every Projection names where the file states it** (second fixture, a

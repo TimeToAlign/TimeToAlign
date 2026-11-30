@@ -467,8 +467,8 @@ claim between the score note on `score:clt_…` and the performed note on the
 performance timeline, a `snote(<id>,…)-deletion.` line a NOMATCH claim from
 the score note. The test reads the expected id pairs from the file's text
 with two regular expressions (never from the loader), compares them with
-the claims' `event_a_id` / `event_b_id`, and checks that each anchor holds
-exactly the start and end stored on the two events it names (quarters on
+the event IDs of the claims' two nodes, and checks that each node holds
+exactly the start and end stored on the event it names (quarters on
 the score, whole ticks on the performance). Every claim records
 `Provenance(method="imported", note="vienna_match v1.0.0")`.
 
@@ -649,9 +649,9 @@ proves it, counted from the files alone (after `create_bundle`):
     the latest located note-level time (Ashkenazy `209.142` seconds),
     which no bar or beat time passes in any of the seven performers'
     files;
-- for every located claim of every granularity, `event_a_id` and
-  `event_b_id` are `CHUNK_SENTINEL` and `chunk_sides` is its two
-  timelines; its anchor is the row's LABEL resolved to quarters and its
+- for every located claim of every granularity, both nodes' `event_id`
+  are `CHUNK_SENTINEL`, so its CHUNK nodes are all its nodes; its first
+  node holds the row's LABEL resolved to quarters and its second its
   TIME in seconds, compared row for row with the CSV read by the test
   (`csv.reader`), so a claim that took its position from anywhere but its
   own row fails. The test resolves each LABEL itself, never through the
@@ -667,8 +667,8 @@ proves it, counted from the files alone (after `create_bundle`):
   `37+3/4` → 419/2. Ashkenazy's last located note row (`32+3/4,209.142`)
   is an anchor at (379/2 quarters, 209.142 seconds), and the file's last
   row (`37+3/4,N,N`) a NOMATCH claim from a Projection at 419/2 quarters;
-- for every dangling claim, `event_b_id` is `NOMATCH_SENTINEL` and
-  `event_a_id` a score Projection whose `projection_of` is null, at the
+- for every dangling claim, the second node's `event_id` is
+  `NOMATCH_SENTINEL` and the first node's a score Projection whose `projection_of` is null, at the
   row's resolved quarter.
 
 **The bundle's package is written and read back** (`tmp_path`). A
@@ -682,8 +682,8 @@ registry alone: the package holds no pre-parsed Projection table (no
 `projection_of` is the one the score timeline's event holds in memory, row
 for row (null for all 79). Ashkenazy's first dangling note-level claim
 names one of them. The written MatchClaim table names `CHUNK_SENTINEL` on
-both sides in `7 × (480 + 32 + 376) = 6216` rows, every synchronous claim,
-and `NOMATCH_SENTINEL` as `event_b_id` in `7 × 79 = 553`.
+both nodes in `7 × (480 + 32 + 376) = 6216` rows, every synchronous claim,
+and `NOMATCH_SENTINEL` as the second node's `event_id` in `7 × 79 = 553`.
 `AlignmentBundle.from_file` reads the package back with the same 6769
 claims.
 
@@ -1428,8 +1428,8 @@ fresh ``IdMinter(0)`` mints, never typed:
   (never one ``MatchClaim`` object per row).
 
 The file states positions on a grid, never an event, so every claim is
-**CHUNK on both sides** (``event_a_id == event_b_id == CHUNK``,
-``chunk_sides == (timeline_a_id, timeline_b_id)``): the anchor holds the two
+**CHUNK on both nodes** (each node's ``event_id`` is ``CHUNK``, so its
+``chunk_nodes`` are all its nodes): the two nodes hold the two
 positions, and no event or Projection is added to any timeline.  The loader
 represents what the file gives: seconds, so no samples timeline, no sample
 rate and no recording read.  What proves it is that every anchor, both
@@ -1538,9 +1538,9 @@ waveform-display payload and is ignored.
   lengths are the stored durations ``0.08``, ``0.10``, ``0.085`` seconds.
 * **Claims are CHUNK on both sides:** the claims, in field order, are the
   three pairs ``(rec-a, rec-b)``, ``(rec-a, rec-ref)``, ``(rec-b, rec-ref)``,
-  each over the columns 1–5, ``CHUNK`` as both event IDs and
-  ``chunk_sides == (a, b)``; each anchor is exactly the two recordings'
-  seconds at that column, read off the specimen's ``times``, so a claim on
+  each over the columns 1–5, ``CHUNK`` as both nodes' event IDs and
+  the CHUNK nodes on ``(a, b)``; the two nodes' starts are exactly the two
+  recordings' seconds at that column, read off the specimen's ``times``, so a claim on
   the wrong column or pair fails.
 * **Grid seconds are kept exactly:** a two-recording file with the columns
   ``0.0``, ``0.001``, ``0.1`` anchors at exactly those floats, each a

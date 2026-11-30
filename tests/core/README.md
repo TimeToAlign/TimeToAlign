@@ -484,7 +484,7 @@ End to end, `create_match_claims` projecting `1/3` quarters onto the ticks
 timeline adds a Projection at `160` and the MatchClaim table's frame reads
 `Fraction(1, 3)` in the quarters column and `160` in an `int64` ticks column:
 the cells are the MatchClaim's coordinates as held. The Projection is found
-through the MatchClaim (`claim.event_b_id`, a minted ID): the ticks timeline
+through the MatchClaim (its second node's `event_id`, a minted ID): the ticks timeline
 holds it as a `Projection` event of `n1` on `score`.
 
 The other half of the rule is the refusal: `add_match_claims` refuses a

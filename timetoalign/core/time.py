@@ -2602,23 +2602,68 @@ def coordinate_numeric_value(value: Any) -> Fraction | float:
 # digits; this context never rounds it.
 _OFFSET_DECIMAL_CONTEXT = DecimalContext(prec=1000)
 
+# How far, in steps to the next double, the inverse of an offset step looks
+# around its decimal-exact difference for a preimage. Measured: wherever a
+# preimage exists, the nearest lies within one step of that difference.
+_PREIMAGE_REACH = 2
+
+
+def _decimal_add(value: float, offset: float) -> float:
+    """The add step on a float axis: shortest decimals summed exactly, rounded once."""
+    left, right = Decimal(repr(value)), Decimal(repr(offset))
+    return float(_OFFSET_DECIMAL_CONTEXT.add(left, right))
+
+
+def _significant_digits(value: float) -> int:
+    """How many significant digits the shortest round-trip decimal of *value* has."""
+    mantissa = repr(abs(value)).split("e")[0].replace(".", "")
+    return len(mantissa.strip("0"))
+
 
 def _shift_float(value: float, offset: float, *, subtract: bool) -> float:
-    """One offset step on a float axis, decimal-exact.
+    """One offset step on a float axis: the add step, or its inverse.
 
-    Each double is read as its shortest round-trip decimal (its ``repr``),
-    the two decimals are added or subtracted exactly, and the exact result
-    becomes the nearest double. A zero offset gives back the value itself.
+    The add step reads each double as its shortest round-trip decimal (its
+    ``repr``), adds the two decimals exactly and rounds the sum once to the
+    nearest double. The subtract step is its inverse: of the decimal-exact
+    difference ``c0`` and its neighbours up to ``_PREIMAGE_REACH`` doubles
+    away, it keeps those the add step carries back onto *value*, and returns
+    ``c0`` if it is one of them, else the one with the fewest significant
+    digits (ties: the fewest steps from ``c0``, then the smaller). Where none
+    is (*value* is no image of the add step), it returns ``c0``. A zero
+    offset gives back the value itself; a non-finite operand gives the plain
+    double operation.
     """
     if offset == 0:
         return value
     if not (math.isfinite(value) and math.isfinite(offset)):
         return value - offset if subtract else value + offset
-    left, right = Decimal(repr(value)), Decimal(repr(offset))
-    context = _OFFSET_DECIMAL_CONTEXT
-    return float(
-        context.subtract(left, right) if subtract else context.add(left, right)
+    if not subtract:
+        return _decimal_add(value, offset)
+    nearest = float(
+        _OFFSET_DECIMAL_CONTEXT.subtract(Decimal(repr(value)), Decimal(repr(offset)))
     )
+    if _decimal_add(nearest, offset) == value:
+        return nearest
+    steps, candidates = [], []
+    for direction in (-math.inf, math.inf):
+        candidate = nearest
+        for step in range(1, _PREIMAGE_REACH + 1):
+            candidate = math.nextafter(candidate, direction)
+            if math.isfinite(candidate) and _decimal_add(candidate, offset) == value:
+                steps.append(step if direction > 0 else -step)
+                candidates.append(candidate)
+    if not candidates:
+        return nearest
+    best = min(
+        range(len(candidates)),
+        key=lambda i: (
+            _significant_digits(candidates[i]),
+            abs(steps[i]),
+            candidates[i],
+        ),
+    )
+    return candidates[best]
 
 
 def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float:
@@ -2626,18 +2671,32 @@ def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float
 
     The step runs on the exact side whenever both operands have one, so it
     stays exact on an exact axis. Where either operand is a float, the step
-    is **decimal-exact**: each operand is read as its shortest round-trip
-    decimal (``repr``), the decimals are added or subtracted exactly, and
-    the exact result becomes the nearest double. ``0.1 + 0.2`` is ``0.3``,
-    and ``0.45519`` shifted by ``12.3`` is ``12.75519`` and shifted back
-    ``0.45519``. A position shifted onto a parent and back is therefore the
-    position it was whenever the decimal sum has at most 15 significant
-    digits (its double's shortest decimal is then that sum); beyond that, as
-    for a computed ``0.30000000000000004``, the step is still deterministic,
-    but need not give back the digits it started from. Either way a zero
-    offset gives back the value unchanged. :func:`shift_number_column` is
-    the same step on a column. A child's end on its parent is not such a
-    step: it is :func:`child_end_number`, the format's sum.
+    is decimal:
+
+    - **Adding** an offset (child to parent) reads each double as its
+      shortest round-trip decimal (``repr``), adds the two decimals exactly
+      and rounds the sum once to the nearest double. ``0.1`` at offset
+      ``0.2`` is ``0.3``, ``0.45519`` at ``12.3`` is ``12.75519``.
+    - **Subtracting** an offset (parent to child) is the inverse of adding
+      it. Of the decimal-exact difference and the doubles next to it (up to
+      two steps away), it takes those which adding the offset carries back
+      onto the value: the difference itself if it is one, else the one
+      with the shortest decimal (ties: the nearest, then the smaller). A
+      value no addition of this offset gives (a position queried on the
+      parent, say) is carried to the decimal-exact difference.
+
+    Two guarantees follow. **A value the add step gave is given back by
+    adding again:** ``shift(shift(R, o, subtract=True), o)`` is ``R``, so
+    reading positions and writing them again never changes them. **A
+    position comes back unchanged** from adding and subtracting whenever
+    it is the preferred preimage, which it always is when the decimal sum
+    has at most 15 significant digits; ``27.253`` at
+    ``59.711995464852606`` comes back as well. A computed
+    ``0.30000000000000004`` at ``0.2`` adds to ``0.5`` and comes back as
+    ``0.3``. A zero offset gives back the value unchanged.
+    :func:`shift_number_column` is the same step on a column. A child's end
+    on its parent is not such a step: it is :func:`child_end_number`, the
+    format's sum.
     """
     value_exact = exact_coordinate_value(value)
     offset_exact = exact_coordinate_value(offset)
@@ -2694,12 +2753,15 @@ def shift_number_column(
     """Shift a column of storage cells by an offset: :func:`shift_number` on a column.
 
     On an ``int`` or ``fraction`` axis the step is
-    :func:`combine_number_columns`, exact. On a ``float`` axis it is
-    decimal-exact, cell for cell the result :func:`shift_number` gives,
-    computed column-wise in ``decimal256`` where the column's magnitudes fit
-    its 76 digits (every axis of positions does) and one cell at a time
-    otherwise. Null cells stay null, and each cell's ratio side mirrors its
-    result.
+    :func:`combine_number_columns`, exact. On a ``float`` axis it is the
+    decimal step, cell for cell the result :func:`shift_number` gives:
+    adding sums the shortest decimals exactly and rounds once; subtracting
+    is the inverse of adding, so a column read off a parent and added back
+    is the column it was. It is computed column-wise in ``decimal256``
+    where the column's magnitudes fit its 76 digits (every axis of
+    positions does), the inverse's neighbour search included, and one cell
+    at a time otherwise. Null cells stay null, and each cell's ratio side
+    mirrors its result.
 
     Args:
         cells: A column of :data:`RATIONAL_STRUCT_TYPE`.
@@ -2726,40 +2788,142 @@ _SHORTEST_DIGITS = 17
 _DECIMAL_PRECISION_LIMIT = 75
 
 
-def _shift_float_column(
+def _decimal_step_column(
     values: pa.Array[Any], offset: float, *, subtract: bool
-) -> pa.Array[Any]:
-    """The float lane of :func:`shift_number_column` on the doubles *values*.
+) -> pa.Array[Any] | None:
+    """The decimal-exact sum or difference of *values* and *offset*, column-wise.
 
     PyArrow writes a double as its shortest round-trip decimal; read into a
     ``decimal256`` whose scale holds every digit of the smallest magnitude
     (one more than its shortest decimal can need) and whose precision holds
     the largest, the sum is exact, and its decimal string is read back as
-    the nearest double. A column whose magnitudes span more than the type
-    holds, or which holds a non-finite double, is shifted one cell at a
-    time by :func:`_shift_float`.
+    the nearest double. ``None`` where the column's magnitudes span more
+    than the type holds or a double is not finite.
     """
     magnitudes = np.abs(pc.drop_null(values).to_numpy(zero_copy_only=False))
-    nonzero = magnitudes[magnitudes != 0]
-    if np.all(np.isfinite(magnitudes)) and math.isfinite(offset):
-        nonzero = np.append(nonzero, abs(offset))
-        lowest = math.floor(math.log10(float(nonzero.min())))
-        highest = math.floor(math.log10(float(nonzero.max())))
-        scale = max(0, _SHORTEST_DIGITS - lowest)
-        precision = max(highest, 0) + 3 + scale
-        if precision <= _DECIMAL_PRECISION_LIMIT:
-            decimal_type = pa.decimal256(precision, scale)
-            decimals = pc.cast(pc.cast(values, pa.string()), decimal_type)
-            step = pa.scalar(Decimal(repr(offset)), decimal_type)
-            result = (pc.subtract if subtract else pc.add)(decimals, step)
-            return pc.cast(pc.cast(result, pa.string()), pa.float64())
+    if not (np.all(np.isfinite(magnitudes)) and math.isfinite(offset)):
+        return None
+    nonzero = np.append(magnitudes[magnitudes != 0], abs(offset))
+    lowest = math.floor(math.log10(float(nonzero.min())))
+    highest = math.floor(math.log10(float(nonzero.max())))
+    scale = max(0, _SHORTEST_DIGITS - lowest)
+    precision = max(highest, 0) + 3 + scale
+    if precision > _DECIMAL_PRECISION_LIMIT:
+        return None
+    decimal_type = pa.decimal256(precision, scale)
+    decimals = pc.cast(pc.cast(values, pa.string()), decimal_type)
+    step = pa.scalar(Decimal(repr(offset)), decimal_type)
+    result = (pc.subtract if subtract else pc.add)(decimals, step)
+    return pc.cast(pc.cast(result, pa.string()), pa.float64())
+
+
+def _added_column(values: pa.Array[Any], offset: float) -> pa.Array[Any]:
+    """The add step on a column of finite doubles, column-wise where it can be."""
+    added = _decimal_step_column(values, offset, subtract=False)
+    if added is not None:
+        return added
     return pa.array(
         [
-            None if item is None else _shift_float(item, offset, subtract=subtract)
+            None if item is None else _shift_float(item, offset, subtract=False)
             for item in values.to_pylist()
         ],
         pa.float64(),
     )
+
+
+def _significant_digit_counts(values: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
+    """:func:`_significant_digits` of each double, column-wise."""
+    text = pc.cast(pa.array(np.abs(values)), pa.string())
+    mantissa = pc.replace_substring_regex(text, r"e.*$|\.", "")
+    digits = pc.replace_substring_regex(mantissa, r"^0+|0+$", "")
+    return pc.utf8_length(digits).to_numpy(zero_copy_only=False).astype(np.int64)
+
+
+def _preferred_preimages(
+    values: pa.Array[Any], nearest: pa.Array[Any], offset: float
+) -> pa.Array[Any]:
+    """The inverse of the add step, column-wise: :func:`_shift_float` subtracting.
+
+    *nearest* is the decimal-exact difference of *values* and *offset*. A
+    row whose difference the add step carries back onto its value keeps
+    it; the others (a few in a hundred) look at their neighbours, all of
+    them at once, and take the preferred preimage, or keep the difference
+    where there is none.
+    """
+    back = _added_column(nearest, offset)
+    kept = pc.fill_null(pc.equal(back, values), True)
+    missed = np.flatnonzero(~kept.to_numpy(zero_copy_only=False))
+    if missed.size == 0:
+        return nearest
+    targets = values.take(pa.array(missed)).to_numpy(zero_copy_only=False)
+    middle = nearest.take(pa.array(missed)).to_numpy(zero_copy_only=False)
+    reach = _PREIMAGE_REACH
+    steps = [step for step in range(-reach, reach + 1) if step != 0]
+    candidates = np.empty((len(steps), missed.size))
+    for row, step in enumerate(steps):
+        toward = np.inf if step > 0 else -np.inf
+        candidate = middle
+        for _ in range(abs(step)):
+            candidate = np.nextafter(candidate, toward)
+        candidates[row] = candidate
+    finite = np.isfinite(candidates)
+    qualifies = np.zeros_like(finite)
+    for row in range(len(steps)):
+        added = _added_column(
+            pa.array(np.where(finite[row], candidates[row], 0.0)), offset
+        )
+        qualifies[row] = finite[row] & (added.to_numpy(zero_copy_only=False) == targets)
+    digits = np.stack(
+        [
+            _significant_digit_counts(np.where(finite[row], candidates[row], 0.0))
+            for row in range(len(steps))
+        ]
+    )
+    distance = np.abs(np.array(steps))[:, None]
+    # The preferred qualifier: fewest digits, then fewest steps, then the
+    # smaller value, which lexsort takes as its last key first.
+    big = np.iinfo(np.int64).max
+    order = np.lexsort(
+        (
+            np.where(qualifies, candidates, np.inf),
+            np.broadcast_to(distance, digits.shape),
+            np.where(qualifies, digits, big),
+        ),
+        axis=0,
+    )
+    best = order[0]
+    columns = np.arange(missed.size)
+    chosen = np.where(qualifies[best, columns], candidates[best, columns], middle)
+    result = nearest.to_numpy(zero_copy_only=False).copy()
+    result[missed] = chosen
+    return pa.array(
+        result, pa.float64(), mask=~values.is_valid().to_numpy(zero_copy_only=False)
+    )
+
+
+def _shift_float_column(
+    values: pa.Array[Any], offset: float, *, subtract: bool
+) -> pa.Array[Any]:
+    """The float lane of :func:`shift_number_column` on the doubles *values*.
+
+    The decimal step runs column-wise (:func:`_decimal_step_column`);
+    subtracting, the inverse's neighbour search runs column-wise too
+    (:func:`_preferred_preimages`). A column whose magnitudes span more
+    than ``decimal256`` holds, or which holds a non-finite double, is
+    shifted one cell at a time by :func:`_shift_float`.
+    """
+    shifted = _decimal_step_column(values, offset, subtract=subtract)
+    if shifted is None:
+        return pa.array(
+            [
+                None if item is None else _shift_float(item, offset, subtract=subtract)
+                for item in values.to_pylist()
+            ],
+            pa.float64(),
+        )
+    if subtract:
+        return _preferred_preimages(values, shifted, offset)
+    return shifted
 
 
 def shift_coordinate(value: Any, offset: Any, *, subtract: bool) -> dict[str, Any]:

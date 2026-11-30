@@ -24,16 +24,24 @@ first (:func:`~timetoalign.core.time.shift_number_column`), and a local one
 read from a package is a root position less those offsets, the outermost
 first. An offset is held as given and never summed with another. On an
 ``int`` or ``fraction`` axis each step is exact, so the two agree in both
-directions. On a ``float`` axis each step of a position is decimal-exact:
-both doubles are read as their shortest round-trip decimals, added
-exactly, and the sum becomes the nearest double, so ``0.1`` at offset
-``0.2`` is held at ``0.3``. A local position read back from a package is
-the one written whenever each step's decimal sum has at most 15
-significant digits; a position beyond that (computed noise such as
-``0.30000000000000004``) is read back deterministically, as that rule
-gives it. A child's end is not a position carried across an offset: it
-follows the format's rule, the double sum of the child's offset and length
-on a ``float`` axis (:func:`~timetoalign.core.time.child_end_number`).
+directions. On a ``float`` axis a position is shifted by the decimal
+step (:func:`~timetoalign.core.time.shift_number`). Adding an offset reads
+both doubles as their shortest round-trip decimals, adds them exactly and
+rounds the sum once to the nearest double, so ``0.1`` at offset ``0.2`` is
+held at ``0.3``. Subtracting an offset is the inverse of adding it: of the
+decimal-exact difference and the doubles next to it, the one adding the
+offset carries back onto the root position, the difference itself where
+it qualifies, else the one with the shortest decimal. So a package read
+and written again holds the same root positions, byte for byte, and a
+local position read back is the one written whenever it is that preferred
+preimage, which it always is when each step's decimal sum has at most 15
+significant digits (``27.253`` at ``59.711995464852606`` comes back as
+well). Past that, a position can come back as another preimage: computed
+noise such as ``0.30000000000000004`` at ``0.2`` is held at ``0.5`` and
+read back as ``0.3``. A child's end is not a position carried across an
+offset: it follows the format's rule, the double sum of the child's offset
+and length on a ``float`` axis
+(:func:`~timetoalign.core.time.child_end_number`).
 
 A timeline or object built in code holds its own private registry; a
 child joining a parent brings its family's rows into the parent's family,
@@ -635,9 +643,10 @@ def _shifted(
 
     Adding, each offset is added in turn (a child's own first, the
     outermost last), as a family's rows are shifted onto its root step by
-    step; subtracting runs the other way. Each step is
+    step; subtracting runs the other way, each step the inverse of adding
+    that offset. Each step is
     :func:`~timetoalign.core.time.shift_number_column`: exact on an exact
-    axis, decimal-exact on a float one. Null cells stay null.
+    axis, the decimal step on a float one. Null cells stay null.
     """
     steps = reversed(offsets) if subtract else offsets
     for offset in steps:

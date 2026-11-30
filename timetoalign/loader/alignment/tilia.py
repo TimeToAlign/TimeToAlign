@@ -44,7 +44,7 @@ See Also:
 from __future__ import annotations
 
 import logging
-import warnings
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -52,6 +52,7 @@ import pyarrow as pa
 from timetoalign.core import TimeUnit, resolve_id
 from timetoalign.core.ids import GROUP_PREFIX
 from timetoalign.loader._ids import give_event_ids
+from timetoalign.loader._source_log import warn_for_source
 from timetoalign.loader._sources import iri_reference
 from timetoalign.loader.base import LOCATOR, locate
 from timetoalign.loader.format.json import JsonLoader, _normalise_array, _pointer
@@ -747,14 +748,19 @@ class TiliaJsonLoader(JsonLoader):
 
         metric_map: MetricMap | None = None
         if spec["kind"] == "BEAT_TIMELINE":
-            try:
-                metric_map = self._beat_metric_map(spec)
-            except NoMetricReadingError as refused:
-                warnings.warn(
-                    f"beat timeline {spec['name']!r} holds no metric map: {refused}",
-                    UserWarning,
-                    stacklevel=3,  # the caller of the loader's door
-                )
+            # The refusal is about the file: its parse's log holds it.
+            with (
+                nullcontext()
+                if spec["source"] is None
+                else self._parse_log(spec["source"], after=True)
+            ):
+                try:
+                    metric_map = self._beat_metric_map(spec)
+                except NoMetricReadingError as refused:
+                    warn_for_source(
+                        f"beat timeline {spec['name']!r} holds no metric map: {refused}",
+                        stacklevel=3,  # the caller of the loader's door
+                    )
         tl = self._build_timeline(spec)
         if metric_map is not None:
             tl.add_metric_map(metric_map)

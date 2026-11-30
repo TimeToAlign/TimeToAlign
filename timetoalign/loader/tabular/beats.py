@@ -13,9 +13,9 @@ times as an observed tempo map. The rules are those of
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from timetoalign.loader._source_log import warn_for_source
 from timetoalign.loader._sources import (
     Source,
     describe_source,
@@ -151,16 +151,18 @@ class BeatTableLoader(CsvLoader):
         from timetoalign.timelines.metric_beats import NoMetricReadingError
 
         timeline_id = uid or self._loaded_timeline_id()
-        try:
-            metric_map: MetricMap | None = self._metric_map_of(timeline_id)
-        except NoMetricReadingError as refused:
-            warnings.warn(
-                f"the beats of {self._sources[-1].name!r} hold no metric map: "
-                f"{refused}",
-                UserWarning,
-                stacklevel=3,  # the caller of the loader's door
-            )
-            metric_map = None
+        metric_map: MetricMap | None = None
+        # The refusal is about the file: its parse's log holds it.
+        with self._parse_log(self._sources[-1], after=True):
+            try:
+                metric_map = self._metric_map_of(timeline_id)
+            except NoMetricReadingError as refused:
+                warn_for_source(
+                    f"the beats of {self._sources[-1].name!r} hold no metric map: "
+                    f"{refused}",
+                    stacklevel=3,  # the caller of the loader's door
+                    logged=f"the beats hold no metric map: {refused}",
+                )
         timeline = super().create_timeline(
             uid=timeline_id,
             store_filters=store_filters,

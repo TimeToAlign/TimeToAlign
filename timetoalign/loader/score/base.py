@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from abc import abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
@@ -15,8 +16,9 @@ from typing_extensions import Self
 
 from timetoalign.core import TimeUnit
 from timetoalign.core.enums import FlowManifestation
+from timetoalign.loader._source_log import log_for_source
 from timetoalign.loader._sources import Source
-from timetoalign.loader.base import EventLoader
+from timetoalign.loader.base import PARSE_ID, EventLoader
 from timetoalign.storage import EventData
 
 from .store import ScoreStore
@@ -28,6 +30,11 @@ if TYPE_CHECKING:
     from timetoalign.timelines.flowcontrol import FlowControlElement
 
 module_logger = logging.getLogger(__name__)
+
+
+def _log_for_source(message: str, *args: object) -> None:
+    """Log ``message % args`` as a warning about the source (:func:`log_for_source`)."""
+    log_for_source(module_logger, logging.WARNING, message % args)
 
 
 def _coordinate_struct(value: Fraction | float) -> dict[str, Any]:
@@ -259,20 +266,49 @@ class ScoreLoader(EventLoader):
             return self._structure_timeline(uid, ppq=ppq, attach_cmaps=attach_cmaps)
         if uid is None:
             uid = mint_timeline_id(self._unit, self._id_minter)
-        measure_map = self._measure_map() if len(self._store.measures) else None
-        timeline = self.store.create_timeline(
-            uid=uid,
-            store_filters=store_filters,
-            include_stores=include_stores,
-            exclude_stores=exclude_stores,
-            flatten=flatten,
-            ppq=ppq,
-            attach_cmaps=attach_cmaps,
-            minter=self._id_minter,
-            measure_map=measure_map,
-        )
-        self._populate_timeline_structure(timeline, measure_map)
+        with self._structure_log():
+            measure_map = self._measure_map() if len(self._store.measures) else None
+            timeline = self.store.create_timeline(
+                uid=uid,
+                store_filters=store_filters,
+                include_stores=include_stores,
+                exclude_stores=exclude_stores,
+                flatten=flatten,
+                ppq=ppq,
+                attach_cmaps=attach_cmaps,
+                minter=self._id_minter,
+                measure_map=measure_map,
+            )
+            self._populate_timeline_structure(timeline, measure_map)
+        self._relog(timeline)
         return timeline
+
+    def _structure_source(self) -> Source | None:
+        """The file stating the score's measures, or None where none is known.
+
+        The file the measure table's rows were read from (their parse's),
+        else the loader's one file.
+        """
+        measures = self._store.measures.table
+        if PARSE_ID in measures.column_names and len(measures):
+            parse_id = measures.column(PARSE_ID)[0].as_py()
+            for source in self._sources:
+                if self._parse_of(source).id == parse_id:
+                    return source
+        return self._sources[0] if len(self._sources) == 1 else None
+
+    @contextmanager
+    def _structure_log(self) -> Iterator[None]:
+        """Add the messages given in the block to the log of the file stating the measures.
+
+        Building a score timeline's structure (its floating measures, its
+        flow control) gives messages about the measures the file states:
+        they join that file's parse's log (:meth:`_parse_log`), which the
+        timeline then holds (:meth:`_relog`).
+        """
+        source = self._structure_source()
+        with nullcontext() if source is None else self._parse_log(source, after=True):
+            yield
 
     def _structure_timeline(
         self,
@@ -322,13 +358,14 @@ class ScoreLoader(EventLoader):
             ),
             name=name,
         )
-        measure_map = self._measure_map()
-        self._populate_timeline_structure(timeline, measure_map)
-        if attach_cmaps:
-            for cmap in self._store.get_cmaps(
-                ppq=ppq, minter=self._id_minter, measure_map=measure_map
-            ).values():
-                timeline.add_conversion_map(cmap)
+        with self._structure_log():
+            measure_map = self._measure_map()
+            self._populate_timeline_structure(timeline, measure_map)
+            if attach_cmaps:
+                for cmap in self._store.get_cmaps(
+                    ppq=ppq, minter=self._id_minter, measure_map=measure_map
+                ).values():
+                    timeline.add_conversion_map(cmap)
         return timeline
 
     def _measure_map(self) -> MeasureMap:
@@ -506,7 +543,7 @@ class ScoreLoader(EventLoader):
             name = row.get("jump_bwd")
             if not name:
                 if row.get("jump_fwd"):
-                    module_logger.warning(
+                    _log_for_source(
                         "MC %s goes on at %r without a D.C. or D.S. it follows; "
                         "the jump is not written.",
                         row["mc"],
@@ -515,7 +552,7 @@ class ScoreLoader(EventLoader):
                 continue
             da_capo = name in _DA_CAPO
             if not da_capo and name not in signs:
-                module_logger.warning(
+                _log_for_source(
                     "The D.S. of MC %s goes back to %r, which no measure carries; "
                     "it is not written.",
                     row["mc"],
@@ -539,7 +576,7 @@ class ScoreLoader(EventLoader):
             until, onward = row.get("play_until"), row.get("jump_fwd")
             if not until:
                 if onward:
-                    module_logger.warning(
+                    _log_for_source(
                         "MC %s goes on at %r without saying from where; the jump "
                         "is not written.",
                         row["mc"],
@@ -547,7 +584,7 @@ class ScoreLoader(EventLoader):
                     )
                 continue
             if until not in marked:
-                module_logger.warning(
+                _log_for_source(
                     "MC %s plays until %r, which no measure carries; it is not "
                     "written.",
                     row["mc"],
@@ -568,7 +605,7 @@ class ScoreLoader(EventLoader):
                 )
                 continue
             if onward not in signs:
-                module_logger.warning(
+                _log_for_source(
                     "MC %s goes on at %r, which no measure carries; the jump is "
                     "not written.",
                     row["mc"],
@@ -587,7 +624,7 @@ class ScoreLoader(EventLoader):
                 label=until,
             )
             if written_at is None:
-                module_logger.warning(
+                _log_for_source(
                     "The jump from %r to %r that MC %s states cannot be told from "
                     "another sign of its barline; it is not written.",
                     until,

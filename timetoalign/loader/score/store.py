@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 
 from timetoalign.core.ids import CMAP_PREFIX, IdMinter
 from timetoalign.core.time import number_from_json, number_to_json
+from timetoalign.loader._source_log import note_for_source
 from timetoalign.loader.base import read_parses, write_events
 from timetoalign.loader.score.stores.annotations import AnnotationEventData
 from timetoalign.loader.score.stores.controls import ControlEventData
@@ -374,7 +375,9 @@ class ScoreStore(EventStore):
         The absence is announced in a ``UserWarning`` naming the score's
         source and the refusal. Measures that do not add up to their bars
         (an offset mismatch, a doubtful split, an overlength or a short bar)
-        keep their lattice and are listed in one ``UserWarning``.
+        keep their lattice and are listed in one ``UserWarning``. Both are
+        noted for the source being read (the log of a loader's parse of the
+        file stating the measures, where a loader builds the timeline).
 
         Args:
             ppq: Pulses per quarter note. Given, the result holds a
@@ -414,6 +417,7 @@ class ScoreStore(EventStore):
         from timetoalign.maps import ScalarMap
         from timetoalign.maps.interval import (
             QuartersToFloatingMeasures,
+            _doubts_text,
             _warn_at_caller,
         )
         from timetoalign.timelines.structure import MeasureMap
@@ -449,7 +453,16 @@ class ScoreStore(EventStore):
                 # conversion stays absent, as the docstring says, and said.
                 source = self.metadata.get("source")
                 score = "The score" if source is None else f"The score {str(source)!r}"
+                note_for_source(
+                    f"The score has no floating measures: {refusal}",
+                    UserWarning.__name__,
+                )
                 _warn_at_caller(f"{score} has no floating measures: {refusal}")
+            else:
+                # The places the lattice warned of (the map itself warns).
+                doubts = QuartersToFloatingMeasures._read_compounds(measure_map)[2]
+                if doubts:
+                    note_for_source(_doubts_text(doubts), UserWarning.__name__)
 
         return cmaps
 

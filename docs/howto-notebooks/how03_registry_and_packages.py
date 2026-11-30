@@ -17,7 +17,8 @@
 # # How to Write the Registry and Share Tables in a Package
 #
 # A TimeToShare manifest holds the structure of its timelines and names no
-# event. What lies on the timelines lies in Parquet tables beside it:
+# event. What lies on the timelines lies in Parquet tables, by default in
+# the folder `tables/` beside it:
 #
 # - the **registry**, one row per ID the package can resolve: for every
 #   event its ID, its type, its timeline, its position on the axis of its
@@ -39,7 +40,7 @@
 # `resources`. Several manifests can share their tables in a **package**: a
 # folder whose `package.yaml` lists the manifests and the tables, each
 # table holding the rows of every manifest, by default as a folder of
-# Parquet parts (`registry/`, `tables/parses/`, `tables/<Type>/`,
+# Parquet parts (`tables/registry/`, `tables/parses/`, `tables/<Type>/`,
 # `tables/MatchClaim/`). An ID combined with the location of a manifest, or
 # of the package, resolves to what it names.
 #
@@ -179,6 +180,20 @@ def values_per_file(folder, column, field=None):
     }
 
 
+def table_file(manifest, kind):
+    """Where a lone manifest's table of a kind lies: the registry and the
+    MatchClaim table where its resources name them, the Parse table and a
+    pre-parsed table where the registry's rows locate them."""
+    directory = manifest.parent
+    resources = loads(manifest.read_text(encoding="utf-8"))["resources"]
+    urls = {resource["type"]: resource["url"] for resource in resources}
+    if kind in urls:
+        return directory / urls[kind]
+    rows = pq.read_table(directory / urls["Registry"], columns=["kind", "location"])
+    (location,) = {row["location"] for row in rows.to_pylist() if row["kind"] == kind}
+    return directory / location
+
+
 def event_rows(path, columns=("id", "kind", "timeline_id", "start", "location")):
     """The event rows of a registry, a file or a folder of parts: the rows with a position."""
     parts = sorted(path.glob("*.parquet")) if path.is_dir() else [path]
@@ -232,7 +247,7 @@ bach
 # `to_file()` always writes the Projections and Boxes the bundle holds,
 # with the MatchClaim table. With `events=True` it also writes every other
 # event type its timelines hold: the registry gets a row for each note and
-# onset, and the notes their pre-parsed table, `MidiNote.parquet`. An onset
+# onset, and the notes their pre-parsed table, `tables/MidiNote.parquet`. An onset
 # holds nothing but its ID and position, which its registry row states, so
 # the onsets have no pre-parsed table, and nor have the Projections. The
 # manifest itself still names no event.
@@ -244,11 +259,14 @@ manifest_path = bach.to_file(single / "bach.tts.yaml", events=True)
 files(single)
 
 # %% [markdown]
-# The manifest names the registry and the MatchClaim table in its
+# Every table lies in the folder `tables/` beside the manifest. The
+# manifest names the registry and the MatchClaim table in its
 # `resources`: their `type`, the timelines whose rows they hold for it, and
-# their location relative to the manifest, here files beside it, with their
-# size and SHA-256 digest. The pre-parsed table and the Parse table are
-# not named: the registry's rows point to them.
+# their location relative to the manifest, here `tables/registry.parquet`
+# and `tables/MatchClaim.parquet`, with their size and SHA-256 digest. The
+# pre-parsed table and the Parse table are not named: the registry's rows
+# point to them. The guide finds each table where the manifest and its
+# registry place it (`table_file` in the setup).
 
 # %%
 show(manifest_path, "resources")
@@ -263,7 +281,8 @@ show(manifest_path, "resources")
 # rows are sorted by timeline, exact start and ID.
 
 # %%
-event_rows(single / "registry.parquet")[:6]
+registry_file = table_file(manifest_path, "Registry")
+event_rows(registry_file)[:6]
 
 # %% [markdown]
 # The other rows of the registry are its non-event rows: one per element
@@ -275,7 +294,7 @@ event_rows(single / "registry.parquet")[:6]
 # %%
 sorted(
     (row["kind"], row["location"])
-    for row in pq.read_table(single / "registry.parquet").to_pylist()
+    for row in pq.read_table(registry_file).to_pylist()
     if row["start"] is None
 )[:8]
 
@@ -287,7 +306,7 @@ sorted(
 # source file it read and its digest instead.
 
 # %%
-pq.read_table(single / "parses.parquet").select(
+pq.read_table(table_file(manifest_path, "Parse")).select(
     ["id", "source", "parser", "minter", "id_length"]
 ).to_pylist()
 
@@ -299,10 +318,10 @@ pq.read_table(single / "parses.parquet").select(
 
 # %%
 {
-    "MidiNote.parquet": pq.read_table(single / "MidiNote.parquet").to_pylist(),
+    "MidiNote": pq.read_table(table_file(manifest_path, "MidiNote")).to_pylist(),
     "Projection": [
         {name: row[name] for name in ("id", "timeline_id", "projection_of")}
-        for row in pq.read_table(single / "registry.parquet").to_pylist()
+        for row in pq.read_table(registry_file).to_pylist()
         if row["kind"] == "Projection"
     ],
 }
@@ -330,6 +349,7 @@ read.to_file(copy / "bach.tts.yaml")
     "same bytes": all(
         (single / name).read_bytes() == (copy / name).read_bytes()
         for name in files(single)
+        if not name.endswith("/")
     ),
 }
 
@@ -370,12 +390,12 @@ files(root)
 # %% [markdown]
 # A package writes every event type of its bundles, with no `events=`
 # needed. Every table is a folder of Parquet **parts**, each holding rows
-# of every manifest: the registry `registry/` at the root, the Parse table
-# `tables/parses/`, each pre-parsed table `tables/<Type>/` and the
-# MatchClaim table `tables/MatchClaim/`. The registry's first part,
-# `part_0000000000000.parquet`, holds its non-event rows, one per element
-# of every manifest, per MatchClaim and per parse; the event rows lie in
-# the parts after it. Every other part is named from its content.
+# of every manifest, all in the folder `tables/`: the registry
+# `tables/registry/`, the Parse table `tables/parses/`, each pre-parsed
+# table `tables/<Type>/` and the MatchClaim table `tables/MatchClaim/`.
+# The registry's first part, `part_0000000000000.parquet`, holds its
+# non-event rows, one per element of every manifest, per MatchClaim and per
+# parse; the event rows lie in the parts after it. Every other part is named from its content.
 # `package.yaml` lists the manifests and the tables.
 
 # %%
@@ -395,12 +415,11 @@ show(root / "bach.tts.yaml", "resources")
 # MatchClaims the claims of both pieces.
 
 # %%
+tables = {table["type"]: root / table["url"] for table in package.tables}
 {
-    "registry": sorted({row["timeline_id"] for row in event_rows(root / "registry")}),
-    "MidiNote": values_per_file(root / "tables" / "MidiNote", "id"),
-    "MatchClaim": values_per_file(
-        root / "tables" / "MatchClaim", "nodes", field="timeline_id"
-    ),
+    "registry": sorted({row["timeline_id"] for row in event_rows(tables["Registry"])}),
+    "MidiNote": values_per_file(tables["MidiNote"], "id"),
+    "MatchClaim": values_per_file(tables["MatchClaim"], "nodes", field="timeline_id"),
 }
 
 # %% [markdown]
@@ -419,9 +438,10 @@ show(root / "bach.tts.yaml", "resources")
 #   grown past the limit in pieces; a part no row of the write touches
 #   keeps its bytes. Parts are never merged; one part may exceed the limit
 #   where many rows share one key.
-# - `"file"`: each table one Parquet file, `registry.parquet` at the root
-#   and `tables/<Type>.parquet`, rewritten whole by every write that
-#   changes it.
+# - `"file"`: each table one Parquet file in `tables/`
+#   (`tables/registry.parquet`, `tables/parses.parquet`,
+#   `tables/<Type>.parquet`), rewritten whole by every write that changes
+#   it.
 # - `"per_write"`: each table a folder, each write adding one part of the
 #   rows it adds and rewriting in place the parts that lose rows.
 #
@@ -560,8 +580,8 @@ changes(before, root)
 # %% [markdown]
 # A bundle read from a package names the package's tables, which other
 # manifests share. `to_file()` writes a manifest's tables as single files
-# beside it and refuses to write into a package's tables; it names
-# `Package.write_bundle` instead.
+# in `tables/` beside it and refuses to write into a package's tables; it
+# names `Package.write_bundle` instead.
 
 # %%
 elsewhere = FILES / "elsewhere"

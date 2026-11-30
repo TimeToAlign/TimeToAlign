@@ -803,11 +803,12 @@ pages
 # ## Boxes in a package
 #
 # A bundle keeps its timelines in a TimeToShare manifest; the Boxes are
-# events and live beside it. The registry (`registry.parquet`) holds one
-# row per Box with its timeline's ID and its position on the axis of the
-# timeline's root (a measure of an accolade at its place on the page), and
-# the Box table (`boxes.parquet`) its shape, keyed by its ID; the manifest
-# names the registry among its `resources` with the type `Registry`. The
+# events and live beside it, in the folder `tables/`. The registry
+# (`tables/registry.parquet`) holds one row per Box with its timeline's ID
+# and its position on the axis of the timeline's root (a measure of an
+# accolade at its place on the page), and the Box table
+# (`tables/Box.parquet`) its shape, keyed by its ID; the manifest names the
+# registry among its `resources` with the type `Registry`. The
 # bundle below holds the page built by hand, with its two accolades and
 # their three measures, and a logical timeline beside it.
 
@@ -818,7 +819,11 @@ bundle.add_timeline(page)
 bundle.add_timeline(score)
 
 manifest_path = bundle.to_file(FILES / "package" / "page.tts.yaml")
-sorted(path.name for path in manifest_path.parent.iterdir())
+sorted(
+    path.relative_to(manifest_path.parent).as_posix()
+    for path in manifest_path.parent.rglob("*")
+    if path.is_file()
+)
 
 # %% [markdown]
 # The manifest holds the timelines and their `meta`, and names the

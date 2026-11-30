@@ -394,10 +394,11 @@ loader.create_bundle(track_lengths={key: 431.0}).get_timeline(track.id).length
 # %% [markdown]
 # ## Write the manifest
 #
-# `to_file()` writes the manifest and, beside it, the MatchClaim table
-# (`match_claims.parquet`), the registry (`registry.parquet`) and the Parse
-# table (`parses.parquet`); the manifest names the first two among its
-# resources. With `events=False` the notes are not written, but the
+# `to_file()` writes the manifest and, in the folder `tables/` beside it,
+# the MatchClaim table (`tables/MatchClaim.parquet`), the registry
+# (`tables/registry.parquet`) and the Parse table (`tables/parses.parquet`);
+# the manifest names the first two among its resources, and the registry
+# locates the Parse table. With `events=False` the notes are not written, but the
 # Projections are, since the claims name them: the registry holds each
 # with the note it stands for and its locator, the Parse table the parses
 # of the alignment files. `published=` maps the archive read to the URL it
@@ -412,10 +413,19 @@ manifest = bundle.to_file(
     events=False,
     published={ARCHIVE: MTD_ARCHIVE_URL},
 )
-sorted(path.name for path in package.iterdir())
+sorted(
+    path.relative_to(package).as_posix()
+    for path in package.rglob("*")
+    if path.is_file()
+)
 
 # %%
-pq.read_table(package / "parses.parquet").column("source").to_pylist()
+(registry_url,) = [r.url for r in bundle.resources if r.type == "Registry"]
+registry = pq.read_table(package / registry_url, columns=["kind", "location"])
+(parse_url,) = {
+    row["location"] for row in registry.to_pylist() if row["kind"] == "Parse"
+}
+pq.read_table(package / parse_url).column("source").to_pylist()
 
 # %% [markdown]
 # `to_file()` validates the manifest before writing it; TimeToShare's

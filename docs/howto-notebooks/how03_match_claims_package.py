@@ -17,18 +17,19 @@
 # # How to Keep MatchClaims, Projections and Beliefs in a Package
 #
 # A TimeToShare manifest holds the structure of its timelines. The
-# MatchClaims that relate them are data and live beside it, in the
-# **MatchClaim table** (`match_claims.parquet`). The events that stand in
-# for an event a timeline does not hold, Projections, are events like any
-# other: each has a row in the **registry** (`registry.parquet`), which
-# holds every event's ID, timeline and position, and for a Projection the
-# event it stands for (`projection_of`), all of a Projection there is; the
-# **Parse table** (`parses.parquet`) records the parse that made them. The
-# manifest names the registry and the
-# MatchClaim table in its `resources`; the manifest and the files beside it
-# make a **package**. (Several manifests sharing their tables in a
-# `Package` keep each table as a folder of Parquet parts instead of one
-# file: see [How to Write the Registry and Share Tables in a Package](how03_registry_and_packages.ipynb).)
+# MatchClaims that relate them are data and live beside it, by default in
+# the folder `tables/`, in the **MatchClaim table**
+# (`tables/MatchClaim.parquet`). The events that stand in for an event a
+# timeline does not hold, Projections, are events like any other: each has
+# a row in the **registry** (`tables/registry.parquet`), which holds every
+# event's ID, timeline and position, and for a Projection the event it
+# stands for (`projection_of`), all of a Projection there is; the **Parse
+# table** (`tables/parses.parquet`) records the parse that made them. The
+# manifest names the registry and the MatchClaim table in its `resources`;
+# the manifest and the files beside it make a **package**. (Several
+# manifests sharing their tables in a `Package` keep each table as a folder
+# of Parquet parts instead of one file:
+# see [How to Write the Registry and Share Tables in a Package](how03_registry_and_packages.ipynb).)
 #
 # This guide states MatchClaims between the events of a score and a
 # recording, gives a node without an event a Projection, records who
@@ -119,8 +120,19 @@ def node_rows(table):
 
 
 def files(directory):
-    """The names of the files in a directory, sorted."""
-    return sorted(path.name for path in directory.iterdir())
+    """The paths of the files under a directory, relative to it, sorted."""
+    return sorted(
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("*")
+        if path.is_file()
+    )
+
+
+def table_file(manifest_path, kind):
+    """Where the table of a kind lies, as the manifest's resources name it."""
+    resources = loads(manifest_path.read_text(encoding="utf-8"))["resources"]
+    (url,) = [resource["url"] for resource in resources if resource["type"] == kind]
+    return manifest_path.parent / url
 
 
 def show(manifest_path, key):
@@ -314,8 +326,8 @@ claim_rows(bundle.get_match_claims())
 # ## Write the package
 #
 # `to_file()` writes the MatchClaim table, the registry and the Parse
-# table beside the manifest, then the manifest naming the registry and the
-# MatchClaim table. A manifest names no event: the claims name the score's
+# table in the folder `tables/` beside the manifest, then the manifest
+# naming the registry and the MatchClaim table. A manifest names no event: the claims name the score's
 # notes and the recording's onsets by their ids, and by default those
 # events stay with the sources they came from, here the score and the
 # onset list. The package holds the events it made itself, the
@@ -335,7 +347,9 @@ files(package)
 # The manifest's `resources` names the registry and the MatchClaim table:
 # each its `id`, its `type` (what its rows are: `Registry` or
 # `MatchClaim`), the `timelines` it holds rows for, its `url` relative to
-# the manifest, and its media type, size in bytes and SHA-256 digest.
+# the manifest, and its media type, size in bytes and SHA-256 digest. The
+# guide reads each table where the manifest names it (`table_file` in the
+# setup).
 
 # %%
 show(manifest_path, "resources")
@@ -354,7 +368,7 @@ show(manifest_path, "resources")
 # with their starts:
 
 # %%
-node_rows(pq.read_table(package / "match_claims.parquet"))
+node_rows(pq.read_table(table_file(manifest_path, "MatchClaim")))
 
 # %% [markdown]
 # A Projection's registry row holds its id, its timeline and its position
@@ -382,7 +396,7 @@ node_rows(pq.read_table(package / "match_claims.parquet"))
             "projection_of",
         )
     }
-    for row in pq.read_table(package / "registry.parquet").to_pylist()
+    for row in pq.read_table(table_file(manifest_path, "Registry")).to_pylist()
     if row["kind"] == "Projection"
 ]
 

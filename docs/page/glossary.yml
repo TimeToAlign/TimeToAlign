@@ -100,8 +100,9 @@ Box: |
   that adds events, a package read included. DmosLoader and
   MeiFacsimileLoader read Boxes onto the accolades of their pages and name
   them with box_ids; an AlignmentBundle's to_file() writes every
-  timeline's Boxes beside the manifest in one table, boxes.parquet, named
-  in its resources with the type Box, and from_file() reads them back.
+  timeline's Boxes in one table, by default tables/Box.parquet beside the
+  manifest, which the registry's rows locate, and from_file() reads them
+  back.
 
 Break: |
   A flow-control element at which the flow does not go on: when the flow
@@ -448,8 +449,9 @@ MatchClaimField: |
   gives the field as an Arrow table stating each claim's provenance in its
   own row, as every file does, and from_table() reads it back; to_parquet()
   and from_parquet() write
-  and read match_claims.parquet in the package form. An AlignmentBundle's
-  to_file() writes its table there, beside the manifest, named in the
+  and read a Parquet file in the package form (match_claims.parquet when
+  given a directory). An AlignmentBundle's to_file() writes its table
+  beside the manifest, by default tables/MatchClaim.parquet, named in the
   manifest's resources, and from_file() reads it back; writing over an
   existing table keeps every claim it holds (the succession rule: same
   timelines, events and anchors, only the provenance may differ). to_dict()
@@ -634,13 +636,13 @@ Package: |
   writes every bundle staged, then package.yaml; a package on disk is
   written at once). How it writes its Parquet files is its parquet_layout,
   which governs every table alike: by default Chunks(max_mb=50), each table
-  a folder of parts of at most about 50 MiB (the registry registry/ at the
-  root, its first part part_0000000000000.parquet holding the non-event
-  rows; the Parse table tables/parses/; each pre-parsed table
+  a folder of parts of at most about 50 MiB, all in the folder tables/ (the
+  registry tables/registry/, its first part part_0000000000000.parquet
+  holding the non-event rows; the Parse table tables/parses/; each pre-parsed table
   tables/<Type>/; the MatchClaim table tables/MatchClaim/), a write
   rewriting only the parts whose rows change, each under its own name, and
   cutting a part grown past the limit; "file", each table one file
-  (registry.parquet, tables/<Type>.parquet); or "per_write", each table a
+  (tables/registry.parquet, tables/<Type>.parquet); or "per_write", each table a
   folder to which a write adds one part of the rows it adds. Nothing in the
   package records the layout. from_file(path) opens a package, and
   bundle(url) reads one of its manifests with every table filtered to the
@@ -692,8 +694,8 @@ Parse: |
   ID minter's algorithm, length and seed, so that a run again over the same
   file mints the same IDs. Every event names the parse that made it in its
   registry row (parse_id); events made in code name the library's parse. A
-  row of the Parse table (parses.parquet beside a lone manifest; in a
-  package the folder tables/parses/, or the file tables/parses.parquet in
+  row of the Parse table (tables/parses.parquet beside a lone manifest; in
+  a package the folder tables/parses/, or the file tables/parses.parquet in
   the "file" layout), and a non-event row of the registry. An update of an event is a new parse of its source. In memory a
   Parse object, which EventData.parses and EventRegistry.parses hold.
 
@@ -702,7 +704,7 @@ Pre-parsed table: |
   keyed by their IDs and without positions: a note's name or pitch, a
   Box's shape. An event's ID, type, timeline and position are its registry
   row, whose location names the table holding its content. Beside a lone
-  manifest it is a file (MidiNote.parquet; boxes.parquet for Boxes); in a
+  manifest it is a file (tables/MidiNote.parquet, tables/Box.parquet); in a
   package it is the folder tables/<Type>/, shared by every manifest (the
   file tables/<Type>.parquet in the "file" layout). A type
   whose events hold nothing but their ID and position has no pre-parsed
@@ -817,10 +819,11 @@ Registry: |
   kind and location. The registry holds no names. Beside it, the Parse
   table has one row per parse. A manifest names the registry among its
   resources with the type Registry: beside a lone manifest it is
-  registry.parquet; in a package, holding every row of every manifest, it
-  is by default the folder registry/ at the package root, whose first part
-  part_0000000000000.parquet holds the non-event rows (the file
-  registry.parquet in the "file" layout). resolve(target, id) answers what
+  tables/registry.parquet; in a package, holding every row of every
+  manifest, it is by default the folder tables/registry/ at the package
+  root, whose first part part_0000000000000.parquet holds the non-event
+  rows (the file tables/registry.parquet in the "file" layout). A location
+  a resource or package.yaml already holds is kept. resolve(target, id) answers what
   an ID names, through a manifest or a package root, always as a list.
   Loader.from_registry(registry).update(registry) reads a loader's source
   files again: a row found again at its locator keeps its ID and takes the

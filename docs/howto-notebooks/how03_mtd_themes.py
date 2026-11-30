@@ -498,15 +498,16 @@ plain.get_matchstamp_at(3200, edm_corr.id)
 # %% [markdown]
 # ## Claims between a theme's encodings
 #
-# The four MIDI files of a theme encode the same notes: EDM-corr is
-# corrected from EDM-orig, EDM-alig is EDM-corr's notes with the timing of
-# the recording, and SCORE is an independent encoding. `create_encoding_claims()`
-# joins the notes that are the same note of the theme in two of them, each
-# at its onset in ticks on its own MIDI timeline: EDM-orig and EDM-corr by
-# equal onset, MIDI pitch and duration (or one to one where EDM-corr is
-# EDM-orig moved by whole octaves), EDM-corr and EDM-alig by equal MIDI
-# pitch, EDM-corr and SCORE where a theme matcher finds EDM-corr's notes in
-# SCORE's. A note without a partner gets no claim. `encoding_pairings`
+# Three MIDI files of a theme encode the same notes: EDM-corr is corrected
+# from EDM-orig, and EDM-alig is EDM-corr's notes with the timing of the
+# recording. `create_encoding_claims()` joins the notes that are the same
+# note of the theme in two of them, each at its onset in ticks on its own
+# MIDI timeline: EDM-orig and EDM-corr by equal onset, MIDI pitch and
+# duration (or one to one where EDM-corr is EDM-orig moved by whole
+# octaves), EDM-corr and EDM-alig by equal MIDI pitch. The loader makes no
+# claims between EDM-corr and SCORE, an independent encoding: a theme
+# matcher locates one in the other, and MTD's own build states those
+# claims. A note without a partner gets no claim. `encoding_pairings`
 # counts, per theme and pair of files, the claims and the notes of each
 # file left without a partner; in this sample every note has its partner.
 
@@ -520,7 +521,7 @@ pd.DataFrame(loader.encoding_pairings)
 
 # %%
 encoding_fields = loader.create_encoding_claims()
-encoding_fields[2].to_claims()[0].provenance.note
+encoding_fields[1].to_claims()[0].provenance.note
 
 # %%
 len(field), sum(len(f) for f in encoding_fields), len(bundle.match_claim_table)

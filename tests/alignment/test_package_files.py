@@ -1073,10 +1073,20 @@ def _velocities(table: pa.Table) -> dict[str, Any]:
     )
 
 
-def _sourced(uid: str, source: Path | zipfile.Path) -> tuple[Timeline, Parse]:
+def _sourced(
+    uid: str,
+    source: Path | zipfile.Path,
+    log: str | None = None,
+    log_url: str | None = None,
+) -> tuple[Timeline, Parse]:
     """The root *uid* (quarters) holding the Note ``<uid>_n`` made by the
-    parse of *source*, at the locator ``row=0``, and that parse."""
-    parse = Parse.of_source(source, parser="TestParser", parser_version="1")
+    parse of *source*, at the locator ``row=0``, and that parse (with
+    *log* and *log_url*)."""
+    parse = replace(
+        Parse.of_source(source, parser="TestParser", parser_version="1"),
+        log=log,
+        log_url=log_url,
+    )
     score = ContinuousLogicalTimeline(length=Fraction(4), uid=uid)
     score.add_events(
         [
@@ -1401,6 +1411,79 @@ class TestParseSources:
         opened.write_bundle(read, "score.tts.yaml")
         assert table.read_bytes() == before
         assert package_problems(path) == []
+
+    def test_a_parse_s_log_survives_the_package(self, tmp_path: Path) -> None:
+        log = "INFO: first\nUserWarning: second"
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
+        score, parse = _sourced(
+            "score", root / "sources" / "notes.csv", log, "logs/notes.log"
+        )
+        package = Package()
+        package.write_bundle(_bundle_of(score), "score.tts.yaml")
+
+        path = package.to_file(root / "package.yaml")
+
+        table = _one_part(root, "tables/parses")
+        (row,) = pq.read_table(table).to_pylist()
+        assert (row["log"], row["log_url"]) == (log, "logs/notes.log")
+        opened = Package.from_file(path)
+        read = opened.bundle("score.tts.yaml")
+        assert read.registry.parses == [parse]
+        assert (read.registry.parses[0].log, read.registry.parses[0].log_url) == (
+            log,
+            "logs/notes.log",
+        )
+        before = table.read_bytes()
+        opened.write_bundle(read, "score.tts.yaml")
+        assert table.read_bytes() == before
+
+        lone = root / "sources"
+        _bundle_of(score).to_file(lone / "a.yaml", events=True)
+        (row,) = pq.read_table(lone / "parses.parquet").to_pylist()
+        assert (row["log"], row["log_url"]) == (log, "logs/notes.log")
+        before = (lone / "parses.parquet").read_bytes()
+        again = AlignmentBundle.from_file(lone / "a.yaml")
+        assert (again.registry.parses[0].log, again.registry.parses[0].log_url) == (
+            log,
+            "logs/notes.log",
+        )
+        again.to_file(lone / "a.yaml", events=True)
+        assert (lone / "parses.parquet").read_bytes() == before
+
+    def test_a_parse_without_a_log_writes_no_log_columns(self, tmp_path: Path) -> None:
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
+        score, parse = _sourced("score", root / "sources" / "notes.csv")
+        package = Package()
+        package.write_bundle(_bundle_of(score), "score.tts.yaml")
+
+        package.to_file(root / "package.yaml")
+
+        assert pq.read_table(_one_part(root, "tables/parses")).column_names == [
+            "id",
+            "source",
+            "source_integrity",
+            "parser",
+            "parser_version",
+            "parameters",
+            "minter",
+            "id_length",
+            "seed",
+            "date",
+        ]
+        logged, _ = _sourced(
+            "score", root / "sources" / "notes.csv", "INFO: another run"
+        )
+        opened = Package.from_file(root / "package.yaml")
+        opened.write_bundle(_bundle_of(logged), "score.tts.yaml")
+        opened.to_file(root / "package.yaml")
+        assert Package.from_file(root / "package.yaml").bundle(
+            "score.tts.yaml"
+        ).registry.parses == [parse]
+        assert pq.read_table(_one_part(root, "tables/parses")).num_columns == 10
 
     @pytest.mark.parametrize(
         ("published", "member_url"),

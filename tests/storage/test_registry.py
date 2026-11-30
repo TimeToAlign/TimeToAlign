@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -26,8 +27,8 @@ from timetoalign.core import (
 from timetoalign.loader import _sources
 from timetoalign.storage import EventData, EventRegistry, Parse
 from timetoalign.storage.registry import (
-    PARSE_SCHEMA,
     REGISTRY_SCHEMA,
+    _without_date,
     member_uri,
     parse_table,
 )
@@ -1520,7 +1521,31 @@ class TestParses:
         row = first.to_row()
         assert row["parameters"] == '{"a":1,"b":[2]}'
         assert Parse.from_row(row) == first
-        assert parse_table([first]).schema == PARSE_SCHEMA
+
+    def test_the_log_is_the_run_s_never_the_parse_s_identity(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "score.txt"
+        path.write_bytes(b"abc")
+        plain = Parse.of_source(path, parser="P", parser_version="2")
+        logged = replace(plain, log="INFO: first\nUserWarning: second")
+        filed = replace(logged, log_url="logs/score.log")
+        schema = format_tables.PARSE_SCHEMA
+
+        assert parse_table([plain]).schema == schema.remove(11).remove(10)
+        assert parse_table([plain, logged]).schema == schema.remove(11)
+        assert parse_table([filed]).schema == schema
+        row = plain.to_row()
+        del row["log"], row["log_url"]
+        assert Parse.from_row(row) == plain
+        assert (Parse.from_row(row).log, Parse.from_row(row).log_url) == (None, None)
+        assert filed.id == plain.id
+        read = Parse.from_row(parse_table([filed]).to_pylist()[0])
+        assert (read.log, read.log_url) == (
+            "INFO: first\nUserWarning: second",
+            "logs/score.log",
+        )
+        assert _without_date(filed) == _without_date(plain)
 
     def test_the_id_never_depends_on_where_the_file_lies(self, tmp_path: Path) -> None:
         (tmp_path / "one").mkdir()

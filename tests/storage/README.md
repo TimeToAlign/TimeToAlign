@@ -901,8 +901,16 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `source` (the reference recorded; the path given, POSIX-spelled, when
   none): `source="score.txt"` is recorded as given. Equal parses hash
   alike (`hash(parse) == hash(parse.id)`, so a set holds them). A
-  source without its digest is refused. `parse_table` has the columns
-  of `PARSE_SCHEMA`. **A member of a ZIP archive is read in place**: the
+  source without its digest is refused. **The log is the run's, never
+  the parse's identity**: `parse_table` of a parse without a log has
+  the columns of TimeToShare's `PARSE_SCHEMA` but the two optional
+  ones (`log`, `log_url`), exactly the ten a table had before the format
+  added them; of parses one of which carries `log` (and none
+  `log_url`), the eleven with `log`; a row without the two columns
+  reads them as None; the same parse with a log and a `log_url` keeps
+  its ID, round-trips through `to_row()` / `from_row()` with both, and
+  is the same run as the parse without them (`_without_date` of both is
+  equal). **A member of a ZIP archive is read in place**: the
   bytes `abc` as the member `inner/score.txt` of an archive written by the
   test give the digest of `abc` and the ID of the same bytes on disk
   (`one/score.txt`), and the recorded source is the member's `jar:` URI,

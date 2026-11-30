@@ -75,7 +75,7 @@ from timetoalign.core.ids import (
     quote_id,
     seed_from,
 )
-from timetoalign.storage.registry import Parse, parse_table
+from timetoalign.storage.registry import Parse, _without_date, parse_table
 from timetoalign.timelines import TimelineGroup
 from timetoalign.timelines.manifest import (
     _NEW_FILE,
@@ -848,9 +848,10 @@ def _kept_parses(
     alone in the folder *root*: each source written as that folder holds it,
     the files *published* maps by their public URLs
     (:func:`_source_written`); a parse the table lying there holds
-    under its ID, of the same content but its date, is that parse,
-    written with the date it was first written with; every other as the
-    bundle holds it."""
+    under its ID, of the same content but its date and log, is that
+    parse, written with the date and log it was first written with; every
+    other as the bundle holds it. A log column no parse fills is left out
+    (:func:`~timetoalign.storage.registry.parse_table`)."""
     held: dict[str, Parse] = {}
     if target.is_file():
         for row in read_table(target, type="Parse").to_pylist():
@@ -860,9 +861,9 @@ def _kept_parses(
     rows = []
     for _, parse in pairs:
         kept = held.get(parse.id)
-        same = kept is not None and _undated(kept) == _undated(parse)
+        same = kept is not None and _without_date(kept) == _without_date(parse)
         rows.append(kept if kept is not None and same else parse)
-    table = parse_table(rows).cast(PARSE_SCHEMA)
+    table = parse_table(rows)
     return table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
 
 
@@ -4085,12 +4086,14 @@ class Package:
         """The parses the bundles *pending* name that the package holds
         none of, as a Parse table (stating its type), each source written
         from the package's root (:func:`_source_written`); a parse the
-        package holds under its ID, of the same content but its date, is
-        that parse.
+        package holds under its ID, of the same content but its date and
+        log, is that parse. A log column no parse fills is left out
+        (:func:`~timetoalign.storage.registry.parse_table`).
 
         Raises:
             ValueError: If a parse is held, on disk or by another
-                bundle, under its ID with other content (its date aside),
+                bundle, under its ID with other content (its date and log
+                aside),
                 naming it; nothing is written then.
 
         Warns:
@@ -4114,7 +4117,7 @@ class Package:
             known = held.get(parse.id) or new.get(parse.id)
             if known is None:
                 new[parse.id] = parse
-            elif _undated(known) != _undated(parse):
+            elif _without_date(known) != _without_date(parse):
                 raise ValueError(
                     f"The parse {quote_id(parse.id)} of the manifest "
                     f"{written.url!r} cannot join the package: the package "
@@ -4122,15 +4125,8 @@ class Package:
                     f"nothing is written."
                 )
         _warn_local_sources(((bundled, parse) for _, bundled, parse in pairs), root)
-        table = parse_table(list(new.values())).cast(PARSE_SCHEMA)
+        table = parse_table(list(new.values()))
         return table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
-
-
-def _undated(parse: Parse) -> dict[str, Any]:
-    """*parse*'s row but its date: what two runs of one parse share."""
-    row = parse.to_row()
-    del row["date"]
-    return row
 
 
 def _flat(array: Any) -> pa.Array:

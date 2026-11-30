@@ -3696,6 +3696,19 @@ resource of the written manifest still names.
   is that file's path; written back through the opened package, the
   Parse part keeps its bytes. A source lying under the root is written
   from it as before even where `published` maps another folder.
+- **A parse's log survives the package.** The parse of a source carrying
+  a log (`log` = `"INFO: first\nUserWarning: second"`, `log_url` =
+  `"logs/notes.log"`), written as a package and as a lone manifest: the
+  Parse table holds both columns with those values; read back, the
+  parse equals the one written, log included; written back over its own
+  files (the package through the opened package, the manifest through
+  the bundle read), every Parse table keeps its bytes. The same parse
+  without a log writes a Parse table without the `log` and `log_url`
+  columns: the ten columns of a table written before the format had
+  them (`id` … `date`), so a package without logs writes the bytes it
+  wrote before. A parse already held under its ID differing only in its
+  log joins: the log, like the date, is the run's, not the parse's
+  content; the row held is kept, its log with it.
 - **Staging many bundles checks each against them all.** Six bundles
   `s0` … `s5`, each a root `s<i>_score` holding the Note `s<i>_n1`, staged
   in order; a seventh at `s6.tts.yaml` holding the Note `s0_n1` is

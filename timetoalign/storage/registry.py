@@ -57,7 +57,13 @@ from urllib.parse import quote
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-from timetoshare.tables import LOCATOR_TYPE, locator_keys, locator_text
+from timetoshare.tables import (
+    LOCATOR_TYPE,
+    PARSE_OPTIONAL,
+    PARSE_SCHEMA,
+    locator_keys,
+    locator_text,
+)
 
 from timetoalign.core import NumberType, TimeUnit, resolve_coordinate_spec
 from timetoalign.core.events import EventReferenceField
@@ -90,7 +96,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LOCATOR_TYPE",
-    "PARSE_SCHEMA",
     "NOT_CONTENT_COLUMNS",
     "REGISTRY_SCHEMA",
     "SEGMENT_KIND",
@@ -192,27 +197,6 @@ def _content_columns(kind: str, table: pa.Table) -> list[str]:
     ]
 
 
-PARSE_SCHEMA = pa.schema(
-    [
-        pa.field("id", pa.string(), nullable=False),
-        pa.field("source", pa.string()),
-        pa.field(
-            "source_integrity",
-            pa.struct(
-                [pa.field("algorithm", pa.string()), pa.field("digest", pa.string())]
-            ),
-        ),
-        pa.field("parser", pa.string(), nullable=False),
-        pa.field("parser_version", pa.string(), nullable=False),
-        pa.field("parameters", pa.string()),
-        pa.field("minter", pa.string(), nullable=False),
-        pa.field("id_length", pa.int64(), nullable=False),
-        pa.field("seed", pa.string()),
-        pa.field("date", pa.string(), nullable=False),
-    ]
-)
-"""The columns of the Parse table, one row per :class:`Parse`."""
-
 _PARSE_PREFIX = "parse"
 
 
@@ -276,6 +260,13 @@ class Parse:
     source file (in code, by a script) name the tool's parse
     (:meth:`of_tool`). Parses sharing an ID hash alike.
 
+    A parse may carry the log of its run: the messages the parser gave
+    about the source while reading it (a loader records them, see
+    :class:`~timetoalign.loader.base.Loader`), or a file holding that log.
+    Like the date, neither enters the ID, nor what two runs of one parse
+    must share: the same file read with the same settings is the same
+    parse whatever was logged.
+
     Attributes:
         id: The parse's ID (``parse_…``).
         source: The source file, a path or URI reference; None for events
@@ -290,6 +281,10 @@ class Parse:
         id_length: The length of the minted IDs' suffixes.
         seed: The seed given to the minter, if one was, as text.
         date: When it ran, ISO 8601 in UTC (``2026-11-27T21:30:00Z``).
+        log: The parser's log of the run as text, one message per line in
+            the order given; None where it gave none.
+        log_url: A file holding that log, a path or URI reference resolved
+            as *source* is; None where none was written.
 
     Raises:
         ValueError: If *source* and *source_integrity* are not both given
@@ -306,6 +301,8 @@ class Parse:
     id_length: int = ID_LENGTH
     seed: str | None = None
     date: str = field(default_factory=_now)
+    log: str | None = None
+    log_url: str | None = None
 
     @classmethod
     def of_tool(
@@ -427,7 +424,10 @@ class Parse:
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> Parse:
-        """The parse of a row of the Parse table (:meth:`to_row`)."""
+        """The parse of a row of the Parse table (:meth:`to_row`).
+
+        A row without the optional ``log`` or ``log_url`` reads it as None.
+        """
         parameters = row.get("parameters")
         integrity = row.get("source_integrity")
         return cls(
@@ -441,6 +441,8 @@ class Parse:
             id_length=int(row["id_length"]),
             seed=row.get("seed"),
             date=row["date"],
+            log=row.get("log"),
+            log_url=row.get("log_url"),
         )
 
     def __post_init__(self) -> None:
@@ -473,21 +475,36 @@ class Parse:
             "id_length": self.id_length,
             "seed": self.seed,
             "date": self.date,
+            "log": self.log,
+            "log_url": self.log_url,
         }
 
 
 def _without_date(parse: Parse) -> dict[str, Any]:
-    """*parse*'s row but its date: what two runs of one parse share."""
+    """*parse*'s row but what belongs to one run of it, its date and its
+    log (``log``, ``log_url``): what two runs of one parse share."""
     row = parse.to_row()
-    del row["date"]
+    for key in ("date", *PARSE_OPTIONAL):
+        del row[key]
     return row
 
 
 def parse_table(parses: Iterable[Parse]) -> pa.Table:
-    """The Parse table of *parses*, one row each, in order."""
-    return pa.Table.from_pylist(
-        [parse.to_row() for parse in parses], schema=PARSE_SCHEMA
-    )
+    """The Parse table of *parses*, one row each, in order.
+
+    Its columns are the format's (``timetoshare.tables.PARSE_SCHEMA``),
+    but an optional one (``log``, ``log_url``) no parse fills is left
+    out, so a table of parses without logs is the table written before
+    the format had them.
+    """
+    rows = [parse.to_row() for parse in parses]
+    empty = [name for name in PARSE_OPTIONAL if all(row[name] is None for row in rows)]
+    schema = PARSE_SCHEMA
+    for name in empty:
+        schema = schema.remove(schema.get_field_index(name))
+        for row in rows:
+            del row[name]
+    return pa.Table.from_pylist(rows, schema=schema)
 
 
 # endregion

@@ -1290,6 +1290,19 @@ class TestProjections:
             == (complete_folder / "MTD" / ALIGNMENT_0807).as_posix()
         )
 
+    def test_a_matchstamp_without_the_groups(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive, themes=["MTD0807"])
+        bundle = ungrouped_bundle(loader)
+        timelines = loader.create_timelines()
+        found = by_label(timelines)
+        track_id, excerpt_id = timelines[0].id, found["excerpt"].id
+        stamp = bundle.get_matchstamp_at(3200, found["EDM-corr MIDI"].id)
+        assert sorted(stamp.present_timelines) == sorted(
+            [found["EDM-corr MIDI"].id, excerpt_id, track_id]
+        )
+        assert stamp.get_coordinate_for(excerpt_id, format="float") == 2.20401
+        assert stamp.get_coordinate_for(track_id, format="float") == 2.40401
+
     def test_ids_are_minted_at_load(self, archive: Path, complete_folder: Path) -> None:
         loader = MtdLoader.from_file(archive, seed=0)
         named = [row["nodes"][1]["event_id"] for row in claims_of(loader)]

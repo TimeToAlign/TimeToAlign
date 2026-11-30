@@ -978,6 +978,11 @@ equal length) changes one file in a copy of the extracted archive.
   do the archive and its extracted folder. Projection IDs are unique
   across all themes of one load (four themes: 64 distinct IDs), since one
   package holds them all.
+* **A bundle without the groups answers a matchstamp.** The timelines of
+  `create_timelines()` and the claims in a bundle without the groups: the
+  matchstamp at MTD0807's tick `3200` holds the EDM-corr MIDI timeline,
+  the excerpt at `2.20401` seconds and, through the excerpt's offset
+  `0.2`, the track at `2.40401` (the float sum the library returns).
 * **The Projections name the file they were read from.** Each
   Projection's registry row names the parse of its theme's alignment
   file and, as its locator, the data row it was read from, `row=<n>`

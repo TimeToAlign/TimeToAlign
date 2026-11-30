@@ -189,7 +189,6 @@ def test_bundle_dict_is_exact() -> None:
             "order": {"g1": ["score", "audio"], "g2": ["holes", "midi"]},
             "styles": {},
             "rules": [],
-            "stacks": [],
             "timestamps": [],
             "matchstamps": [],
             "elisions": [],
@@ -302,7 +301,6 @@ def test_styling_round_trips_unchanged() -> None:
     assert bare(rebuilt.to_dict(minimal=False))["graphical"] == {
         "order": {"g1": ["score", "audio"], "g2": ["holes", "midi"]},
         **STYLING,
-        "stacks": [],
         "timestamps": [],
         "matchstamps": [],
         "elisions": [],

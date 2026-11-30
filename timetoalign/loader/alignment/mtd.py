@@ -126,6 +126,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 from typing_extensions import Self
@@ -152,6 +153,7 @@ from timetoalign.loader._sources import (
     join_source,
     source_record,
 )
+from timetoalign.loader.alignment._theme_match import common_subsequence, match_theme
 from timetoalign.loader.base import LOCATOR, PARSE_ID, AlignmentLoader, locate
 from timetoalign.maps.convenience import QuartersToTicks, TicksToQuarters
 from timetoalign.storage.events import mint_event_ids
@@ -312,6 +314,15 @@ _DERIVED_FROM: dict[str, tuple[str, str]] = {
 #: other file is derived from.
 _THEME_STATED_ON: tuple[str, ...] = ("EDM-orig MIDI", "SCORE Sibelius")
 
+#: The pairs of a theme's MIDI files whose notes
+#: :meth:`MtdLoader.create_encoding_claims` joins, by encoding, in the order
+#: of its fields.
+ENCODING_PAIRS: tuple[tuple[str, str], ...] = (
+    ("EDM-orig", "EDM-corr"),
+    ("EDM-corr", "EDM-alig"),
+    ("EDM-corr", "SCORE"),
+)
+
 #: The pairs of group members whose known lengths are compared; the longer
 #: takes part through a child as long as the shorter.
 _COMPARED: tuple[tuple[str, str], ...] = (
@@ -348,6 +359,81 @@ class RowOutsideExcerpt(NamedTuple):
     row: int
     quarters: Fraction
     seconds: Fraction
+
+
+class EncodingPairing(NamedTuple):
+    """How the notes of two of a theme's MIDI files were paired.
+
+    The element of :attr:`MtdLoader.encoding_pairings`, one per theme and
+    pair of :data:`ENCODING_PAIRS`, also where no note was paired (then
+    :meth:`MtdLoader.create_encoding_claims` gives no field for it).
+
+    Attributes:
+        theme: The theme's MTD ID (``MTD0807``).
+        first: The encoding of the first file (``EDM-orig``).
+        second: The encoding of the second file (``EDM-corr``).
+        claims: The notes paired, one MatchClaim each.
+        alone_first: The notes of the first file without a partner.
+        alone_second: The notes of the second file without a partner.
+    """
+
+    theme: str
+    first: str
+    second: str
+    claims: int
+    alone_first: int
+    alone_second: int
+
+
+class _Notes(NamedTuple):
+    """A MIDI file's notes sorted by onset and MIDI pitch (stable), on its ticks."""
+
+    ids: list[str]
+    starts: list[int]
+    durations: list[int]
+    pitches: list[int]
+
+
+@dataclass(frozen=True)
+class _Pairing:
+    """The notes of two of a theme's MIDI files as paired.
+
+    ``timelines`` the two files' timeline IDs, ``notes`` their sorted notes,
+    ``pairs`` the index pairs into them, ``method`` how they were found, as
+    the claims' provenance note says it.
+    """
+
+    theme: str
+    first: str
+    second: str
+    timelines: tuple[str, str]
+    notes: tuple[_Notes, _Notes]
+    pairs: tuple[tuple[int, int], ...]
+    method: str
+
+    @property
+    def counted(self) -> EncodingPairing:
+        """The counts of the pairing."""
+        n = len(self.pairs)
+        return EncodingPairing(
+            self.theme,
+            self.first,
+            self.second,
+            n,
+            len(self.notes[0].ids) - n,
+            len(self.notes[1].ids) - n,
+        )
+
+    @property
+    def note(self) -> str:
+        """The claims' provenance note."""
+        counted = self.counted
+        return (
+            f"{self.theme}, {self.first} MIDI and {self.second} MIDI: {self.method}; "
+            f"{counted.claims} pairs, {counted.alone_first} of {self.first}'s "
+            f"{len(self.notes[0].ids)} notes and {counted.alone_second} of "
+            f"{self.second}'s {len(self.notes[1].ids)} notes without a partner"
+        )
 
 
 @dataclass(frozen=True)
@@ -625,6 +711,7 @@ class MtdLoader(AlignmentLoader):
         self._theme_midi: str = DEFAULT_THEME_MIDI
         self._claim_field: MatchClaimField | None = None
         self._projected: dict[str, _Projected] = {}
+        self._pairings: list[_Pairing] = []
 
     # region Abstract-method satisfaction
 
@@ -746,6 +833,9 @@ class MtdLoader(AlignmentLoader):
                 )
         self._refuse_two_performers()
         self._claim_field = self._build_claim_field()
+        self._pairings = [
+            pairing for theme in self._themes for pairing in _pair_encodings(theme)
+        ]
         self._sources = [held]
         self._source_metadata = [
             {
@@ -1280,6 +1370,17 @@ class MtdLoader(AlignmentLoader):
         """The MIDI folder the alignment was matched against."""
         return self._theme_midi
 
+    @property
+    def encoding_pairings(self) -> list[EncodingPairing]:
+        """How the notes of each theme's MIDI files were paired, theme by theme.
+
+        One entry per theme and pair of :data:`ENCODING_PAIRS`, in that
+        order, also for a pair whose notes found no partner (EDM-corr and
+        SCORE where the matcher found no hit), for which
+        :meth:`create_encoding_claims` gives no field.
+        """
+        return [pairing.counted for pairing in self._pairings]
+
     # endregion
 
     # region Domain Object Creation
@@ -1297,8 +1398,9 @@ class MtdLoader(AlignmentLoader):
         tracks with their excerpts as children, each excerpt holding its
         Projections, each track the Projections of rows outside its
         excerpts, then each theme's file timelines), every group of
-        :meth:`create_groups` over them, and the MatchClaims of the
-        alignments, columnar, each from a note to its Projection.
+        :meth:`create_groups` over them, the MatchClaims of the
+        alignments, columnar, each from a note to its Projection, and those
+        of :meth:`create_encoding_claims` between each theme's MIDI files.
 
         Note:
             Every group holds a member of unknown length, so every
@@ -1345,7 +1447,96 @@ class MtdLoader(AlignmentLoader):
         for group in self.create_groups(timelines):
             bundle.add_group(group)
         bundle.add_match_claim_field(claims)
+        for field in self.create_encoding_claims():
+            bundle.add_match_claim_field(field)
         return bundle
+
+    def create_encoding_claims(self) -> list[MatchClaimField]:
+        """The MatchClaims between each theme's MIDI files that encode the same note.
+
+        The four MIDI files of a theme encode the same notes: EDM-corr is
+        corrected from EDM-orig, EDM-alig is EDM-corr's notes with the
+        timing of the recording, and SCORE is the theme as the score has
+        it, an independent encoding. A synchronous claim joins two notes
+        that are the same note of the theme in two of these files, each at
+        its onset in ticks on its own MIDI timeline (the timelines of
+        :meth:`create_timelines`). The notes of each file are sorted by
+        onset and MIDI pitch, and three pairs of files are joined
+        (:data:`ENCODING_PAIRS`):
+
+        * EDM-orig and EDM-corr: notes equal in onset, MIDI pitch and
+          duration (in ticks where both files have the same ticks per
+          quarter, otherwise in quarters), paired by a longest common
+          subsequence (of several, the one taking EDM-orig's earliest
+          notes). Where no note is equal but EDM-corr is EDM-orig moved by
+          whole octaves, note for note at equal onsets (each pitch shifted
+          alike; durations may be corrected too), the notes pair one to one
+          and the claims' provenance note says so.
+        * EDM-corr and EDM-alig: notes of equal MIDI pitch, paired by a
+          longest common subsequence.
+        * EDM-corr and SCORE: the pairs of the first hit of a theme matcher
+          locating EDM-corr's notes in SCORE's, a local alignment comparing
+          pitch by intervals (a transposition costs nothing, an interval off
+          by one or two semitones little) and rhythm by the distances
+          between onsets in quarters, under a scale of 1, 1/2 or 2, with a
+          tolerance of a third; a theme note SCORE lacks is skipped at a
+          cost. The first hit is the earliest whose score reaches 0.6 of
+          the best the theme could reach. A theme without a hit, or of
+          fewer than two onsets, has no such claims.
+
+        A note without a partner gets no claim: a correction, or a
+        difference between the encodings, changed it. Each theme and pair
+        of files with at least one claim is one field, provenance
+        ``inferred``, basis MTD's paper, whose note names the theme, the
+        two files, how the notes were paired and how many notes of each
+        file stay without a partner (:attr:`encoding_pairings` gives the
+        counts, also of the pairs without a claim).
+
+        The notes are paired at ``load``; the claims' IDs are minted here,
+        each field's from its own seed, computed from the loader's seed,
+        the theme's MTD ID and the two encodings, so every call gives the
+        same IDs and no other ID of the loader moves.
+
+        Returns:
+            The fields, theme by theme, each theme's in the order of
+            :data:`ENCODING_PAIRS`.
+
+        Raises:
+            RuntimeError: If ``load()`` has not been called yet.
+        """
+        self._loaded()
+        seed = self._id_minter.seed
+        fields: list[MatchClaimField] = []
+        for pairing in self._pairings:
+            if not pairing.pairs:
+                continue
+            first, second = pairing.notes
+            timeline_a, timeline_b = pairing.timelines
+            n = len(pairing.pairs)
+            fields.append(
+                MatchClaimField.from_columns(
+                    [timeline_a] * n,
+                    [timeline_b] * n,
+                    pa.array([first.ids[i] for i, _ in pairing.pairs], pa.string()),
+                    pa.array([second.ids[j] for _, j in pairing.pairs], pa.string()),
+                    pa.array([first.starts[i] for i, _ in pairing.pairs], pa.int64()),
+                    pa.array([second.starts[j] for _, j in pairing.pairs], pa.int64()),
+                    timelines={
+                        timeline_a: (TimeUnit.ticks, NumberType.int),
+                        timeline_b: (TimeUnit.ticks, NumberType.int),
+                    },
+                    provenance=Provenance(
+                        method="inferred", basis=(MTD_DOI,), note=pairing.note
+                    ),
+                    seed=seed_from(
+                        seed,
+                        "encoding claims",
+                        pairing.theme,
+                        f"{pairing.first} {pairing.second}",
+                    ),
+                )
+            )
+        return fields
 
     def create_timelines(
         self,
@@ -1759,6 +1950,147 @@ class MtdLoader(AlignmentLoader):
 def _notes(midi: ScoreMidiLoader) -> pa.Table:
     """The note rows of the events a MIDI loader read, in its order."""
     return midi.events.filter(event_type="Note").table
+
+
+def _sorted_notes(midi: ScoreMidiLoader) -> _Notes:
+    """A MIDI file's notes sorted by onset and MIDI pitch, the loader's order on ties."""
+    table = _notes(midi)
+    ids = [str(uid) for uid in table.column("id").to_pylist()]
+    starts = pc.struct_field(table.column("start"), "numerator").to_pylist()
+    durations = pc.struct_field(table.column("duration"), "numerator").to_pylist()
+    pitches: list[int] = table.column("midi_pitch").to_numpy().tolist()  # never null
+    order = sorted(range(len(ids)), key=lambda n: (starts[n], pitches[n]))
+    return _Notes(
+        [ids[n] for n in order],
+        [starts[n] for n in order],
+        [durations[n] for n in order],
+        [pitches[n] for n in order],
+    )
+
+
+def _pair_corrected(
+    orig: _Notes, corr: _Notes, ppq_orig: int, ppq_corr: int
+) -> tuple[list[tuple[int, int]], str]:
+    """Pair EDM-orig's notes with EDM-corr's, MTD's correction of them.
+
+    Notes equal in onset, MIDI pitch and duration, in ticks where both files
+    have the same ticks per quarter, else in quarters, paired by a longest
+    common subsequence. Where none is equal but EDM-corr is EDM-orig moved
+    by whole octaves, note for note at equal onsets (each pitch shifted
+    alike, its durations possibly corrected too), the notes pair one to one.
+    """
+    keys: list[list[tuple[int | Fraction, int, int | Fraction]]]
+    if ppq_orig == ppq_corr:
+        keys = [
+            list(zip(n.starts, n.pitches, n.durations, strict=True))
+            for n in (orig, corr)
+        ]
+        unit = "ticks"
+    else:
+        keys = [
+            [
+                (Fraction(s, ppq), p, Fraction(d, ppq))
+                for s, p, d in zip(n.starts, n.pitches, n.durations, strict=True)
+            ]
+            for n, ppq in ((orig, ppq_orig), (corr, ppq_corr))
+        ]
+        unit = "quarters"
+    pairs = common_subsequence(*keys)
+    method = (
+        f"EDM-corr is corrected from EDM-orig; notes equal in onset, MIDI pitch and "
+        f"duration (in {unit}), paired by a longest common subsequence of the notes "
+        "sorted by onset and pitch"
+    )
+    shifts = {q - p for (_, p, _), (_, q, _) in zip(*keys)}
+    if (
+        not pairs
+        and len(keys[0]) == len(keys[1])
+        and len(shifts) == 1
+        and next(iter(shifts)) % 12 == 0
+        and all(s == t for (s, _, _), (t, _, _) in zip(*keys))
+    ):
+        shift = next(iter(shifts))
+        pairs = [(n, n) for n in range(len(keys[0]))]
+        changed = sum(d != e for (_, _, d), (_, _, e) in zip(*keys))
+        method = (
+            f"EDM-corr is EDM-orig moved by {shift // 12:+d} octave(s); notes equal in "
+            f"onset (in {unit}), each pitch shifted by {shift} semitones, {changed} "
+            "durations changed by the correction, paired one to one in order of onset "
+            "and pitch"
+        )
+    return pairs, method
+
+
+def _pair_aligned(corr: _Notes, alig: _Notes) -> tuple[list[tuple[int, int]], str]:
+    """Pair EDM-corr's notes with EDM-alig's: equal MIDI pitch, a longest common subsequence."""
+    return common_subsequence(corr.pitches, alig.pitches), (
+        "EDM-alig is EDM-corr's notes with the timing of the recording; notes of equal "
+        "MIDI pitch, paired by a longest common subsequence of the notes sorted by onset "
+        "and pitch"
+    )
+
+
+def _pair_located(
+    corr: _Notes, score: _Notes, ppq_corr: int, ppq_score: int
+) -> tuple[list[tuple[int, int]], str]:
+    """Pair EDM-corr's notes with SCORE's: the pairs of the theme matcher's first hit.
+
+    The matcher compares onsets as distances only, so quarters as floats
+    serve it; the claims keep the ticks.
+    """
+    theme = pd.DataFrame(
+        {"onset": [s / ppq_corr for s in corr.starts], "pitch": corr.pitches}
+    )
+    table = pd.DataFrame(
+        {"onset": [s / ppq_score for s in score.starts], "pitch": score.pitches}
+    )
+    hit = match_theme(theme, table)
+    method = (
+        "SCORE is an independent encoding of the theme; EDM-corr's notes located in "
+        "SCORE's by a local alignment of their intervals and onset distances, the pairs "
+        "of its first hit"
+    )
+    if hit is None:
+        return [], f"{method} (no hit)"
+    in_theme = dict(zip(theme.index, range(len(theme))))
+    in_table = dict(zip(table.index, range(len(table))))
+    pairs = [(in_theme[n], in_table[m]) for n, m in hit.pairs]
+    return pairs, f"{method} (score {hit.score}, scale {hit.scale})"
+
+
+def _pair_encodings(theme: _Theme) -> list[_Pairing]:
+    """The pairings of a theme's MIDI files, in the order of :data:`ENCODING_PAIRS`."""
+    files = {
+        encoding: theme.files[f"{encoding} MIDI"]
+        for encoding in ("EDM-orig", "EDM-corr", "EDM-alig", "SCORE")
+    }
+    notes: dict[str, _Notes] = {}
+    ppq: dict[str, int] = {}
+    for encoding, held in files.items():
+        assert held.midi is not None and held.ppq is not None
+        notes[encoding] = _sorted_notes(held.midi)
+        ppq[encoding] = held.ppq
+    found = {
+        ENCODING_PAIRS[0]: _pair_corrected(
+            notes["EDM-orig"], notes["EDM-corr"], ppq["EDM-orig"], ppq["EDM-corr"]
+        ),
+        ENCODING_PAIRS[1]: _pair_aligned(notes["EDM-corr"], notes["EDM-alig"]),
+        ENCODING_PAIRS[2]: _pair_located(
+            notes["EDM-corr"], notes["SCORE"], ppq["EDM-corr"], ppq["SCORE"]
+        ),
+    }
+    return [
+        _Pairing(
+            theme=_mtd_id(theme.stem),
+            first=first,
+            second=second,
+            timelines=(files[first].id, files[second].id),
+            notes=(notes[first], notes[second]),
+            pairs=tuple(pairs),
+            method=method,
+        )
+        for (first, second), (pairs, method) in found.items()
+    ]
 
 
 def _quarters_map(midi: ScoreMidiLoader) -> TicksToQuarters:

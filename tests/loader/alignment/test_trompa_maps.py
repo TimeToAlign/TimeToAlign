@@ -556,7 +556,10 @@ def test_the_bundle_s_package_is_written_and_read_back(
     ]
     read_performance = read.get_timeline(performance.id)
     assert sorted(_located(read_performance)) == sorted(_located(performance))
-    assert read_performance.registry.parses == [maps]
+    # Written without events, the package has no row naming the score's reading: it is a
+    # reading without rows here, and in a package of one manifest such a reading comes back
+    # on every timeline of the manifest's trees.
+    assert read_performance.registry.parses == [maps, reading]
 
 
 # endregion

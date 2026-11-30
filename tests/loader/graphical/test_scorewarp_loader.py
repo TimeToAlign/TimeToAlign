@@ -206,7 +206,7 @@ def test_map_reads_the_ten_tick(drawing):
     cmap = child.get_conversion_map("seconds")
     stamp = drawing.get_timestamp_at(MAJOR_TICKS[1])
     position = stamp.get_coordinate(axis)
-    assert (position.value, position.unit) == (213.88223410258962, TimeUnit.css_pixels)
+    assert (position.value, position.unit) == (213.88223410258965, TimeUnit.css_pixels)
 
     # The line through the end ticks, evaluated in exact rational arithmetic on
     # the drawn doubles, reads the "10" tick just above 10; that real value

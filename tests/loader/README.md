@@ -354,6 +354,42 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     the parse was made (to stamp the rows) before the log was known. The
     parse's ID is the one of the same file read without messages. A
     reading that raises leaves the warnings shown and the error raised.
+* **Every loader's own messages about a file reach that file's parse's
+  log.** A loader that warns about a source it reads, or about a file it
+  read while it creates a timeline from it, must leave the warning in the
+  log of that file's parse, exact text, while the warning is still shown
+  to the user as before. What would break it: a warning issued outside the
+  file's reading (before it, as Ms3Loader's discovery did, or in
+  `create_timeline`, as a score's floating measures and a beat table's
+  metric map are) and reaching no log, or a timeline holding the parse as
+  it was before the message. Each check reads the loader's `parses` and,
+  where a timeline is created, the parse its registry holds, and checks
+  that the warning was shown once with its text unchanged; a clean source
+  has the log None.
+  * *Music21Loader, a MusicXML file whose second 4/4 measure holds three
+    quarters.* After `load` the log is None (nothing is said while
+    reading); `create_timeline` warns the floating-measure doubt, and the
+    log of the parse, the loader's and the timeline's alike, is exactly
+    `"UserWarning: Floating measures that do not add up to their bars:\n    short: measure '2' (number 2) ends 3 quarters into a bar of 4, and measure '3' (number 3), which it leads to, does not complete the bar"`.
+    The same file with a full second measure leaves the log None.
+  * *Ms3Loader with `auto_discover`, a notes file `p.tsv` naming no
+    facet.* The parse's log is exactly
+    `"UserWarning: auto_discover found no companion facet file: its file name states no facet (expected '<piece>.<facet>.tsv' with a facet among ['notes', 'measures', 'chords', 'harmonies']). It is loaded alone."`
+    (no path: the parse names the file), and the warning shown names the
+    file as before. A notes file loaded without `auto_discover` has the
+    log None.
+  * *RwcBeatLoader, a beat table whose labels skip beat 3.* After
+    `create_timeline` the log is
+    `"UserWarning: the beats hold no metric map: row 2 labels its beat 4 after beat 2: ..."`
+    (the refusal's text in full), on the loader's parse and the
+    timeline's; a table counting 1, 2, 3 has the log None.
+  * *TiliaJsonLoader, a file whose beat timeline lists two beats where
+    its measure holds three.* After `create_timeline("Beats")` the log is
+    `"UserWarning: beat timeline 'Beats' holds no metric map: the measures of beat timeline 'Beats' hold 3 beats (beats_in_measure), but it lists 2"`.
+  * *MpmLoader, a loader with a `load` of its own, on the Reger project of
+    the `mpm_toolbox` corpus.* It reads its files clean: every parse it
+    holds, and every parse its timelines hold, has the log None (and the
+    parses exist: the `.mpm`, `.mpr` and `.msm` files').
 * **Every table a loader hands out carries the parse with its log.** A
   table made while a file is read names its parse by `parse_id` only, since
   the log is complete only when the reading ends; the loader gives it the

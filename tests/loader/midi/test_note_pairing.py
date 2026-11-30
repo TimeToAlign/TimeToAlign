@@ -11,7 +11,8 @@ import mido
 import pytest
 
 from timetoalign.loader.midi import MidiLoader, PerformanceMidiLoader, ScoreMidiLoader
-from timetoalign.loader.score import PartituraLoader
+from timetoalign.loader.score import Music21Loader, PartituraLoader
+from timetoalign.loader.score.base import ScoreLoader
 
 # The loaders that pair the file's messages themselves.
 LOADERS: dict[str, Callable[[], MidiLoader]] = {
@@ -250,7 +251,7 @@ def test_the_pairing_logs_where_it_decided(name: str, tmp_path: Path) -> None:
         "INFO: track 0, channel 3, MIDI pitch 50: note-ons at ticks 0, 452 and "
         "note-offs at ticks 473, 2165 are paired first on, first off, as the notes "
         "0–473, 452–2165\n"
-        f"INFO: '{path}': 2 notes started while a note of their track, channel "
+        "INFO: 2 notes started while a note of their track, channel "
         "and MIDI pitch was sounding, in 2 groups of overlapping notes; first on, "
         "first off decided where the notes end in 1 of them"
     )
@@ -278,3 +279,73 @@ def test_partitura_s_warning_is_its_parse_s_log(overlapping_path: Path) -> None:
     ]
     (parse,) = loader.parses
     assert parse.log == f"UserWarning: {_left_out(overlapping_path, 4, 8)}"
+    ignoring = ScoreMidiLoader()
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("ignore")
+        ignoring.load(overlapping_path)
+    assert shown == []
+    assert [parse.log for parse in ignoring.parses] == [parse.log]
+
+
+_SUMMARY = (
+    "INFO: {stacked} started while a note of its track, channel and MIDI pitch "
+    "was sounding, in 1 group of overlapping notes; first on, first off decided "
+    "where the notes end in {decided} of them"
+)
+
+
+@pytest.mark.parametrize("name", LOADERS)
+def test_a_group_sounding_at_the_track_s_end(name: str, tmp_path: Path) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    path = _write(
+        tmp_path / "eot.mid", [(0, _on(60, 64)), (10, _on(60, 64)), (20, _off(60))], 30
+    )
+    loader = LOADERS[name]()
+    unended = (
+        "1 note on track 0 of eot.mid is not ended by a note-off; it ends with "
+        "the track, at tick 30."
+    )
+
+    assert _user_warnings(lambda: loader.load(path)) == [unended]
+    (parse,) = loader.parses
+    assert parse.log == (
+        f"UserWarning: {unended}\n"
+        "INFO: track 0, channel 0, MIDI pitch 60: note-ons at ticks 0, 10 and "
+        "note-offs at ticks 20 and the track's end at tick 30 are paired first on, "
+        "first off, as the notes 0–20, 10–30\n"
+        + _SUMMARY.format(stacked="1 note", decided=1)
+    )
+    assert _notes(loader) == Counter([(0, 60, 20, 64, 0, 0), (10, 60, 20, 64, 0, 0)])
+
+
+@pytest.mark.parametrize("name", LOADERS)
+def test_a_group_the_track_s_end_alone_ends(name: str, tmp_path: Path) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    path = _write(tmp_path / "eot.mid", [(0, _on(60, 64)), (10, _on(60, 64))], 30)
+    loader = LOADERS[name]()
+    unended = (
+        "2 notes on track 0 of eot.mid are not ended by a note-off; they end with "
+        "the track, at tick 30."
+    )
+
+    assert _user_warnings(lambda: loader.load(path)) == [unended]
+    (parse,) = loader.parses
+    assert parse.log == (
+        f"UserWarning: {unended}\n" + _SUMMARY.format(stacked="1 note", decided=0)
+    )
+
+
+@pytest.mark.parametrize("reader", [Music21Loader, PartituraLoader])
+def test_a_join_of_another_parser_s_notes_logs_no_overlap(
+    reader: Callable[[], ScoreLoader], tmp_path: Path
+) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    path = _decided_path(tmp_path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        (parse,) = reader().load(path).parses
+
+    assert parse.log == (
+        None if reader is Music21Loader else f"UserWarning: {_left_out(path, 2, 4)}"
+    )

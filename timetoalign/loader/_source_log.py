@@ -1,28 +1,35 @@
 """The messages given while one source file is read: the log of its parse.
 
-A loader reads each source inside :func:`source_log`, which collects, in
-the order given, every record logged on the ``timetoalign`` logger tree
-by the reading thread (``INFO`` and above, whatever level the loggers
-are set to) and every warning issued in the span. Nothing a user sees
-changes but the moment a warning is shown: records reach the handlers
-they reached before, at the levels that let them through before, and
-each warning is issued again, from the place it was issued, when the
-outermost span ends, under the filters in force before it (a filter
-turning it into an error raises then).
+A loader reads each source inside :func:`source_log`. While the span is
+open, a handler on the ``timetoalign`` logger collects the records the
+loggers of that tree give at ``INFO`` and above in the reading thread,
+in the order given. The handler is added when the span opens and that
+same handler is removed when it closes, also where the reading raises;
+the loggers' levels and their other handlers are left as they are, so a
+record reaches a source's log only where its logger lets it through
+(the default levels let ``WARNING`` and above through).
+
+The library's own messages about the source being read are recorded
+whatever the levels and filters: :func:`note_for_source` beside a
+``warnings.warn`` call (the call itself unchanged), :func:`log_for_source`
+in place of a logger call. Warnings are not intercepted: one issued
+with ``warnings.warn`` by another package reaches no log, and every
+warning is shown, raised or ignored as the filters in force decide.
+
+Spans nest: an inner span's messages are an outer span's too. A message
+repeated within one span is one line, ``(N times)`` appended where it
+was given more than once. A record logged where ``logging.logThreads``
+is False names no thread and reaches no log.
 """
 
 from __future__ import annotations
 
 import logging
-import sys
 import threading
-import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import ModuleType
-from typing import Any
 
-__all__ = ["format_log", "source_log"]
+__all__ = ["SourceLog", "log_for_source", "note_for_source", "source_log"]
 
 #: The logger tree whose records a source's log collects.
 LOGGER_NAME = "timetoalign"
@@ -30,231 +37,97 @@ LOGGER_NAME = "timetoalign"
 #: The lowest level a source's log collects.
 LOG_LEVEL = logging.INFO
 
-
-def format_log(lines: list[str]) -> str | None:
-    """The log of *lines*: one message per line, None where there are none.
-
-    A message spanning lines continues on lines indented by two spaces,
-    so every line not indented starts a message.
-    """
-    if not lines:
-        return None
-    return "\n".join(line.replace("\n", "\n  ") for line in lines)
+#: The attribute marking a record :func:`log_for_source` has noted already.
+_NOTED = "_noted_for_source"
 
 
-class _Capture:
-    """The one installation shared by every span open in the process.
-
-    The first span to open takes over the ``timetoalign`` logger (its
-    level lowered to collect ``INFO``, its handlers and propagation
-    replaced by a dispatcher that collects and passes on) and the
-    warnings machinery (every warning shown to a collector); the last to
-    close puts both back and issues the warnings again.
-    """
+class SourceLog:
+    """The messages collected while one source is read, one line each."""
 
     def __init__(self) -> None:
-        self.lock = threading.RLock()
-        self.spans: dict[int, list[list[str]]] = {}
-        self.depth = 0
-        self.pending: list[warnings.WarningMessage] = []
-        self.saved: dict[str, Any] = {}
-        self.catcher: warnings.catch_warnings | None = None
+        self._counts: dict[str, int] = {}
 
-    # region Installation
+    def add(self, line: str) -> None:
+        """Add *line*; a line given before counts once more."""
+        self._counts[line] = self._counts.get(line, 0) + 1
 
-    def open(self) -> list[str]:
-        """Open a span for the calling thread; its lines fill the list returned."""
-        lines: list[str] = []
-        with self.lock:
-            if self.depth == 0:
-                self._install()
-            self.depth += 1
-            self.spans.setdefault(threading.get_ident(), []).append(lines)
-        return lines
+    def text(self) -> str | None:
+        """The log: one message per line in the order first given, None where none.
 
-    def close(self, lines: list[str], *, reissue: bool) -> None:
-        """Close the span collecting *lines*; the last one restores and reissues.
-
-        With *reissue* False (the reading raised), a warning that a
-        filter turns into an error does not replace the reading's error.
+        A message given *N* times ends with `` (N times)``. A message
+        spanning lines continues on lines indented by two spaces, so every
+        line not indented starts a message.
         """
-        with self.lock:
-            stack = self.spans[threading.get_ident()]
-            stack.remove(lines)
-            if not stack:
-                del self.spans[threading.get_ident()]
-            self.depth -= 1
-            if self.depth:
-                return
-            pending, self.pending = self.pending, []
-            self._uninstall()
-        for message in pending:
-            if reissue:
-                _reissue(message)
-            else:
-                try:
-                    _reissue(message)
-                except Warning:
-                    pass
-
-    def _install(self) -> None:
-        logger = logging.getLogger(LOGGER_NAME)
-        self.saved = {
-            "level": logger.level,
-            "effective": logger.getEffectiveLevel(),
-            "handlers": list(logger.handlers),
-            "propagate": logger.propagate,
-        }
-        logger.handlers = [_Dispatcher(self)]
-        logger.propagate = False
-        logger.setLevel(min(self.saved["effective"], LOG_LEVEL))
-        self.catcher = warnings.catch_warnings()
-        self.catcher.__enter__()
-        warnings.simplefilter("always")
-        warnings.showwarning = self._show
-
-    def _uninstall(self) -> None:
-        logger = logging.getLogger(LOGGER_NAME)
-        logger.handlers = self.saved["handlers"]
-        logger.propagate = self.saved["propagate"]
-        logger.setLevel(self.saved["level"])
-        if self.catcher is not None:
-            self.catcher.__exit__(None, None, None)
-            self.catcher = None
-
-    # endregion
-
-    # region Collecting
-
-    def collect(self, line: str) -> None:
-        """Add *line* to every span the calling thread has open."""
-        for lines in self.spans.get(threading.get_ident(), ()):
-            lines.append(line)
-
-    def _show(
-        self,
-        message: Warning | str,
-        category: type[Warning],
-        filename: str,
-        lineno: int,
-        file: Any = None,
-        line: str | None = None,
-    ) -> None:
-        """Collect a warning issued in a span and keep it to issue again."""
-        with self.lock:
-            self.collect(f"{category.__name__}: {message}")
-            self.pending.append(
-                warnings.WarningMessage(message, category, filename, lineno, file, line)
-            )
-
-    def dispatch(self, record: logging.LogRecord) -> None:
-        """Collect *record* for its thread's spans and pass it on as before."""
-        if record.levelno >= LOG_LEVEL:
-            with self.lock:
-                for lines in self.spans.get(record.thread or 0, ()):
-                    lines.append(f"{record.levelname}: {record.getMessage()}")
-        if not self._passed_before(record):
-            return
-        found = 0
-        for handler in self.saved["handlers"]:
-            found += 1
-            if record.levelno >= handler.level:
-                handler.handle(record)
-        logger: logging.Logger | None = (
-            logging.getLogger(LOGGER_NAME).parent if self.saved["propagate"] else None
+        if not self._counts:
+            return None
+        return "\n".join(
+            (line if count == 1 else f"{line} ({count} times)").replace("\n", "\n  ")
+            for line, count in self._counts.items()
         )
-        while logger is not None:
-            for handler in logger.handlers:
-                found += 1
-                if record.levelno >= handler.level:
-                    handler.handle(record)
-            logger = logger.parent if logger.propagate else None
-        last = logging.lastResort
-        if not found and last is not None and record.levelno >= last.level:
-            last.handle(record)
-
-    def _passed_before(self, record: logging.LogRecord) -> bool:
-        """Whether *record* would have been logged with the levels as set before.
-
-        A logger below ``timetoalign`` with a level of its own let it
-        through already; else the level ``timetoalign`` had decides.
-        """
-        name = record.name
-        while name and name != LOGGER_NAME:
-            if logging.getLogger(name).level != logging.NOTSET:
-                return True
-            name = name.rpartition(".")[0]
-        return record.levelno >= self.saved["effective"]
-
-    # endregion
 
 
-class _Dispatcher(logging.Handler):
-    """The handler of the ``timetoalign`` logger while a span is open."""
+class _SpanHandler(logging.Handler):
+    """The handler collecting one span's records: its thread's, at ``INFO`` and above."""
 
-    def __init__(self, capture: _Capture) -> None:
-        super().__init__(logging.NOTSET)
-        self._capture = capture
-
-    def handle(self, record: logging.LogRecord) -> bool:  # type: ignore[override]
-        """Hand *record* to the capture, without this handler's lock."""
-        self._capture.dispatch(record)
-        return True
+    def __init__(self, log: SourceLog) -> None:
+        super().__init__(LOG_LEVEL)
+        self._log = log
+        self._thread = threading.get_ident()
 
     def emit(self, record: logging.LogRecord) -> None:
-        """Unused: :meth:`handle` does the work."""
-        self._capture.dispatch(record)
+        """Add *record* to the span's log where its thread read the source."""
+        if record.thread == self._thread and not getattr(record, _NOTED, False):
+            self._log.add(f"{record.levelname}: {record.getMessage()}")
 
 
-_CAPTURE = _Capture()
+class _OpenSpans(threading.local):
+    """The logs of the spans the calling thread has open, innermost last."""
+
+    def __init__(self) -> None:
+        self.logs: list[SourceLog] = []
 
 
-def _module_of(filename: str) -> ModuleType | None:
-    """The loaded module whose file is *filename*, if one is."""
-    for module in list(sys.modules.values()):
-        if getattr(module, "__file__", None) == filename:
-            return module
-    return None
+_OPEN = _OpenSpans()
 
 
-def _reissue(message: warnings.WarningMessage) -> None:
-    """Issue *message* again from where it was issued, under the filters now in force.
+def note_for_source(message: object, label: str) -> None:
+    """Add ``label: message`` to the log of every span the calling thread has open.
 
-    The registry of the module it came from decides, as it would have,
-    whether a warning already shown there is shown again.
+    Nothing outside a span. The library calls this beside its own
+    ``warnings.warn`` about the source being read (*label* the warning's
+    category name), so that the message reaches the log whatever the
+    warning filters do with the warning.
     """
-    module = _module_of(message.filename)
-    registry = (
-        module.__dict__.setdefault("__warningregistry__", {})
-        if module is not None
-        else None
-    )
-    warnings.warn_explicit(
-        message.message,
-        message.category,
-        message.filename,
-        message.lineno,
-        module=None if module is None else module.__name__,
-        registry=registry,
-    )
+    for log in _OPEN.logs:
+        log.add(f"{label}: {message}")
+
+
+def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
+    """Log *message* on *logger* at *level*, and note it for the source being read.
+
+    The record reaches the handlers the logger's level lets it reach;
+    the source's log holds it (``LEVEL: message``) whatever that level.
+    """
+    note_for_source(message, logging.getLevelName(level))
+    logger.log(level, message, extra={_NOTED: True})
 
 
 @contextmanager
-def source_log() -> Iterator[list[str]]:
-    """Collect the messages given in the block, one line each, in order.
-
-    A record logged on the ``timetoalign`` logger tree by the calling
-    thread at ``INFO`` or above is collected as ``LEVEL: message``, a
-    warning issued in the block as ``Category: message``. Spans nest: an
-    inner span's messages are an outer span's too.
+def source_log() -> Iterator[SourceLog]:
+    """Collect the messages given in the block for the source read in it.
 
     Yields:
-        The list the lines are added to; complete when the block ends.
+        The log the messages are added to; complete when the block ends.
     """
-    lines = _CAPTURE.open()
-    raised = True
+    log = SourceLog()
+    handler = _SpanHandler(log)
+    logger = logging.getLogger(LOGGER_NAME)
+    logger.addHandler(handler)
+    _OPEN.logs.append(log)
     try:
-        yield lines
-        raised = False
+        yield log
     finally:
-        _CAPTURE.close(lines, reissue=not raised)
+        # Both by identity: logging.Handler defines no equality.
+        logger.removeHandler(handler)
+        logs = _OPEN.logs
+        del logs[next(i for i in range(len(logs) - 1, -1, -1) if logs[i] is log)]

@@ -19,6 +19,7 @@ with suppressed_backend_warnings():
     from partitura.score import Part, PartGroup, Score
 
 from timetoalign.core import NumberType, TimeUnit
+from timetoalign.loader._source_log import note_for_source
 from timetoalign.loader._sources import Source, describe_source
 from timetoalign.loader.base import LoadSourceResult, Locator
 
@@ -225,16 +226,16 @@ class ScoreMidiLoader(MidiLoader):
                 first_unjoined = (note_id, note)
         if first_unjoined is not None:
             note_id, (onset, pitch, duration) = first_unjoined
-            warnings.warn(
+            message = (
                 f"{messages.count(unjoined)} of {len(messages)} notes of "
                 f"'{describe_source(source)}' "
                 f"are left without a velocity, channel and track: Partitura's "
                 f"note {note_id!r} (onset {onset}, pitch {pitch}, duration "
                 f"{duration}) is the first that is not the file's note of that "
-                f"number. parser='mido' reads every one.",
-                UserWarning,
-                stacklevel=4,
+                f"number. parser='mido' reads every one."
             )
+            note_for_source(message, UserWarning.__name__)
+            warnings.warn(message, UserWarning, stacklevel=4)
         return messages
 
     def _load_source(self, source: Source) -> LoadSourceResult:

@@ -24,6 +24,7 @@ import pytest
 from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
 from timetoalign.core import TimeUnit
+from timetoalign.loader._source_log import note_for_source, source_log
 from timetoalign.loader._sources import as_source
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
@@ -781,11 +782,18 @@ class _TalkingLoader(EventLoader):
         if text == "quiet" or self.silent:
             pass
         elif text == "lines":
-            talk.info("two\nlines")
+            talk.warning("two\nlines")
+        elif text == "repeat":
+            for message in ("again", "again", "once", "again"):
+                talk.warning(message)
+        elif text == "filter":
+            warnings.filterwarnings("ignore", message="added while reading")
         else:
             talk.info(f"read {source.name}")
             talk.debug("detail")
+            note_for_source(f"odd {source.name}", "UserWarning")
             warnings.warn(f"odd {source.name}", UserWarning, stacklevel=1)
+            warnings.warn("foreign", DeprecationWarning, stacklevel=1)
             talk.warning("late")
             if text == "fail":
                 raise ValueError("unreadable")
@@ -803,6 +811,11 @@ def _talking(tmp_path: Path, name: str, text: str = "talk") -> Path:
     return path
 
 
+def _logger_state() -> tuple[int, list[logging.Handler], bool]:
+    logger = logging.getLogger("timetoalign")
+    return logger.level, list(logger.handlers), logger.propagate
+
+
 class TestTheLog:
     """Values in tests/loader/README.md, "The messages given while a file
     is read are its parse's log"."""
@@ -814,19 +827,19 @@ class TestTheLog:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         path = _talking(tmp_path, "a.txt")
-        logger = logging.getLogger("timetoalign")
-        before = (logger.level, list(logger.handlers), logger.propagate)
+        before = _logger_state()
 
-        with caplog.at_level(logging.WARNING), pytest.warns(UserWarning) as shown:
+        with caplog.at_level(logging.WARNING), pytest.warns(Warning) as shown:
             loader = _TalkingLoader().load(path)
 
         (parse,) = loader.parses
-        assert parse.log == "INFO: read a.txt\nUserWarning: odd a.txt\nWARNING: late"
+        assert parse.log == "UserWarning: odd a.txt\nWARNING: late"
         assert [r.getMessage() for r in caplog.records] == ["late"]
-        assert [(str(w.message), w.filename) for w in shown] == [
-            ("odd a.txt", __file__)
+        assert [(str(w.message), w.category, w.filename) for w in shown] == [
+            ("odd a.txt", UserWarning, __file__),
+            ("foreign", DeprecationWarning, __file__),
         ]
-        assert (logger.level, list(logger.handlers), logger.propagate) == before
+        assert _logger_state() == before
         monkeypatch.setattr(_TalkingLoader, "silent", True)
         (plain,) = _TalkingLoader().load(path).parses
         assert (plain.log, plain.id) == (None, parse.id)
@@ -834,35 +847,95 @@ class TestTheLog:
         (held,) = timeline.registry.parses
         assert (held, held.log) == (parse, parse.log)
 
-    def test_info_reaches_the_loggers_as_before(
+    def test_info_where_the_logger_gives_it(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.INFO, "timetoalign"), pytest.warns(UserWarning):
-            _TalkingLoader().load(_talking(tmp_path, "a.txt"))
+        with caplog.at_level(logging.INFO, "timetoalign"), pytest.warns(Warning):
+            loader = _TalkingLoader().load(_talking(tmp_path, "a.txt"))
 
+        (parse,) = loader.parses
+        assert parse.log == "INFO: read a.txt\nUserWarning: odd a.txt\nWARNING: late"
         assert [r.getMessage() for r in caplog.records] == ["read a.txt", "late"]
+
+    def test_an_error_filter_raises_where_the_warning_is_issued(
+        self, tmp_path: Path
+    ) -> None:
+        loader = _TalkingLoader()
+        before = _logger_state()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            filters = warnings.filters
+            entries = list(filters)
+            with pytest.raises(UserWarning, match="^odd a.txt$"):
+                loader.load(_talking(tmp_path, "a.txt"))
+            assert warnings.filters is filters
+            assert warnings.filters == entries
+
+        assert loader._sources == []
+        assert _logger_state() == before
+
+    def test_an_ignored_warning_is_not_shown_but_logged(self, tmp_path: Path) -> None:
+        with warnings.catch_warnings(record=True) as shown:
+            warnings.simplefilter("ignore")
+            loader = _TalkingLoader().load(_talking(tmp_path, "a.txt"))
+
+        assert shown == []
+        (parse,) = loader.parses
+        assert parse.log == "UserWarning: odd a.txt\nWARNING: late"
+
+    def test_a_filter_added_while_reading_stays(self, tmp_path: Path) -> None:
+        with warnings.catch_warnings():
+            filters = warnings.filters
+            entries = list(filters)
+            _TalkingLoader().load(_talking(tmp_path, "q.txt", "quiet"))
+            assert (warnings.filters is filters, warnings.filters) == (True, entries)
+            _TalkingLoader().load(_talking(tmp_path, "f.txt", "filter"))
+            assert warnings.filters is filters
+            assert [
+                entry[1].pattern
+                for entry in warnings.filters
+                if entry[1] is not None and entry[1].pattern == "added while reading"
+            ] == ["added while reading"]
+
+    def test_nested_spans_keep_their_own_lines(self) -> None:
+        talk = logging.getLogger("timetoalign.loader.test")
+        before = _logger_state()
+
+        with source_log() as outer:
+            with source_log() as inner:
+                talk.warning("inner message")
+            talk.warning("after inner")
+
+        assert inner.text() == "WARNING: inner message"
+        assert outer.text() == "WARNING: inner message\nWARNING: after inner"
+        assert _logger_state() == before
+
+    def test_a_repeated_message_is_one_line(self, tmp_path: Path) -> None:
+        (parse,) = _TalkingLoader().load(_talking(tmp_path, "r.txt", "repeat")).parses
+
+        assert parse.log == "WARNING: again (3 times)\nWARNING: once"
 
     def test_files_lines_and_reading_twice(self, tmp_path: Path) -> None:
         quiet = _talking(tmp_path, "q.txt", "quiet")
         lines = _talking(tmp_path, "l.txt", "lines")
         loader = _TalkingLoader().load(quiet, lines)
 
-        assert [parse.log for parse in loader.parses] == [None, "INFO: two\n  lines"]
+        assert [parse.log for parse in loader.parses] == [None, "WARNING: two\n  lines"]
         same = _TalkingLoader()
         same.load(lines)
         same.load(lines)
         (parse,) = same.parses
-        assert parse.log == "INFO: two\n  lines"
+        assert parse.log == "WARNING: two\n  lines"
         assert parse.id == loader.parses[1].id
 
     def test_a_reading_that_raises(self, tmp_path: Path) -> None:
-        logger = logging.getLogger("timetoalign")
-        before = (logger.level, list(logger.handlers), logger.propagate)
+        before = _logger_state()
 
         with (
-            pytest.warns(UserWarning, match="odd f.txt"),
+            pytest.warns(Warning, match="odd f.txt|foreign"),
             pytest.raises(ValueError, match="unreadable"),
         ):
             _TalkingLoader().load(_talking(tmp_path, "f.txt", "fail"))
 
-        assert (logger.level, list(logger.handlers), logger.propagate) == before
+        assert _logger_state() == before

@@ -77,7 +77,7 @@ from timetoalign.display.html import affordance_html, code
 from timetoalign.storage import EventData, EventRegistry, Parse
 from timetoalign.storage.registry import LOCATOR_TYPE, _locator_column
 
-from ._source_log import format_log, source_log
+from ._source_log import source_log
 from ._sources import (
     Source,
     SourceLike,
@@ -697,11 +697,21 @@ class Loader(ABC, Generic[PayloadT]):
         loader loading unchanged sources in the same calls mints the same
         IDs, in any process; IDs the source states are kept as they are.
 
-        The messages the loader gives while it reads a source (records
-        logged on the ``timetoalign`` loggers at ``INFO`` and above,
-        whatever level they are set to, and warnings) are that source's
-        parse's ``log`` (:attr:`parses`); they still reach their loggers
-        as before, and each warning is shown once the source is read.
+        The messages given while the loader reads a source are that
+        source's parse's ``log`` (:attr:`parses`): the records the
+        ``timetoalign`` loggers give at ``INFO`` and above in the reading
+        thread (the loggers' levels decide which they give; the default
+        levels give ``WARNING`` and above), and the library's own messages
+        about the source, which it records whatever the levels and the
+        warning filters (the warnings it issues about the source, the
+        overlapping notes a MIDI file's pairing decided). Loggers, their
+        handlers and the warning filters are left as they are; a warning
+        another package issues reaches no log. A source whose reading
+        makes no parse (no row names it) keeps no log, and the loaders
+        that read their sources by a ``load`` of their own record none:
+        ``ListenHereLoader``, ``MpmLoader``, ``MtdLoader``,
+        ``ParangonadaLoader``, ``PerformancePrecisionLoader`` and
+        ``RepoVizzLoader``.
 
         Raises:
             FileNotFoundError: If a ``zipfile.Path`` names a member its
@@ -714,14 +724,14 @@ class Loader(ABC, Generic[PayloadT]):
         held_sources = [as_source(source) for source in sources]
         self._start_minter(*held_sources)
         for held in held_sources:
-            with source_log() as lines:
+            with source_log() as log:
                 source_meta, payload = self._unpack_source_result(
                     self._load_source(held)
                 )
                 source_meta.update(source_record(held))
                 source_meta["loaded_at"] = datetime.now(timezone.utc).isoformat()
                 self._accept_source(held, source_meta, payload)
-            self._record_log(held, format_log(lines))
+            self._record_log(held, log.text())
         return self
 
     def _reset_minter(self, seed: int | None = None) -> None:
@@ -891,9 +901,11 @@ class Loader(ABC, Generic[PayloadT]):
         reads from a file names its parse (``parse_id``) and its
         place in the file (``locator``); a timeline the loader creates
         holds both in its registry rows. A parse's ``log`` holds the
-        messages the loader gave while reading the file, one per line in
-        the order given (``INFO: ...``, ``UserWarning: ...``), None where
-        it gave none; of a file read twice, the last reading's.
+        messages given while the file was read (see :meth:`load`), one
+        per line in the order first given (``INFO: ...``,
+        ``UserWarning: ...``; a message given *N* times once, ending
+        `` (N times)``), None where none was; of a file read twice, the
+        last reading's.
         """
         return list(self._parses.values())
 

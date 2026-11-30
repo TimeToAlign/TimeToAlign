@@ -127,24 +127,53 @@ without overlaps or unended notes gives no such warning: the fractional-unit tes
 exactly one `UserWarning` on `Chopin_op10_no3_p01.mid`, its join's.
 
 **The pairing says where it decided.** Only where notes of one track, channel and MIDI pitch
-sound over one another and their note-offs fall on more than one tick does first on, first off
-decide where they end; there the loaders that pair the file themselves (`performance`,
-`score-mido`) log one `INFO` line per such group, and one line per file whenever any note
-started while a note of its key sounded. Their text is pinned exactly, read off the file the
-test writes (480 ticks per beat, one track): channel 3, pitch 50 on at 0 and 452, off at 473 and
-2,165, and channel 0, pitch 62 on at 0 and 10, off at 20 and 20. The parse's log is exactly
+sound over one another and end on more than one tick does first on, first off decide where they
+end; there the loaders that pair the file themselves (`performance`, `score-mido`, both the mido
+path) log one `INFO` line per such group, and one line per file whenever any note started while
+a note of its key sounded. The lines are the parse's log whatever the logger's level (the test
+leaves the levels at their defaults, which give no `INFO`), and they name no file: the parse
+does, and a path in the log would differ from machine to machine. Their text is pinned exactly,
+read off the file the test writes (480 ticks per beat, one track): channel 3, pitch 50 on at 0
+and 452, off at 473 and 2,165, and channel 0, pitch 62 on at 0 and 10, off at 20 and 20. The
+parse's log is exactly
 
 ```
 INFO: track 0, channel 3, MIDI pitch 50: note-ons at ticks 0, 452 and note-offs at ticks 473, 2165 are paired first on, first off, as the notes 0–473, 452–2165
-INFO: '<path>': 2 notes started while a note of their track, channel and MIDI pitch was sounding, in 2 groups of overlapping notes; first on, first off decided where the notes end in 1 of them
+INFO: 2 notes started while a note of their track, channel and MIDI pitch was sounding, in 2 groups of overlapping notes; first on, first off decided where the notes end in 1 of them
 ```
 
 (the second key's offs share one tick, so it has no line of its own), and the notes read are
 `(0, 50, 473)`, `(452, 50, 1713)`, `(0, 62, 20)`, `(10, 62, 10)`. A file without overlapping
-notes has no log. The Partitura path logs none of this (its pairing keeps no groups); the file
-of the section above, read by `ScoreMidiLoader`'s default path, has the log
+notes has no log.
+
+A group still sounding at the end of its track is ended there: the mido path ends a note no
+message ends at the track's last tick (the end-of-track message's), so that tick is one of the
+group's ends, and the group's line lists every note, those the track's end ended last. On 0,
+on 10, off 20, end of track at 30 (pitch 60): first on, first off gives 0–20 and 10–30 (the other
+way round 0–30 and 10–20), so the rule decided, and the log is exactly
+
+```
+UserWarning: 1 note on track 0 of eot.mid is not ended by a note-off; it ends with the track, at tick 30.
+INFO: track 0, channel 0, MIDI pitch 60: note-ons at ticks 0, 10 and note-offs at ticks 20 and the track's end at tick 30 are paired first on, first off, as the notes 0–20, 10–30
+INFO: 1 note started while a note of its track, channel and MIDI pitch was sounding, in 1 group of overlapping notes; first on, first off decided where the notes end in 1 of them
+```
+
+with the notes `(0, 60, 20)` and `(10, 60, 20)`, and the warning still shown. On 0, on 10 and no
+note-off before the end at 30, both notes end at 30 whichever way they are paired: no group
+line, the summary ends `in 0 of them`, the warning reads `2 notes … are not ended by a note-off;
+they end with the track, at tick 30.`
+
+Overlap lines come only from the library's own pairing of a file's messages. Music21Loader and
+PartituraLoader join their parser's notes to the file's messages; those notes are paired by
+their parser, so this section's first file read by either logs no overlap line: Music21Loader
+gives no log, PartituraLoader only Partitura's warning (`Partitura leaves out 2 of the 4 notes
+'<path>' states: …`). The Partitura path of
+`ScoreMidiLoader` logs none of this either (its pairing keeps no groups); the file of the section
+above, read by its default path, has the log
 `UserWarning: Partitura leaves out 4 of the 8 notes '<path>' states: …`, the warning's whole text,
-and that warning is still shown.
+and that warning is still shown. The library's warnings about the file being read are recorded
+in its log whatever the warning filters: under `simplefilter("ignore")` that read shows nothing
+and has the same log.
 
 A real file of this kind is `RM-G026.MID` of the RWC music database (88 such overlaps, 10,475
 note-ons of velocity above 0); it is not among the downloaded test data, so the synthetic file

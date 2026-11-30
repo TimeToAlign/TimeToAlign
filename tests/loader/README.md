@@ -291,27 +291,49 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
   source given is refused; a loader with nothing to read again refuses
   `update`.
 * **The messages given while a file is read are its parse's log.** The
-  capture lives in `Loader.load`, so a loader the test defines
-  (an `EventLoader` whose `_load_source` logs `INFO` `"read <name>"`
-  and `DEBUG` `"detail"` on `timetoalign.loader.test`, then warns
-  `UserWarning("odd <name>")`, then logs `WARNING` `"late"`, and returns
-  one Note stamped with the file's parse) proves it for every loader:
-  over `a.txt` its parse's `log` is exactly
-  `"INFO: read a.txt\nUserWarning: odd a.txt\nWARNING: late"` (order
-  as given; `DEBUG` left out; `INFO` collected though no logger is set
-  below `WARNING`); the records still reach `caplog` as before (at
-  `WARNING`: `late` only; at `INFO`: `read a.txt` and `late`), and the
-  warning is still shown, once (`pytest.warns`, its message
-  `odd a.txt`, its file this test file). A message spanning lines is
-  one message: `"two\nlines"` gives `INFO: two\n  lines`. Two files in
-  one call each get their own log; a file giving no message has the
-  log None; the same file read twice (two calls) keeps one parse whose
-  log is the last reading's; the timeline the loader creates holds the
-  parse with its log, though the parse was made (to stamp the rows)
-  before the log was known. The parse's ID is the one of the same file
-  read without messages. A reading that raises leaves the warning
-  shown and the error raised, and the logger as it was (its level and
-  handlers equal to before).
+  capture lives in `Loader.load`, so a loader the test defines (an
+  `EventLoader` whose `_load_source` logs `INFO` `"read <name>"` and
+  `DEBUG` `"detail"` on `timetoalign.loader.test`, then records
+  `"odd <name>"` through `note_for_source` beside its own
+  `warnings.warn(UserWarning("odd <name>"))`, then issues a warning
+  without the helper (`DeprecationWarning("foreign")`, standing for a
+  warning of another package), then logs `WARNING` `"late"`, and returns
+  one Note stamped with the file's parse) proves it for every loader.
+  What would break it, and the check that catches it:
+  * *Levels changed by the capture.* At the default level (`caplog` at
+    `WARNING`) the log of `a.txt` is exactly
+    `"UserWarning: odd a.txt\nWARNING: late"`: no `INFO`, since the
+    logger gives none, no `DEBUG`, no `foreign`; with `timetoalign` at
+    `INFO` it is `"INFO: read a.txt\nUserWarning: odd a.txt\nWARNING:
+    late"` and `caplog` holds `read a.txt` and `late` exactly as before.
+    The logger's level, handlers and propagation equal what they were
+    before, after a reading and after one that raises.
+  * *Warnings intercepted.* Both warnings are shown, once each, from this
+    test file (`pytest.warns`). Under `simplefilter("error")` the read
+    raises `UserWarning("odd a.txt")` where it was issued, exactly as
+    without the capture, and the loader accepts no source. Under
+    `simplefilter("ignore")` nothing is shown, yet the log still holds
+    `UserWarning: odd a.txt` (the helper records the library's message
+    about the source whatever the filters) and not `foreign`. The list
+    of filters is the same object, its entries equal, before and after a
+    read; a filter the reading adds (`filterwarnings("ignore",
+    message="added while reading")`) is still there afterwards.
+  * *Nested spans confused.* Two spans opened one in the other, both
+    empty when the inner opens: the inner's message is in both, a message
+    after the inner closes only in the outer, and both close without
+    error (a removal by value took the outer's list).
+  * *Repeats flooding the log.* A reading logging `WARNING` `"again"`
+    three times and `"once"` once has the log
+    `"WARNING: again (3 times)\nWARNING: once"`: one line per distinct
+    message, in the order first given.
+  * A message spanning lines is one message: `"two\nlines"` gives
+    `WARNING: two\n  lines`. Two files in one call each get their own
+    log; a file giving no message has the log None; the same file read
+    twice (two calls) keeps one parse whose log is the last reading's;
+    the timeline the loader creates holds the parse with its log, though
+    the parse was made (to stamp the rows) before the log was known. The
+    parse's ID is the one of the same file read without messages. A
+    reading that raises leaves the warnings shown and the error raised.
 
 ## Single-source loaders
 

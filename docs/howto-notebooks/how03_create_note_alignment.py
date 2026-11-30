@@ -123,13 +123,14 @@ abc_prepared = prepare_abc_notes_for_matching(abc_df)
 
 # %% [markdown]
 # Now match by pitch name and staff number. A {{< glossary MatchClaim >}}
-# joins two events, but neither table names its events uniquely: the four EEP
-# files reuse their note IDs, one file per instrument, and a played-through
-# score repeats a passage's notes under the same IDs. So both sides are given
-# as positions (`source_coord_column`, `target_coord_column`, each on its
-# timeline's axis). A synchronous claim between two positions names no event:
-# each side is the sentinel CHUNK, whose coordinate the claim's anchor states,
-# and no event is added to either timeline. The matcher returns a
+# relates nodes, each usually an event on one timeline, but neither table
+# names its events uniquely: the four EEP files reuse their note IDs, one
+# file per instrument, and a played-through score repeats a passage's notes
+# under the same IDs. So both nodes are given as positions
+# (`source_coord_column`, `target_coord_column`, each on its timeline's
+# axis). A synchronous claim between two positions names no event: each node
+# names the sentinel CHUNK and holds its position, and no event is added to
+# either timeline. The matcher returns a
 # `MatchResult` containing the matched pairs and their `MatchClaim` objects.
 
 # %%
@@ -146,11 +147,12 @@ match_result = match_notes_by_attributes(
 match_result.summary()
 
 # %%
-# The first claim, its CHUNK sides, and the Projections the matching added
+# The first claim, the timelines of its CHUNK nodes, and the Projections the
+# matching added
 first_claim = match_result.match_claims[0]
 {
     "first claim": first_claim,
-    "its CHUNK sides": first_claim.chunk_sides,
+    "its CHUNK nodes": [node.timeline_id for node in first_claim.chunk_nodes],
     "performance Projections": len(perf_tl.get_events(event_type="Projection")),
     "score Projections": len(clt1.get_events(event_type="Projection")),
 }

@@ -12,8 +12,8 @@ multi-level alignment hierarchy:
   synchronous MatchClaim may state a position on a timeline holding no
   event for it: that node is the sentinel CHUNK.
 - MatchClaimField: The MatchClaim table, a ``SemanticField[MatchClaim]``
-  holding every kind of MatchClaim as columns, read from and written to
-  ``match_claims.parquet``.
+  holding every kind of MatchClaim as columns, read from and written to a
+  Parquet file: in a package, the file its ``MatchClaim`` resource names.
 
 The hierarchy is:
     AlignmentAnchor -> MatchClaim -> MatchGraph -> MatchStamp -> MatchLine
@@ -2135,7 +2135,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
 
         Args:
             table: A table as :attr:`package_table` gives it, or as read from
-                a package's ``match_claims.parquet``.
+                the file a package's ``MatchClaim`` resource names.
             seed: The seed of the minter of the missing ids.
             minter: The minter of the missing ids (a loader's).
 

@@ -866,14 +866,15 @@ def _kept_parses(
     return table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
 
 
-def _stale_pre_parsed(registry: Path, root: Path, written: set[Path]) -> list[Path]:
+def _stale_pre_parsed(registry: Path, root: Path, kept: set[Path]) -> list[Path]:
     """The pre-parsed files and the Parse table the registry lying at
-    *registry* (a manifest's alone in the folder *root*) locates that the
-    write replacing it does not write (*written*): the files of the kinds the
-    new registry no longer holds, and a file the write places elsewhere (a
-    Parse table read beside the manifest, written in ``tables/``), which
-    nothing would name once it is written. A file outside the folder is
-    never one of them."""
+    *registry* (a manifest's alone in the folder *root*) locates that nothing
+    names once the write replacing it is done: the files of the kinds the new
+    registry no longer holds, and a file the write places elsewhere (a Parse
+    table read beside the manifest, written in ``tables/``). *kept* holds the
+    files the write writes and those a resource of the written manifest
+    names, a folder such a resource names keeping every file in it; none of
+    them is stale. A file outside the folder is never one of them."""
     if not (registry.is_file() or registry.is_dir()):
         return []
     rows = read_table(registry, columns=["kind", "location"], type="Registry")
@@ -891,7 +892,9 @@ def _stale_pre_parsed(registry: Path, root: Path, written: set[Path]) -> list[Pa
     stale: list[Path] = []
     for location in distinct_strings(rows.column("location")):
         target = _location_path(root, location)
-        if target is None or target in written or not target.is_file():
+        if target is None or not target.is_file():
+            continue
+        if any(target == held or target.is_relative_to(held) for held in kept):
             continue
         if not target.resolve().is_relative_to(root.resolve()):
             continue
@@ -933,7 +936,8 @@ def _write_tables(
                 f"The resource {quote_id(resource.id)} names the {held} "
                 f"{resource.url!r} for its {resource.type} rows: "
                 f"AlignmentBundle.to_file writes a manifest's tables as single "
-                f"files beside it and does not write into a package's tables, "
+                f"files, in the folder 'tables/' beside it unless a resource "
+                f"places them, and does not write into a package's tables, "
                 f"which other manifests may share; write the bundle into its "
                 f"package with Package.write_bundle."
             )
@@ -985,11 +989,18 @@ def _write_tables(
                 resources.append(pending.pop(r.type))
         return resources + list(pending.values())
 
+    # A table a carried entry names as a single file is written there: a
+    # location already held is kept (the first entry of a type naming one).
+    held_files: dict[str, str] = {}
+    for r in self.resources:
+        if r.id in self._carried_tables and not r.names_folder:
+            held_files.setdefault(r.type, r.url)
+
     files: list[tuple[Path, pa.Table]] = []
     if with_events:
-        urls = {kind: table_url(kind) for kind in tables.contents}
+        urls = {kind: held_files.get(kind, table_url(kind)) for kind in tables.contents}
         rows = tables.located(urls)
-        parse_url = table_url("Parse")
+        parse_url = held_files.get("Parse", table_url("Parse"))
         with _validated_by_the_file():
             manifest = _to_dict(self, minimal=False, resources=resources_with(planned))
         claim_ids = (
@@ -1013,11 +1024,17 @@ def _write_tables(
             files.append((target, _kept_parses(parses, target, directory, published)))
         for kind, content in tables.contents.items():
             files.append((resource_path(directory, urls[kind]), content))
+    written = {target for target, _ in files}
+    # A file a resource of the written manifest names is never stale, a
+    # carried one included.
+    named = {
+        resource_path(directory, r.url) for r in resources_with(planned) if r.is_table
+    }
     stale = (
         _stale_pre_parsed(
             resource_path(directory, planned["Registry"].url),
             directory,
-            {target for target, _ in files},
+            written | named,
         )
         if with_events
         else []
@@ -1045,19 +1062,37 @@ def _write_tables(
     except BaseException:
         undo.restore()
         raise
-    self.resources = resources_with(
-        {
-            kind: Resource.of_file(
-                resource_path(directory, resource.url),
-                id=resource.id,
-                type=kind,
-                timelines=list(resource.timelines),
-                url=resource.url,
-            )
-            for kind, resource in planned.items()
-        }
-    )
+    self.resources = [
+        _described_again(r, directory, written) if r.id in self._carried_tables else r
+        for r in resources_with(
+            {
+                kind: Resource.of_file(
+                    resource_path(directory, resource.url),
+                    id=resource.id,
+                    type=kind,
+                    timelines=list(resource.timelines),
+                    url=resource.url,
+                )
+                for kind, resource in planned.items()
+            }
+        )
+    ]
     return True
+
+
+def _described_again(
+    resource: Resource, directory: Path, written: set[Path]
+) -> Resource:
+    """A carried table's entry *resource*, its size and digest stated anew
+    where it states either and the write replaced its file (*written*, for a
+    manifest in *directory*); else as it is."""
+    if resource.names_folder or (resource.size is None and resource.integrity is None):
+        return resource
+    path = resource_path(directory, resource.url)
+    if path not in written:
+        return resource
+    data = path.read_bytes()
+    return replace(resource, size=len(data), integrity=Integrity.of_bytes(data))
 
 
 def _claim_timelines(table: pa.Table) -> list[str]:

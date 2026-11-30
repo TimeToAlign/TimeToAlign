@@ -50,6 +50,7 @@ from timetoalign.storage import EventData, Parse
 from timetoalign.timelines import Timeline
 from timetoalign.timelines.manifest import (
     PARQUET_MEDIA_TYPE,
+    Integrity,
     Resource,
     _write_package_file,
     content_in_memory,
@@ -207,6 +208,35 @@ def _rows(bundle: AlignmentBundle) -> dict[str, dict[str, dict[str, Any]]]:
         }
         for timeline_id, timeline in sorted(bundle._known_timelines().items())
     }
+
+
+def _add_resource(manifest: Path, type: str, url: str, **given: Any) -> None:
+    """Add to the manifest file *manifest* an entry naming the table of
+    *type* at *url* for no timeline, with the keys *given*."""
+    data = timetoshare.loads(manifest.read_text(encoding="utf-8"))
+    data["resources"].append(
+        {
+            "id": f"#{type.lower()}_table",
+            "type": type,
+            "timelines": [],
+            "url": url,
+            "media_type": PARQUET_MEDIA_TYPE,
+            **given,
+        }
+    )
+    manifest.write_text(timetoshare.dumps(data), encoding="utf-8")
+
+
+def _by_id(path: Path) -> dict[str, dict[str, Any]]:
+    """The rows of the Parquet file *path* by their ``id``."""
+    return {row["id"]: row for row in pq.read_table(path).to_pylist()}
+
+
+def _resources_of(manifest: Path) -> list[tuple[str, str]]:
+    """The type and URL of each entry of the manifest file *manifest*'s
+    ``resources``."""
+    data = timetoshare.loads(manifest.read_text(encoding="utf-8"))
+    return [(r["type"], r["url"]) for r in data["resources"]]
 
 
 def _files(directory: Path) -> dict[str, bytes]:
@@ -393,6 +423,123 @@ class TestTablesFolder:
         assert (copy / "tables" / "parses.parquet").is_file()
         assert not (copy / "tables" / "registry.parquet").exists()
         assert package_problems(copy / "package.yaml") == []
+
+    def test_a_carried_parse_table_is_written_where_it_lies(
+        self, tmp_path: Path
+    ) -> None:
+        copy = Path(shutil.copytree(_LONE, tmp_path / "lone"))
+        (copy / "expected.yaml").unlink()
+        fixture_rows = pq.read_table(_LONE / "parses.parquet").to_pylist()
+        _add_resource(copy / "tables.tts.yaml", "Parse", "parses.parquet")
+
+        AlignmentBundle.from_file(copy / "tables.tts.yaml").to_file(
+            copy / "tables.tts.yaml"
+        )
+
+        written = timetoshare.loads(
+            (copy / "tables.tts.yaml").read_text(encoding="utf-8")
+        )
+        assert sorted((r["type"], r["url"]) for r in written["resources"]) == [
+            ("MatchClaim", "match_claims.parquet"),
+            ("Parse", "parses.parquet"),
+            ("Registry", "registry.parquet"),
+        ]
+        assert sorted(_files(copy)) == [
+            "match_claims.parquet",
+            "parses.parquet",
+            "registry.parquet",
+            "tables.tts.yaml",
+        ]
+        registry = pq.read_table(copy / "registry.parquet")
+        assert {
+            row["location"] for row in registry.to_pylist() if row["kind"] == "Parse"
+        } == {"parses.parquet"}
+        assert pq.read_table(copy / "parses.parquet").to_pylist() == fixture_rows
+
+    def test_a_carried_pre_parsed_table_of_the_old_layout_is_kept(
+        self, tmp_path: Path
+    ) -> None:
+        bundle = _a()
+        path = bundle.to_file(tmp_path / "a.yaml", events=True)
+        # The layout the defaults once wrote: the Note table at the root.
+        (tmp_path / "tables" / "Note.parquet").rename(tmp_path / "Note.parquet")
+        registry_path = tmp_path / "tables" / "registry.parquet"
+        registry = pq.read_table(registry_path)
+        location = registry.column("location")
+        moved = pc.if_else(
+            pc.equal(location, "tables/Note.parquet"), "Note.parquet", location
+        )
+        _write_package_file(
+            registry.set_column(
+                registry.column_names.index("location"), "location", moved
+            ),
+            registry_path,
+        )
+        _add_resource(path, "Note", "Note.parquet")
+        notes = _by_id(tmp_path / "Note.parquet")
+
+        AlignmentBundle.from_file(path).to_file(path, events=True)
+
+        assert sorted(_files(tmp_path)) == [
+            "Note.parquet",
+            "a.yaml",
+            "tables/Box.parquet",
+            "tables/MatchClaim.parquet",
+            "tables/parses.parquet",
+            "tables/registry.parquet",
+        ]
+        # Rewritten in place: the same rows, in the order the bundle holds them.
+        assert _by_id(tmp_path / "Note.parquet") == notes
+        assert ("Note", "Note.parquet") in _resources_of(path)
+        assert {
+            row["location"]
+            for row in pq.read_table(registry_path).to_pylist()
+            if row["kind"] == "Note"
+        } == {"Note.parquet"}
+        assert _rows(AlignmentBundle.from_file(path)) == _rows(bundle)
+        held = (tmp_path / "Note.parquet").read_bytes()
+
+        # No Note table written, the registry read still locating the file.
+        AlignmentBundle.from_file(path).to_file(path, events=False)
+
+        assert sorted(_files(tmp_path)) == [
+            "Note.parquet",
+            "a.yaml",
+            "tables/Box.parquet",
+            "tables/MatchClaim.parquet",
+            "tables/parses.parquet",
+            "tables/registry.parquet",
+        ]
+        assert (tmp_path / "Note.parquet").read_bytes() == held
+        assert ("Note", "Note.parquet") in _resources_of(path)
+
+    def test_a_carried_entry_rewritten_states_its_new_digest(
+        self, tmp_path: Path
+    ) -> None:
+        copy = Path(shutil.copytree(_LONE, tmp_path / "lone"))
+        (copy / "expected.yaml").unlink()
+        stale = Integrity.of_bytes(b"stale").to_dict()
+        _add_resource(
+            copy / "tables.tts.yaml",
+            "Parse",
+            "parses.parquet",
+            size=1,
+            integrity=stale,
+        )
+
+        AlignmentBundle.from_file(copy / "tables.tts.yaml").to_file(
+            copy / "tables.tts.yaml"
+        )
+
+        written = timetoshare.loads(
+            (copy / "tables.tts.yaml").read_text(encoding="utf-8")
+        )
+        (entry,) = [r for r in written["resources"] if r["type"] == "Parse"]
+        data = (copy / "parses.parquet").read_bytes()
+        assert (entry["size"], entry["integrity"]) == (
+            len(data),
+            Integrity.of_bytes(data).to_dict(),
+        )
 
 
 class TestTablesBesideAManifest:
@@ -2547,9 +2694,10 @@ class TestPackage:
             assert str(refused.value) == (
                 f"The resource '{first.id}' names the folder "
                 f"'tables/registry/' for its {first.type} rows: "
-                "AlignmentBundle.to_file writes a manifest's tables as single files "
-                "beside it and does not write into a package's tables, which other "
-                "manifests may share; write the bundle into its package with "
+                "AlignmentBundle.to_file writes a manifest's tables as single files, "
+                "in the folder 'tables/' beside it unless a resource places them, "
+                "and does not write into a package's tables, which other manifests "
+                "may share; write the bundle into its package with "
                 "Package.write_bundle."
             )
             assert _files(tmp_path) == before

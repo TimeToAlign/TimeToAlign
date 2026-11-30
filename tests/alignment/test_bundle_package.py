@@ -2648,9 +2648,10 @@ class TestFolderResources:
             return (
                 f"The resource '{resource}' names the {held} '{url}' for its {kind} "
                 "rows: AlignmentBundle.to_file writes a manifest's tables as single "
-                "files beside it and does not write into a package's tables, which "
-                "other manifests may share; write the bundle into its package "
-                "with Package.write_bundle."
+                "files, in the folder 'tables/' beside it unless a resource places "
+                "them, and does not write into a package's tables, which other "
+                "manifests may share; write the bundle into its package with "
+                "Package.write_bundle."
             )
 
         with pytest.raises(NotImplementedError) as refused:
@@ -2768,16 +2769,16 @@ class TestFolderResources:
             self._notes(reopened.bundle("bach.tts.yaml"), "clt_1", "ScoreNote")
             == self.SCORE_NOTES
         )
-        # A lone manifest's writer writes its tables as files beside it.
+        # A lone manifest's writer writes its tables as single files.
         bundle.resources = [Resource("registry", "Registry", ("new_score",), "reg/")]
         (tmp_path / "alone").mkdir()
         with pytest.raises(NotImplementedError) as refused:
             bundle.to_file(tmp_path / "alone" / "new.tts.yaml", events=True)
         assert str(refused.value) == (
             "The resource 'registry' names the folder 'reg/' for its Registry rows: "
-            "AlignmentBundle.to_file writes a manifest's tables as single files "
-            "beside it and does not write into a package's tables, which other "
-            "manifests may share; write the bundle into its package with "
-            "Package.write_bundle."
+            "AlignmentBundle.to_file writes a manifest's tables as single files, "
+            "in the folder 'tables/' beside it unless a resource places them, and "
+            "does not write into a package's tables, which other manifests may "
+            "share; write the bundle into its package with Package.write_bundle."
         )
         assert list((tmp_path / "alone").iterdir()) == []

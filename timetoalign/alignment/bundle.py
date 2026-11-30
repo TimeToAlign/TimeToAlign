@@ -3375,7 +3375,8 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         a manifest, with the bundle's tables (:meth:`_write_tables`),
         written between a first writing of the manifest, which validates and
         serializes it before any file is written, and the writing that names
-        them. In the folder ``tables/`` beside the manifest: the registry
+        them. In the folder ``tables/`` beside the manifest, unless an entry
+        of the manifest already places a table elsewhere: the registry
         (``tables/registry.parquet``, the non-event rows of the manifest's
         elements, its MatchClaims and its parses, then one event row per
         event on the axis of its timeline's root), the Parse table
@@ -3472,18 +3473,23 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         to store whose parse names a source file stays re-parsable, its
         ``location`` null in both cases). A pre-parsed file the registry replaced located
         and the new one does not (a kind no longer written), and a Parse
-        table it located elsewhere than ``tables/parses.parquet``, are
-        deleted, so no file is left that nothing names. A bundle holding
+        table it located elsewhere than the new one, are deleted, so no file
+        is left that nothing names; a file an entry of the manifest written
+        names, a carried one included, is never deleted. A bundle holding
         MatchClaims writes its MatchClaim table
         (:attr:`match_claim_table`, :meth:`MatchClaimField.to_parquet`, so
         that a table already lying there must be succeeded). The registry
         and the MatchClaim table lie where the entry read with the manifest
         places them, else in ``tables/`` beside it
         (``tables/registry.parquet``, ``tables/MatchClaim.parquet``); the
-        Parse and pre-parsed tables lie in ``tables/`` beside it
+        Parse and pre-parsed tables lie where a carried entry of their type
+        names a single file (a table of a type other than ``Registry`` and
+        ``MatchClaim`` the manifest read names, which stays in the manifest
+        as it stands), else in ``tables/`` beside it
         (``tables/parses.parquet``, ``tables/<Kind>.parquet``,
-        :func:`~timetoalign.timelines.manifest.table_url`).
-        Each entry keeps its ID (a new entry's is minted,
+        :func:`~timetoalign.timelines.manifest.table_url`); such an entry
+        whose file is written again states the new file's size and digest
+        where it states either. Each entry keeps its ID (a new entry's is minted,
         :meth:`Resource.of_file <timetoalign.timelines.manifest.Resource.of_file>`)
         and names the timelines it holds rows of (sorted, or in the order
         the entry read lists them where it lists the same), the Parquet

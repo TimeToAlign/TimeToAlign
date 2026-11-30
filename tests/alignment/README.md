@@ -2814,8 +2814,9 @@ written.
   `NotImplementedError` naming its first package table of a type it writes
   and the way to write it, `The resource 'resource_1' names the folder
   'tables/MatchClaim/' for its MatchClaim rows: AlignmentBundle.to_file
-  writes a manifest's tables as single files beside it and does not write
-  into a package's tables, which other manifests may share; write the
+  writes a manifest's tables as single files, in the folder 'tables/'
+  beside it unless a resource places them, and does not write into a
+  package's tables, which other manifests may share; write the
   bundle into its package with Package.write_bundle.`; with that resource
   left out, the same sentence names `resource_2`, the package table
   `'registry.parquet'` and its Registry rows (a file, which a write
@@ -2842,7 +2843,7 @@ written.
   ScoreNote, MidiNote and MatchClaim parts and both old manifests keep
   their bytes; the package check reports nothing, `new` reads back its
   Note and `bach` its ScoreNotes as before. A lone manifest's
-  writer writes its tables as files beside it: a bundle built in code
+  writer writes its tables as single files: a bundle built in code
   naming a Registry folder (`reg/`) is refused by `to_file` before any
   file, as any table resource naming a folder is (`NotImplementedError`:
   `The resource 'registry' names the folder 'reg/' for its Registry rows:
@@ -3077,8 +3078,9 @@ when the files read back through those names, and when a location an entry
 already holds survives a write. What would show it broken: a table still
 written at the root (the registry was, until now, the one that was), a
 file in `tables/` that nothing names, a resource or registry row naming
-the old place, a held URL replaced by the default, or a Parse table left
-behind at its old place after a rewrite moved it.
+the old place, a held URL replaced by the default, a Parse table left
+behind at its old place after a rewrite moved it, or a file deleted that a
+resource of the written manifest still names.
 
 - **A lone manifest, nothing held.** `a.to_file(dir/"a.yaml",
   events=True)` leaves at the root exactly `a.yaml` and `tables/`, and in
@@ -3110,6 +3112,41 @@ behind at its old place after a rewrite moved it.
   `parses.parquet` at the root: the root holds the manifest, the registry,
   the MatchClaim table and `tables/` holding `parses.parquet` alone, the
   registry's Parse rows locating `tables/parses.parquet`.
+- **A file a resource names is written where it lies and never deleted.**
+  A manifest may name a table of any type, and a table of a type other
+  than `Registry` and `MatchClaim` is carried as it stands, so it stays in
+  the written manifest. A location such an entry already holds is kept, as
+  the registry's and the MatchClaim table's are: the table of its type is
+  written there in place of `tables/`, and only a file that no resource of
+  the written manifest names is stale. Two cases the default once broke,
+  each deleting the file while the manifest still named it:
+  - *A carried Parse table.* The copy of `tables/0.2.0/tables.tts.yaml`
+    above, given the resource `{type: Parse, url: parses.parquet}`, read
+    and rewritten in place: its resources are, by type, `MatchClaim` →
+    `match_claims.parquet`, `Parse` → `parses.parquet`, `Registry` →
+    `registry.parquet`; the folder holds exactly `match_claims.parquet`,
+    `parses.parquet`, `registry.parquet` and `tables.tts.yaml` (no
+    `tables/`); the registry's Parse rows locate `parses.parquet`; and
+    `parses.parquet` holds the fixture's rows, dates included (its bytes
+    differ by the type and version the library writes into its metadata).
+  - *A carried pre-parsed table in the old layout.* `a.to_file(dir/"a.yaml",
+    events=True)`, then the Note table moved to the root as the old layout
+    held it (`tables/Note.parquet` → `Note.parquet`, the registry's Note
+    rows relocated there) and the resource `{type: Note, url: Note.parquet}`
+    added to the manifest; read and rewritten with `events=True`: the folder
+    holds exactly `Note.parquet`, `a.yaml`, `tables/Box.parquet`,
+    `tables/MatchClaim.parquet`, `tables/parses.parquet` and
+    `tables/registry.parquet`; `Note.parquet` holds the same rows by ID
+    (rewritten, in the order the bundle holds them), the manifest names
+    it, the registry's Note rows locate it, and every event row reads back
+    as written. Rewritten again with `events=False`, which writes no Note
+    table, the registry read still locating `Note.parquet`: the file stays
+    with its bytes, since the carried resource names it, and the manifest
+    still names it.
+  - *A digest stated anew.* An entry stating a size and a digest, its file
+    rewritten in place, states the new file's (`size` its byte count,
+    `integrity` its SHA-256), so the manifest never names a file by
+    bytes it no longer has.
 - **A package keeps the places `package.yaml` holds.** A copy of
   TimeToShare's package fixture `shared/`, whose `package.yaml` lists the
   registry as the file `registry.parquet` at the root, opened in the layout

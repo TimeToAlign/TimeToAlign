@@ -224,9 +224,9 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   `{"MidiNote": 3}` through both `PartituraLoader` and `Music21Loader`, the MIDI pitches 61, 64,
   67 in order; and
   `beethoven_op18.mid` (`ensure_data("midi")`, slow) gives `{"MidiNote": 4186}` through
-  `PartituraLoader`. Music21 is not run on that file: its MIDI reader gives positions as doubles
-  whose exact ratios do not fit the fraction struct, so the load is refused before any note is
-  typed. `VerovioLoader`'s tally stands in
+  `PartituraLoader`. Music21 is not run on that file: its MIDI reader quantizes the file and
+  gives 3868 notes where Partitura reads 4186, so the tally is not shared.
+  `VerovioLoader`'s tally stands in
   `test_verovio_loader.py`: the Eroica variation's events are exactly `{"ScoreNote": 297, "Rest":
   36, "tempo indication": 2}`.
 - **A MIDI file's notes hold no spelling, staff or voice.** The same `triad.midi` through `PartituraLoader` and `Music21Loader` gives a

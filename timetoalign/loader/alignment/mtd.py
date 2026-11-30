@@ -38,8 +38,9 @@ makes, for the movements or themes selected::
   (``cpt_…``, number type float) of unknown length, unless the caller gives
   it (MTD does not state it), with statements of what MTD says of the
   recording;
-* per theme, one timeline per file but META and the alignment, each naming
-  its file: the excerpt, a child of its track at ``StartTime``; per MIDI
+* per theme, one timeline per file but META, the alignment and the CSV
+  note lists, each naming its file: the excerpt, a child of its track at
+  ``StartTime``; per MIDI
   file the ticks timeline
   :class:`~timetoalign.loader.midi.ScoreMidiLoader` builds of it
   (:class:`~timetoalign.timelines.types.DiscreteLogicalTimeline`,
@@ -50,9 +51,11 @@ makes, for the movements or themes selected::
   signatures); a quarters
   :class:`~timetoalign.timelines.types.ContinuousLogicalTimeline`
   (``clt_…``, number type fraction) per MusicXML file and for the Sibelius
-  file; a seconds timeline per CSV note list; a points
+  file; a points
   :class:`~timetoalign.timelines.types.ContinuousGraphicalTimeline`
   (``cgt_…``, number type float) per PDF;
+* per theme, the notes of each CSV note list (:data:`NOTE_LISTS`) as
+  events on the timeline of the file the list describes (below);
 * per theme, four :class:`~timetoalign.timelines.TimelineGroup` s, one per
   encoding: EDM-orig, EDM-corr, SCORE, and EDM-alig with the excerpt;
 * per alignment row but the last, for each note at that onset of the
@@ -71,10 +74,40 @@ makes, for the movements or themes selected::
   the theme in EDM-orig and EDM-corr, EDM-corr and EDM-alig, and EDM-corr
   and SCORE, each at its onset in ticks.
 
+A CSV note list writes ``Start;Duration;Pitch`` rows (the header quoted in
+some files, not in others): onset and duration in seconds, a MIDI pitch.
+Each row is a :class:`~timetoalign.core.events.MidiNote`, the type the
+library gives a note stated by its MIDI pitch without a spelling (a MIDI
+file's notes, and the performed notes of the other alignment loaders), its
+pitch in ``midi_pitch``; a row names the CSV's parse (parser
+``MtdLoader``, source the CSV) and its data row as its locator
+(``row=<n>``, counted from 0 after the header). The notes lie on the
+timeline of the file they describe: EDM-orig's, EDM-corr's and SCORE's
+CSV on the ticks of that encoding's MIDI file, their seconds converted
+by the file's ticks → seconds C-Map (a second between two ticks is placed
+by the C-Map on the nearer one, never refused; a duration is the span
+from the onset, both ends converted); EDM-alig's CSV on the excerpt, in
+its seconds as written. In MTD 1.0.0 every onset and end an EDM or SCORE
+list writes lies on a whole tick of its MIDI file through that file's
+tempo map (the lists were written from the files' ticks), so the ticks
+keep the list's values: read back through the C-Map, a position is the
+second the list writes up to the binary rounding of the list's own float
+arithmetic (a duration written ``0.08229166666666643`` is 79 ticks,
+``79/960`` seconds). An EDM-alig note that starts before the excerpt or
+ends after it lies on the CD track instead, at ``StartTime`` plus its
+second (computed exactly from the decimals), its duration as written:
+the excerpt keeps META's length, as for the alignment's Projections (in
+MTD 1.0.0, 2,071 notes of 2,066 themes, mostly the note ending last,
+whose end lies past the excerpt's). The statement of MTD's paper
+that a list was made from its encoding's MIDI file, exported from the
+Sibelius file, or aligned to the excerpt is stated on the timeline
+holding the list's notes: ``dcterms:hasPart`` the CSV's item, which
+states ``dcterms:source`` the timeline of the file it was made from.
+
 Each timeline is as long as its file states: a MIDI file its end of track,
 the MusicXML file the end of its last measure, the excerpt
-``EndTime - StartTime``. A CSV note list, a PDF and the Sibelius file state
-no end: their length is unknown. The members of a group share its start and
+``EndTime - StartTime``. A PDF and the Sibelius file state no end: their
+length is unknown. The members of a group share its start and
 end; where two members of known length differ, the longer takes part
 through a child of it, starting at 0 and as long as the shorter one, so
 that nothing is stretched. This is the case of the EDM-alig MIDI file,
@@ -84,9 +117,10 @@ some themes, whose last measure ends after its MIDI export's end of track.
 
 Where MTD's paper states that one file was made from another, the file's
 timeline says so (``dcterms:source`` naming the other's timeline): the
-SCORE exports derive from the Sibelius file, an EDM encoding's CSV and PDF
-from its MIDI file, EDM-corr's MIDI file from EDM-orig's, and EDM-alig's
-files from EDM-corr's MIDI file. The theme's identifiers and its movement
+SCORE exports derive from the Sibelius file, an EDM encoding's PDF from
+its MIDI file, EDM-corr's MIDI file from EDM-orig's, and EDM-alig's MIDI
+file from EDM-corr's (the CSV note lists state theirs on their items,
+above). The theme's identifiers and its movement
 are stated on the timelines nothing is derived from: EDM-orig's MIDI file
 and the Sibelius file.
 
@@ -107,11 +141,15 @@ outside the excerpt, :attr:`MtdLoader.rows_outside_track` those lying
 before the track's start as well.
 
 Matchstamps of the bundle :meth:`MtdLoader.create_bundle` returns raise
-:exc:`~timetoalign.timelines.UnknownLengthError`, at every claim: each of
-a theme's four groups holds a member of unknown length (a CSV note list, a
-PDF or the Sibelius file), and a group converts no position while a
-member's length is unknown; ``within=`` does not avoid it. The claims are
-read through ``get_field(MatchClaim)`` or the bundle's MatchClaim table, and
+:exc:`~timetoalign.timelines.UnknownLengthError`, at every claim: the
+EDM-orig, EDM-corr and SCORE groups each hold a member of unknown length
+(a PDF or the Sibelius file), a group converts no position while a
+member's length is unknown, and every claim reaches one of them (the
+alignment's claims through the EDM-corr MIDI file); ``within=`` does not
+avoid it. The EDM-alig group (the excerpt and the MIDI file, each whole
+or through its child) holds members of known length only and converts
+positions between them. The claims are read through
+``get_field(MatchClaim)`` or the bundle's MatchClaim table, and
 matchstamps through a bundle holding the timelines and claims without the
 groups.
 """
@@ -121,6 +159,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -138,15 +177,18 @@ from typing_extensions import Self
 from timetoalign.alignment.claims import MatchClaim, MatchClaimField
 from timetoalign.core import (
     Coordinate,
+    Duration,
     EventReference,
     NumberType,
     Provenance,
     TimeUnit,
 )
+from timetoalign.core.events import MidiNote
 from timetoalign.core.fields import SemanticField
 from timetoalign.core.ids import GROUP_PREFIX, minting_from, seed_from
 from timetoalign.core.time import express_as
 from timetoalign.display.html import code
+from timetoalign.loader._source_log import log_for_source
 from timetoalign.loader._sources import (
     Source,
     SourceLike,
@@ -176,6 +218,8 @@ if TYPE_CHECKING:
     from timetoalign.storage import Parse
     from timetoalign.timelines.base import Timeline
 
+
+_logger = logging.getLogger(__name__)
 
 # region Constants
 
@@ -216,7 +260,7 @@ _STEM = re.compile(r"(MTD[^_]+)_.+")
 
 @dataclass(frozen=True)
 class MtdFile:
-    """One file MTD ships per theme, as the loader makes a timeline of it.
+    """One file MTD ships per theme, as the loader reads it.
 
     Attributes:
         folder: Its folder in ``MTD/`` (``data_SCORE_XML``).
@@ -245,32 +289,51 @@ class MtdFile:
 #: The excerpt's recording, a child of its CD track.
 EXCERPT_FILE = MtdFile("data_AUDIO", "wav", "excerpt", "WAV")
 
-#: The thirteen files of a theme beside META, the alignment and the excerpt,
-#: in the order :meth:`MtdLoader.create_timelines` returns their timelines:
-#: encoding by encoding, as :data:`ENCODINGS` orders them.
+#: The nine files of a theme beside META, the alignment, the excerpt and
+#: the CSV note lists, in the order :meth:`MtdLoader.create_timelines`
+#: returns their timelines: encoding by encoding, as :data:`ENCODINGS`
+#: orders them.
 THEME_FILES: tuple[MtdFile, ...] = (
     MtdFile("data_EDM-orig_MID", "mid", "EDM-orig", "MIDI"),
-    MtdFile("data_EDM-orig_CSV", "csv", "EDM-orig", "CSV"),
     MtdFile("data_EDM-orig_IMG", "pdf", "EDM-orig", "PDF"),
     MtdFile("data_EDM-corr_MID", "mid", "EDM-corr", "MIDI"),
-    MtdFile("data_EDM-corr_CSV", "csv", "EDM-corr", "CSV"),
     MtdFile("data_EDM-corr_IMG", "pdf", "EDM-corr", "PDF"),
     MtdFile("data_SCORE_SIB", "sib", "SCORE", "Sibelius"),
     MtdFile("data_SCORE_XML", "xml", "SCORE", "MusicXML"),
     MtdFile("data_SCORE_MID", "mid", "SCORE", "MIDI"),
-    MtdFile("data_SCORE_CSV", "csv", "SCORE", "CSV"),
     MtdFile("data_SCORE_IMG", "pdf", "SCORE", "PDF"),
     MtdFile("data_EDM-alig_MID", "mid", "EDM-alig", "MIDI"),
+)
+
+#: The four CSV note lists of a theme, whose notes are events on the
+#: timeline of the file each describes (:data:`NOTES_ON`), in the order
+#: their notes' IDs are minted.
+NOTE_LISTS: tuple[MtdFile, ...] = (
+    MtdFile("data_EDM-orig_CSV", "csv", "EDM-orig", "CSV"),
+    MtdFile("data_EDM-corr_CSV", "csv", "EDM-corr", "CSV"),
+    MtdFile("data_SCORE_CSV", "csv", "SCORE", "CSV"),
     MtdFile("data_EDM-alig_CSV", "csv", "EDM-alig", "CSV"),
 )
 
 #: The files by label.
 _BY_LABEL: dict[str, MtdFile] = {
-    file.label: file for file in (EXCERPT_FILE, *THEME_FILES)
+    file.label: file for file in (EXCERPT_FILE, *THEME_FILES, *NOTE_LISTS)
 }
 
+#: The timeline holding each note list's notes, by the labels of both: the
+#: MIDI file an EDM or SCORE list describes, the excerpt EDM-alig's.
+NOTES_ON: dict[str, str] = {
+    "EDM-orig CSV": "EDM-orig MIDI",
+    "EDM-corr CSV": "EDM-corr MIDI",
+    "SCORE CSV": "SCORE MIDI",
+    "EDM-alig CSV": EXCERPT_FILE.label,
+}
+
+#: The header of a CSV note list, its cells unquoted.
+_NOTE_LIST_HEADER = ["Start", "Duration", "Pitch"]
+
 #: The encodings, in the order of a theme's groups; the EDM-alig group holds
-#: the excerpt first, then EDM-alig's files.
+#: the excerpt first, then EDM-alig's MIDI file.
 ENCODINGS: tuple[str, ...] = ("EDM-orig", "EDM-corr", "SCORE", "EDM-alig")
 
 #: The axis of each kind of file: timeline class, unit, number type.
@@ -278,7 +341,6 @@ _AXES: dict[str, tuple[type[Timeline], TimeUnit, NumberType]] = {
     "MIDI": (DiscreteLogicalTimeline, TimeUnit.ticks, NumberType.int),
     "MusicXML": (ContinuousLogicalTimeline, TimeUnit.quarters, NumberType.fraction),
     "Sibelius": (ContinuousLogicalTimeline, TimeUnit.quarters, NumberType.fraction),
-    "CSV": (ContinuousPhysicalTimeline, TimeUnit.seconds, NumberType.float),
     "WAV": (ContinuousPhysicalTimeline, TimeUnit.seconds, NumberType.float),
     "PDF": (ContinuousGraphicalTimeline, TimeUnit.points, NumberType.float),
 }
@@ -294,20 +356,25 @@ _EDM_RENDERING = "made from the encoding's MIDI file, as MTD's paper states"
 _DERIVED_FROM: dict[str, tuple[str, str]] = {
     "SCORE MusicXML": ("SCORE Sibelius", _SCORE_EXPORT),
     "SCORE MIDI": ("SCORE Sibelius", _SCORE_EXPORT),
-    "SCORE CSV": ("SCORE Sibelius", _SCORE_EXPORT),
     "SCORE PDF": ("SCORE Sibelius", _SCORE_EXPORT),
-    "EDM-orig CSV": ("EDM-orig MIDI", _EDM_RENDERING),
     "EDM-orig PDF": ("EDM-orig MIDI", _EDM_RENDERING),
     "EDM-corr MIDI": (
         "EDM-orig MIDI",
         "MTD's correction of the EDM encoding, as MTD's paper states",
     ),
-    "EDM-corr CSV": ("EDM-corr MIDI", _EDM_RENDERING),
     "EDM-corr PDF": ("EDM-corr MIDI", _EDM_RENDERING),
     "EDM-alig MIDI": (
         "EDM-corr MIDI",
         "aligned to the excerpt by data_ALIGNMENT, as MTD's paper states",
     ),
+}
+
+#: Which file each CSV note list was made from, by label, and the statement
+#: of MTD's paper saying so: stated on the list's item.
+_NOTE_LIST_FROM: dict[str, tuple[str, str]] = {
+    "EDM-orig CSV": ("EDM-orig MIDI", _EDM_RENDERING),
+    "EDM-corr CSV": ("EDM-corr MIDI", _EDM_RENDERING),
+    "SCORE CSV": ("SCORE Sibelius", _SCORE_EXPORT),
     "EDM-alig CSV": (
         "EDM-corr MIDI",
         "aligned to the excerpt by data_ALIGNMENT, as MTD's paper states",
@@ -484,6 +551,32 @@ class _File:
 
 
 @dataclass(frozen=True)
+class _NoteList:
+    """One CSV note list of a theme as the loader holds it after ``load``.
+
+    ``on`` is the label of the timeline holding its notes
+    (:data:`NOTES_ON`); ``ids`` the notes' IDs, minted at ``load``;
+    ``starts`` and ``durations`` the seconds each row writes, the floats of
+    its decimals; ``pitches`` its MIDI pitches; ``on_track`` per note
+    whether it lies on the CD track rather than the excerpt (an EDM-alig
+    note starting before the excerpt or ending after it; always False for
+    a list on a MIDI file); ``track_starts`` per note its start on the CD
+    track, ``StartTime`` plus its second, exact (``None`` for a note not
+    on the track); ``parse`` the parse of the file.
+    """
+
+    file: MtdFile
+    on: str
+    ids: tuple[str, ...]
+    starts: tuple[float, ...]
+    durations: tuple[float, ...]
+    pitches: tuple[int, ...]
+    on_track: tuple[bool, ...]
+    track_starts: tuple[Fraction | None, ...]
+    parse: Parse
+
+
+@dataclass(frozen=True)
 class _Part:
     """The child through which the longer of two group members takes part.
 
@@ -547,7 +640,8 @@ class _Theme:
     ``placed`` are the notes' Projections, as placed, in the order of the
     claims; ``outside`` the rows outside the excerpt, ``outside_track``
     those outside the CD track as well; ``alignment`` the parse of the
-    alignment file.
+    alignment file; ``note_lists`` the CSV note lists, in the order of
+    :data:`NOTE_LISTS`.
     """
 
     stem: str
@@ -562,6 +656,7 @@ class _Theme:
     outside: tuple[RowOutsideExcerpt, ...]
     outside_track: tuple[RowOutsideExcerpt, ...]
     alignment: Parse
+    note_lists: tuple[_NoteList, ...]
 
     @property
     def movement(self) -> str:
@@ -668,7 +763,9 @@ class MtdLoader(AlignmentLoader):
     Per CD track it makes a seconds timeline with an excerpt child per
     theme; per theme a timeline per file of :data:`THEME_FILES`, each naming
     its file, grouped by encoding (:data:`ENCODINGS`, the excerpt with
-    EDM-alig); and per alignment row but the last, for each note at that
+    EDM-alig); the notes of each CSV note list (:data:`NOTE_LISTS`) as
+    ``MidiNote`` events on the timeline of the file it describes
+    (:data:`NOTES_ON`); and per alignment row but the last, for each note at that
     onset of the EDM-corr MIDI timeline, a Projection of the note at the
     row's second, on the excerpt or, outside it, on the CD track, and a
     MatchClaim from the note to it; the Projections of the notes ending
@@ -681,12 +778,13 @@ class MtdLoader(AlignmentLoader):
     which have no Projection and no claim; which Projections lie on the
     track the module's placement rule says.
 
-    The bundle's groups each hold a member of unknown length, so every
-    matchstamp of the bundle :meth:`create_bundle` returns raises
+    The EDM-orig, EDM-corr and SCORE groups each hold a member of unknown
+    length (a PDF or the Sibelius file), so every matchstamp of the bundle
+    :meth:`create_bundle` returns raises
     :exc:`~timetoalign.timelines.UnknownLengthError`; the claims are read
     through ``get_field(MatchClaim)`` or the bundle's MatchClaim table, and
     matchstamps through a bundle holding the timelines and claims without
-    the groups.
+    the groups. The EDM-alig group converts positions between its members.
 
     **Usage follows the standard loader two-phase pattern:**
 
@@ -756,9 +854,13 @@ class MtdLoader(AlignmentLoader):
         last measure is the sum of the lengths of its measures; its parse of
         the file, with the messages given while it was read (its floating
         measures), is this loader's, and the MusicXML file's timeline holds
-        it, though it holds no event. The CSV
-        note lists, the PDFs, the Sibelius file and the WAV are named, not
-        parsed: their bytes enter the seed of the IDs only.
+        it, though it holds no event. Each CSV note list is read by this
+        loader, its parse this loader's: its rows as the module says, the
+        header ``Start;Duration;Pitch`` quoted or not; where an EDM or
+        SCORE list holds other notes than the MIDI file it describes
+        (another number, or other MIDI pitches), its parse's log says so.
+        The PDFs, the Sibelius file and the WAV are named, not parsed:
+        their bytes enter the seed of the IDs only.
 
         Each alignment row but the last is matched to the onset it writes
         in the MIDI file of *theme_midi*: the onset within half a tick of
@@ -801,7 +903,9 @@ class MtdLoader(AlignmentLoader):
                 it starts; if a MIDI file states no ticks per quarter; if an
                 alignment row meets no onset of the MIDI file matched
                 against, or its last row is not the end of the last note; if
-                two themes of one CD track name different performers.
+                two themes of one CD track name different performers; if a
+                CSV note list does not start with its header, or a row of it
+                is not two seconds and a MIDI pitch.
         """
         if theme_midi not in THEME_MIDI_FOLDERS:
             raise ValueError(
@@ -821,7 +925,10 @@ class MtdLoader(AlignmentLoader):
                 join_source(root, f"data_ALIGNMENT/{stem}.csv"),
                 join_source(root, EXCERPT_FILE.member(stem)),
             ]
-            members += [join_source(root, file.member(stem)) for file in THEME_FILES]
+            members += [
+                join_source(root, file.member(stem))
+                for file in (*THEME_FILES, *NOTE_LISTS)
+            ]
         missing = [
             describe_source(member) for member in members if not member.is_file()
         ]
@@ -934,9 +1041,11 @@ class MtdLoader(AlignmentLoader):
         which mint their notes' IDs. This loader mints, in this order: the
         excerpt, the timelines of :data:`THEME_FILES` (in that order), the
         children through which a longer member takes part (in the order of
-        :data:`_COMPARED`), the groups (in the order of :data:`ENCODINGS`).
-        The maps of the MIDI files' timelines are minted when
-        :meth:`create_timelines` builds them.
+        :data:`_COMPARED`), the groups (in the order of :data:`ENCODINGS`),
+        the notes of the CSV note lists (one batch, list by list in the
+        order of :data:`NOTE_LISTS`, each in its rows' order). The maps of
+        the MIDI files' timelines are minted when :meth:`create_timelines`
+        builds them.
         """
         start = _seconds(meta["StartTime"], "StartTime", stem)
         end = _seconds(meta["EndTime"], "EndTime", stem)
@@ -1016,6 +1125,53 @@ class MtdLoader(AlignmentLoader):
         group_ids = {
             encoding: self._id_minter.mint(GROUP_PREFIX) for encoding in ENCODINGS
         }
+        read = [
+            self._read_note_list(
+                join_source(root, file.member(stem)),
+                files[NOTES_ON[file.label]].midi,
+                _BY_LABEL[NOTES_ON[file.label]].member(stem),
+            )
+            for file in NOTE_LISTS
+        ]
+        note_ids: list[str] = (
+            mint_event_ids(
+                [MidiNote.__name__] * sum(len(rows) for rows, _ in read),
+                self._id_minter,
+            )
+            .to_numpy(zero_copy_only=False)
+            .tolist()
+        )
+        note_lists: list[_NoteList] = []
+        first = 0
+        for file, (rows, parse) in zip(NOTE_LISTS, read, strict=True):
+            starts = tuple(row[0] for row in rows)
+            durations = tuple(row[1] for row in rows)
+            on = NOTES_ON[file.label]
+            on_track, track_starts = (
+                _outside_excerpt(
+                    starts,
+                    durations,
+                    Fraction(start),
+                    float(end - start),
+                    describe_source(join_source(root, file.member(stem))),
+                )
+                if on == EXCERPT_FILE.label
+                else ((False,) * len(rows), (None,) * len(rows))
+            )
+            note_lists.append(
+                _NoteList(
+                    file=file,
+                    on=on,
+                    ids=tuple(note_ids[first:][: len(rows)]),
+                    starts=starts,
+                    durations=durations,
+                    pitches=tuple(row[2] for row in rows),
+                    on_track=on_track,
+                    track_starts=track_starts,
+                    parse=parse,
+                )
+            )
+            first += len(rows)
 
         claimed = next(
             file.label for file in THEME_FILES if file.folder == self._theme_midi
@@ -1046,6 +1202,7 @@ class MtdLoader(AlignmentLoader):
             outside=outside,
             outside_track=outside_track,
             alignment=self._parse_of(alignment),
+            note_lists=tuple(note_lists),
         )
 
     def _read_midi(self, midi: Source, member: str) -> ScoreMidiLoader:
@@ -1100,6 +1257,58 @@ class MtdLoader(AlignmentLoader):
         measure_map = timeline.measure_map
         length = None if measure_map is None else measure_map.total_actual_length
         return (None if length is None else Fraction(length)), parse
+
+    def _read_note_list(
+        self, source: Source, midi: ScoreMidiLoader | None, described: str
+    ) -> tuple[list[tuple[float, float, int]], Parse]:
+        """The rows of a CSV note list as ``(start, duration, MIDI pitch)``, and its parse.
+
+        Start and duration are the seconds the row writes, the floats of
+        its decimals. The header is ``Start;Duration;Pitch``, its cells
+        quoted or not (MTD writes both); empty lines are passed over. Read
+        in the parse's log: where *midi*, the MIDI file the list describes
+        (*described*, its path below ``MTD/``), holds another number of
+        notes or other MIDI pitches than the list, the log says so; the
+        list is read as it is.
+
+        Raises:
+            ValueError: If the file does not start with the header, or a
+                row is not two numbers and an integer.
+        """
+        with self._parse_log(source):
+            with source.open("rb") as handle:
+                text = io.TextIOWrapper(handle, encoding="utf-8").read()
+            lines = list(csv.reader(text.splitlines(), delimiter=";"))
+            if not lines or [cell.strip() for cell in lines[0]] != _NOTE_LIST_HEADER:
+                raise ValueError(
+                    f"{describe_source(source)} does not start with the header "
+                    "Start;Duration;Pitch"
+                )
+            rows: list[tuple[float, float, int]] = []
+            for n, row in enumerate(line for line in lines[1:] if line):
+                try:
+                    if len(row) != 3:
+                        raise ValueError(f"{len(row)} cells")
+                    rows.append((float(row[0]), float(row[1]), int(row[2])))
+                except ValueError as error:
+                    raise ValueError(
+                        f"Row {n} {';'.join(row)!r} of {describe_source(source)} is not "
+                        "Start;Duration;Pitch: two numbers of seconds and a MIDI pitch"
+                    ) from error
+            if midi is not None:
+                notes = _notes(midi)
+                pitches = sorted(notes.column("midi_pitch").to_pylist())
+                listed = sorted(pitch for _, _, pitch in rows)
+                if len(rows) != len(pitches) or listed != pitches:
+                    log_for_source(
+                        _logger,
+                        logging.WARNING,
+                        f"The note list holds {len(rows)} notes, MIDI pitches "
+                        f"{listed}; the MIDI file it describes, MTD/{described}, "
+                        f"holds {len(pitches)}, MIDI pitches {pitches}. The list is "
+                        "read as it is.",
+                    )
+        return rows, self._parse_of(source)
 
     @staticmethod
     def _read_alignment(alignment: Source) -> list[tuple[str, str]]:
@@ -1402,14 +1611,17 @@ class MtdLoader(AlignmentLoader):
 
         The bundle holds every timeline of :meth:`create_timelines` (the CD
         tracks with their excerpts as children, each excerpt holding its
-        Projections, each track the Projections of rows outside its
-        excerpts, then each theme's file timelines), every group of
+        Projections and EDM-alig's CSV notes, each track the Projections of
+        rows outside its excerpts and the CSV notes outside them, then each
+        theme's file timelines, a MIDI file's holding its CSV notes), every
+        group of
         :meth:`create_groups` over them, the MatchClaims of the
         alignments, columnar, each from a note to its Projection, and those
         of :meth:`create_encoding_claims` between each theme's MIDI files.
 
         Note:
-            Every group holds a member of unknown length, so every
+            Every claim reaches a group holding a member of unknown length
+            (the EDM-orig, EDM-corr and SCORE groups), so every
             matchstamp of this bundle raises
             :exc:`~timetoalign.timelines.UnknownLengthError`, ``within=``
             or not. The claims are read through ``get_field(MatchClaim)``
@@ -1553,13 +1765,15 @@ class MtdLoader(AlignmentLoader):
         """The root timelines: the CD tracks', then per theme its files'.
 
         A CD track holds its themes' excerpts as children, each holding the
-        Projections of its theme's notes, and itself the Projections the
-        module's placement rule puts on the track, all under the
-        IDs minted at ``load``, which the claims of ``get_field(MatchClaim)``
-        name; every excerpt keeps the length META states. A track length
-        given is grown, as an unlocked timeline is, to the end of an
-        excerpt or Projection past it. Per theme follow
-        the timelines of :data:`THEME_FILES`, in that order (13 per theme).
+        Projections of its theme's notes and the notes of EDM-alig's CSV
+        lying within it, and itself the Projections the module's placement
+        rule puts on the track and EDM-alig's CSV notes lying outside the
+        excerpts, all under the IDs minted at ``load``, which the claims of
+        ``get_field(MatchClaim)`` name; every excerpt keeps the length META
+        states. A track length given is grown, as an unlocked timeline is,
+        to the end of an excerpt, Projection or note past it. Per theme
+        follow the timelines of :data:`THEME_FILES`, in that order (9 per
+        theme), a MIDI file's holding the notes of its CSV note list.
         Where the longer of two group members takes part through a child,
         that child is a child of its member's timeline (an excerpt's child
         of the excerpt). Call :meth:`create_groups` with the timelines
@@ -1615,18 +1829,20 @@ class MtdLoader(AlignmentLoader):
 
         Per theme, in the order of :data:`ENCODINGS`, one group named after
         the theme and the encoding (``B689 (MTD 0807), EDM-corr``): EDM-orig
-        {MIDI, CSV, PDF}, EDM-corr {MIDI, CSV, PDF}, SCORE {Sibelius,
-        MusicXML, MIDI, CSV, PDF} and EDM-alig {excerpt, MIDI, CSV}. A member
-        is its file's timeline, or the child through which that timeline
-        takes part where it is the longer of two members of known length.
+        {MIDI, PDF}, EDM-corr {MIDI, PDF}, SCORE {Sibelius, MusicXML, MIDI,
+        PDF} and EDM-alig {excerpt, MIDI}. A member is its file's timeline,
+        or the child through which that timeline takes part where it is the
+        longer of two members of known length.
 
-        Each group holds a member of unknown length (a CSV note list, a PDF
-        or the Sibelius file), so a group converts no position, and a
-        matchstamp of a bundle holding these groups raises
+        The EDM-orig, EDM-corr and SCORE groups each hold a member of
+        unknown length (a PDF or the Sibelius file), so they convert no
+        position, and a matchstamp of a bundle holding these groups raises
         :exc:`~timetoalign.timelines.UnknownLengthError`; the claims are
-        read through ``get_field(MatchClaim)``. A group taken alone whose
-        member is derived from a timeline outside it (EDM-corr's MIDI from
-        EDM-orig's, EDM-alig's files from EDM-corr's MIDI) refuses
+        read through ``get_field(MatchClaim)``. The EDM-alig group holds
+        members of known length only and converts positions between them.
+        A group taken alone whose member is derived from a timeline outside
+        it (EDM-corr's MIDI from EDM-orig's, EDM-alig's MIDI from EDM-corr's,
+        the item of EDM-alig's CSV on the excerpt from EDM-corr's MIDI) refuses
         ``to_dict()``, its derivation naming a timeline outside its
         manifest; the bundle writes it.
 
@@ -1720,7 +1936,7 @@ class MtdLoader(AlignmentLoader):
         self, track: tuple[str, str, str], length: float | None
     ) -> ContinuousPhysicalTimeline:
         """A CD track's seconds timeline: its statements, its excerpts as children,
-        the Projections of its themes placed on it.
+        the Projections and the EDM-alig CSV notes of its themes placed on it.
         """
         themes = [theme for theme in self._themes if theme.track == track]
         first = themes[0].meta
@@ -1777,15 +1993,27 @@ class MtdLoader(AlignmentLoader):
                 if timeline.id in self._projected[theme.stem].timelines
             ],
         )
+        notes = [row for theme in themes for row in self._note_rows(theme, None, unit)]
+        timeline.add_events(
+            notes,
+            parses=[
+                listed.parse
+                for theme in themes
+                for listed in theme.note_lists
+                if any(listed.on_track)
+            ],
+        )
         return timeline
 
     def _make_file(self, theme: _Theme, file: MtdFile) -> Timeline:
         """The timeline of one file of a theme, with the child it takes part through.
 
         Every such timeline names its file and states what it was made
-        from; a MIDI file's holds its notes; the derivation roots state
-        the theme; the excerpt states MTD's transposition and the
-        recording's rights.
+        from; a MIDI file's holds its notes and the notes of the CSV note
+        list describing it, the excerpt EDM-alig's CSV notes lying within
+        it (each states the list's item, ``dcterms:hasPart``, and what the
+        list was made from); the derivation roots state the theme; the
+        excerpt states MTD's transposition and the recording's rights.
         """
         held = theme.files[file.label]
         cls, unit, number_type = _AXES[file.kind]
@@ -1863,6 +2091,36 @@ class MtdLoader(AlignmentLoader):
                 self._projections(theme, held.id, unit),
                 parses=[self._projected[theme.stem].parse],
             )
+        for listed in theme.note_lists:
+            if listed.on != file.label:
+                continue
+            listed_member = listed.file.member(theme.stem)
+            timeline.add_statement(
+                "dcterms:hasPart",
+                _item(listed_member),
+                provenance=Provenance(
+                    method="imported",
+                    basis=(MTD_DOI,),
+                    note=f"{MTD_VERSION} MTD/{listed_member}",
+                ),
+            )
+            made_from, statement = _NOTE_LIST_FROM[listed.file.label]
+            timeline.add_statement(
+                "dcterms:source",
+                {"id": f"#{theme.files[made_from].id}"},
+                node=("dcterms:hasPart", 0),
+                provenance=Provenance(
+                    method="imported", basis=(MTD_DOI,), note=statement
+                ),
+            )
+            # Converting a second onto a MIDI file's ticks builds the inverse
+            # of its seconds C-Map for the query, attached nowhere: under a
+            # minter of its own it draws no ID from the loader's, whose maps
+            # of the next MIDI file it would otherwise move.
+            with minting_from(0):
+                timeline.add_events(
+                    self._note_rows(theme, file.label, unit), parses=[listed.parse]
+                )
         part = theme.part_of(file.label)
         if part is not None:
             covered = theme.files[part.covers].file
@@ -1915,6 +2173,60 @@ class MtdLoader(AlignmentLoader):
             if end is not None:
                 event["end"] = Coordinate(end, unit)
             rows.append(event)
+        return rows
+
+    def _note_rows(
+        self, theme: _Theme, label: str | None, unit: TimeUnit
+    ) -> list[dict[str, Any]]:
+        """The CSV notes of a theme lying on the timeline *label*, or on its CD track.
+
+        *label* is the timeline's label (``EDM-corr MIDI``, ``excerpt``),
+        ``None`` for the CD track, *unit* its unit. Each note is a
+        ``MidiNote`` under the ID minted at ``load``, its MIDI pitch in
+        ``midi_pitch``, naming the parse of its CSV and, as its locator,
+        its data row (``row=<n>``). On a MIDI file's ticks its start and
+        duration are given in seconds, which the timeline's ticks →
+        seconds C-Map converts; on the excerpt they are its seconds as
+        written; on the CD track its start is ``StartTime`` plus its
+        second, in the track's number type, its duration as written.
+        """
+        rows: list[dict[str, Any]] = []
+        for listed in theme.note_lists:
+            if label is not None and listed.on != label:
+                continue
+            on_ticks = listed.on != EXCERPT_FILE.label
+            for row, (uid, start, duration, pitch, on_track, track_start) in enumerate(
+                zip(
+                    listed.ids,
+                    listed.starts,
+                    listed.durations,
+                    listed.pitches,
+                    listed.on_track,
+                    listed.track_starts,
+                    strict=True,
+                )
+            ):
+                if on_track != (label is None):
+                    continue
+                event: dict[str, Any] = {
+                    "event_type": MidiNote.__name__,
+                    "id": uid,
+                    "midi_pitch": pitch,
+                    LOCATOR: locate(("row", row)),
+                    PARSE_ID: listed.parse.id,
+                }
+                if on_ticks:
+                    event["start"] = Coordinate(start, TimeUnit.seconds)
+                    event["duration"] = Duration(duration, TimeUnit.seconds)
+                elif track_start is not None:
+                    event["start"] = Coordinate(
+                        express_as(track_start, _TRACK_AXIS[1]), unit
+                    )
+                    event["duration"] = Duration(duration, unit)
+                else:
+                    event["start"] = Coordinate(start, unit)
+                    event["duration"] = Duration(duration, unit)
+                rows.append(event)
         return rows
 
     # endregion
@@ -2206,6 +2518,53 @@ def _placed_notes(
     if start + last_seconds < 0:
         outside_track.append(final)
     return tuple(placed), tuple(outside), tuple(outside_track)
+
+
+def _outside_excerpt(
+    starts: Sequence[float],
+    durations: Sequence[float],
+    start: Fraction,
+    length: float,
+    name: str,
+) -> tuple[tuple[bool, ...], tuple[Fraction | None, ...]]:
+    """Which notes of EDM-alig's CSV lie on the CD track, and where.
+
+    A note lies on the excerpt when its start and end (its start plus its
+    duration, as the excerpt's float axis adds them) lie within it, ``0
+    <= seconds <= length``; otherwise on the CD track at *start*
+    (``StartTime``) plus its second, exact: the second read as the decimal
+    its float writes (``repr``), which is what the CSV writes. The excerpt
+    keeps its length.
+
+    Args:
+        starts: The notes' starts, seconds.
+        durations: Their durations, seconds.
+        start: The excerpt's start on its track, exact.
+        length: The excerpt's length on its float axis.
+        name: The note list as a message names it.
+
+    Returns:
+        Per note whether it lies on the track, and its start there
+        (``None`` for a note on the excerpt).
+
+    Raises:
+        ValueError: If a note outside the excerpt starts before the track.
+    """
+    on_track: list[bool] = []
+    track_starts: list[Fraction | None] = []
+    for n, (seconds, duration) in enumerate(zip(starts, durations, strict=True)):
+        end = seconds + duration
+        outside = not (0 <= seconds <= length and 0 <= end <= length)
+        on_track.append(outside)
+        on_the_track = start + Fraction(repr(seconds)) if outside else None
+        if on_the_track is not None and on_the_track < 0:
+            raise ValueError(
+                f"Row {n} of {name} starts at {seconds!r} seconds, "
+                f"before its excerpt and before the start of its CD track (the excerpt "
+                f"starts at {start} seconds): the note has no place on either"
+            )
+        track_starts.append(on_the_track)
+    return tuple(on_track), tuple(track_starts)
 
 
 def _decimal(text: str, source: Source) -> Fraction:

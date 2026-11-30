@@ -44,7 +44,6 @@ from timetoalign.timelines import (
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
     DiscreteLogicalTimeline,
-    TimelineGroup,
     UnknownLengthError,
 )
 
@@ -82,18 +81,14 @@ TICKS_0807 = [0, 480, 960, 1440, 1920, 2400, 3120, 3200, 3280, 3360]
 #: The labels of a theme's file timelines, in the order of create_timelines.
 LABELS = [
     "EDM-orig MIDI",
-    "EDM-orig CSV",
     "EDM-orig PDF",
     "EDM-corr MIDI",
-    "EDM-corr CSV",
     "EDM-corr PDF",
     "SCORE Sibelius",
     "SCORE MusicXML",
     "SCORE MIDI",
-    "SCORE CSV",
     "SCORE PDF",
     "EDM-alig MIDI",
-    "EDM-alig CSV",
 ]
 
 #: The files of MTD0807's timelines, by label, relative to the archive.
@@ -204,6 +199,37 @@ def exact(column: pa.ChunkedArray | pa.Array) -> list[Fraction | int]:
     numerators = pc.struct_field(column, "numerator").to_pylist()
     denominators = pc.struct_field(column, "denominator").to_pylist()
     return [Fraction(n, d) for n, d in zip(numerators, denominators, strict=True)]
+
+
+def read_from(timeline: Any, folder: str) -> pa.Table:
+    """A timeline's own events read from a file of *folder*, in the order it holds them.
+
+    Told apart by the parse their registry rows name, whose source is the
+    file (``…/<folder>/<stem>.<ext>``): a MIDI timeline holds its file's
+    notes and the notes of the CSV note list describing it.
+    """
+    parses = {
+        parse.id
+        for parse in timeline.registry.parses
+        if parse.source is not None and f"/{folder}/" in parse.source
+    }
+    rows = timeline.registry.table
+    ids = rows.filter(
+        pc.and_(
+            pc.equal(rows.column("timeline_id"), timeline.id),
+            pc.is_in(rows.column("parse_id"), pa.array(sorted(parses), pa.string())),
+        )
+    ).column("id")
+    table = timeline.get_events(include_children=False).table
+    return table.filter(pc.is_in(table.column("id"), ids.combine_chunks()))
+
+
+def read_from_midi(timeline: Any) -> pa.Table:
+    """A MIDI timeline's own notes read from its MIDI file (parser ``ScoreMidiLoader``)."""
+    parses = [p for p in timeline.registry.parses if p.parser == "ScoreMidiLoader"]
+    assert len(parses) == 1, [p.source for p in timeline.registry.parses]
+    folder = parses[0].source.rsplit("/", 2)[-2]
+    return read_from(timeline, folder)
 
 
 def by_label(timelines: list[Any], theme: str = "B689 (MTD 0807)") -> dict[str, Any]:
@@ -319,9 +345,9 @@ def edit(folder: Path, member: str, old: str, new: str) -> None:
 
 
 class TestFileTimelines:
-    """Fourteen timelines per theme, one per file, each as long as its file states."""
+    """Ten timelines per theme, one per file but the CSVs, each as long as its file states."""
 
-    def test_fourteen_timelines_of_mtd0807(self, archive: Path) -> None:
+    def test_ten_timelines_of_mtd0807(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
         track, *files = loader.create_timelines()
         assert [timeline.name for timeline in files] == [
@@ -333,32 +359,27 @@ class TestFileTimelines:
         ]
         midi = (DiscreteLogicalTimeline, TimeUnit.ticks, NumberType.int)
         score = (ContinuousLogicalTimeline, TimeUnit.quarters, NumberType.fraction)
-        csv = (ContinuousPhysicalTimeline, TimeUnit.seconds, NumberType.float)
         pdf = (ContinuousGraphicalTimeline, TimeUnit.points, NumberType.float)
-        assert axes[:6] == [midi, csv, pdf, midi, csv, pdf]
-        assert axes[6:] == [score, score, midi, csv, pdf, midi, csv]
+        assert axes[:4] == [midi, pdf, midi, pdf]
+        assert axes[4:] == [score, score, midi, pdf, midi]
         assert [timeline.id.split("_")[0] for timeline in files] == [
-            "dlt", "cpt", "cgt", "dlt", "cpt", "cgt",
-            "clt", "clt", "dlt", "cpt", "cgt", "dlt", "cpt",
+            "dlt", "cgt", "dlt", "cgt", "clt", "clt", "dlt", "cgt", "dlt",
         ]  # fmt: skip
+        assert not any(isinstance(t, ContinuousPhysicalTimeline) for t in files)
 
     def test_lengths_of_mtd0807(self, archive: Path) -> None:
         timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
         lengths = {label: length(t) for label, t in by_label(timelines).items()}
         assert lengths == {
             "EDM-orig MIDI": 3839,
-            "EDM-orig CSV": None,
             "EDM-orig PDF": None,
             "EDM-corr MIDI": 3840,
-            "EDM-corr CSV": None,
             "EDM-corr PDF": None,
             "SCORE Sibelius": None,
             "SCORE MusicXML": Fraction(9),
             "SCORE MIDI": 3840,
-            "SCORE CSV": None,
             "SCORE PDF": None,
             "EDM-alig MIDI": 1369,
-            "EDM-alig CSV": None,
             "excerpt": 2.8,
         }
         assert all(
@@ -372,7 +393,7 @@ class TestFileTimelines:
 
     def test_lengths_of_every_theme(self, archive: Path) -> None:
         timelines = MtdLoader.from_file(archive).create_timelines()
-        assert len(timelines) == 3 + 4 * 13
+        assert len(timelines) == 3 + 4 * 9
         expected = {
             "B689 (MTD 0807)": (3839, 3840, 3840, 1369, Fraction(9), 2.8),
             "B690 (MTD 0808)": (7679, 7680, 7680, 2185, Fraction(17), 4.5),
@@ -397,12 +418,12 @@ class TestFileTimelines:
         timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
         found = by_label(timelines)
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI"):
-            table = found[label].get_events().table
+            table = read_from_midi(found[label])
             assert table.column("midi_pitch").to_pylist() == PITCHES_0807, label
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI"):
-            table = found[label].get_events().table
+            table = read_from_midi(found[label])
             assert exact(table.column("start")) == TICKS_0807, label
-        alig = found["EDM-alig MIDI"].get_events().table
+        alig = read_from_midi(found["EDM-alig MIDI"])
         assert exact(alig.column("start")) == [
             62,
             218,
@@ -416,7 +437,7 @@ class TestFileTimelines:
             1130,
         ]
         assert exact(alig.column("end"))[-1] == 1368
-        for label in ("EDM-orig CSV", "SCORE MusicXML", "SCORE Sibelius", "SCORE PDF"):
+        for label in ("EDM-orig PDF", "SCORE MusicXML", "SCORE Sibelius", "SCORE PDF"):
             assert found[label].get_events().table.num_rows == 0
 
     def test_file_timelines_are_roots(self, archive: Path) -> None:
@@ -424,7 +445,7 @@ class TestFileTimelines:
         track, *files = loader.create_timelines()
         (excerpt,) = children(track)
         assert [child.name for child in children(excerpt)] == []
-        assert loader.create_bundle().timeline_ids[:14] == [
+        assert loader.create_bundle().timeline_ids[:10] == [
             track.id,
             *(timeline.id for timeline in files),
         ]
@@ -562,7 +583,6 @@ class TestParticipation:
             found["SCORE Sibelius"].id,
             found["SCORE MusicXML"].id,
             child.id,
-            found["SCORE CSV"].id,
             found["SCORE PDF"].id,
         ]
 
@@ -601,11 +621,7 @@ class TestParticipation:
         assert children(found["EDM-alig MIDI"]) == []
         assert children(found["excerpt"]) == []
         alig = loader.create_groups(timelines)[3]
-        assert alig.timeline_ids == [
-            found["excerpt"].id,
-            found["EDM-alig MIDI"].id,
-            found["EDM-alig CSV"].id,
-        ]
+        assert alig.timeline_ids == [found["excerpt"].id, found["EDM-alig MIDI"].id]
 
 
 # endregion
@@ -631,16 +647,15 @@ class TestGroups:
         (xml_span,) = children(found["SCORE MusicXML"])
         (alig_span,) = children(found["EDM-alig MIDI"])
         expected = [
-            [found["EDM-orig MIDI"], found["EDM-orig CSV"], found["EDM-orig PDF"]],
-            [found["EDM-corr MIDI"], found["EDM-corr CSV"], found["EDM-corr PDF"]],
+            [found["EDM-orig MIDI"], found["EDM-orig PDF"]],
+            [found["EDM-corr MIDI"], found["EDM-corr PDF"]],
             [
                 found["SCORE Sibelius"],
                 xml_span,
                 found["SCORE MIDI"],
-                found["SCORE CSV"],
                 found["SCORE PDF"],
             ],
-            [found["excerpt"], alig_span, found["EDM-alig CSV"]],
+            [found["excerpt"], alig_span],
         ]
         for group, members in zip(groups, expected, strict=True):
             assert group.timeline_ids == [member.id for member in members]
@@ -656,7 +671,7 @@ class TestGroups:
             "B690 (MTD 0808), SCORE",
             "B690 (MTD 0808), EDM-alig",
         ]
-        assert [group.n_timelines for group in groups] == [3, 3, 5, 3] * 4
+        assert [group.n_timelines for group in groups] == [2, 2, 4, 2] * 4
 
     def test_the_bundle_holds_the_groups(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
@@ -669,12 +684,15 @@ class TestGroups:
 
     def test_positions_convert_without_a_stretch(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
-        found = by_label(loader.create_timelines())
+        timelines = loader.create_timelines()
+        found = by_label(timelines)
         excerpt = found["excerpt"]
         (span,) = children(found["EDM-alig MIDI"])
         assert span.length.value == 1344
         assert excerpt.length.value == 2.8
-        pair = TimelineGroup(id="pair", timelines=[excerpt, span])
+        # The EDM-alig group holds these two alone: both of known length.
+        pair = loader.create_groups(timelines)[3]
+        assert pair.timeline_ids == [excerpt.id, span.id]
 
         def ticks(seconds: float) -> int:
             return pair.get_timestamp_at(seconds, excerpt.id).get_coordinate_for(
@@ -700,9 +718,9 @@ class TestGroups:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
         timelines = loader.create_timelines()
         found = by_label(timelines)
-        alig = loader.create_groups(timelines)[3]
-        with pytest.raises(UnknownLengthError, match=found["EDM-alig CSV"].id):
-            alig.get_timestamp_at(1.0, found["excerpt"].id)
+        corr = loader.create_groups(timelines)[1]
+        with pytest.raises(UnknownLengthError, match=found["EDM-corr PDF"].id):
+            corr.get_timestamp_at(480, found["EDM-corr MIDI"].id)
         bundle = loader.create_bundle()
         corr_id = claims_of(loader)[0]["nodes"][0]["timeline_id"]
         with pytest.raises(UnknownLengthError, match="is unknown"):
@@ -724,13 +742,39 @@ def item(member: str) -> dict[str, Any]:
     }
 
 
+RENDERING = "made from the encoding's MIDI file, as MTD's paper states"
+EXPORT = "exported from the Sibelius file, as MTD's paper states"
+ALIGNED = "aligned to the excerpt by data_ALIGNMENT, as MTD's paper states"
+
+
+def listed_item(member: str, source: str, note: str) -> dict[str, Any]:
+    """The item of a CSV note list, stating the timeline *source* it was made from."""
+    reference = {"id": f"#{source}"}
+    return {
+        **item(member),
+        "dcterms:source": [reference],
+        "provenance": [
+            {
+                "property": "dcterms:source",
+                "value": reference,
+                "method": "imported",
+                "basis": [DOI],
+                "note": note,
+            }
+        ],
+    }
+
+
 class TestStatements:
     """Each timeline names its file; derivations, theme and excerpt statements."""
 
     def test_every_timeline_names_its_file(self, archive: Path) -> None:
         timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
         found = by_label(timelines)
-        members = {**MEMBERS_0807, "excerpt": f"MTD/data_AUDIO/{STEM_0807}.wav"}
+        members = {
+            **{label: MEMBERS_0807[label] for label in LABELS},
+            "excerpt": f"MTD/data_AUDIO/{STEM_0807}.wav",
+        }
         assert {
             label: timeline.statements["lrmoo:R7i_is_exemplified_by"]
             for label, timeline in found.items()
@@ -762,18 +806,14 @@ class TestStatements:
 
         assert derived == {
             "EDM-orig MIDI": None,
-            "EDM-orig CSV": ref("EDM-orig MIDI"),
             "EDM-orig PDF": ref("EDM-orig MIDI"),
             "EDM-corr MIDI": ref("EDM-orig MIDI"),
-            "EDM-corr CSV": ref("EDM-corr MIDI"),
             "EDM-corr PDF": ref("EDM-corr MIDI"),
             "SCORE Sibelius": None,
             "SCORE MusicXML": ref("SCORE Sibelius"),
             "SCORE MIDI": ref("SCORE Sibelius"),
-            "SCORE CSV": ref("SCORE Sibelius"),
             "SCORE PDF": ref("SCORE Sibelius"),
             "EDM-alig MIDI": ref("EDM-corr MIDI"),
-            "EDM-alig CSV": ref("EDM-corr MIDI"),
             "excerpt": None,
         }
         notes = {
@@ -785,11 +825,8 @@ class TestStatements:
             for label, timeline in found.items()
             if derived[label] is not None
         }
-        export = "exported from the Sibelius file, as MTD's paper states"
-        rendering = "made from the encoding's MIDI file, as MTD's paper states"
-        aligned = "aligned to the excerpt by data_ALIGNMENT, as MTD's paper states"
+        export, rendering, aligned = EXPORT, RENDERING, ALIGNED
         assert notes == {
-            "EDM-orig CSV": [("imported", [DOI], rendering)],
             "EDM-orig PDF": [("imported", [DOI], rendering)],
             "EDM-corr MIDI": [
                 (
@@ -798,15 +835,37 @@ class TestStatements:
                     "MTD's correction of the EDM encoding, as MTD's paper states",
                 )
             ],
-            "EDM-corr CSV": [("imported", [DOI], rendering)],
             "EDM-corr PDF": [("imported", [DOI], rendering)],
             "SCORE MusicXML": [("imported", [DOI], export)],
             "SCORE MIDI": [("imported", [DOI], export)],
-            "SCORE CSV": [("imported", [DOI], export)],
             "SCORE PDF": [("imported", [DOI], export)],
             "EDM-alig MIDI": [("imported", [DOI], aligned)],
-            "EDM-alig CSV": [("imported", [DOI], aligned)],
         }
+
+    def test_each_note_list_is_stated_where_its_notes_lie(self, archive: Path) -> None:
+        timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
+        found = by_label(timelines)
+        ids = {label: timeline.id for label, timeline in found.items()}
+        expected = {
+            "EDM-orig MIDI": ("EDM-orig CSV", "EDM-orig MIDI", RENDERING),
+            "EDM-corr MIDI": ("EDM-corr CSV", "EDM-corr MIDI", RENDERING),
+            "SCORE MIDI": ("SCORE CSV", "SCORE Sibelius", EXPORT),
+            "excerpt": ("EDM-alig CSV", "EDM-corr MIDI", ALIGNED),
+        }
+        assert {
+            label: timeline.statements["dcterms:hasPart"]
+            for label, timeline in found.items()
+            if "dcterms:hasPart" in timeline.statements
+        } == {
+            label: [listed_item(MEMBERS_0807[csv], ids[source], note)]
+            for label, (csv, source, note) in expected.items()
+        }
+        for label, (csv, _, _) in expected.items():
+            assert [
+                (entry["method"], entry["basis"], entry["note"])
+                for entry in found[label].provenance
+                if entry["property"] == "dcterms:hasPart"
+            ] == [("imported", [DOI], f"MTD 1.0.0 {MEMBERS_0807[csv]}")], label
 
     def test_the_theme_is_stated_on_the_derivation_roots(self, archive: Path) -> None:
         timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
@@ -826,8 +885,12 @@ class TestStatements:
             ],
             "schema:isPartOf": [{"label": "Beethoven Op002No1-01"}],
         }
-        assert found["EDM-orig MIDI"].statements == {
+        orig = found["EDM-orig MIDI"]
+        assert orig.statements == {
             "lrmoo:R7i_is_exemplified_by": [item(MEMBERS_0807["EDM-orig MIDI"])],
+            "dcterms:hasPart": [
+                listed_item(MEMBERS_0807["EDM-orig CSV"], orig.id, RENDERING)
+            ],
             **theme,
         }
         assert found["SCORE Sibelius"].statements == {
@@ -850,9 +913,15 @@ class TestStatements:
 
     def test_the_excerpt_statements(self, archive: Path) -> None:
         timelines = MtdLoader.from_file(archive, themes=["MTD0807"]).create_timelines()
-        excerpt = by_label(timelines)["excerpt"]
+        found = by_label(timelines)
+        excerpt = found["excerpt"]
         assert excerpt.statements == {
             "lrmoo:R7i_is_exemplified_by": [item(f"MTD/data_AUDIO/{STEM_0807}.wav")],
+            "dcterms:hasPart": [
+                listed_item(
+                    MEMBERS_0807["EDM-alig CSV"], found["EDM-corr MIDI"].id, ALIGNED
+                )
+            ],
             "rdfs:comment": [
                 "MTD's MidiTransposition: 0 semitones, the recording against the "
                 "symbolic encodings"
@@ -865,7 +934,8 @@ class TestStatements:
         assert {
             (entry["method"], tuple(entry["basis"]), entry["note"])
             for entry in excerpt.provenance
-            if entry["property"] != "lrmoo:R7i_is_exemplified_by"
+            if entry["property"]
+            not in ("lrmoo:R7i_is_exemplified_by", "dcterms:hasPart")
         } == {("imported", (DOI,), f"MTD 1.0.0 data_META/{STEM_0807}.json")}
 
     def test_a_transposition_of_five_semitones(self, archive: Path) -> None:
@@ -903,7 +973,7 @@ class TestNotes:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
         score = by_label(loader.create_timelines())["EDM-corr MIDI"]
         assert length(score) == 3840
-        table = score.get_events().table
+        table = read_from_midi(score)
         assert exact(table.column("start")) == TICKS_0807
         assert exact(table.column("end")) == [
             479,
@@ -931,7 +1001,7 @@ class TestNotes:
     def test_sixths_of_mtd1044(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD1044"])
         score = by_label(loader.create_timelines(), "B926 (MTD 1044)")["EDM-corr MIDI"]
-        assert exact(score.get_events().table.column("start")) == [
+        assert exact(read_from_midi(score).column("start")) == [
             0,
             480,
             960,
@@ -1014,23 +1084,27 @@ class TestMidiFilesOnTicks:
         member = zipfile.Path(archive, at=MEMBERS_0807["EDM-corr MIDI"])
         alone = ScoreMidiLoader(parser="mido").load(member)
         corr = found["EDM-corr MIDI"]
-        assert corr.get_events().table.column("id").to_pylist() == (
+        assert read_from_midi(corr).column("id").to_pylist() == (
             alone.events.table.column("id").to_pylist()
         )
         rows = corr.registry.table
-        assert rows.column("locator").to_pylist() == [
-            steps(f"track=1, message={j}") for j in range(1, 20, 2)
-        ]
-        (parse,) = corr.registry.parses
+        parse, listed = corr.registry.parses
         assert (parse.parser, parse.source) == (
             "ScoreMidiLoader",
             member_uri(member),
         )
-        assert set(rows.column("parse_id").to_pylist()) == {parse.id}
-        assert [e.parser for e in loader.parses] == ["ScoreMidiLoader"] * 4 + [
-            "PartituraLoader",
+        # The timeline holds the notes of its CSV note list too, under its parse.
+        assert (listed.parser, listed.source) == (
             "MtdLoader",
-        ]
+            member_uri(zipfile.Path(archive, at=MEMBERS_0807["EDM-corr CSV"])),
+        )
+        assert rows.column("parse_id").to_pylist() == [parse.id] * 10 + [listed.id] * 10
+        assert rows.column("locator").to_pylist() == [
+            steps(f"track=1, message={j}") for j in range(1, 20, 2)
+        ] + [steps(f"row={n}") for n in range(10)]
+        assert [e.parser for e in loader.parses] == ["ScoreMidiLoader"] * 4 + [
+            "PartituraLoader"
+        ] + ["MtdLoader"] * 5
         assert [e.source for e in loader.parses] == [
             member_uri(zipfile.Path(archive, at=MEMBERS_0807[label]))
             for label in (
@@ -1039,6 +1113,10 @@ class TestMidiFilesOnTicks:
                 "SCORE MIDI",
                 "EDM-alig MIDI",
                 "SCORE MusicXML",
+                "EDM-orig CSV",
+                "EDM-corr CSV",
+                "SCORE CSV",
+                "EDM-alig CSV",
             )
         ] + [member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}"))]
 
@@ -1240,7 +1318,7 @@ class TestClaims:
             2.2885,
             2.55321,
         ]
-        notes = score.get_events().table
+        notes = read_from_midi(score)
         assert [row["nodes"][0]["event_id"] for row in rows] == notes.column(
             "id"
         ).to_pylist()
@@ -1258,7 +1336,7 @@ class TestClaims:
         score = by_label(loader.create_timelines())["SCORE MIDI"]
         rows = claims_of(loader)
         assert [row["nodes"][0]["timeline_id"] for row in rows] == [score.id] * 10
-        notes = score.get_events().table
+        notes = read_from_midi(score)
         assert [row["nodes"][0]["event_id"] for row in rows] == notes.column(
             "id"
         ).to_pylist()
@@ -1307,7 +1385,7 @@ class TestProjections:
                 len(projections_of(timelines[0])),
                 len(claims_of(loader)),
                 len(alignment_rows(archive, stem)) - 1,
-                notes.get_events().table.num_rows,
+                read_from_midi(notes).num_rows,
             )
         assert counts == {
             "MTD0807": (9, 1, 10, 10, 10),
@@ -1363,7 +1441,7 @@ class TestProjections:
             row["projection_of"] for row in rows + projections_of(timelines[0])
         ] == [
             {"timeline_id": notes.id, "event_id": note}
-            for note in notes.get_events().table.column("id").to_pylist()
+            for note in read_from_midi(notes).column("id").to_pylist()
         ]
         assert (excerpt.unit, excerpt.number_type) == (
             TimeUnit.seconds,
@@ -1380,7 +1458,11 @@ class TestProjections:
             "MtdLoader",
             member_uri(zipfile.Path(archive, at=f"MTD/{ALIGNMENT_0807}")),
         )
-        assert list(excerpt.registry.parses) == [parse]
+        # Beside it, the parse of EDM-alig's CSV note list, whose notes it holds too.
+        assert list(excerpt.registry.parses) == [parse, loader.parses[-2]]
+        assert loader.parses[-2].source == member_uri(
+            zipfile.Path(archive, at=MEMBERS_0807["EDM-alig CSV"])
+        )
         track = loader.create_timelines()[0]
         rows = registry_of(excerpt)
         assert rows.column("parse_id").to_pylist() == [parse.id] * 9
@@ -1526,7 +1608,7 @@ class TestSecondsOutsideTheExcerpt:
             (1, 0, "B926 (MTD 1044)"),
             (2, 0, "B962 (MTD 1080)"),
         ]:
-            notes = by_label(timelines, name)["EDM-corr MIDI"].get_events().table
+            notes = read_from_midi(by_label(timelines, name)["EDM-corr MIDI"])
             assert (
                 spans(tracks[track])[place][2] == notes.column("id").to_pylist()[-1]
             ), name
@@ -1560,7 +1642,7 @@ class TestSecondsOutsideTheExcerpt:
 
     def test_a_negative_second(self, folder: Path) -> None:
         loader, excerpt, track, notes = self.loaded(folder, ("0.12855", "-0.10000"))
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
         assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == (
@@ -1608,7 +1690,7 @@ class TestSecondsOutsideTheExcerpt:
         loader, excerpt, track, notes = self.loaded(
             folder, ("2.35321", "2.90000"), ("2.85000", "3.00000")
         )
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
         assert [row["start"]["value"] for row in projections_of(excerpt)] == (
@@ -1630,7 +1712,7 @@ class TestSecondsOutsideTheExcerpt:
         loader, excerpt, track, notes = self.loaded(
             folder, ("2.28850", "2.80000"), ("2.85000", "2.80000")
         )
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
         held = projections_of(excerpt)
@@ -1659,7 +1741,7 @@ class TestSecondsOutsideTheExcerpt:
         loader, excerpt, track, notes = self.loaded(
             folder, ("2.35321", "2.28852"), ("2.85000", "2.80000")
         )
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         # The float sum start + duration would be 2.8000000000000003.
         assert spans(excerpt)[-1] == (2.28852, 2.8, note_ids[-1])
         assert projections_of(track) == []
@@ -1675,7 +1757,7 @@ class TestSecondsOutsideTheExcerpt:
     @staticmethod
     def note_ids_at(notes: Any) -> dict[tuple[int, int], str]:
         """A MIDI timeline's note IDs by (onset in ticks, MIDI pitch)."""
-        table = notes.get_events().table
+        table = read_from_midi(notes)
         return dict(
             zip(
                 zip(
@@ -1738,7 +1820,7 @@ class TestSecondsOutsideTheExcerpt:
 
     def test_a_last_row_before_the_last_onset(self, folder: Path) -> None:
         loader, excerpt, track, notes = self.loaded(folder, ("2.85000", "2.30000"))
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         assert spans(excerpt) == [
             *[
                 (second, None, note)
@@ -1753,7 +1835,7 @@ class TestSecondsOutsideTheExcerpt:
 
     def test_a_second_before_the_track(self, folder: Path) -> None:
         loader, excerpt, track, notes = self.loaded(folder, ("0.12855", "-0.30000"))
-        note_ids = notes.get_events().table.column("id").to_pylist()
+        note_ids = read_from_midi(notes).column("id").to_pylist()
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[1:]
         assert [row["start"]["value"] for row in projections_of(excerpt)] == (
@@ -1841,8 +1923,7 @@ class TestIds:
 
     def test_seeded_ids_in_build_order(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"], seed=0)
-        files = ["dlt", "cpt", "cgt", "dlt", "cpt", "cgt"]
-        files += ["clt", "clt", "dlt", "cpt", "cgt", "dlt", "cpt"]
+        files = ["dlt", "cgt", "dlt", "cgt", "clt", "clt", "dlt", "cgt", "dlt"]
         maps = ["cmap", "cmap", "measure_map", "cmap", "cmap", "cmap"]
         expected = minted(
             0,
@@ -1851,22 +1932,24 @@ class TestIds:
             "dlt",
             "clt",
             *["group"] * 4,
+            *["midinote"] * 40,
             "cpt",
             *["projection"] * 10,
             *["claim"] * 10,
             *maps * 4,
         )
-        excerpt_id, file_ids = expected[0], expected[1:14]
-        spans, group_ids, track_id = expected[14:16], expected[16:20], expected[20]
-        projections, claim_ids = expected[21:31], expected[31:41]
-        map_ids = expected[41:]
+        excerpt_id, file_ids = expected[0], expected[1:10]
+        spans, group_ids = expected[10:12], expected[12:16]
+        listed, track_id = expected[16:56], expected[56]
+        projections, claim_ids = expected[57:67], expected[67:77]
+        map_ids = expected[77:]
         timelines = loader.create_timelines()
         found = by_label(timelines)
         for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI"):
             below_mtd = MEMBERS_0807[label].removeprefix("MTD/")
             notes = minted(seed_from(0, below_mtd), *["midinote"] * 10)
             timeline = found[label]
-            assert timeline.get_events().table.column("id").to_pylist() == notes, label
+            assert read_from_midi(timeline).column("id").to_pylist() == notes, label
         midi_labels = ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI", "EDM-alig MIDI")
         firsts = zip(map_ids[0::6], map_ids[1::6], map_ids[2::6], strict=True)
         for label, (quarters, seconds, measures) in zip(
@@ -1889,24 +1972,42 @@ class TestIds:
             projections
         )
         assert [row["id"] for row in claims_of(loader)] == claim_ids
+        # The CSV notes, list by list, on the timelines holding them.
+        for n, (label, folder) in enumerate(
+            [
+                ("EDM-orig MIDI", "data_EDM-orig_CSV"),
+                ("EDM-corr MIDI", "data_EDM-corr_CSV"),
+                ("SCORE MIDI", "data_SCORE_CSV"),
+            ]
+        ):
+            held = read_from(found[label], folder).column("id").to_pylist()
+            first, last = 10 * n, 10 * n + 10
+            assert held == listed[first:last], label
+        alig = [
+            *read_from(found["excerpt"], "data_EDM-alig_CSV").column("id").to_pylist(),
+            *read_from(timelines[0], "data_EDM-alig_CSV").column("id").to_pylist(),
+        ]
+        assert alig == listed[30:]
 
     def test_seeded_map_ids_in_the_bundle(self, archive: Path) -> None:
         bundle = MtdLoader.from_file(
             archive, themes=["MTD0807"], seed=0
         ).create_bundle()
         maps = ["cmap", "cmap", "measure_map", "cmap", "cmap", "cmap"]
-        expected = minted(0, *["x"] * 41, "bundle", *maps * 4)
-        assert bundle.id == expected[41]
+        expected = minted(0, *["x"] * 77, "bundle", *maps * 4)
+        assert bundle.id == expected[77]
         written = json.dumps(bundle.to_dict())
         held = re.findall(r'"#((?:cmap|measure_map)_[0-9a-z]{13})"', written)
-        assert sorted(set(held)) == sorted(expected[42:])
+        assert sorted(set(held)) == sorted(expected[78:])
 
     def test_equal_midi_files_keep_their_maps_apart(self, folder: Path) -> None:
         mtd = folder / "MTD"
-        shutil.copyfile(
-            mtd / f"data_EDM-orig_MID/{STEM_0807}.mid",
-            mtd / "data_EDM-orig_MID/MTD0808_Beethoven_Op002No1-01.mid",
-        )
+        # The MIDI file with the note list written from it, as MTD has them.
+        for kind, extension in (("MID", "mid"), ("CSV", "csv")):
+            shutil.copyfile(
+                mtd / f"data_EDM-orig_{kind}/{STEM_0807}.{extension}",
+                mtd / f"data_EDM-orig_{kind}/MTD0808_Beethoven_Op002No1-01.{extension}",
+            )
         bundle = MtdLoader.from_file(folder, movements=[PIANO]).create_bundle()
         roots = bundle.get_timelines(bundle.timeline_ids)
         first, second = (
@@ -1931,7 +2032,7 @@ class TestIds:
             loader = MtdLoader.from_file(source, themes=["MTD0807"], seed=0)
             found = by_label(loader.create_timelines())
             return {
-                label: found[label].get_events().table.column("id").to_pylist()
+                label: read_from_midi(found[label]).column("id").to_pylist()
                 for label in ("EDM-orig MIDI", "EDM-corr MIDI", "SCORE MIDI")
             }
 
@@ -1959,7 +2060,19 @@ class TestCreateTimeline:
     def test_the_track_and_a_file(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
         track, *files = loader.create_timelines()
-        assert loader.create_timeline(track.id).to_dict() == track.to_dict()
+        made = loader.create_timeline(track.id)
+        (excerpt,), (again,) = children(track), children(made)
+        assert (made.id, made.name, made.length, made.statements) == (
+            track.id,
+            track.name,
+            track.length,
+            track.statements,
+        )
+        assert (again.id, again.statements) == (excerpt.id, excerpt.statements)
+        for holder, other in ((made, track), (again, excerpt)):
+            assert holder.get_events(include_children=False).table.equals(
+                other.get_events(include_children=False).table
+            )
         for timeline in files:
             again = loader.create_timeline(timeline.id)
             assert (again.id, again.name, again.length, again.statements) == (
@@ -1978,17 +2091,29 @@ class TestCreateTimeline:
 
     def test_a_derived_timeline_alone_is_not_written(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
-        found = by_label(loader.create_timelines())
-        midi, csv = found["EDM-corr MIDI"], found["EDM-corr CSV"]
-        for alone in (csv, loader.create_timeline(csv.id)):
+        timelines = loader.create_timelines()
+        found = by_label(timelines)
+        midi, pdf = found["EDM-corr MIDI"], found["EDM-corr PDF"]
+        for alone in (pdf, loader.create_timeline(pdf.id)):
+            with pytest.raises(timetoshare.SchemaValidationError, match=f"#{midi.id}"):
+                alone.to_dict()
+        # The excerpt's note list item names the EDM-corr MIDI file, so its
+        # track, written alone, is refused the same way.
+        track = timelines[0]
+        for alone in (track, loader.create_timeline(track.id)):
             with pytest.raises(timetoshare.SchemaValidationError, match=f"#{midi.id}"):
                 alone.to_dict()
         bundle = loader.create_bundle()
-        written = bundle.get_timeline(csv.id).to_dict()
+        written = bundle.get_timeline(pdf.id).to_dict()
         (entry,) = written["timelines"]
         assert entry["statements"] == {
-            "lrmoo:R7i_is_exemplified_by": [item(MEMBERS_0807["EDM-corr CSV"])]
+            "lrmoo:R7i_is_exemplified_by": [item(MEMBERS_0807["EDM-corr PDF"])]
         }
+        (entry,) = bundle.get_timeline(track.id).to_dict()["timelines"]
+        (child,) = entry["children"]
+        assert child["statements"]["dcterms:hasPart"] == [
+            item(MEMBERS_0807["EDM-alig CSV"])
+        ]
 
     def test_a_group_with_a_derived_member_alone_is_not_written(
         self, archive: Path
@@ -2063,12 +2188,13 @@ class TestBundle:
                 registry_of(holder).select(["id", "locator", "parse_id"])
             ), holder.name
         # The parses are the manifest's: compared on the bundle, by ID (their
-        # order is not kept), the MIDI files' left out with their notes.
+        # order is not kept), the MIDI files' and the CSV note lists' left out
+        # with their notes.
         assert sorted(read.registry.parses, key=lambda parse: parse.id) == sorted(
             (
                 parse
                 for parse in bundle.registry.parses
-                if parse.parser != "ScoreMidiLoader"
+                if parse.parser != "ScoreMidiLoader" and "_CSV/" not in parse.source
             ),
             key=lambda parse: parse.id,
         )
@@ -2077,6 +2203,43 @@ class TestBundle:
             sorted(parses.column("parser").to_pylist())
             == ["MtdLoader"] * 4 + ["PartituraLoader"] * 4
         )
+
+    def test_the_csv_notes_survive_the_round_trip(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive)
+        bundle = loader.create_bundle()
+        read = AlignmentBundle.from_dict(bundle.to_dict(events=True))
+        columns = ["id", "event_type", "start", "duration", "midi_pitch"]
+        timelines = loader.create_timelines()
+        holders_of = [
+            (label, folder)
+            for label, folder in (
+                ("EDM-orig MIDI", "data_EDM-orig_CSV"),
+                ("EDM-corr MIDI", "data_EDM-corr_CSV"),
+                ("SCORE MIDI", "data_SCORE_CSV"),
+                ("excerpt", "data_EDM-alig_CSV"),
+            )
+        ]
+
+        def same_rows(uid: str, folder: str) -> int:
+            """Compare the notes of one list on one timeline; their number."""
+            before = read_from(bundle.get_timeline(uid), folder)
+            table = read.get_timeline(uid).get_events(include_children=False).table
+            again = table.filter(pc.is_in(table.column("id"), before.column("id")))
+            assert again.select(columns) == before.select(columns), (uid, folder)
+            return before.num_rows
+
+        held = 0
+        for mtd_id, theme in THEMES.items():
+            found = by_label(timelines, f"{theme} (MTD {mtd_id[3:]})")
+            held += sum(
+                same_rows(found[label].id, folder) for label, folder in holders_of
+            )
+        held += sum(
+            same_rows(track.id, "data_EDM-alig_CSV")
+            for track in timelines[: len(loader.tracks)]
+        )
+        # Every row of the sixteen lists: 4 × (10 + 16 + 10 + 28).
+        assert held == 4 * 64
 
     def test_projection_starts_survive_the_round_trip(
         self, archive: Path, tmp_path: Path
@@ -2109,7 +2272,7 @@ SCORE_0807 = f"MTD/data_SCORE_MID/{STEM_0807}.mid"
 
 def sorted_notes(timeline: Any) -> list[tuple[int, int, str]]:
     """A MIDI timeline's notes as (onset in ticks, MIDI pitch, ID), sorted by onset and pitch."""
-    table = timeline.get_events().table
+    table = read_from_midi(timeline)
     rows = zip(
         exact(table.column("start")),
         table.column("midi_pitch").to_pylist(),
@@ -2343,6 +2506,21 @@ class TestEncodingClaims:
         assert [row["nodes"][1]["event_id"] for row in claims_of(loader)] == projections
 
 
+#: The folders of the CSV note lists, in the order of ``NOTE_LISTS``.
+CSV_FOLDERS = (
+    "data_EDM-orig_CSV",
+    "data_EDM-corr_CSV",
+    "data_SCORE_CSV",
+    "data_EDM-alig_CSV",
+)
+OP106 = ("MTD0949", "MTD0950", "MTD0951")
+
+
+def _mtd_id_of(name: str) -> str:
+    """The MTD ID a theme file's name starts with: ``MTD0807`` of ``MTD0807_….csv``."""
+    return name.split("_", 1)[0]
+
+
 @pytest.mark.slow
 def test_the_whole_archive() -> None:
     """MTD 1.0.0's published counts of the claims between the encodings."""
@@ -2382,6 +2560,44 @@ def test_the_whole_archive() -> None:
     ]
     assert note_of(mtd0949).startswith("MTD0949, EDM-corr MIDI and SCORE MIDI: ")
     assert "(score 0.7833, scale 1.0); 15 pairs, 1 of" in note_of(mtd0949)
+    # The CSV note lists as events: every data row of the archive's 4 × 2067
+    # lists (counted independently with zipfile and csv), on the timelines
+    # holding them; EDM-alig notes outside their excerpt on the CD track.
+    timelines = loader.create_timelines()
+    tracks = timelines[: len(loader.tracks)]
+    track_ids = {track.id for track in tracks}
+    roots = [*tracks, *(child for track in tracks for child in children(track))]
+    roots += [timeline for timeline in timelines if timeline.id not in track_ids]
+    counted: dict[str, int] = {folder: 0 for folder in CSV_FOLDERS}
+    on_tracks = 0
+    by_theme: dict[tuple[str, str], int] = {}
+    for timeline in roots:
+        sources = {parse.id: parse.source for parse in timeline.registry.parses}
+        rows = timeline.registry.table
+        own = rows.filter(pc.equal(rows.column("timeline_id"), timeline.id))
+        for entry in pc.value_counts(own.column("parse_id")).to_pylist():
+            folder, name = sources[entry["values"]].rsplit("/", 2)[-2:]
+            if folder not in counted:
+                continue
+            counted[folder] += entry["counts"]
+            if timeline.id in track_ids:
+                on_tracks += entry["counts"]
+            if _mtd_id_of(name) in OP106:
+                key = (_mtd_id_of(name), folder)
+                by_theme[key] = by_theme.get(key, 0) + entry["counts"]
+    assert counted == {
+        "data_EDM-orig_CSV": 39459,
+        "data_EDM-corr_CSV": 39393,
+        "data_SCORE_CSV": 38483,
+        "data_EDM-alig_CSV": 39393,
+    }
+    assert on_tracks == 2071
+    assert by_theme == {
+        (theme, folder): rows
+        for theme, rows in (("MTD0949", 16), ("MTD0950", 20), ("MTD0951", 11))
+        for folder in CSV_FOLDERS
+    }
+    assert all(parse.log is None for parse in loader.parses if "_CSV/" in parse.source)
 
 
 # endregion

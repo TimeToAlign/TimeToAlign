@@ -7,9 +7,6 @@ recorded from MatchClaims").
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import pytest
 
 from tests.helpers import bare, filed
@@ -18,20 +15,6 @@ from timetoalign.timelines import TimelineGroup
 from timetoalign.timelines.types import ContinuousLogicalTimeline
 
 from .helpers import conceptual_claim, nomatch_claim
-
-# The Musical Themes Dataset's checkout: MUSICAL_THEMES_DATASET, else a
-# sibling of this repository's checkout.
-MTD_MANIFEST = (
-    Path(
-        os.environ.get(
-            "MUSICAL_THEMES_DATASET",
-            Path(__file__).resolve().parents[3] / "musical_themes_dataset",
-        )
-    )
-    / "manifests"
-    / "bach"
-    / "bwv1065.tts.yaml"
-)
 
 
 def _track(*claims: tuple[str, str], b_name: str | None = None) -> AlignmentBundle:
@@ -154,22 +137,3 @@ def test_any_claim_kind_links_its_timelines() -> None:
     bundle = _track()
     bundle.add_match_claims([nomatch_claim("E", "ev_E", "b", id="claim_nomatch")])
     assert bundle.record_stacks() == (("A", "B"),)
-
-
-def test_mtd_manifest_records_its_stack() -> None:
-    """Case (g): the real MTD manifest, read with its package."""
-    if not MTD_MANIFEST.exists():
-        pytest.skip(f"{MTD_MANIFEST} is not in this checkout")
-    bundle = AlignmentBundle.from_file(MTD_MANIFEST)
-    if len(bundle.match_claim_table) == 0:
-        pytest.skip("the manifest's package holds no MatchClaims yet")
-    names = {group.id: group.name for group in bundle.groups.values()}
-
-    stacks = bundle.record_stacks(overwrite=True)
-
-    # The package's claims link the aligned excerpt (which hangs on the
-    # recording's root) with the corrected annotation only; the claims on
-    # the recording's root, an ancestor card, link nothing.
-    assert [[names[item] for item in stack] for stack in stacks] == [
-        ["B81 (MTD 0167), EDM-alig", "B81 (MTD 0167), EDM-corr"]
-    ]

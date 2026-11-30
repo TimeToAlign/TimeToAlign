@@ -34,9 +34,9 @@
 # whole graph. The natural reading is a **complete pairwise topology**: at every
 # grid column, every unordered pair of recordings is related by a synchronous
 # instant {{< glossary MatchClaim >}}. The file states positions on a grid and
-# no events (no note, no beat), so each side of such a claim is the sentinel
-# `CHUNK`: a position on a timeline that holds no event for it, stated by the
-# claim's anchor.
+# no events (no note, no beat), so each node of such a claim names the
+# sentinel `CHUNK`: a position on a timeline that holds no event for it,
+# which the node holds.
 #
 # We **load an existing alignment**; nothing here runs an aligner. The warp was
 # computed once, offline, and written to disk; the loader reads it faithfully.
@@ -136,10 +136,11 @@ field = loader.get_field(MatchClaim)
 # %% [markdown]
 # The field is held columnar precisely so that this many claims need not be a
 # million Python objects. Indexing it materialises **one** {{< glossary MatchClaim >}}
-# on demand — an ordinary pairwise claim joining two recordings at one grid
-# column, `CHUNK` on both sides (the card names `CHUNK` as each side's event):
-# its anchor holds the two positions in seconds, exactly the numbers the file
-# states, and no event stands behind either. It carries the provenance the export recorded for every claim (Listen
+# on demand — an ordinary claim of two nodes relating two recordings at one
+# grid column, `CHUNK` on both nodes (the card names `CHUNK` as each node's
+# event): its nodes hold the two positions in seconds, exactly the numbers
+# the file states, and no event stands behind either. It carries the
+# provenance the export recorded for every claim (Listen
 # Here!'s chroma-feature DTW). We look at a single claim to see the shape; we do **not**
 # iterate or materialise the whole field.
 
@@ -204,7 +205,7 @@ reference_uid = reference_group.timeline_ids[0]
 
 reference_claims = field.connecting(reference_uid)
 mid_claim = reference_claims[len(reference_claims) // 2]
-query_coord = mid_claim.start_anchor.get_coordinate_for(reference_uid)
+query_coord = mid_claim.get_coordinate_for(reference_uid)
 
 query_coord
 
@@ -266,7 +267,7 @@ stamp
 # |---|---|
 # | One recording per group | `cpt_…` seconds timeline (float), recording-length, no events |
 # | The whole pairwise alignment | a columnar {{< glossary MatchClaimField >}} via `get_field(MatchClaim)` |
-# | One claim, materialised | `field[i]` → a synchronous instant {{< glossary MatchClaim >}}, `CHUNK` on both sides |
+# | One claim, materialised | `field[i]` → a synchronous instant {{< glossary MatchClaim >}}, `CHUNK` on both nodes |
 # | The reference recording | `loader.reference` — the grid origin, but just another recording |
 # | A point placed everywhere | `bundle.get_matchstamp_at(coord, timeline_id)` → every recording at once |
 #

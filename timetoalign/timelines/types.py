@@ -24,6 +24,7 @@ from timetoalign.core import (
     Domain,
     TimeUnit,
 )
+from timetoalign.core.time import child_end_number
 from timetoalign.core.timestamp import ConversionMapsSpec, _format_coordinate_value
 
 from .base import Timeline, UnknownLengthError
@@ -394,7 +395,9 @@ class SegmentLineMixin(_SegmentLineBase):
                         f"so its successor cannot start at {offset_val}."
                     )
                 return
-            expected_offset = last_offset + last_length.value
+            expected_offset = child_end_number(
+                last_offset, last_length.value, self._number_type
+            )
 
         if offset_val != expected_offset:
             raise ValueError(

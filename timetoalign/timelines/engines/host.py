@@ -239,8 +239,8 @@ class TimelineHost(Protocol):
         self,
         positions: pa.StructArray,
         number_type: NumberType,
-        start: CoordinateValue = 0,
         *,
+        offsets: Sequence[CoordinateValue] = (),
         end_held: bool | None = None,
     ) -> pa.Array:
         """Apply the position test to a column of positions."""

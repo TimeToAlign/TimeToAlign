@@ -345,13 +345,18 @@ class ConversionMapsMixin(_Host):
 
         ``child_coord = parent_coord - offset``
 
-        The position is carried down one edge at a time and reaches a
-        descendant only if every timeline on the way holds it
-        (:meth:`_holds_position`): a grandchild never shows a position its
-        own parent leaves to a sibling. Returns None where one of them does
+        The position reaches a descendant only if every timeline on the way
+        holds it (:meth:`_holds_position`): a grandchild never shows a
+        position its own parent leaves to a sibling. Each of them decides on
+        this timeline's axis, against its boundaries as the format places
+        them there; only then is the position carried down, one offset at a
+        time, by the decimal-exact step. Returns None where one of them does
         not hold it: outside ``[offset, offset + length)``, or at a child's
         end where a sibling starts; a child of unknown length spans
-        everything from its offset on.
+        everything from its offset on. A position held strictly inside a
+        ``float`` child can carry down to its length: with a child at ``0.1``
+        of length ``0.2``, whose end is the double sum
+        ``0.30000000000000004``, ``0.3`` is held and is ``0.2`` on the child.
 
         Args:
             child_id: The descendant timeline ID.
@@ -363,11 +368,13 @@ class ConversionMapsMixin(_Host):
         path = self._descendant_offset_path(child_id)
         if path is None or not path[0]:
             return None
+        offsets: tuple[CoordinateValue, ...] = ()
         child_coord = parent_coord
         for offset, node in path[0]:
-            child_coord = shift_number(child_coord, offset.value, subtract=True)
-            if not node._holds_position(child_coord):
+            offsets = (*offsets, offset.value)
+            if not node._holds_position(parent_coord, offsets=offsets):
                 return None
+            child_coord = shift_number(child_coord, offset.value, subtract=True)
         return child_coord
 
     def _get_parent_coordinate_from_child(

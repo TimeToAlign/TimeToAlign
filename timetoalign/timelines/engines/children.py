@@ -235,9 +235,23 @@ class ChildrenMixin(_Host):
         The ONE containment rule for a position carried from a parent onto a
         child: the timeline's stamps (``_get_child_coordinate``), its tables
         (:meth:`_holds_column`, the same rule on a column), its
-        :meth:`get_children_at` and a bundle's stamps across a tree all read
-        it. A position carried further down reaches a descendant only if
-        every timeline on the way holds it. The span is ``[0, extent)``,
+        :meth:`get_children_at`, :meth:`get_events_at` and a bundle's stamps
+        across a tree all read it, each with the position on the axis it was
+        queried on and *offsets* leading down from there. The decision is
+        taken there, against this timeline's boundaries as the format places
+        them (its start carried up by the offsets, its end the format's child
+        end, :func:`end_placed_on`); only a position held is then carried down
+        to a local coordinate, by the decimal-exact step
+        (:func:`~timetoalign.core.time.shift_number`). Adjoining siblings
+        therefore tile their parent: the later one starts at the earlier one's
+        end, the very number compared with, so every position is held by
+        exactly one of them. Since the step and the format's end can differ
+        by one rounding on a ``float`` axis, a position held strictly inside
+        can carry down to a local coordinate equal to the length: with a child
+        at ``0.1`` of length ``0.2`` (end ``0.30000000000000004``), the
+        parent's ``0.3`` is held and is ``0.2`` on the child. A position
+        carried further down reaches a descendant only if every timeline on
+        the way holds it. The span is ``[0, extent)``,
         plus the end itself where no sibling starts there
         (:attr:`_holds_own_end`). One boundary position belongs to one of two
         adjoining siblings, the one starting at it, so a position is never
@@ -282,14 +296,15 @@ class ChildrenMixin(_Host):
         self,
         positions: pa.StructArray,
         number_type: NumberType,
-        start: CoordinateValue = 0,
         *,
+        offsets: Sequence[CoordinateValue] = (),
         end_held: bool | None = None,
     ) -> pa.Array:
         """Apply :meth:`_holds_position` to a column of positions.
 
         Each row is decided as the scalar rule decides the position it
-        holds, exactly on an ``int`` or ``fraction`` column
+        holds, on the axis of *positions*, against the boundaries the same
+        *offsets* place there: exactly on an ``int`` or ``fraction`` column
         (:func:`~timetoalign.core.time.compare_number_column`), never through
         a float that could put a position just inside a boundary on the
         wrong side of it.
@@ -297,9 +312,9 @@ class ChildrenMixin(_Host):
         Args:
             positions: Coordinate structs, null where no position arrives.
             number_type: How *positions* declare their numbers.
-            start: Where this timeline's 0 lies on the axis of *positions*:
-                0 for positions already on this timeline, its offset for
-                positions on its parent.
+            offsets: The offsets of the path from the timeline *positions*
+                lie on down to this timeline, outermost first; none for
+                positions on this timeline itself.
             end_held: Whether the end is held; by default as
                 :attr:`_holds_own_end` says. A timeline's own column holds
                 its end whatever its siblings do, since the positions were
@@ -309,10 +324,11 @@ class ChildrenMixin(_Host):
             A boolean array, false wherever the position is not held or the
             row is null.
         """
+        start = placed_on(0, offsets, as_float=False)
         within = compare_number_column(positions, start, "greater_equal", number_type)
         extent = self._extent
         if extent is not None:
-            end = child_end_number(start, extent, self._number_type)
+            end = end_placed_on(extent, offsets, self._number_type, as_float=False)
             below = compare_number_column(positions, end, "less", number_type)
             if self._holds_own_end if end_held is None else end_held:
                 below = pc.or_(
@@ -1427,7 +1443,9 @@ class ChildrenMixin(_Host):
         position from its offset on (up to its successor's offset in a
         segment line). This is the rule the timeline's stamps and tables
         follow, so a child listed here is a child the stamp at *coord*
-        names.
+        names. The decision is taken on this timeline's axis, against each
+        child's boundaries as the format places them (:meth:`_holds_position`),
+        so adjoining children never leave a position to neither of them.
 
         Args:
             coord: The coordinate to query.
@@ -1440,9 +1458,7 @@ class ChildrenMixin(_Host):
         matching = [
             (offset.value, self._children[child_id])
             for child_id, offset in self._child_offsets.items()
-            if self._children[child_id]._holds_position(
-                shift_number(value, offset.value, subtract=True)
-            )
+            if self._children[child_id]._holds_position(value, offsets=(offset.value,))
         ]
         matching.sort(key=lambda x: x[0])
         return [child for _, child in matching]
@@ -2018,9 +2034,14 @@ class ChildrenMixin(_Host):
 
         For each child at offset o with length l, if [o, o+l) overlaps
         [start, end), recursively slice the child at the overlapping range,
-        with the slice's own *truncate_events*. The child's offset in the
-        target is max(0, o - start); the slice of a child is locked exactly
-        when the child is.
+        with the slice's own *truncate_events*. The overlap is decided on
+        this axis, against the child's end as the format places it
+        (:func:`~timetoalign.core.time.child_end_number`); its bounds, and the
+        child's offset in the target, ``max(o, start) - start``, are then
+        carried as positions are, by the decimal-exact step
+        (:func:`~timetoalign.core.time.shift_number`), so a child's slice and
+        the events in it are positioned by one rule. The slice of a child is
+        locked exactly when the child is.
 
         Args:
             target: The target timeline to receive sliced children.
@@ -2045,9 +2066,25 @@ class ChildrenMixin(_Host):
             if overlap_start >= overlap_end:
                 continue  # No overlap
 
-            # Convert to child-local coordinates
-            child_local_start = overlap_start - child_offset
-            child_local_end = overlap_end - child_offset
+            # The overlap is decided above on this axis, against the child's
+            # end as the format places it; its bounds are then carried onto
+            # the child as positions are, by the decimal-exact step, the rule
+            # this slice's own events follow. The child's end carries down to
+            # its extent, never past it: the step and the format's end can
+            # differ by one rounding. Where the overlap carries down to no
+            # span at all, the child is left out (a sliver of one rounding,
+            # 0.3 to 0.30000000000000004 for a child at 0.1 of length 0.2).
+            child_local_start, child_local_end = (
+                express_as(
+                    shift_number(bound, child_offset, subtract=True),
+                    child._number_type,
+                )
+                for bound in (overlap_start, overlap_end)
+            )
+            if extent is not None:
+                child_local_end = min(child_local_end, extent)
+            if child_local_start >= child_local_end:
+                continue
 
             # Recursively slice the child
             sliced_child = child.get_slice(
@@ -2059,7 +2096,9 @@ class ChildrenMixin(_Host):
             )
 
             # Offset in the target timeline
-            target_offset = overlap_start - start
+            target_offset = express_as(
+                shift_number(overlap_start, start, subtract=True), self._number_type
+            )
             target._embed_child(
                 sliced_child,
                 target_offset,

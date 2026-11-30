@@ -1494,7 +1494,17 @@ def _get_group_timestamp(
 def _manifest_relatives(
     self: AlignmentBundle, timeline: "Timeline", coordinate: CoordinateValue
 ) -> dict[str, CoordinateValue]:
-    """Implement :meth:`AlignmentBundle._manifest_relatives`."""
+    """Implement :meth:`AlignmentBundle._manifest_relatives`.
+
+    The position is carried up to every ancestor, then down into the other
+    branches. Whether a relative holds it is decided on the axis of the
+    nearest timeline on the way up that it descends from (the queried
+    timeline itself for its own descendants), against the relative's
+    boundaries as the format places them there (``Timeline._holds_position``
+    with the path's offsets); only a position held is carried down, by the
+    decimal-exact step. So each relative is named exactly where the stamp of
+    that timeline at the carried position names it.
+    """
     if not timeline._holds_position(coordinate, end_held=True):
         return {}
     carried: dict[str, CoordinateValue] = {timeline.id: coordinate}
@@ -1508,18 +1518,23 @@ def _manifest_relatives(
         reached_from.append(parent)
         node = parent
     root = node
-    pending = reached_from
+    # Each entry: a timeline reached, the position on the axis its relatives
+    # below are decided on, and the offsets from that axis down to it.
+    pending: list[tuple[Timeline, CoordinateValue, tuple[CoordinateValue, ...]]] = [
+        (reached, carried[reached.id], ()) for reached in reached_from
+    ]
     while pending:
-        node = pending.pop()
+        node, decided_on, path = pending.pop()
         for child_id, child in node._children.items():
             if child.id in carried:
                 continue
-            value = shift_number(
-                carried[node.id], node._child_offsets[child_id].value, subtract=True
-            )
-            if child._holds_position(value):
-                carried[child.id] = value
-                pending.append(child)
+            offset = node._child_offsets[child_id].value
+            child_path = (*path, offset)
+            if child._holds_position(decided_on, offsets=child_path):
+                carried[child.id] = shift_number(
+                    carried[node.id], offset, subtract=True
+                )
+                pending.append((child, decided_on, child_path))
     return {
         relative.id: express_as(carried[relative.id], relative.number_type)
         for relative in _tree(root)

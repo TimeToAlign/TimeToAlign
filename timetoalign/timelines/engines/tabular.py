@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -109,6 +109,18 @@ def _unique_sorted_coordinates(arrays: Sequence[pa.StructArray]) -> pa.StructArr
     distinct = pc.not_equal(ordered.slice(1), ordered.slice(0, len(ordered) - 1))
     keep = pa.concat_arrays([pa.array([True]), distinct])
     return pc.take(combined, pc.filter(order, keep))
+
+
+class _QueriedColumn(NamedTuple):
+    """The positions a table was queried at, and the way down to a timeline.
+
+    A descendant's rows are decided on these positions, against its
+    boundaries placed on their axis by *offsets* (outermost first).
+    """
+
+    positions: pa.StructArray
+    number_type: NumberType
+    offsets: tuple[int | float | Fraction, ...]
 
 
 def _positions_within(within: pa.Array) -> pa.Array:
@@ -770,6 +782,7 @@ class TabularExportMixin(_Host):
         offset: int | float | Fraction | None = None,
         *,
         number_type: NumberType | None = None,
+        queried: _QueriedColumn | None = None,
     ) -> pa.StructArray:
         """Carry a column of positions one edge down, onto this timeline.
 
@@ -781,12 +794,13 @@ class TabularExportMixin(_Host):
         the way, as it does in the timeline's stamps. A timeline of unknown
         length is bounded below only.
 
-        On an exact timeline the rows are decided on the parent's positions,
-        exactly, and only the rows held are shifted, since the exact lane of
-        the arithmetic reads rows in Python and a child spanning a tenth of
-        the axis must not pay for the whole of it. On a float or int
-        timeline the whole column is shifted as one kernel and decided after,
-        as a single position is.
+        Each row is decided on the axis the table was queried on, against
+        this timeline's boundaries as the format places them there, and only
+        the rows held are then carried down by the decimal-exact step, as a
+        single position is (``_get_child_coordinate``). Adjoining siblings
+        therefore tile the axis without gap or overlap; a row held strictly
+        inside a ``float`` timeline can carry down to its length (a child at
+        ``0.1`` of length ``0.2`` holds the parent's ``0.3`` as ``0.2``).
 
         Args:
             parent_coords: Positions on the parent (on this timeline itself
@@ -796,6 +810,9 @@ class TabularExportMixin(_Host):
                 its siblings do, since the positions were asked of it.
             number_type: How *parent_coords* declare their numbers; by
                 default as this timeline declares its own.
+            queried: The queried positions and the offsets leading from them
+                down to this timeline; by default *parent_coords* with
+                *offset* alone, the parent being the queried timeline.
 
         Returns:
             The local coordinate structs, null where not held. They declare
@@ -807,54 +824,62 @@ class TabularExportMixin(_Host):
         if len(parent_coords) == 0:
             return _empty_coordinates()
 
-        # At offset zero the local coordinate IS the parent's, so the cells
-        # are reused rather than recomputed.
-        if offset is None or offset == 0:
-            within = self._holds_column(
-                parent_coords, number_type, end_held=True if offset is None else None
-            )
+        if offset is None:
+            within = self._holds_column(parent_coords, number_type, end_held=True)
             return _null_where(parent_coords, pc.invert(within))
 
-        if self._number_type is NumberType.fraction:
-            within = self._holds_column(parent_coords, number_type, start=offset)
-            kept = pc.filter(parent_coords, within)
-            local = shift_number_column(kept, offset, self._number_type, subtract=True)
-            return pc.take(local, _positions_within(within))
-
-        shifted = shift_number_column(
-            parent_coords, offset, self._number_type, subtract=True
+        if queried is None:
+            queried = _QueriedColumn(parent_coords, number_type, (offset,))
+        within = pc.and_(
+            self._holds_column(
+                queried.positions, queried.number_type, offsets=queried.offsets
+            ),
+            parent_coords.is_valid(),
         )
-        within = self._holds_column(shifted, self._number_type)
-        return _null_where(shifted, pc.invert(within))
+        # At offset zero the local coordinate IS the parent's, so the cells
+        # are reused rather than recomputed.
+        if offset == 0:
+            return _null_where(parent_coords, pc.invert(within))
+        # Only the rows held are shifted: the exact lane of the arithmetic
+        # reads rows in Python, and a child spanning a tenth of the axis must
+        # not pay for the whole of it.
+        kept = pc.filter(parent_coords, within)
+        local = shift_number_column(kept, offset, self._number_type, subtract=True)
+        return pc.take(local, _positions_within(within))
 
     def _descendant_local_coordinates(
         self,
         local: pa.StructArray,
         number_type: NumberType,
         recursion_limit: int | None,
+        queried: _QueriedColumn | None = None,
     ) -> Iterator[tuple[Timeline, pa.StructArray]]:
         """Yield every descendant with its local column, carried edge by edge.
 
         Children in offset order, each followed by its own descendants (the
         ``"sorted"`` order of :meth:`iter_children`); each column is derived
-        from its parent's, so the path rule of :meth:`_compute_local_coordinates`
-        holds at every depth.
+        from its parent's, every row decided on the queried axis (*queried*,
+        by default *local* itself), so the path rule of
+        :meth:`_compute_local_coordinates` holds at every depth.
         """
         if recursion_limit is not None and recursion_limit <= 0:
             return
+        if queried is None:
+            queried = _QueriedColumn(local, number_type, ())
         next_limit = None if recursion_limit is None else recursion_limit - 1
         for child_id, child in sorted(
             self._children.items(),
             key=lambda item: self._child_offsets[item[0]].value,
         ):
             offset = self._child_offsets[child_id].value
+            child_queried = queried._replace(offsets=(*queried.offsets, offset))
             child_local = child._compute_local_coordinates(
-                local, offset, number_type=number_type
+                local, offset, number_type=number_type, queried=child_queried
             )
             child_type = number_type if offset == 0 else child._number_type
             yield child, child_local
             yield from child._descendant_local_coordinates(
-                child_local, child_type, next_limit
+                child_local, child_type, next_limit, child_queried
             )
 
     def _resolve_conversion_maps(

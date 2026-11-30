@@ -5970,3 +5970,49 @@ same ids.
 timeline joins: a seed whose first id the bundle already holds (a timeline
 given that id) is refused with the one scope message, and the bundle holds
 exactly the timelines and groups it held before.
+
+## Stacks recorded from MatchClaims (`test_bundle_stacks.py`)
+
+`AlignmentBundle.stacks` is the manifest's `graphical.stacks`, and
+`record_stacks()` states it from the bundle's own MatchClaims by
+TimeToShare's rule (README, `stacks`; drawing specification, sections 8.1
+and 8.8). What would prove the rule is followed, and not restated from the
+implementation, is the same set of cases and expected values as the
+TimeLineEditor's own implementation of the rule, on the same shape, so
+that the two can never disagree on a manifest:
+
+The shape of a track with its excerpt: the root `T` holds the child `E`
+(offset 10, length 20); the group `A` holds `E`; the groups `B`, `C`
+and `D` hold the roots `b`, `c` and `d` of their own. The items, in
+drawing order, are `A`, `B`, `C`, `D` (groups by name); `T` is no item,
+since it holds a member, and is drawn only as `A`'s ancestor card.
+
+- (a) claims `E ↔ b` and `E ↔ c` give `(("A", "B", "C"),)`: the three
+  groups are one connected component, `A` hangs on the root `T` (its
+  member `E` lies inside it) and comes first, `B` and `C` follow in
+  drawing order; `D`, linked to nothing, is in no stack.
+- (b) a claim `b ↔ c` alone gives `(("B", "C"),)`.
+- (c) no claim gives `()`, and the manifest written holds
+  `"stacks": []`: recorded, none.
+- (d) a claim on `T` and `b` gives `()`: `T` is drawn in no item (an
+  ancestor card counts for none), so the claim links `B` to nothing.
+- Drawing order decides inside each part: with the item order `[C, B]`
+  stated, (b) gives `(("C", "B"),)`; a group named `Zed` with id `B`
+  sorts after `C` by its name.
+- (e) a stated `stacks` is kept: `record_stacks()` on a bundle whose
+  stacks are already stated (even `()`) returns them unchanged and
+  changes nothing; `overwrite=True` replaces them by the computed ones.
+- (f) round trip: stacks set through the property are written as
+  `graphical.stacks` with the file IDs (`#` + ID) and read back equal; a
+  manifest without the key reads `None` and is written without it;
+  setting `None` removes the key. A string, or a stack that is a string,
+  is refused as no sequence of IDs.
+- Computing reads the nodes' timeline IDs only: a NOMATCH claim on `E`
+  with its sentinel node on `b` links `A` and `B` like any other claim
+  with nodes on both (the rule names no claim kind), and no event is
+  loaded or looked up (the claims name events none of the timelines
+  hold).
+- (g) the real MTD manifest `bach/bwv1065.tts.yaml`, read with its
+  package, is recorded with its exact stack when its MatchClaims link
+  its groups; the case is skipped when the manifest is absent from the
+  checkout, and states what it found otherwise.

@@ -219,3 +219,62 @@ def test_partitura_names_an_unended_note(tmp_path: Path) -> None:
 
     assert _user_warnings(lambda: loader.load(path)) == [_left_out(path, 1, 2)]
     assert _notes(loader) == Counter([(0, 69, 480, 60, 0, 0)])
+
+
+def _decided_path(tmp_path: Path) -> Path:
+    """The README's file of one group the rule decides and one it does not."""
+    return _write(
+        tmp_path / "decided.mid",
+        [
+            (0, _on(50, 64, channel=3)),
+            (452, _on(50, 64, channel=3)),
+            (473, _off(50, channel=3)),
+            (2165, _off(50, channel=3)),
+            (0, _on(62, 64)),
+            (10, _on(62, 64)),
+            (20, _off(62)),
+            (20, _off(62)),
+        ],
+        end=2165,
+    )
+
+
+@pytest.mark.parametrize("name", LOADERS)
+def test_the_pairing_logs_where_it_decided(name: str, tmp_path: Path) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    path = _decided_path(tmp_path)
+    loader = LOADERS[name]().load(path)
+
+    (parse,) = loader.parses
+    assert parse.log == (
+        "INFO: track 0, channel 3, MIDI pitch 50: note-ons at ticks 0, 452 and "
+        "note-offs at ticks 473, 2165 are paired first on, first off, as the notes "
+        "0–473, 452–2165\n"
+        f"INFO: '{path}': 2 notes started while a note of their track, channel "
+        "and MIDI pitch was sounding, in 2 groups of overlapping notes; first on, "
+        "first off decided where the notes end in 1 of them"
+    )
+    assert Counter(note[:3] for note in _notes(loader).elements()) == Counter(
+        [(0, 50, 473), (452, 50, 1713), (0, 62, 20), (10, 62, 10)]
+    )
+
+
+@pytest.mark.parametrize("name", LOADERS)
+def test_a_file_without_overlaps_has_no_log(name: str, tmp_path: Path) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    path = _write(tmp_path / "plain.mid", [(0, _on(60, 64)), (480, _off(60))], 480)
+
+    (parse,) = LOADERS[name]().load(path).parses
+
+    assert parse.log is None
+
+
+def test_partitura_s_warning_is_its_parse_s_log(overlapping_path: Path) -> None:
+    """Values in tests/loader/midi/README.md, "The pairing says where it decided"."""
+    loader = ScoreMidiLoader()
+
+    assert _user_warnings(lambda: loader.load(overlapping_path)) == [
+        _left_out(overlapping_path, 4, 8)
+    ]
+    (parse,) = loader.parses
+    assert parse.log == f"UserWarning: {_left_out(overlapping_path, 4, 8)}"

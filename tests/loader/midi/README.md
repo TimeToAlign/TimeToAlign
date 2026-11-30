@@ -126,6 +126,26 @@ loader sees a note). A file
 without overlaps or unended notes gives no such warning: the fractional-unit test below counts
 exactly one `UserWarning` on `Chopin_op10_no3_p01.mid`, its join's.
 
+**The pairing says where it decided.** Only where notes of one track, channel and MIDI pitch
+sound over one another and their note-offs fall on more than one tick does first on, first off
+decide where they end; there the loaders that pair the file themselves (`performance`,
+`score-mido`) log one `INFO` line per such group, and one line per file whenever any note
+started while a note of its key sounded. Their text is pinned exactly, read off the file the
+test writes (480 ticks per beat, one track): channel 3, pitch 50 on at 0 and 452, off at 473 and
+2,165, and channel 0, pitch 62 on at 0 and 10, off at 20 and 20. The parse's log is exactly
+
+```
+INFO: track 0, channel 3, MIDI pitch 50: note-ons at ticks 0, 452 and note-offs at ticks 473, 2165 are paired first on, first off, as the notes 0–473, 452–2165
+INFO: '<path>': 2 notes started while a note of their track, channel and MIDI pitch was sounding, in 2 groups of overlapping notes; first on, first off decided where the notes end in 1 of them
+```
+
+(the second key's offs share one tick, so it has no line of its own), and the notes read are
+`(0, 50, 473)`, `(452, 50, 1713)`, `(0, 62, 20)`, `(10, 62, 10)`. A file without overlapping
+notes has no log. The Partitura path logs none of this (its pairing keeps no groups); the file
+of the section above, read by `ScoreMidiLoader`'s default path, has the log
+`UserWarning: Partitura leaves out 4 of the 8 notes '<path>' states: …`, the warning's whole text,
+and that warning is still shown.
+
 A real file of this kind is `RM-G026.MID` of the RWC music database (88 such overlaps, 10,475
 note-ons of velocity above 0); it is not among the downloaded test data, so the synthetic file
 above stands for it: its counts are the same check at a size a reader can work out by hand.

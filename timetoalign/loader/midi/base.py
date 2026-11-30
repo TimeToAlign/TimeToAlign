@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import warnings
 from abc import abstractmethod
 from collections import deque
@@ -103,6 +104,62 @@ def _stated_meter_and_tempo(mid: mido.MidiFile) -> dict[str, list[tuple[int, ...
 
 _Opened = TypeVar("_Opened")
 
+module_logger = logging.getLogger(__name__)
+
+
+def _counted(count: int, noun: str, plural: str | None = None) -> str:
+    """*count* and *noun*, the noun plural unless the count is one."""
+    return f"{count} {noun if count == 1 else (plural or noun + 's')}"
+
+
+def _ticks(ticks: Sequence[int | float]) -> str:
+    """*ticks* as a comma-separated list."""
+    return ", ".join(str(tick) for tick in ticks)
+
+
+class _Overlap:
+    """Notes of one track, channel and MIDI pitch sounding over one another.
+
+    A group starts with a note-on where no note of its key sounds and
+    ends where none sounds any more; it counts only where a note started
+    while another of its key was sounding.
+
+    Attributes:
+        track: The track.
+        channel: The channel.
+        pitch: The MIDI pitch.
+        ons: The ticks of the note-ons, in order.
+        offs: The ticks of the messages that ended a note, in order.
+        notes: The notes as paired, ``(start, end)`` ticks, in the order
+            they ended.
+        stacked: The notes that started while a note of the key sounded.
+    """
+
+    def __init__(self, track: int, channel: int, pitch: int) -> None:
+        self.track = track
+        self.channel = channel
+        self.pitch = pitch
+        self.ons: list[int | float] = []
+        self.offs: list[int | float] = []
+        self.notes: list[tuple[int | float, int | float]] = []
+        self.stacked = 0
+
+    @property
+    def decided(self) -> bool:
+        """Whether the pairing rule decided the notes' ends: their note-offs
+        fall on more than one tick."""
+        return len(set(self.offs)) > 1
+
+    def describe(self) -> str:
+        """The group's log line: its key, its messages' ticks and its notes."""
+        notes = ", ".join(f"{start}–{end}" for start, end in self.notes)
+        return (
+            f"track {self.track}, channel {self.channel}, MIDI pitch {self.pitch}: "
+            f"note-ons at ticks {_ticks(self.ons)} and note-offs at ticks "
+            f"{_ticks(self.offs)} are paired first on, first off, as the notes "
+            f"{notes}"
+        )
+
 
 class _SoundingNotes(Generic[_Opened]):
     """The notes sounding on one track of a MIDI file, by channel and MIDI pitch.
@@ -114,43 +171,106 @@ class _SoundingNotes(Generic[_Opened]):
     This is the one pairing of note messages in the library; every parser
     that pairs a file's messages itself pairs them here.
 
+    Notes of one channel and pitch sounding over one another are kept as
+    groups (:attr:`overlaps`, see :func:`_log_overlaps`): from a note-on
+    where none of them sounds to the message after which none does. Only
+    where a group's note-offs fall on more than one tick does the pairing
+    rule decide where its notes end; each such group is logged at
+    ``INFO``, and every file holding a group gets one summary line.
+
     Partitura's score reading of a MIDI file keeps one sounding note per
     channel and pitch: a note-on replaces the note still sounding, which
     Partitura then does not read. ``as_partitura=True`` pairs the messages
-    that way, only to number the file's notes as Partitura numbers its own.
+    that way, only to number the file's notes as Partitura numbers its own;
+    it keeps no groups.
     """
 
-    def __init__(self, *, as_partitura: bool = False) -> None:
+    def __init__(self, track: int = 0, *, as_partitura: bool = False) -> None:
         """Start a track with no note sounding.
 
         Args:
+            track: The track's number, named in its groups.
             as_partitura: Replace a sounding note by a note-on of its key,
                 as Partitura's score reading does, instead of opening a
                 second one.
         """
+        self._track = track
         self._as_partitura = as_partitura
-        self._open: dict[tuple[int, int], deque[_Opened]] = {}
+        self._open: dict[tuple[int, int], deque[tuple[_Opened, int | float]]] = {}
+        self._groups: dict[tuple[int, int], _Overlap] = {}
+        self._overlaps: list[_Overlap] = []
 
-    def start(self, key: tuple[int, int], note: _Opened) -> None:
-        """Open *note* under its ``(channel, pitch)`` *key*."""
+    @property
+    def overlaps(self) -> list[_Overlap]:
+        """The groups in which a note started while one of its key sounded,
+        by the tick of their first note-on (then channel and pitch); a group
+        still sounding at the end of the track holds the notes ended."""
+        found = self._overlaps + [
+            group for group in self._groups.values() if group.stacked
+        ]
+        return sorted(found, key=lambda g: (g.ons[0], g.channel, g.pitch))
+
+    def start(self, key: tuple[int, int], note: _Opened, tick: int | float) -> None:
+        """Open *note* under its ``(channel, pitch)`` *key* at *tick*."""
         if self._as_partitura:
-            self._open[key] = deque([note])
-        else:
-            self._open.setdefault(key, deque()).append(note)
+            self._open[key] = deque([(note, tick)])
+            return
+        notes = self._open.setdefault(key, deque())
+        group = self._groups.get(key)
+        if group is None:
+            group = self._groups[key] = _Overlap(self._track, *key)
+        if notes:
+            group.stacked += 1
+        group.ons.append(tick)
+        notes.append((note, tick))
 
-    def end(self, key: tuple[int, int]) -> _Opened | None:
-        """Close the earliest open note of *key*; None where none is open."""
+    def end(self, key: tuple[int, int], tick: int | float) -> _Opened | None:
+        """Close the earliest open note of *key* at *tick*; None where none is open."""
         notes = self._open.get(key)
         if not notes:
             return None
-        note = notes.popleft()
+        note, start = notes.popleft()
+        group = self._groups.get(key)
+        if group is not None:
+            group.offs.append(tick)
+            group.notes.append((start, tick))
         if not notes:
             del self._open[key]
+            group = self._groups.pop(key, None)
+            if group is not None and group.stacked:
+                self._overlaps.append(group)
         return note
 
     def unended(self) -> list[_Opened]:
         """The notes still open, each key's in the order they started."""
-        return [note for notes in self._open.values() for note in notes]
+        return [note for notes in self._open.values() for note, _ in notes]
+
+
+def _log_overlaps(source: Source, tracks: Sequence[_SoundingNotes[Any]]) -> None:
+    """Log the overlapping notes of the file *source*, its *tracks* paired.
+
+    One ``INFO`` line per group whose note-offs fall on more than one tick
+    (:meth:`_Overlap.describe`), track by track, then one for the file:
+    how many notes started while a note of their track, channel and MIDI
+    pitch sounded, in how many groups, and in how many of these the
+    pairing rule decided the notes' ends. Nothing where no note did.
+    """
+    groups = [group for track in tracks for group in track.overlaps]
+    if not groups:
+        return
+    for group in groups:
+        if group.decided:
+            module_logger.info(group.describe())
+    stacked = sum(group.stacked for group in groups)
+    decided = sum(group.decided for group in groups)
+    module_logger.info(
+        f"'{describe_source(source)}': "
+        f"{_counted(stacked, 'note')} started while a note of "
+        f"{'its' if stacked == 1 else 'their'} track, channel and MIDI pitch "
+        f"was sounding, in {_counted(len(groups), 'group')} of overlapping "
+        f"notes; first on, first off decided where the notes end in "
+        f"{decided} of them"
+    )
 
 
 # One note of a MIDI file as its messages state it: onset, MIDI pitch,
@@ -166,6 +286,7 @@ def _stated_notes(
     at: Callable[[int], int | float] | None = None,
     *,
     as_partitura: bool = False,
+    source: Source | None = None,
 ) -> dict[tuple[int, int], list[_StatedNote]]:
     """Read every note of a MIDI file from its messages, by track and channel.
 
@@ -180,6 +301,9 @@ def _stated_notes(
             quantization); the tick itself without it.
         as_partitura: Pair the messages as Partitura's score reading does
             (see :class:`_SoundingNotes`).
+        source: The file, named in the log of its overlapping notes
+            (:func:`_log_overlaps`); nothing is logged without it, nor
+            with *as_partitura*.
 
     Returns:
         ``(onset, pitch, duration, velocity, channel, track, locator)`` per
@@ -188,11 +312,13 @@ def _stated_notes(
         ``track`` and ``message``.
     """
     notes: dict[tuple[int, int], list[_StatedNote]] = {}
+    tracks: list[_SoundingNotes[Any]] = []
     for track_number, track in enumerate(mid.tracks):
         time = 0
         sounding = _SoundingNotes[tuple[int | float, int, Locator]](
-            as_partitura=as_partitura
+            track_number, as_partitura=as_partitura
         )
+        tracks.append(sounding)
         for index, message in enumerate(track):
             time += message.time
             if message.type not in ("note_on", "note_off"):
@@ -207,8 +333,9 @@ def _stated_notes(
                         message.velocity,
                         locate(("track", track_number), ("message", index)),
                     ),
+                    time,
                 )
-            elif (opened := sounding.end(key)) is not None:
+            elif (opened := sounding.end(key, time)) is not None:
                 start, velocity, locator = opened
                 notes.setdefault((track_number, message.channel), []).append(
                     (
@@ -221,6 +348,8 @@ def _stated_notes(
                         locator,
                     )
                 )
+    if source is not None and not as_partitura:
+        _log_overlaps(source, tracks)
     return notes
 
 
@@ -302,7 +431,8 @@ class _StatedMidiNotes:
         self._source = source
         self._reader = reader
         self._by_track: dict[tuple[int, int | None], list[_StatedNote]] = {}
-        for channel_notes in _stated_notes(mid, as_partitura=as_partitura).values():
+        stated = _stated_notes(mid, as_partitura=as_partitura, source=source)
+        for channel_notes in stated.values():
             for note in channel_notes:
                 self._by_track.setdefault((note[5], note[1]), []).append(note)
         if as_partitura:
@@ -565,10 +695,12 @@ class MidiLoader(EventLoader):
         self._end_of_track = _end_of_track(mid)
 
         events = []
+        tracks: list[_SoundingNotes[Any]] = []
 
         for i, track in enumerate(mid.tracks):
             absolute_time = 0
-            active_notes = _SoundingNotes[dict[str, Any]]()
+            active_notes = _SoundingNotes[dict[str, Any]](i)
+            tracks.append(active_notes)
 
             for j, msg in enumerate(track):
                 absolute_time += msg.time
@@ -604,7 +736,9 @@ class MidiLoader(EventLoader):
                             "locator": locator,
                         }
                         if parse_durations:
-                            active_notes.start((channel, note), note_event)
+                            active_notes.start(
+                                (channel, note), note_event, absolute_time
+                            )
                         else:
                             # If not parsing durations, store as instant event (unusual but supported)
                             note_event["temporal_type"] = "instant"
@@ -613,7 +747,7 @@ class MidiLoader(EventLoader):
 
                     elif is_note_off:
                         # A note-off without a sounding note ends nothing.
-                        ended = active_notes.end((channel, note))
+                        ended = active_notes.end((channel, note), absolute_time)
                         if parse_durations and ended is not None:
                             ended["end"] = absolute_time
                             ended["duration"] = absolute_time - ended["start"]
@@ -678,6 +812,8 @@ class MidiLoader(EventLoader):
                     note_event["end"] = absolute_time
                     note_event["duration"] = absolute_time - note_event["start"]
                     events.append(note_event)
+
+        _log_overlaps(source, tracks)
 
         metadata = {
             "format": "midi",

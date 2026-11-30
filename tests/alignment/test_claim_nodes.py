@@ -37,7 +37,7 @@ def node(timeline_id: str, event_id: str, start=None, end=None, **kwargs) -> Cla
 
 
 def claim(*nodes: ClaimNode, **kwargs) -> MatchClaim:
-    """A claim of the given nodes, seeded so its id does not hang on its content."""
+    """A claim of the given nodes, its id minted from its content."""
     return MatchClaim(nodes=nodes, **kwargs)
 
 
@@ -289,6 +289,45 @@ class TestRefusals:
         assert str(caught.value) == (
             "MatchClaim table row 0 nodes[1].start: the coordinate is null."
         )
+
+    @pytest.mark.parametrize(
+        ("event_ids", "starts", "message"),
+        [
+            # Each refusal names the row as the caller labelled it (7), not
+            # its position among the claims made (1).
+            (
+                ["m1", CHUNK, "m2", None],
+                [1, 1.5, 2, 2.5],
+                "Row 7 nodes[1] names nothing: a node of a MatchClaim names an "
+                f"event, or {CHUNK} for a position on a timeline holding no event "
+                f"for it, or {NOMATCH}.",
+            ),
+            (
+                ["m1", CHUNK, "m2", CHUNK],
+                [1, 1.5, 2, float("nan")],
+                "MatchClaim table row 7 nodes[1].start: the coordinate is null.",
+            ),
+            (
+                ["m1", CHUNK, "m2", NOMATCH],
+                [1, 1.5, 2, None],
+                f"MatchClaim table row 7 nodes[1] names {NOMATCH} on a synchronous "
+                f"MatchClaim; {NOMATCH} stands only on a MatchClaim that is not "
+                f"synchronous.",
+            ),
+        ],
+    )
+    def test_refusals_name_the_callers_row(
+        self, event_ids: list, starts: list, message: str
+    ) -> None:
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_node_columns(
+                [3, 3, 7, 7],
+                ["score", "take_1", "score", "take_1"],
+                event_ids,
+                starts,
+                timelines=AXES,
+            )
+        assert str(caught.value) == message
 
 
 def round_trips(field: MatchClaimField, tmp_path: Path) -> list[MatchClaimField]:

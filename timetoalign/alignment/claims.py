@@ -102,6 +102,7 @@ from timetoalign.alignment.claim_io import (  # noqa: F401
     _COORDINATE_DICT_KEYS,
     _NODE_CELLS,
     _given,
+    _label,
     _leaf_columns,
     _node_cells_converted,
     _node_path,
@@ -2098,6 +2099,7 @@ class MatchClaimField(SemanticField[MatchClaim]):
         where: str,
         further: pa.Table | None = None,
         minter: IdMinter | None = None,
+        labels: np.ndarray | None = None,
     ) -> "MatchClaimField":
         """Admit rows read from a table, a dictionary or columns.
 
@@ -2113,8 +2115,10 @@ class MatchClaimField(SemanticField[MatchClaim]):
             further: The table's further columns, row for row, if any.
             minter: The minter of the missing ids; None for the content
                 minter of the rows.
+            labels: The caller's labels of the rows, which the refusals
+                name; None names them by their positions.
         """
-        cls._refuse_malformed(struct_array)
+        cls._refuse_malformed(struct_array, labels)
         cls._refuse_provenance_twice(
             provenance, struct_array.field("provenance"), source=source, where=where
         )
@@ -2123,7 +2127,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
         )
 
     @staticmethod
-    def _refuse_malformed(data: pa.StructArray) -> None:
+    def _refuse_malformed(
+        data: pa.StructArray, labels: np.ndarray | None = None
+    ) -> None:
         """Refuse a row no :class:`MatchClaim` could be, naming the first.
 
         The rules of the scalar, vectorized over the flattened nodes, which
@@ -2139,14 +2145,22 @@ class MatchClaimField(SemanticField[MatchClaim]):
         type (:meth:`_refuse_two_axes`). Each node's coordinates are on its
         own timeline.
 
+        Args:
+            data: The rows.
+            labels: The caller's labels of the rows, which the message
+                names; None names a row by its position.
+
         Raises:
             ValueError: Naming the first offending row and what it lacks.
         """
-        return claim_io._refuse_malformed(data)
+        return claim_io._refuse_malformed(data, labels)
 
     @staticmethod
     def _refuse_null_coordinates(
-        data: pa.StructArray, given_start: pa.Array, given_end: pa.Array
+        data: pa.StructArray,
+        given_start: pa.Array,
+        given_end: pa.Array,
+        labels: np.ndarray | None = None,
     ) -> None:
         """Refuse a node whose coordinate was given but whose cell is null.
 
@@ -2159,12 +2173,14 @@ class MatchClaimField(SemanticField[MatchClaim]):
             data: The rows written.
             given_start: Per flattened node, whether a start was given.
             given_end: Per flattened node, whether an end was given.
+            labels: The caller's labels of the rows, which the message
+                names; None names a row by its position.
 
         Raises:
             ValueError: ``MatchClaim table row {i} nodes[{j}].start: the
                 coordinate is null.``
         """
-        return claim_io._refuse_null_coordinates(data, given_start, given_end)
+        return claim_io._refuse_null_coordinates(data, given_start, given_end, labels)
 
     @staticmethod
     def _refuse_two_axes(data: pa.StructArray) -> None:
@@ -2532,6 +2548,18 @@ class MatchClaimField(SemanticField[MatchClaim]):
             ValueError: If a node holding a coordinate names a timeline not
                 given, or a coordinate is not on its timeline's axis.
         """
+        return self._check_on_axes(timelines)
+
+    def _check_on_axes(
+        self,
+        timelines: Iterable[Any] | Mapping[str, Any],
+        labels: np.ndarray | None = None,
+    ) -> "MatchClaimField":
+        """Implement :meth:`check_on_timelines`, naming a row by *labels*.
+
+        *labels* are the caller's labels of the rows (None: their
+        positions), for :meth:`from_node_columns`.
+        """
         data = self._struct_array()
         if len(data) == 0:
             return self
@@ -2554,7 +2582,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
             unknown = pc.and_(valid, pc.is_null(position))
             if pc.any(unknown).as_py():
                 node = pc.index(unknown, True).as_py()
-                where = _node_path(parents[node].as_py(), within[node], name)
+                row = _label(parents[node].as_py(), labels)
+                where = _node_path(row, within[node], name)
                 raise ValueError(
                     f"{where.capitalize()} is on timeline "
                     f"{quote_id(timeline_ids[node].as_py())}, which is not among "
@@ -2572,7 +2601,8 @@ class MatchClaimField(SemanticField[MatchClaim]):
             off = _filled(off, pa.scalar(False))
             if pc.any(off).as_py():
                 node = pc.index(off, True).as_py()
-                where = _node_path(parents[node].as_py(), within[node], name)
+                row = _label(parents[node].as_py(), labels)
+                where = _node_path(row, within[node], name)
                 timeline_id = timeline_ids[node].as_py()
                 # An off-axis cell is a valid one.
                 cell = _valid_struct_cell(cells[node])

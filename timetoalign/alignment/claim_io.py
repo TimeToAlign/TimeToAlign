@@ -178,6 +178,11 @@ def _node_path(row: int, index: int, member: str | None = None) -> str:
     return path if member is None else f"{path}.{member}"
 
 
+def _label(row: int, labels: np.ndarray | None) -> int:
+    """The caller's label of the row at position *row* (the position without labels)."""
+    return row if labels is None else int(labels[row])
+
+
 def _node_cells_converted(table: pa.Table, convert: Any) -> pa.Table:
     """*table* with every node's coordinate cells passed through *convert*.
 
@@ -279,8 +284,13 @@ def _from_node_cells(
     provenance: Provenance | None,
     minter: IdMinter | None,
     axes: dict[str, _Axis],
+    labels: np.ndarray | None = None,
 ) -> "MatchClaimField":
-    """Read rows whose nodes are given as flat columns, one entry per node."""
+    """Read rows whose nodes are given as flat columns, one entry per node.
+
+    *labels* are the caller's labels of the rows, which the refusals name
+    (none: the rows are named by their positions).
+    """
     n = len(offsets) - 1
     struct_array = cls._assemble(
         n,
@@ -291,25 +301,30 @@ def _from_node_cells(
         },
     )
     # A number no cell can hold (a non-finite one) leaves its cell null.
-    cls._refuse_null_coordinates(struct_array, given_start, given_end)
+    cls._refuse_null_coordinates(struct_array, given_start, given_end, labels)
     return cls._read(
         struct_array,
         provenance,
         source="column set",
         where="as provenance=",
         minter=minter,
-    ).check_on_timelines(axes)
+        labels=labels,
+    )._check_on_axes(axes, labels)
 
 
 def _refuse_nameless_nodes(
-    events: pa.Array, parents: np.ndarray, offsets: pa.Array
+    events: pa.Array,
+    parents: np.ndarray,
+    offsets: pa.Array,
+    labels: np.ndarray | None = None,
 ) -> None:
     """Refuse a node given without an event ID or sentinel, naming the first."""
     if events.null_count:
         index = pc.index(pc.is_null(events), True).as_py()
         row = int(parents[index])
+        path = _node_path(_label(row, labels), index - offsets[row].as_py())
         raise ValueError(
-            f"{_node_path(row, index - offsets[row].as_py()).capitalize()} names "
+            f"{path.capitalize()} names "
             f"nothing: a node of a MatchClaim names an event, or {CHUNK} for a "
             f"position on a timeline holding no event for it, or {NOMATCH}."
         )
@@ -468,7 +483,7 @@ def _from_node_columns(
     take = pa.array(order, type=pa.int64())
     tl = cls._string_array(timeline_ids).take(take)
     events = cls._string_array(event_ids).take(take)
-    _refuse_nameless_nodes(events, parents, offsets)
+    _refuse_nameless_nodes(events, parents, offsets, distinct)
     start_values = _taken(starts, order)
     nodes: dict[str, pa.Array] = {
         "timeline_id": tl,
@@ -497,6 +512,7 @@ def _from_node_columns(
         provenance=provenance,
         minter=given,
         axes=axes,
+        labels=distinct,
     )
 
 
@@ -749,7 +765,7 @@ def _repeated_rows(table: pa.Table, keys: list[str]) -> tuple[int, str] | None:
     return first.column("row")[0].as_py(), first.column("timeline_id")[0].as_py()
 
 
-def _refuse_malformed(data: pa.StructArray) -> None:
+def _refuse_malformed(data: pa.StructArray, labels: np.ndarray | None = None) -> None:
     """Implement :meth:`MatchClaimField._refuse_malformed`."""
     from timetoalign.alignment.claims import MatchClaimField, _flat_nodes, _rows_with
 
@@ -789,7 +805,9 @@ def _refuse_malformed(data: pa.StructArray) -> None:
     for mask, reason in row_checks:
         found = _first_row(mask, None)
         if found is not None:
-            raise ValueError(f"MatchClaim table row {found[0]} {reason}.")
+            raise ValueError(
+                f"MatchClaim table row {_label(found[0], labels)} {reason}."
+            )
     checks: tuple[tuple[pa.Array, pa.Array | None, str], ...] = (
         (flat.is_null(), parents, "is null"),
         (pc.is_null(timelines), parents, "names no timeline_id"),
@@ -860,12 +878,14 @@ def _refuse_malformed(data: pa.StructArray) -> None:
         found = _first_row(mask, node_parents)
         if found is not None:
             row, j = found
+            row = _label(row, labels)
             place = f"row {row}" if node_parents is None else _node_path(row, j)
             raise ValueError(f"MatchClaim table {place} {reason}.")
     twice = repeated(nomatch, ["timeline_id"])
     if twice is not None:
         raise ValueError(
-            f"MatchClaim table row {twice[0]} names {NOMATCH} twice on timeline "
+            f"MatchClaim table row {_label(twice[0], labels)} names {NOMATCH} "
+            f"twice on timeline "
             f"{quote_id(twice[1])}; at most one NOMATCH node per timeline."
         )
     identical = repeated(
@@ -874,14 +894,18 @@ def _refuse_malformed(data: pa.StructArray) -> None:
     )
     if identical is not None:
         raise ValueError(
-            f"MatchClaim table row {identical[0]} holds two identical nodes on "
+            f"MatchClaim table row {_label(identical[0], labels)} holds two "
+            f"identical nodes on "
             f"timeline {quote_id(identical[1])} (same event, start and end)."
         )
     MatchClaimField._refuse_two_axes(data)
 
 
 def _refuse_null_coordinates(
-    data: pa.StructArray, given_start: pa.Array, given_end: pa.Array
+    data: pa.StructArray,
+    given_start: pa.Array,
+    given_end: pa.Array,
+    labels: np.ndarray | None = None,
 ) -> None:
     """Implement :meth:`MatchClaimField._refuse_null_coordinates`."""
     from timetoalign.alignment.claims import _flat_nodes
@@ -892,7 +916,8 @@ def _refuse_null_coordinates(
         found = _first_row(pc.and_(given, _struct_child(flat, name).is_null()), parents)
         if found is not None:
             raise ValueError(
-                f"MatchClaim table {_node_path(found[0], found[1], name)}: the "
+                f"MatchClaim table "
+                f"{_node_path(_label(found[0], labels), found[1], name)}: the "
                 f"coordinate is null."
             )
 

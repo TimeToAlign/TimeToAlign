@@ -59,6 +59,12 @@ class Music21Loader(ScoreLoader):
     (``mn``; ``mn_int`` where the label is an integer), the time signature
     in force (``timesig``), its position and its length.
 
+    Positions and lengths are music21's own exact values: music21 states a
+    binary fraction as a float and any other ratio (a tuplet's third) as a
+    ``Fraction``, and both are stored as the exact ratio. A note, control
+    or text names the measure holding it (``mc``, ``mn``) as the measure
+    table does: the last measure starting at or before its position.
+
     A note is a ``ScoreNote``. The notes of a MIDI file (``.mid``,
     ``.midi``, ``.smf``, ``.kar``) are ``MidiNote`` s: the file states their MIDI pitches, and
     the spelling, staff and voice music21 gives them are its own estimate, so their table
@@ -66,7 +72,11 @@ class Music21Loader(ScoreLoader):
     velocity, channel and track are read from the file's messages with mido (the ``midi``
     extra) and joined to music21's notes by part (one per track holding notes), MIDI pitch
     and onset order, null where the two disagree on how many notes of a pitch a track
-    holds (one ``UserWarning`` per file); a part's ``part_id`` is its track's number.
+    holds (one ``UserWarning`` per file). A MIDI file's part's ``part_id`` is the number of
+    the track it is joined to (music21's n-th part, the n-th track holding notes), or the
+    part's index from 0 where music21 reads more parts than the file has tracks holding
+    notes; any other file's is music21's id of the part (a MusicXML ``score-part`` id),
+    else ``P<n>`` for the n-th part.
     A score's note stores its spelling as ``specific_pitch``
     ``{fifths, octave}``, and a microtone or a fractional alteration the source states as the
     note's ``cents`` (a quarter-tone flat is ``-50.0``).
@@ -191,33 +201,33 @@ class Music21Loader(ScoreLoader):
                 else mei_measure_info
             )
 
+            # music21 states every offset exactly: a float only where the value
+            # is a binary fraction, a Fraction otherwise (a tuplet's third).
+            # ``Fraction(x)`` keeps either as it is; a float in between would
+            # turn a third into a 54-bit binary fraction.
             measure_offsets = [
-                (float(m.offset), i + 1, m) for i, m in enumerate(measure_list)
+                (Fraction(m.offset), i + 1) for i, m in enumerate(measure_list)
             ]
 
-            def get_mc_and_onset(offset: float) -> tuple[int | None, Fraction]:
-                """Find MC and offset from measure start."""
-                mc = None
-                mc_onset = Fraction(0)
-                for m_off, idx, m in reversed(measure_offsets):
-                    if m_off <= offset + 1e-5:
-                        mc = idx
-                        mc_onset = Fraction(offset) - Fraction(m_off)
-                        break
-                return mc, mc_onset
+            def get_mc_and_onset(offset: Fraction) -> tuple[int | None, Fraction]:
+                """The count of the measure holding *offset*, and *offset* in it."""
+                for m_off, mc in reversed(measure_offsets):
+                    if m_off <= offset:
+                        return mc, offset - m_off
+                return None, Fraction(0)
 
             # ===== Extract Volta (RepeatBracket) information =====
             # For MEI files, music21 does not parse <ending> elements into
             # RepeatBracket spanners. We use the pre-parsed mei_measure_info instead.
             # For MusicXML, the standard RepeatBracket spanners are used.
-            volta_by_offset: dict[float, int] = {}
+            volta_by_offset: dict[Fraction, int] = {}
             if not is_mei:
                 for rb in part.flatten().getElementsByClass(m21.spanner.RepeatBracket):
                     volta_num = rb.number
                     if volta_num is not None:
                         for el in rb.getSpannedElements():
                             if isinstance(el, m21.stream.Measure):
-                                volta_by_offset[float(el.offset)] = int(volta_num)
+                                volta_by_offset[Fraction(el.offset)] = int(volta_num)
 
             # ===== Extract flow markers from measures =====
             # First pass: collect barline, volta, and expression markers
@@ -262,7 +272,7 @@ class Music21Loader(ScoreLoader):
                             end_repeat = True
 
                     # Get volta number
-                    volta = volta_by_offset.get(float(m.offset))
+                    volta = volta_by_offset.get(qb)
 
                 measure_info.append(
                     {
@@ -314,16 +324,14 @@ class Music21Loader(ScoreLoader):
                     continue
                 place = (("part", part_idx), ("element", k))
 
-                offset = float(obj.offset)
-                duration = float(obj.duration.quarterLength)
-                qb = Fraction(offset)
-                dur_qb = Fraction(duration)
-                mc, mc_onset = get_mc_and_onset(offset)
-                mn = (
-                    str(obj.measureNumber)
-                    if obj.measureNumber is not None
-                    else str(mc) if mc else None
-                )
+                qb = Fraction(obj.offset)
+                dur_qb = Fraction(obj.duration.quarterLength)
+                mc, mc_onset = get_mc_and_onset(qb)
+                # The label of the loader's measure holding the element. An
+                # object music21 shares between streams (a time signature)
+                # answers ``measureNumber`` from whichever site it looked up
+                # last, which differs between runs.
+                mn = measure_info[mc - 1]["mn"] if mc is not None else None
 
                 # Notes (Rests are tracked but not added to notes store)
                 # Music21 creates implicit rests that don't exist in source.
@@ -763,7 +771,9 @@ class Music21Loader(ScoreLoader):
         class _SyntheticMeasure:
             """Minimal stand-in for a music21 Measure with no flow-control markers."""
 
-            def __init__(self, number: int, offset: float, duration_ql: float) -> None:
+            def __init__(
+                self, number: int, offset: Fraction, duration_ql: Fraction
+            ) -> None:
                 self.number = number
                 self.offset = offset
                 self.leftBarline = None
@@ -775,7 +785,7 @@ class Music21Loader(ScoreLoader):
                 """Stand-in for a music21 Duration exposing only ``quarterLength``."""
 
                 class _Dur:
-                    def __init__(self, ql: float) -> None:
+                    def __init__(self, ql: Fraction) -> None:
                         self.quarterLength = ql
 
                 return _Dur(self._duration_ql)
@@ -793,8 +803,8 @@ class Music21Loader(ScoreLoader):
                 next_n = sorted_ns[i + 1]
                 gap = next_n - n - 1
                 if gap > 0:
-                    real_dur = float(real_measure.duration.quarterLength)
-                    real_offset = float(real_measure.offset)
+                    real_dur = Fraction(real_measure.duration.quarterLength)
+                    real_offset = Fraction(real_measure.offset)
                     for j in range(1, gap + 1):
                         synthetic = _SyntheticMeasure(
                             number=n + j,

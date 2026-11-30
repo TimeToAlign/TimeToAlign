@@ -55,9 +55,10 @@ makes, for the movements or themes selected::
   (``cgt_…``, number type float) per PDF;
 * per theme, four :class:`~timetoalign.timelines.TimelineGroup` s, one per
   encoding: EDM-orig, EDM-corr, SCORE, and EDM-alig with the excerpt;
-* per alignment row but the last, for each note at that onset of the
-  EDM-corr MIDI timeline, a :class:`~timetoalign.core.Projection` of the
-  note on the excerpt at the row's second, and a synchronous
+* per alignment row but the last whose second lies within the excerpt,
+  for each note at that onset of the EDM-corr MIDI timeline, a
+  :class:`~timetoalign.core.Projection` of the note on the excerpt at the
+  row's second, and a synchronous
   :class:`~timetoalign.alignment.claims.MatchClaim` from the note to its
   Projection, anchored at the onset in ticks and the row's seconds: the
   row's quarters reach the MIDI file's ticks through its C-Map. The
@@ -89,15 +90,15 @@ MusicBrainz recording and track IDs, are the caller's to add. The notes
 keep their encoding's pitches; ``MidiTransposition`` is stated as a comment
 on the excerpt.
 
-Known issues of the data, stored as MTD gives them: in MTD 1.0.0, 25
-alignment rows that become claims, in 25 themes, state a second outside
-their excerpt, 19 before its start (MTD1275: ``0.00000;-0.30000``) and 6
-after its end (MTD1063: ``7.75000;3.32070`` on an excerpt 3.3 seconds
-long). The Projection and the claim hold that second on the excerpt's
-axis; since the excerpt
-is a child of its track and a child answers only within its span, in a
-bundle holding the claims without the groups a matchstamp at such a claim
-names the excerpt's coordinate and no coordinate of the track.
+A row whose second lies outside the excerpt has no Projection and no
+claim, and every excerpt keeps the length META states. MTD's last row is
+the end of the last note, not an onset, and no Projection stands for it;
+its second lies 0.05 seconds past the excerpt's end in all but one theme of
+MTD 1.0.0. Besides, 25 onset rows of MTD 1.0.0, in 25 themes, state a
+second outside their excerpt: 19 before its start (MTD1275:
+``0.00000;-0.30000``) and 6 after its end (MTD1063: ``7.75000;3.32070`` on
+an excerpt 3.3 seconds long). The loader lists every row outside its
+excerpt in :attr:`MtdLoader.rows_outside_excerpt`.
 
 Matchstamps of the bundle :meth:`MtdLoader.create_bundle` returns raise
 :exc:`~timetoalign.timelines.UnknownLengthError`, at every claim: each of
@@ -120,7 +121,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import numpy as np
 import pyarrow as pa
@@ -319,6 +320,28 @@ _COMPARED: tuple[tuple[str, str], ...] = (
 # region Parsed data
 
 
+class RowOutsideExcerpt(NamedTuple):
+    """An alignment row whose second lies outside its excerpt.
+
+    Such a row has no Projection and no MatchClaim
+    (:attr:`MtdLoader.rows_outside_excerpt`).
+
+    Attributes:
+        theme: The theme's MTD ID (``MTD0807``).
+        row: The row's place among the alignment file's rows, the first
+            after the header ``"MID";"WAV"`` being 1.
+        quarters: The quarters the row writes (``MID``), the exact value
+            of its decimal.
+        seconds: The second the row writes (``WAV``), the exact value of
+            its decimal.
+    """
+
+    theme: str
+    row: int
+    quarters: Fraction
+    seconds: Fraction
+
+
 @dataclass(frozen=True)
 class _File:
     """One file of a theme as the loader holds it after ``load``.
@@ -401,7 +424,7 @@ class _Theme:
     group_ids: dict[str, str]
     claimed: str
     rows: tuple[tuple[int, Fraction], ...]
-    last: Fraction
+    outside: tuple[RowOutsideExcerpt, ...]
 
     @property
     def movement(self) -> str:
@@ -508,22 +531,22 @@ class MtdLoader(AlignmentLoader):
     Per CD track it makes a seconds timeline with an excerpt child per
     theme; per theme a timeline per file of :data:`THEME_FILES`, each naming
     its file, grouped by encoding (:data:`ENCODINGS`, the excerpt with
-    EDM-alig); and per alignment row but the last, for each note at that
-    onset of the EDM-corr MIDI timeline, a Projection of the note on the
-    excerpt at the row's second and a MatchClaim from the note to it.
+    EDM-alig); and per alignment row but the last whose second lies within
+    the excerpt, for each note at that onset of the EDM-corr MIDI timeline,
+    a Projection of the note on the excerpt at the row's second and a
+    MatchClaim from the note to it.
 
     The notes keep their encoding's pitches; MTD's ``MidiTransposition``
     between the encodings and the recording is a comment on the excerpt. A
-    Projection and claim whose second lies outside its excerpt (25 in MTD
-    1.0.0, see the module) are stored as given.
+    row whose second lies outside its excerpt has no Projection and no
+    claim; :attr:`rows_outside_excerpt` lists these rows (see the module).
 
     The bundle's groups each hold a member of unknown length, so every
     matchstamp of the bundle :meth:`create_bundle` returns raises
     :exc:`~timetoalign.timelines.UnknownLengthError`; the claims are read
-    through ``get_field(MatchClaim)`` or the bundle's MatchClaim table. In a
-    bundle holding the timelines and claims without the groups, a
-    matchstamp at a claim outside its excerpt names no coordinate of the
-    track.
+    through ``get_field(MatchClaim)`` or the bundle's MatchClaim table, and
+    matchstamps through a bundle holding the timelines and claims without
+    the groups.
 
     **Usage follows the standard loader two-phase pattern:**
 
@@ -597,11 +620,12 @@ class MtdLoader(AlignmentLoader):
         file's ticks per quarter, compared exactly, so a row lying exactly
         half-way between two onsets meets both and is refused. Each note at
         that onset gives a Projection on the excerpt at the row's second
-        and a claim from the note to it. The last
-        row is checked to be the end of the last note within half a tick;
-        the library has no place for the aligned span's end, so it is not
-        kept (its second lies 0.05 seconds past the excerpt's end in all but
-        one theme of MTD 1.0.0).
+        and a claim from the note to it, unless the second lies outside the
+        excerpt (below 0 or past its length): such a row has neither and is
+        listed in :attr:`rows_outside_excerpt`. The last row is checked to
+        be the end of the last note within half a tick; it is no onset, and
+        no Projection stands for it (its second lies 0.05 seconds past the
+        excerpt's end in all but one theme of MTD 1.0.0).
 
         :meth:`from_file` passes *movements*, *themes* and *theme_midi* to
         this method and ``seed`` to the constructor.
@@ -847,12 +871,16 @@ class MtdLoader(AlignmentLoader):
             file.label for file in THEME_FILES if file.folder == self._theme_midi
         )
         alignment = join_source(root, f"data_ALIGNMENT/{stem}.csv")
-        rows, last = self._match_rows(
-            self._read_alignment(alignment),
-            files[claimed],
-            alignment,
-            join_source(root, files[claimed].file.member(stem)),
-            self._theme_midi,
+        rows, outside = _rows_on_the_excerpt(
+            _mtd_id(stem),
+            *self._match_rows(
+                self._read_alignment(alignment),
+                files[claimed],
+                alignment,
+                join_source(root, files[claimed].file.member(stem)),
+                self._theme_midi,
+            ),
+            Fraction(end - start),
         )
         return _Theme(
             stem=stem,
@@ -864,7 +892,7 @@ class MtdLoader(AlignmentLoader):
             group_ids=group_ids,
             claimed=claimed,
             rows=rows,
-            last=last,
+            outside=outside,
         )
 
     def _read_midi(self, midi: Source, member: str) -> ScoreMidiLoader:
@@ -935,10 +963,11 @@ class MtdLoader(AlignmentLoader):
         alignment: Source,
         midi: Source,
         theme_midi: str,
-    ) -> tuple[tuple[tuple[int, Fraction], ...], Fraction]:
-        """Each row but the last as ``(onset in ticks, seconds)``, and the last row's seconds.
+    ) -> tuple[tuple[tuple[int, Fraction, Fraction], ...], tuple[Fraction, Fraction]]:
+        """Each row but the last as ``(onset in ticks, quarters, seconds)``, the last row's
+        ``(quarters, seconds)``.
 
-        The seconds are the exact decimals the file writes.
+        Quarters and seconds are the exact decimals the file writes.
 
         A row's quarters, read as the exact decimal it writes, times the
         file's ticks per quarter (the scalar of its C-Map, unrounded: the
@@ -966,9 +995,10 @@ class MtdLoader(AlignmentLoader):
         onsets = np.unique(
             pc.struct_field(notes.column("start"), "numerator").to_numpy()
         )
-        matched: list[tuple[int, Fraction]] = []
+        matched: list[tuple[int, Fraction, Fraction]] = []
         for mid, wav in rows[:-1]:
-            ticks = _decimal(mid, alignment) * ppq
+            quarters = _decimal(mid, alignment)
+            ticks = quarters * ppq
             # |onset - n/d| <= 1/2, in integers.
             near = 2 * np.abs(onsets * ticks.denominator - ticks.numerator)
             hits = onsets[near <= ticks.denominator]
@@ -979,17 +1009,17 @@ class MtdLoader(AlignmentLoader):
                     f"({ppq} ticks per quarter): "
                     f"{[str(Fraction(int(t), ppq)) for t in hits]}." + reading
                 )
-            matched.append((int(hits[0]), _decimal(wav, alignment)))
+            matched.append((int(hits[0]), quarters, _decimal(wav, alignment)))
         last_mid, last_wav = rows[-1]
         last_end = pc.max(pc.struct_field(notes.column("end"), "numerator")).as_py()
-        last = _decimal(last_mid, alignment) * ppq
-        if abs(last_end - last) > Fraction(1, 2):
+        last_quarters = _decimal(last_mid, alignment)
+        if abs(last_end - last_quarters * ppq) > Fraction(1, 2):
             raise ValueError(
                 f"The last alignment row {last_mid} of {describe_source(alignment)} is not "
                 f"the end of the last note of {describe_source(midi)}, "
                 f"{Fraction(last_end, ppq)} quarters, within half a tick." + reading
             )
-        return tuple(matched), _decimal(last_wav, alignment)
+        return tuple(matched), (last_quarters, _decimal(last_wav, alignment))
 
     def _refuse_two_performers(self) -> None:
         """Refuse two themes of one CD track naming different performers."""
@@ -1146,6 +1176,17 @@ class MtdLoader(AlignmentLoader):
         return list(self._track_ids)
 
     @property
+    def rows_outside_excerpt(self) -> list[RowOutsideExcerpt]:
+        """The alignment rows whose second lies outside their excerpt, theme by theme.
+
+        Such a row has no Projection and no MatchClaim. Every row is
+        listed whose second is below 0 or above the excerpt's length
+        (``EndTime - StartTime``), the last row (the end of the last note)
+        among them where its second lies past the excerpt's end.
+        """
+        return [row for theme in self._themes for row in theme.outside]
+
+    @property
     def theme_midi(self) -> str:
         """The MIDI folder the alignment was matched against."""
         return self._theme_midi
@@ -1167,7 +1208,12 @@ class MtdLoader(AlignmentLoader):
         tracks with their excerpts as children, each excerpt holding its
         Projections, then each theme's file timelines), every group of
         :meth:`create_groups` over them, and the MatchClaims of the
-        alignments, columnar, each from a note to its Projection.
+        alignments, columnar, each from a note to its Projection. A row
+        whose second lies outside its excerpt has no Projection and no
+        claim, and is listed in :attr:`rows_outside_excerpt`; MTD's last
+        row (the end of the last note) lies past the excerpt's end in all
+        but one theme of MTD 1.0.0, and some onset rows lie before its
+        start or after its end.
 
         Note:
             Every group holds a member of unknown length, so every
@@ -1226,7 +1272,10 @@ class MtdLoader(AlignmentLoader):
 
         A CD track holds its themes' excerpts as children, each holding the
         Projections of its theme's notes under the IDs minted at ``load``,
-        which the claims of ``get_field(MatchClaim)`` name. Per theme follow
+        which the claims of ``get_field(MatchClaim)`` name; every excerpt
+        keeps the length META states, a row whose second lies outside it
+        having no Projection and no claim (:attr:`rows_outside_excerpt`
+        lists these rows). Per theme follow
         the timelines of :data:`THEME_FILES`, in that order (13 per theme).
         Where the longer of two group members takes part through a child,
         that child is a child of its member's timeline (an excerpt's child
@@ -1605,6 +1654,45 @@ def _span(whole: _File, extent: Fraction) -> Fraction | float | int:
     if whole.ppq is None:
         return express_as(extent, _AXES[whole.file.kind][2])
     return int(whole.to_ticks(extent))
+
+
+def _rows_on_the_excerpt(
+    theme: str,
+    onsets: tuple[tuple[int, Fraction, Fraction], ...],
+    last: tuple[Fraction, Fraction],
+    length: Fraction,
+) -> tuple[tuple[tuple[int, Fraction], ...], tuple[RowOutsideExcerpt, ...]]:
+    """The onset rows that become Projections, and the rows outside the excerpt.
+
+    The one place deciding which alignment rows become Projections and
+    MatchClaims and which are set aside. An onset row becomes Projections
+    when its second lies within the excerpt, ``0 <= seconds <= length``
+    (both exact, as the files write them); a row outside it, at either
+    end, has no Projection and no claim, and is listed. The last row, the
+    end of the last note, is no onset and has no Projection; it is listed
+    when its second lies outside the excerpt.
+
+    Args:
+        theme: The theme's MTD ID.
+        onsets: Every row but the last, as ``(onset in ticks, quarters,
+            seconds)``.
+        last: The last row's ``(quarters, seconds)``.
+        length: The excerpt's length in seconds, as META's decimals give it.
+
+    Returns:
+        The onset rows within the excerpt as ``(onset in ticks, seconds)``,
+        in order, and every row outside it, in order.
+    """
+    read = [(quarters, seconds) for _, quarters, seconds in onsets] + [last]
+    outside = tuple(
+        RowOutsideExcerpt(theme, row, quarters, seconds)
+        for row, (quarters, seconds) in enumerate(read, start=1)
+        if not 0 <= seconds <= length
+    )
+    within = tuple(
+        (tick, seconds) for tick, _, seconds in onsets if 0 <= seconds <= length
+    )
+    return within, outside
 
 
 def _decimal(text: str, source: Source) -> Fraction:

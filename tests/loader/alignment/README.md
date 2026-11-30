@@ -944,7 +944,7 @@ equal length) changes one file in a copy of the extracted archive.
   (seconds, float, the excerpt's declared number type, never another).
   MTD0807's Projections start at `0.12855` (the first row) … `2.35321`
   (the last row but one), the floats of the decimals the CSV writes,
-  every one an instant but the last (see the next item). MTD0807's row
+  every one an instant (no duration). MTD0807's row
   `6.66667;2.20401` is
   the claim from the note at tick `3200` (pitch 77) of the EDM-corr MIDI
   timeline to its Projection on the excerpt at `2.20401` seconds, anchored
@@ -977,8 +977,22 @@ equal length) changes one file in a copy of the extracted archive.
   do the archive and its extracted folder. Projection IDs are unique
   across all themes of one load (four themes: 64 distinct IDs), since one
   package holds them all.
-* **The last row is checked, not kept.** A row moved by one tick's worth
-  (`7.99792` → `8.00000`) is refused.
+* **The last row is checked; no Projection stands for it.** MTD's last
+  row is the end of the last note, not an onset: it is checked to be that
+  end within half a tick (a row moved by one tick's worth, `7.99792` →
+  `8.00000`, is refused), and no Projection or claim is made of it (the
+  counts above). In all four themes its second lies past the excerpt's
+  end, 0.05 seconds (`2.85` against `2.8`, `4.55` / `4.5`, `7.95` / `7.9`,
+  `5.6` / `5.55`), and the excerpts keep META's lengths. The loader's
+  `rows_outside_excerpt` lists exactly these four rows, each as `(theme,
+  row, quarters, seconds)`, the row counted from 1 after the header,
+  quarters and seconds the exact values of the decimals the row writes:
+  `("MTD0807", 11, 7.99792, 2.85)`, `("MTD0808", 17, 15.99792, 4.55)`,
+  `("MTD1044", 11, 4.99792, 7.95)`, `("MTD1080", 29, 15.99792, 5.6)`,
+  read off the CSVs; a list missing one would show a row dropped
+  unrecorded, a further entry an onset row lost. MTD0808's and MTD1080's
+  first rows lie at `0.00000` seconds, the excerpt's start, and keep their
+  Projections (the counts above): the excerpt includes both its ends.
 * **The excerpt is a child of its track at StartTime.** MTD0807 at `0.2`,
   `2.8` long; MTD1080 at `60.75`, `5.55` long. Two themes of one track
   are two children of one track timeline.
@@ -1054,27 +1068,30 @@ equal length) changes one file in a copy of the extracted archive.
   claims' events resolve) read back with their IDs, starts, durations and
   `projection_of` unchanged.
 
-### Known issues of the data, stored as given
+### Rows outside the excerpt
 
-In MTD 1.0.0, 25 alignment rows that become claims, in 25 themes, state a
-second outside their excerpt: 19 before its start (MTD1275
+A row whose second lies outside its excerpt, below `0` or past the
+excerpt's length (`EndTime − StartTime`, compared exactly with the
+decimals the files write), has no Projection and no claim, and the
+excerpt keeps the length META states: no timeline grows past what its
+file states. In MTD 1.0.0 this is every last row past the excerpt's end
+and 25 onset rows in 25 themes: 19 before the excerpt's start (MTD1275
 `0.00000;-0.30000`, most others a few ten-thousandths) and 6 past its end
-(MTD1063 `7.75000;3.32070` on an excerpt 3.3 seconds long). The loader
-stores them as given: no clamp, no drop, no refusal. The claim's second is
-on the excerpt's axis, and the excerpt is a child of its track, which
-answers only within its span, so a matchstamp at such a claim holds the
-excerpt's coordinate and none of the track. Since the bundle of
-`create_bundle` raises at every matchstamp through the excerpt (see
-above), the two tests ask a bundle holding the same timelines and claims
-without the groups:
+(MTD1063 `7.75000;3.32070` on an excerpt 3.3 seconds long). Both ends are
+treated alike. Each test edits one onset row of MTD0807 in a copy:
 
-* MTD0807's first row `0.12855` → `-0.10000`: the claim's `coordinate_b`
-  is `-0.1` seconds, and the matchstamp at onset `0` holds the EDM-corr
-  MIDI timeline and the excerpt (`-0.1`) but not the track; the
-  matchstamp at onset `1`, unchanged, holds all three.
-* MTD0807's row `2.35321` (onset `7`) → `2.90000`, past the excerpt's
-  `2.8` seconds: the claim's `coordinate_b` is `2.9`, and the matchstamp at
-  onset `7` holds the excerpt but not the track.
+* the first row `0.12855` → `-0.10000`: 9 Projections and 9 claims, none
+  naming the first note (the claims' notes are the EDM-corr notes 2 to
+  10, at ticks `480` … `3360`); the other nine Projections start at
+  `0.45519` … `2.35321`, unchanged; the excerpt is `2.8` seconds long;
+  `rows_outside_excerpt` is `("MTD0807", 1, 0, -1/10)` followed by the
+  last row `("MTD0807", 11, 7.99792, 2.85)`.
+* the row `2.35321` (onset `7`, row 10) → `2.90000`, past the excerpt's
+  `2.8` seconds: 9 Projections and 9 claims, none naming the last note
+  (ticks `0` … `3280`); the other nine Projections start at `0.12855` …
+  `2.2885`, unchanged; the excerpt stays `2.8` seconds long (an excerpt
+  grown to `2.9` would show the row added); `rows_outside_excerpt` is
+  `("MTD0807", 10, 7, 29/10)` then `("MTD0807", 11, 7.99792, 2.85)`.
 
 ### Refusals
 

@@ -1290,37 +1290,89 @@ class TestProjections:
 
 
 class TestSecondsOutsideTheExcerpt:
-    """A claim's second outside its excerpt is stored as given."""
+    """A row whose second lies outside its excerpt has no Projection and no claim."""
+
+    def test_the_last_rows_lie_past_the_excerpt(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive)
+        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
+            ("MTD0808", 17, Fraction("15.99792"), Fraction("4.55")),
+            ("MTD1044", 11, Fraction("4.99792"), Fraction("7.95")),
+            ("MTD1080", 29, Fraction("15.99792"), Fraction("5.6")),
+        ]
+        assert [length(e) for e in excerpts(loader, loader.create_timelines())] == [
+            2.8,
+            4.5,
+            7.9,
+            5.55,
+        ]
+
+    @staticmethod
+    def loaded(folder: Path, old: str, new: str) -> tuple[MtdLoader, Any, Any]:
+        """MTD0807 with one alignment row edited: the loader, its excerpt, its notes."""
+        edit(folder, ALIGNMENT_0807, old, new)
+        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
+        timelines = loader.create_timelines()
+        found = by_label(timelines)
+        return loader, found["excerpt"], found["EDM-corr MIDI"]
 
     def test_a_negative_second(self, folder: Path) -> None:
-        edit(folder, ALIGNMENT_0807, "0.12855", "-0.10000")
-        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
-        bundle = ungrouped_bundle(loader)
-        found = by_label(loader.create_timelines())
-        track_id = loader.create_timelines()[0].id
-        score_id, excerpt_id = found["EDM-corr MIDI"].id, found["excerpt"].id
-        first = claims_of(loader)[0]
-        assert first["nodes"][1]["start"]["value"] == -0.1
-        assert exact(pa.array([first["nodes"][0]["start"]])) == [0]
-        stamp = bundle.get_matchstamp_at(0, score_id)
-        assert sorted(stamp.present_timelines) == sorted([score_id, excerpt_id])
-        assert stamp.get_coordinate_for(excerpt_id, format="float") == -0.1
-        unchanged = bundle.get_matchstamp_at(480, score_id)
-        assert sorted(unchanged.present_timelines) == sorted(
-            [score_id, excerpt_id, track_id]
+        loader, excerpt, notes = self.loaded(folder, "0.12855", "-0.10000")
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        rows = claims_of(loader)
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[1:]
+        assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == (
+            TICKS_0807[1:]
         )
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
+            0.45519,
+            0.75268,
+            1.06608,
+            1.38863,
+            1.713,
+            2.13951,
+            2.20401,
+            2.2885,
+            2.35321,
+        ]
+        assert [
+            row["projection_of"]["event_id"] for row in projections_of(excerpt)
+        ] == (note_ids[1:])
+        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+        assert length(excerpt) == 2.8
+        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 1, Fraction(0), Fraction(-1, 10)),
+            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
+        ]
 
     def test_a_second_past_the_end(self, folder: Path) -> None:
-        edit(folder, ALIGNMENT_0807, "2.35321", "2.90000")
-        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
-        bundle = ungrouped_bundle(loader)
-        found = by_label(loader.create_timelines())
-        score_id, excerpt_id = found["EDM-corr MIDI"].id, found["excerpt"].id
-        last = claims_of(loader)[-1]
-        assert last["nodes"][1]["start"]["value"] == 2.9
-        stamp = bundle.get_matchstamp_at(3360, score_id)
-        assert sorted(stamp.present_timelines) == sorted([score_id, excerpt_id])
-        assert stamp.get_coordinate_for(excerpt_id, format="float") == 2.9
+        loader, excerpt, notes = self.loaded(folder, "2.35321", "2.90000")
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        rows = claims_of(loader)
+        assert [row["nodes"][0]["event_id"] for row in rows] == note_ids[:-1]
+        assert exact(pa.array([row["nodes"][0]["start"] for row in rows])) == (
+            TICKS_0807[:-1]
+        )
+        assert [row["start"]["value"] for row in projections_of(excerpt)] == [
+            0.12855,
+            0.45519,
+            0.75268,
+            1.06608,
+            1.38863,
+            1.713,
+            2.13951,
+            2.20401,
+            2.2885,
+        ]
+        assert [
+            row["projection_of"]["event_id"] for row in projections_of(excerpt)
+        ] == (note_ids[:-1])
+        assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
+        assert length(excerpt) == 2.8
+        assert [tuple(row) for row in loader.rows_outside_excerpt] == [
+            ("MTD0807", 10, Fraction(7), Fraction(29, 10)),
+            ("MTD0807", 11, Fraction("7.99792"), Fraction("2.85")),
+        ]
 
 
 # endregion

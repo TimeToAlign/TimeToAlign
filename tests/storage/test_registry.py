@@ -1717,6 +1717,114 @@ class TestAddEvents:
         assert len(timeline.events) == 0
 
 
+class TestReadings:
+    """Values in tests/storage/README.md, "A timeline holds the parse of a
+    reading that made no rows of it" and "Two runs of one parse keep the
+    earlier date"."""
+
+    EARLY = "2026-11-30T10:00:00Z"
+    LATE = "2026-11-30T11:00:00Z"
+
+    @staticmethod
+    def _parse(tmp_path: Path, name: str, date: str = EARLY) -> Parse:
+        path = tmp_path / name
+        path.write_bytes(name.encode())
+        return Parse.of_source(path, parser="P", parser_version="1", date=date)
+
+    def test_a_timeline_without_rows_holds_its_reading(self, tmp_path: Path) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        timeline = _quarters("clt_s", 8)
+
+        timeline.registry.hold_readings("clt_s", [e1])
+        timeline.registry.hold_readings("clt_s", [e1])
+
+        assert len(timeline.registry) == 0
+        assert timeline.registry.parses == [e1]
+        assert timeline.registry.written().parses == (e1,)
+        assert timeline._registry._family.readings == {"clt_s": [e1.id]}
+        bundle = AlignmentBundle()
+        bundle.add_timeline(timeline)
+        assert bundle.registry.parses == [e1]
+
+    def test_a_view_of_a_kind_or_another_timeline_leaves_it_out(
+        self, tmp_path: Path
+    ) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        timeline = _quarters("clt_s", 8)
+        timeline.registry.hold_readings("clt_s", [e1])
+
+        assert timeline.registry.filter(kinds="Note").parses == []
+        assert timeline.registry.filter(within="clt_x").parses == []
+        assert timeline.registry.filter(within="clt_s").parses == [e1]
+
+    def test_a_child_keeps_its_reading_in_its_parent_s_family(
+        self, tmp_path: Path
+    ) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        e2 = self._parse(tmp_path, "two.txt")
+        parent, child = _quarters("clt_p", 8), _quarters("clt_c", 4)
+        parent.add_events(TestAddEvents._rows(e1.id, "p1"), parses=[e1])
+        child.registry.hold_readings("clt_c", [e2])
+
+        parent.add_child(child, offset=2)
+
+        assert parent.registry.parses == [e1, e2]
+        assert child.registry.parses == [e2]
+
+    def test_other_content_or_another_timeline_is_refused(self, tmp_path: Path) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        timeline = _quarters("clt_s", 8)
+        timeline.registry.hold_readings("clt_s", [e1])
+        other = replace(e1, parser="Q")
+
+        with pytest.raises(ValueError) as refusal:
+            timeline.registry.hold_readings("clt_s", [other])
+        with pytest.raises(KeyError) as unknown:
+            timeline.registry.hold_readings("clt_x", [e1])
+
+        assert str(refusal.value) == (
+            f"parse '{e1.id}' is held already, of other content"
+        )
+        assert unknown.value.args[0] == (
+            "no timeline 'clt_x' holds its events here. "
+            "Available timelines: ['clt_s']"
+        )
+        assert timeline.registry.parses == [e1]
+        assert timeline.registry.parses[0].parser == "P"
+
+    def test_two_runs_keep_the_earlier_date_in_either_order(
+        self, tmp_path: Path
+    ) -> None:
+        early = self._parse(tmp_path, "one.txt")
+        late = replace(early, date=self.LATE, log="WARNING: late")
+        a, b = _quarters("clt_a", 8), _quarters("clt_b", 8)
+        a.registry.hold_readings("clt_a", [early])
+        b.registry.hold_readings("clt_b", [late])
+
+        orders = []
+        for first, second in ((a, b), (b, a)):
+            bundle = AlignmentBundle()
+            bundle.add_timeline(first)
+            bundle.add_timeline(second)
+            orders.append(bundle.registry.parses)
+
+        (held,) = orders[0]
+        assert orders[0] == orders[1]
+        assert (held.id, held.date, held.log) == (early.id, self.EARLY, "WARNING: late")
+
+    def test_one_family_keeps_the_earlier_date_in_either_order(
+        self, tmp_path: Path
+    ) -> None:
+        early = self._parse(tmp_path, "one.txt")
+        late = replace(early, date=self.LATE)
+        for runs in ((early, late), (late, early)):
+            timeline = _quarters("clt_s", 8)
+            for run in runs:
+                timeline.registry.hold_readings("clt_s", [run])
+            (held,) = timeline.registry.parses
+            assert held.date == self.EARLY
+
+
 class TestRelog:
     """Values in tests/storage/README.md, "A held parse takes the log of its run"."""
 

@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 
 import timetoalign as tta
@@ -432,3 +433,87 @@ class TestOneReading:
         timeline, _ = _created(loader)
         assert [parse.log for parse in loader.parses] == [self.LOG]
         assert _logs(timeline) == [self.LOG]
+
+
+class TestReadingWithoutEvents:
+    """A reading that made no events keeps its parse, and a package holds it."""
+
+    SHORT_LOG = "UserWarning: " + SHORT_BAR.replace("\n", "\n  ")
+    MEASURES = (
+        "mc\tmn\tquarterbeats\tact_dur\ttimesig\n"
+        "1\t1\t0\t1\t4/4\n"
+        "2\t2\t4\t3/4\t4/4\n"
+        "3\t3\t7\t1\t4/4\n"
+    )
+
+    def _measures_timeline(self, tmp_path: Path) -> tuple[Ms3Loader, Timeline]:
+        path = tmp_path / "p.measures.tsv"
+        path.write_text(self.MEASURES, encoding="utf-8")
+        loader = Ms3Loader.from_file(path)
+        assert [(parse.source, parse.log) for parse in loader.parses] == [
+            (path.as_posix(), None)
+        ]
+        timeline, _ = _created(loader)
+        return loader, timeline
+
+    def test_a_timeline_without_events_holds_the_parse(self, tmp_path: Path) -> None:
+        path = tmp_path / "short.musicxml"
+        path.write_text(MUSICXML.format(second=THREE_QUARTERS), encoding="utf-8")
+        loader = Music21Loader.from_file(path)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            timeline = loader.create_timeline(events=False)
+
+        assert len(timeline.registry) == 0
+        (parse,) = timeline.registry.parses
+        assert parse == loader.parses[0]
+        assert (parse.parser, parse.source, parse.log) == (
+            "Music21Loader",
+            path.as_posix(),
+            self.SHORT_LOG,
+        )
+
+    def test_a_measures_file_read_alone_holds_its_parse(self, tmp_path: Path) -> None:
+        loader, timeline = self._measures_timeline(tmp_path)
+
+        assert len(timeline.registry) == 0
+        assert timeline.registry.parses == loader.parses
+        assert _logs(timeline) == [self.SHORT_LOG]
+
+    def test_the_package_holds_it_and_reads_it_back(self, tmp_path: Path) -> None:
+        _, measures = self._measures_timeline(tmp_path)
+        score = tmp_path / "short.musicxml"
+        score.write_text(MUSICXML.format(second=THREE_QUARTERS), encoding="utf-8")
+        events, _ = _created(Music21Loader.from_file(score))
+        bundle = tta.AlignmentBundle(id="b")
+        bundle.add_timeline(measures)
+        bundle.add_timeline(events)
+
+        path = bundle.to_file(tmp_path / "b.tts.yaml", events=True)
+
+        tables = tmp_path / "tables"
+        rows = pq.read_table(tables / "parses.parquet").to_pylist()
+        assert [row["id"] for row in rows] == sorted(row["id"] for row in rows)
+        assert sorted((row["parser"], row["source"], row["log"]) for row in rows) == [
+            ("Ms3Loader", "p.measures.tsv", self.SHORT_LOG),
+            ("Music21Loader", "short.musicxml", self.SHORT_LOG),
+        ]
+        (ms3,) = [row["id"] for row in rows if row["parser"] == "Ms3Loader"]
+        named = pq.read_table(tables / "registry.parquet").column("parse_id")
+        assert ms3 not in named.to_pylist()
+        parses = (tables / "parses.parquet").read_bytes()
+        registry = _sorted_rows(tables / "registry.parquet")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tta.AlignmentBundle.from_file(path).to_file(path, events=True)
+
+        assert (tables / "parses.parquet").read_bytes() == parses
+        assert _sorted_rows(tables / "registry.parquet") == registry
+
+
+def _sorted_rows(path: Path) -> list[dict[str, Any]]:
+    """The rows of the table lying at *path*, sorted by ``id`` and ``kind``."""
+    rows = pq.read_table(path).to_pylist()
+    return sorted(rows, key=lambda row: (str(row["id"]), str(row["kind"])))

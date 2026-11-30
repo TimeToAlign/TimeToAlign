@@ -945,6 +945,63 @@ class TestNotes:
 # endregion
 
 
+class TestMusicXmlParse:
+    """The MusicXML file read for its length keeps its parse."""
+
+    SHORT = (
+        "UserWarning: Floating measures that do not add up to their bars:\n"
+        "    short: measure '2' (number 2) ends 11/6 quarters into a bar of 2, and "
+        "measure '3' (number 3), which it leads to, does not complete the bar"
+    )
+
+    def test_every_score_timeline_holds_its_parse(self, archive: Path) -> None:
+        timelines = MtdLoader.from_file(archive).create_timelines()
+        stems = {
+            "B689 (MTD 0807)": STEM_0807,
+            "B690 (MTD 0808)": "MTD0808_Beethoven_Op002No1-01",
+            "B926 (MTD 1044)": STEM_1044,
+            "B962 (MTD 1080)": "MTD1080_Beethoven_Op067-04",
+        }
+        for theme, stem in stems.items():
+            found = by_label(timelines, theme)
+            score = found.pop("SCORE MusicXML")
+            member = zipfile.Path(archive, at=f"MTD/data_SCORE_XML/{stem}.xml")
+            assert [
+                (parse.parser, parse.source, parse.log)
+                for parse in score.registry.parses
+            ] == [("PartituraLoader", member_uri(member), None)]
+            assert len(score.registry) == 0
+            assert [
+                parse.parser
+                for timeline in found.values()
+                for parse in timeline.registry.parses
+                if parse.parser == "PartituraLoader"
+            ] == []
+
+    def test_a_short_bar_reaches_the_score_timeline(self, folder: Path) -> None:
+        path = folder / f"MTD/data_SCORE_XML/{STEM_1044}.xml"
+        text = path.read_text(encoding="utf-8")
+        last = (
+            "   <note><pitch><step>B</step><octave>4</octave></pitch>"
+            "<duration>80</duration><voice>1</voice></note>\n"
+        )
+        assert text.count(last) == 1
+        path.write_text(text.replace(last, ""), encoding="utf-8")
+
+        with pytest.warns(UserWarning, match="Floating measures"):
+            loader = MtdLoader.from_file(folder, themes=["MTD1044"])
+        score = by_label(loader.create_timelines(), "B926 (MTD 1044)")["SCORE MusicXML"]
+
+        (parse,) = score.registry.parses
+        assert (parse.parser, parse.source, parse.log) == (
+            "PartituraLoader",
+            path.as_posix(),
+            self.SHORT,
+        )
+        assert parse in loader.parses
+        assert length(score) == Fraction(35, 6)
+
+
 class TestMidiFilesOnTicks:
     """A MIDI file's timeline is the one the MIDI loader builds, quarters a C-Map away."""
 

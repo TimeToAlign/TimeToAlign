@@ -461,13 +461,16 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     equal to the loader's.
   * *The package.* A bundle `b` of that timeline and of the Music21
     short-bar file's timeline with its events (`create_timeline()`),
-    written with `to_file(..., events=True)` into `pkg/` beside the two
-    files: `tables/parses.parquet` holds exactly two rows, sorted by ID,
-    the Ms3Loader row with `source` `"../p.measures.tsv"` and the log
-    above, the Music21Loader row with `source` `"../short.musicxml"` and
+    written with `to_file(..., events=True)` beside the two files: `tables/parses.parquet` holds exactly two rows, sorted by ID,
+    the Ms3Loader row with `source` `"p.measures.tsv"` and the log
+    above, the Music21Loader row with `source` `"short.musicxml"` and
     the short-bar log; no event row names the Ms3Loader parse. Read back
     with `AlignmentBundle.from_file` and written again, the Parse table
-    and the registry are byte for byte the files written first.
+    is byte for byte the file written first, and the registry holds the
+    same rows. (Its row order is compared as a set: a Music21 score's
+    tree, read back and written again, orders its Measure and
+    TimeSignature rows differently, with or without a parse no row
+    names.)
 * **Every table a loader hands out carries the parse with its log.** A
   table made while a file is read names its parse by `parse_id` only, since
   the log is complete only when the reading ends; the loader gives it the

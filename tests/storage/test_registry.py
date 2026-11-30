@@ -1503,6 +1503,52 @@ class TestAddEvents:
         assert len(timeline.events) == 0
 
 
+class TestRelog:
+    """Values in tests/storage/README.md, "A held parse takes the log of its run"."""
+
+    @staticmethod
+    def _parse(tmp_path: Path, name: str) -> Parse:
+        path = tmp_path / name
+        path.write_bytes(name.encode())
+        return Parse.of_source(path, parser="P", parser_version="1")
+
+    def test_the_held_parse_takes_its_log(self, tmp_path: Path) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        e2 = self._parse(tmp_path, "two.txt")
+        timeline = _quarters("clt_e", 8)
+        timeline.add_events(TestAddEvents._rows(e1.id, "n1", "n2"), parses=[e1])
+        logged = replace(e1, log="WARNING: late")
+
+        timeline.registry.relog([logged, e2])
+
+        (held,) = timeline.registry.parses
+        assert (held, held.log) == (logged, "WARNING: late")
+        assert timeline.registry.table.column("parse_id").to_pylist() == [e1.id] * 2
+        assert e2.id not in timeline._registry._family.parses
+
+    def test_other_content_is_refused_over_every_family(self, tmp_path: Path) -> None:
+        e1 = self._parse(tmp_path, "one.txt")
+        e2 = self._parse(tmp_path, "two.txt")
+        a, b = _quarters("clt_a", 8), _quarters("clt_b", 8)
+        a.add_events(TestAddEvents._rows(e1.id, "a1"), parses=[e1])
+        b.add_events(TestAddEvents._rows(e2.id, "b1"), parses=[e2])
+        bundle = AlignmentBundle()
+        bundle.add_timeline(a)
+        bundle.add_timeline(b)
+        other = Parse(**{**e2.__dict__, "parser": "Q"})
+
+        with pytest.raises(ValueError) as refusal:
+            bundle.registry.relog([replace(e1, log="WARNING: late"), other])
+
+        assert str(refusal.value) == (
+            f"parse '{e2.id}' is held already, of other content"
+        )
+        (held,) = a.registry.parses
+        assert (held, held.log) == (e1, None)
+        assert b.registry.parses == [e2]
+        assert b.registry.parses[0].parser == "P"
+
+
 class TestParses:
     def test_a_source_file_is_named_by_its_digest(self, tmp_path: Path) -> None:
         path = tmp_path / "score.txt"

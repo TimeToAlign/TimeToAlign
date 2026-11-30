@@ -2210,6 +2210,27 @@ class EventRegistry:
                     found.setdefault(parse_id, parse)
         return list(found.values())
 
+    def relog(self, parses: Iterable[Parse]) -> None:
+        """Hold each of *parses* in place of the parse of its ID held already.
+
+        The two may differ in the columns of one run (``date``, ``log``,
+        ``log_url``) only: a loader's parse gains its log when the reading
+        of its file ends, after a timeline made while reading holds it. A
+        parse of an ID no family of this registry holds is passed over.
+
+        Raises:
+            ValueError: If a parse differs from the held one in another
+                column; nothing is replaced then.
+        """
+        families = [family for family, _ in self._families()]
+        given = list(parses)
+        for family in families:
+            family.refuse_parses(given)
+        for family in families:
+            for parse in given:
+                if parse.id in family.parses:
+                    family.parses[parse.id] = parse
+
     @property
     def _family(self) -> _Family:
         """The one family of a family's registry.

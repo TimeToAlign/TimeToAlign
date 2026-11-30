@@ -969,6 +969,20 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   naming a parse neither given nor held is refused (`the rows name
   the parse 'parse_nowhere', which this family does not hold:
   give it with the rows (EventData.with_parses)`).
+- **A held parse takes the log of its run** (`TestRelog`).
+  `EventRegistry.relog` replaces a parse a family holds by one of its ID
+  that differs in the run's columns only (`date`, `log`, `log_url`). What
+  would break it: the family keeping the parse as first given (no log),
+  a parse of another ID joining the family, or a parse of other content
+  slipping in under a held ID. A timeline holding `e1` (no log) on its
+  rows, relogged through its registry with `e1` carrying the log
+  `"WARNING: late"` and a parse `e2` no row names: its registry lists
+  exactly the logged `e1` (log `"WARNING: late"`), the rows still name
+  `e1`'s ID, `e2` is not held. **Atomic over families**: a bundle of two
+  timelines, `clt_a` holding `e1` and `clt_b` holding `e2`, relogged
+  through the bundle's registry with `e1` logged and `e2` of another
+  parser under its ID, is refused (`parse '<e2's ID>' is held already,
+  of other content`) and `clt_a` still holds `e1` without its log.
 - **One `jar:` URI** (`TestParses`). `storage.registry.member_uri` is
   the one function: `loader._sources.member_uri` is the same object, and
   the URI of `inner/sc ore.txt` in an archive is

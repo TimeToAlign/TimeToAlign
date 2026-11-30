@@ -387,33 +387,35 @@ class ClaimType(FancyStrEnum):
     """The semantic kind of a MatchClaim, derived from its structure.
 
     A claim's kind is never stored; it is read from whether the claim is
-    synchronous and whether a side is the NOMATCH sentinel. A MatchClaim
-    names an event or a sentinel on each side: a synchronous one an event or
-    the CHUNK sentinel (a position on a timeline holding no event for it,
-    held by the anchor), one that is not synchronous two events, or one
-    event and the NOMATCH sentinel. What a MatchGraph infers through groups
-    is the graph's own and has no kind here.
+    synchronous and whether a node is the NOMATCH sentinel. Each node of a
+    MatchClaim names an event or a sentinel: on a synchronous claim an event
+    or the CHUNK sentinel (a position on a timeline holding no event for it,
+    the node's coordinate); on one that is not synchronous events, CHUNK
+    nodes with a start, and NOMATCH on some nodes, at most one per timeline.
+    What a MatchGraph infers through groups is the graph's own and has no
+    kind here.
 
     Members:
-        event_match: Synchronous: two sides correspond, temporally anchored,
-            each side an event or CHUNK.
-        nomatch: An event has no counterpart on the other timeline.
-        conceptual: Two events correspond structurally, with no temporal
+        event_match: Synchronous: the nodes correspond, temporally anchored,
+            each node an event or CHUNK.
+        nomatch: An event has no counterpart on the timelines of the NOMATCH
+            nodes.
+        conceptual: The nodes correspond structurally, with no temporal
             commitment (no anchors).
     """
 
     event_match = auto()
-    """Synchronous: two sides correspond, temporally anchored, each an event or CHUNK."""
+    """Synchronous: the nodes correspond, temporally anchored, each an event or CHUNK."""
     event = event_match
     """Alias for event_match."""
 
     nomatch = auto()
-    """An event has no counterpart on the other timeline."""
+    """An event has no counterpart on the timelines of the NOMATCH nodes."""
     nomat = nomatch
     """Alias for nomatch."""
 
     conceptual = auto()
-    """Two events correspond with no temporal commitment (no anchors)."""
+    """The nodes correspond with no temporal commitment (no anchors)."""
 
 
 class EventType(FancyStrEnum):

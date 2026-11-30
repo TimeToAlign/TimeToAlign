@@ -1408,8 +1408,8 @@ every node, and a name on a NOMATCH node (a CHUNK node may carry one, naming
 the stated position), and a synchronous node without a start, so no path —
 direct construction, `from_dict`, a factory — makes a claim of no kind.
 `nomatch` refuses an event dict without `id`. The messages are asserted
-exactly, because they tell the caller what to do. Whether CHUNK may stand on
-a claim that is not synchronous is open and asserted neither way.
+exactly, because they tell the caller what to do. CHUNK with a start may
+stand on a claim that is not synchronous (`test_claim_nodes.py` item 8).
 
 **Coordinates are on the timelines' axes.** `check_on_timelines(timelines)`
 is the one check: every coordinate of the claim (each node's `start` and
@@ -1583,8 +1583,8 @@ What would prove CHUNK works and is not a renamed Projection:
 - **The reader refuses what no MatchClaim can be**, row and reason named
   exactly: a null event ID, `NOMATCH` on a synchronous row, `NOMATCH` on
   every node, a name on a NOMATCH node (a name on a CHUNK node is read).
-  `from_columns` refuses a null event ID input. Whether `CHUNK` may stand
-  on a claim that is not synchronous is open, and no test asserts it.
+  `from_columns` refuses a null event ID input. `CHUNK` with a start may
+  stand on a claim that is not synchronous (`test_claim_nodes.py` item 8).
 - **The queries read the strings**: `filter(nomatch_only=True)` keeps the
   NOMATCH row alone (never a CHUNK row), `filter(synchronous_only=True)` the
   three synchronous rows, CHUNK rows included.
@@ -1705,9 +1705,9 @@ though no timelines are given; swapping the timelines of a row's two nodes
 puts each coordinate on the other's axis and is refused the same way. These
 are the rules TimeToShare's table check applies, so a table the library
 reads is one TimeToShare accepts. The table states no rule on a node set
-that the claim does not: whether CHUNK may stand on a claim that is not
-synchronous, and whether two nodes on one timeline give an anchor, are
-asserted by no test here.
+that the claim does not: CHUNK with a start may stand on a claim that is
+not synchronous, and two nodes on one timeline give an anchor between them
+(`test_claim_nodes.py` items 8 and 9).
 
 What proves the kinds are first-class is the round trip of a field holding
 all of them (an event match, an interval claim, a NOMATCH claim, a

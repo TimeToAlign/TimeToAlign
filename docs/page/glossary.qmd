@@ -192,10 +192,11 @@ to the relevant section of the conceptual model.
     See [Nested timelines](concepts.qmd#nested-timelines).
 
 **CHUNK**
-:   A sentinel value in a synchronous {{< glossary MatchClaim >}} for a node
+:   A sentinel value in a {{< glossary MatchClaim >}} for a node
     that is a position without an event: the node names CHUNK in place of
     an event ID and holds the position itself (its start, and its end for a
-    span), and no event or {{< glossary Projection >}} is added. A
+    span), and no event or {{< glossary Projection >}} is added. A CHUNK
+    node always has a start, on a synchronous claim or one that is not. A
     synchronous claim between bare positions is CHUNK on every node;
     `MatchClaim.from_events()` also takes a position for some nodes only.
     The MatchClaim table writes it as `CHUNK_SENTINEL`, the node's event ID;

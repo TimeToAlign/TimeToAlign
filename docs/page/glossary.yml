@@ -140,29 +140,28 @@ Child: |
   holds none.
 
 CHUNK: |
-  A sentinel value in a synchronous MatchClaim for a side whose coordinate the
-  claim states without an event: the claim's AlignmentAnchors hold the
-  coordinate (its start, and its end for a span), and no event or Projection
-  is added. A synchronous claim between two bare positions is CHUNK on both
-  sides; MatchClaim.from_events() also takes a position on one side only. The
-  MatchClaim table writes it as CHUNK_SENTINEL in the side's event ID column;
-  in code it is the constant CHUNK, and MatchClaim.chunk_sides lists the
-  timelines of a claim's CHUNK sides. Unrelated to the chunks of a FlowMap,
-  the stretches it plays.
+  A sentinel value in a MatchClaim for a node whose coordinate the claim
+  states without an event: the node holds the coordinate (its start, and its
+  end for a span), and no event or Projection is added. A CHUNK node always
+  has a start, on a synchronous claim or one that is not. A synchronous claim
+  between bare positions is CHUNK on every node;
+  MatchClaim.from_events() also takes a position for some nodes only. The
+  MatchClaim table writes it as CHUNK_SENTINEL in the node's event_id; in
+  code it is the constant CHUNK, and MatchClaim.chunk_nodes lists a claim's
+  CHUNK nodes. Unrelated to the chunks of a FlowMap, the stretches it plays.
 
 ClaimType: |
   The semantic kind of a MatchClaim, derived from its structure rather than
-  stored: read from whether the claim is synchronous and whether both of its
-  sides name an event or one names the NOMATCH sentinel. Each side of a
-  MatchClaim names an event or a sentinel: a side without an event of its own
-  is given a Projection, except on a synchronous claim between two bare
-  positions, which is CHUNK on both sides. Three members: event_match
-  (synchronous, an event or CHUNK on each side — the case that yields
-  AlignmentAnchors), nomatch
-  (non-synchronous, one event and the sentinel on the other side — see
-  NOMATCH), and conceptual (non-synchronous, an event on each side — a
-  structural correspondence with no temporal commitment). What a MatchGraph
-  infers through groups is the graph's own inferred edge and has no kind here.
+  stored: read from whether the claim is synchronous and whether a node names
+  the NOMATCH sentinel. Each node of a MatchClaim names an event or a
+  sentinel: a node without an event of its own is given a Projection, or is
+  the sentinel CHUNK where the claim states its position. Three members:
+  event_match (synchronous, an event or CHUNK on each node — the case that
+  yields AlignmentAnchors, one per pair of nodes), nomatch (non-synchronous,
+  NOMATCH on some nodes — see NOMATCH), and conceptual (non-synchronous, no
+  NOMATCH node — a structural correspondence with no temporal commitment).
+  What a MatchGraph infers through groups is the graph's own inferred edge
+  and has no kind here.
 
 CombinationMap: |
   A MultiMap yielding outputs from multiple ConversionMaps simultaneously

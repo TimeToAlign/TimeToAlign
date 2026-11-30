@@ -696,11 +696,11 @@ dpt16
 #
 # These claims are the key connection between the Emerson recording and the
 # score group. Neither timeline has an event at a section boundary, so each
-# side is given as a position, the score side named by its section's Greek
-# letter. When the claims are made in §13, both sides of each claim are the
-# sentinel CHUNK: the anchor states the two coordinates, and no event is
-# added. The name stays on the claim's score side (`event_a_name`), naming
-# the position it states.
+# node is given as a position, the score's named by its section's Greek
+# letter. When the claims are made in §13, both nodes of each claim are the
+# sentinel CHUNK: each node states its coordinate, and no event is added.
+# The name stays on the claim's node on the score (its `event_name`),
+# naming the position it states.
 
 # %%
 emerson_pairs = [

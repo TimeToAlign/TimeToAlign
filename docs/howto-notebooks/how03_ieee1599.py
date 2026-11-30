@@ -246,7 +246,7 @@ track.get_events().head(3)
 #
 # Every LOS, graphical and audio event contributes one synchronous
 # {{< glossary MatchClaim >}} joining it to the spine event it references;
-# both sides are events, each at its own timeline's coordinate. All three
+# both of its nodes are events, each at its own timeline's coordinate. All three
 # layers go into **one** field — the alignment they
 # express is one alignment, hub-and-spoke around the spine — reached through
 # the uniform field API:

@@ -6,18 +6,19 @@ construction.
 
 The canonical filter parameters are:
 
-- ``timeline_id``: Claims involving this timeline, on either side.
-- ``timeline_ids``: Claims involving any of these timelines, on either side.
-- ``id_pattern``: Claims involving a timeline whose ID the regex finds
-  (``re.search()``), on either side.
-- ``between``: Tuple of two timeline IDs; matches claims connecting exactly those two.
-- ``within``: Claims whose both timelines are in this set.
+- ``timeline_id``: Claims with a node on this timeline.
+- ``timeline_ids``: Claims with a node on any of these timelines.
+- ``id_pattern``: Claims with a node on a timeline whose ID the regex finds
+  (``re.search()``).
+- ``between``: Tuple of two timeline IDs; matches claims with a node on each
+  (two nodes on it when both are one timeline).
+- ``within``: Claims whose nodes' timelines are all in this set.
 - ``synchronous_only``: Only synchronous claims (conceptual and NOMATCH
   claims excluded).
-- ``nomatch_only``: Only NOMATCH claims (one event, the sentinel on the
-  other side).
-- ``include_domains``: Claims whose both timelines are in these domains.
-- ``include_units``: Claims whose both timelines have these units.
+- ``nomatch_only``: Only NOMATCH claims (one or more NOMATCH nodes besides
+  the nodes naming events).
+- ``include_domains``: Claims whose nodes' timelines are all in these domains.
+- ``include_units``: Claims whose nodes' timelines all have these units.
 - ``believer``, ``beliefs``: The belief filter: for one actor, the claims
   whose state for the actor is one of ``beliefs`` (``"true"``,
   ``"undecided"`` where the actor holds no belief, ``"unlikely"``,
@@ -148,24 +149,23 @@ class ClaimFilter:
             )
 
     Attributes:
-        timeline_id: Return claims involving this exact timeline ID, on
-            either side.
-        timeline_ids: Return claims involving any of these timeline IDs,
-            on either side.
+        timeline_id: Return claims with a node on this exact timeline ID.
+        timeline_ids: Return claims with a node on any of these timeline
+            IDs.
         id_pattern: Regex pattern matched against timeline IDs via
-            ``re.search()``; a claim passes when either of its timelines
-            matches. Example: ``r"^perf:"`` matches all performance
+            ``re.search()``; a claim passes when the timeline of any of its
+            nodes matches. Example: ``r"^perf:"`` matches all performance
             timelines.
-        between: Return claims connecting exactly these two timelines
-            (order-independent).
-        within: Return claims whose both timelines are in this set.
+        between: Return claims with a node on each of these two timelines
+            (order-independent; two nodes on it when both are one).
+        within: Return claims whose nodes' timelines are all in this set.
         synchronous_only: If True, only synchronous claims (conceptual and
             NOMATCH claims excluded).
-        nomatch_only: If True, only NOMATCH claims (one event, the sentinel
-            on the other side).
-        include_domains: Only claims whose both timelines are in these
+        nomatch_only: If True, only NOMATCH claims (one or more NOMATCH
+            nodes besides the nodes naming events).
+        include_domains: Only claims whose nodes' timelines are all in these
             domains. Requires a ``timelines`` dict for resolution.
-        include_units: Only claims whose both timelines have these units.
+        include_units: Only claims whose nodes' timelines all have these units.
             Requires a ``timelines`` dict for resolution.
         believer: The actor whose beliefs filter claims (the belief
             filter); ``None`` filters nothing.
@@ -413,16 +413,17 @@ class ClaimFilter:
         signature used across the API.
 
         Args:
-            timeline_id: Return claims involving this timeline.
-            timeline_ids: Return claims involving any of these timelines.
+            timeline_id: Return claims with a node on this timeline.
+            timeline_ids: Return claims with a node on any of these timelines.
             id_pattern: Regex pattern matched against timeline IDs.
-            between: Return claims connecting exactly these two timelines.
-            within: Return claims whose both timelines are in this set.
+            between: Return claims with a node on each of these two timelines.
+            within: Return claims whose nodes' timelines are all in this set.
             synchronous_only: Only synchronous claims.
             nomatch_only: Only NOMATCH claims.
-            include_domains: Only claims whose both timelines are in these
-                domains.
-            include_units: Only claims whose both timelines have these units.
+            include_domains: Only claims whose nodes' timelines are all in
+                these domains.
+            include_units: Only claims whose nodes' timelines all have these
+                units.
             believer: The actor whose beliefs filter claims.
             beliefs: The states kept for the believer (the belief filter).
 

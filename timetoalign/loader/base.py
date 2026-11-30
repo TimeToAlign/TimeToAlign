@@ -1131,7 +1131,7 @@ class Loader(ABC, Generic[PayloadT]):
         timeline's family keeps the parse it was first given. The methods
         handing such timelines out pass them through here, as tables pass
         through :meth:`_carrying`: the families holding a parse of this
-        loader take it with its log (:meth:`EventRegistry.relog
+        loader merge its log into theirs (:meth:`EventRegistry.relog
         <timetoalign.storage.EventRegistry.relog>`).
         """
         parses = self.parses

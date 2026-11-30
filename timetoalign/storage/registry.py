@@ -2392,12 +2392,16 @@ class EventRegistry:
         return list(found.values())
 
     def relog(self, parses: Iterable[Parse]) -> None:
-        """Hold each of *parses* in place of the parse of its ID held already.
+        """Merge each of *parses* into the parse of its ID held already.
 
         The two may differ in the columns of one run (``date``, ``log``,
         ``log_url``) only: a loader's parse gains its log when the reading
-        of its file ends, after a timeline made while reading holds it. A
-        parse of an ID no family of this registry holds is passed over.
+        of its file ends, after a timeline made while reading holds it.
+        They are merged as two runs of one parse are (:func:`_merged_parse`:
+        each message once, given the most times; the earlier date), so a
+        log line held already is never lost and the result does not depend
+        on the order parses are given in. A parse of an ID no family of
+        this registry holds is passed over.
 
         Raises:
             ValueError: If a parse differs from the held one in another
@@ -2409,8 +2413,9 @@ class EventRegistry:
             family.refuse_parses(given)
         for family in families:
             for parse in given:
-                if parse.id in family.parses:
-                    family.parses[parse.id] = parse
+                held = family.parses.get(parse.id)
+                if held is not None:
+                    family.parses[parse.id] = _merged_parse(held, parse)
 
     def hold_readings(self, timeline_id: str, parses: Iterable[Parse]) -> None:
         """Hold *parses* as parses the timeline *timeline_id* was read from.

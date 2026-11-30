@@ -905,7 +905,8 @@ class MtdLoader(AlignmentLoader):
                 against, or its last row is not the end of the last note; if
                 two themes of one CD track name different performers; if a
                 CSV note list does not start with its header, or a row of it
-                is not two seconds and a MIDI pitch.
+                is not two seconds and a MIDI pitch; if an EDM-alig note
+                outside its excerpt starts before its CD track.
         """
         if theme_midi not in THEME_MIDI_FOLDERS:
             raise ValueError(
@@ -1297,7 +1298,9 @@ class MtdLoader(AlignmentLoader):
                     ) from error
             if midi is not None:
                 notes = _notes(midi)
-                pitches = sorted(notes.column("midi_pitch").to_pylist())
+                # Never null: _read_midi refuses a note without a pitch.
+                midi_pitches: list[int] = notes.column("midi_pitch").to_numpy().tolist()
+                pitches = sorted(midi_pitches)
                 listed = sorted(pitch for _, _, pitch in rows)
                 if len(rows) != len(pitches) or listed != pitches:
                     log_for_source(

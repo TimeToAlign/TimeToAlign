@@ -584,7 +584,7 @@ def _completes(
     """Whether *record*, one of *measure_map*'s, completes from *end* on a bar of *nominal*.
 
     *record* has the nominal length *nominal*, *end* plus its actual length
-    equals *nominal* exactly, and its offset equals *end* or is absent
+    equals *nominal* exactly, and its offset equals *end* or states none
     (:meth:`MeasureMap.stated_offset
     <timetoalign.timelines.structure.MeasureMap.stated_offset>` answers
     ``None``): a record stating no offset that makes up the bar is read as
@@ -943,7 +943,7 @@ class QuartersToFloatingMeasures(TableMap):
           plus its actual lengths (where it ends) lies below the last
           record's nominal length, and the record has that nominal length,
           its actual length makes up the rest of the bar exactly, and its
-          offset is where the compound ends or is absent
+          offset is where the compound ends or states none
           (:meth:`MeasureMap.stated_offset
           <timetoalign.timelines.structure.MeasureMap.stated_offset>`
           answers ``None``).  This is a split bar whose parts were

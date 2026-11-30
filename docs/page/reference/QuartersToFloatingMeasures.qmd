@@ -81,7 +81,7 @@ brackets and either
   plus its actual lengths (where it ends) lies below the last
   record's nominal length, and the record has that nominal length,
   its actual length makes up the rest of the bar exactly, and its
-  offset is where the compound ends or is absent
+  offset is where the compound ends or states none
   (:meth:`MeasureMap.stated_offset
   <timetoalign.timelines.structure.MeasureMap.stated_offset>`
   answers ``None``).  This is a split bar whose parts were

@@ -317,33 +317,36 @@ class MpmLoader(AlignmentLoader):
         self._start_minter(mpr, msm_path, mpm_path)
         self._name = mpr.stem
 
-        msm_root = self._parse_xml(msm_path)
-        mpm_root = self._parse_xml(mpm_path)
-        # Each element's place in its file, held while the files are read.
-        self._places = {
-            **element_steps(mpr_root),
-            **element_steps(msm_root),
-            **element_steps(mpm_root),
-        }
+        # One project: its messages are the log of the project file, which
+        # names the score and performance files read with it.
+        with self._parse_log(mpr):
+            msm_root = self._parse_xml(msm_path)
+            mpm_root = self._parse_xml(mpm_path)
+            # Each element's place in its file, held while the files are read.
+            self._places = {
+                **element_steps(mpr_root),
+                **element_steps(msm_root),
+                **element_steps(mpm_root),
+            }
 
-        self._ppq = int(float(msm_root.get("pulsesPerQuarter")))
+            self._ppq = int(float(msm_root.get("pulsesPerQuarter")))
 
-        score_notes = self._parse_msm_notes(msm_root)
-        performance, self._performance_name = self._select_performance(
-            mpm_root, performance
-        )
-        markup_events = self._parse_mpm_markup(performance)
-        tempo_entries = self._collect_tempo_entries(performance)
-        alignment_notes = self._parse_mpr_alignment(mpr_root)
-        sample_rate = self._resolve_sample_rate(mpr)
-        spectrogram = self._parse_spectrogram(mpr, mpr_root)
+            score_notes = self._parse_msm_notes(msm_root)
+            performance, self._performance_name = self._select_performance(
+                mpm_root, performance
+            )
+            markup_events = self._parse_mpm_markup(performance)
+            tempo_entries = self._collect_tempo_entries(performance)
+            alignment_notes = self._parse_mpr_alignment(mpr_root)
+            sample_rate = self._resolve_sample_rate(mpr)
+            spectrogram = self._parse_spectrogram(mpr, mpr_root)
 
-        self._build_score_timelines(score_notes, markup_events, tempo_entries)
-        self._build_performance_timelines(alignment_notes, sample_rate)
-        self._build_spectrogram_timeline(spectrogram, sample_rate)
-        self._build_claims(score_notes, alignment_notes)
+            self._build_score_timelines(score_notes, markup_events, tempo_entries)
+            self._build_performance_timelines(alignment_notes, sample_rate)
+            self._build_spectrogram_timeline(spectrogram, sample_rate)
+            self._build_claims(score_notes, alignment_notes)
         self._places = {}
-
+        self._relog(*self.create_timelines())
         return self
 
     @staticmethod

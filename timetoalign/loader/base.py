@@ -690,14 +690,23 @@ class Loader(ABC, Generic[PayloadT]):
         levels give ``WARNING`` and above), and the library's own messages
         about the source, which it records whatever the levels and the
         warning filters (the warnings it issues about the source, the
-        overlapping notes a MIDI file's pairing decided). Loggers, their
-        handlers and the warning filters are left as they are; a warning
-        another package issues reaches no log. A source whose reading
-        makes no parse (no row names it) keeps no log, and the loaders
-        that read their sources by a ``load`` of their own record none:
-        ``ListenHereLoader``, ``MpmLoader``, ``MtdLoader``,
-        ``ParangonadaLoader``, ``PerformancePrecisionLoader`` and
-        ``RepoVizzLoader``.
+        overlapping notes a MIDI file's pairing decided). The messages a
+        loader gives about a file it read while it creates a timeline from
+        it are added to that log (a score's floating measures and flow
+        control, a beat table's metric map), once per call that gives them.
+        Loggers, their handlers and the warning filters are left as they
+        are; a warning another package issues (music21's
+        ``MusicXMLWarning``, say) reaches no log, since the ``warnings``
+        module offers no way to see it issued without changing whether it
+        is shown. A source whose reading makes no parse (no row names it)
+        keeps no log: ``ListenHereLoader``'s alignment file. The loaders
+        reading their sources by a ``load`` of their own record the logs
+        of the files they read through another loader (that loader's
+        parses: ``MtdLoader``'s MIDI files, ``PerformancePrecisionLoader``'s
+        solo file, ``RepoVizzLoader``'s data files), and ``MpmLoader``
+        the project's messages as the ``.mpr`` file's log,
+        ``ParangonadaLoader`` the score's as the ``part.csv``'s and each
+        performance's as its ``ppart.csv``'s.
 
         Raises:
             FileNotFoundError: If a ``zipfile.Path`` names a member its

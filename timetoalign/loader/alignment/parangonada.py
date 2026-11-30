@@ -255,18 +255,22 @@ class ParangonadaLoader(AlignmentLoader):
         # the first performer's part.csv.
         _first_key, first_dir = performers[0]
         part = first_dir / "part.csv"
-        score_rows = self._read_csv(part)
-        self._build_score_timelines(score_rows, part)
+        with self._parse_log(part):
+            score_rows = self._read_csv(part)
+            self._build_score_timelines(score_rows, part)
 
         score_q_by_id = {
             row["id"]: Fraction(str(row["onset_quarter"])) for row in score_rows
         }
 
         for performer_key, performer_dir in performers:
-            self._build_one_performer(
-                performer_key, performer_dir, audio_dir, features_dir, score_q_by_id
-            )
-
+            # A performance's messages are the log of its ppart.csv, the
+            # file its notes are read from.
+            with self._parse_log(performer_dir / "ppart.csv"):
+                self._build_one_performer(
+                    performer_key, performer_dir, audio_dir, features_dir, score_q_by_id
+                )
+        self._relog(*self.create_timelines())
         return self
 
     @staticmethod

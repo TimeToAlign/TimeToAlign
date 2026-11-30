@@ -31,10 +31,11 @@
 # file: see [How to Write the Registry and Share Tables in a Package](how03_registry_and_packages.ipynb).)
 #
 # This guide states MatchClaims between the events of a score and a
-# recording, gives a side without an event a Projection, records who
+# recording, gives a node without an event a Projection, records who
 # believes which claim and filters by those beliefs, writes the bundle as a
-# package with `to_file()` and reads it back with `from_file()`, and shows
-# why a package's claims can be added to but never removed.
+# package with `to_file()` and reads it back with `from_file()`, shows
+# why a package's claims can be added to but never removed, and ends with
+# a claim of three nodes.
 
 # %% [markdown]
 # ## Setup
@@ -43,8 +44,9 @@
 # an editor, who states claims and believes what they state, and an
 # automatic aligner, which states how it made its claims and believes
 # nothing. Every date is a fixed string. The helper `claim_rows` shows
-# claims one per row with the editor's belief, `files` lists a directory,
-# and `show` prints part of a manifest as the file holds it.
+# claims one per row with the editor's belief, `node_rows` shows a
+# MatchClaim table one row per node, `files` lists a directory, and `show`
+# prints part of a manifest as the file holds it.
 
 # %%
 import tempfile
@@ -56,11 +58,14 @@ import pyarrow.parquet as pq
 from timetoshare import dumps, loads
 
 from timetoalign import (
+    CHUNK,
     AlignmentBundle,
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
     Coordinate,
     EventReference,
+    MatchClaim,
+    MatchClaimField,
     Projection,
     Provenance,
 )
@@ -72,7 +77,7 @@ DAY = "2026-11-21"
 
 
 def claim_rows(claims):
-    """One row per claim: its id, its two events, its kind, the editor's belief."""
+    """One row per claim: its id, its nodes, its kind, the editor's belief."""
 
     def editor_belief(claim):
         beliefs = claim.provenance.beliefs if claim.provenance else ()
@@ -82,12 +87,33 @@ def claim_rows(claims):
         [
             {
                 "id": claim.id,
-                "event_a_id": claim.event_a_id,
-                "event_b_id": claim.event_b_id,
+                "nodes": " · ".join(
+                    f"{node.timeline_id}: {node.event_id}" for node in claim.nodes
+                ),
                 "claim_type": claim.claim_type.value,
                 "editor believes": editor_belief(claim),
             }
             for claim in claims
+        ]
+    )
+
+
+def node_rows(table):
+    """One row per node of a MatchClaim table: the claim, the node's timeline,
+    event ID and start, each number of the start written once."""
+    return pd.DataFrame(
+        [
+            {
+                "claim": row["id"],
+                "timeline_id": node["timeline_id"],
+                "event_id": node["event_id"],
+                **{
+                    f"start {member}": node["start"][member]
+                    for member in ("numerator", "denominator", "value", "unit")
+                },
+            }
+            for row in table.select(["id", "nodes"]).to_pylist()
+            for node in row["nodes"]
         ]
     )
 
@@ -139,9 +165,10 @@ bundle.add_timeline(recording, as_group="recording")
 # %% [markdown]
 # ## MatchClaims between events
 #
-# A MatchClaim connects two events, one on each timeline. Give
-# `create_match_claims()` one tuple per claim, `(event_a, timeline_a_id,
-# event_b, timeline_b_id)`, each event by its id. Its `provenance` records
+# A MatchClaim relates two or more **nodes**, each an event or a position
+# on one timeline. Give `create_match_claims()` one tuple per claim of two
+# nodes, `(event, timeline ID, event, timeline ID)`, each event by its id.
+# Its `provenance` records
 # how the claims were made, by whom and when. `actor=` names the person
 # stating them: a person who states a claim believes it, so the editor's
 # belief `"true"` is recorded in the provenance, dated `date=`. Every claim
@@ -162,20 +189,21 @@ event_claims = bundle.create_match_claims(
 claim_rows(event_claims)
 
 # %% [markdown]
-# Each claim takes its coordinates from its two events, each on its own
-# timeline's axis: quarters on the score, seconds on the recording.
+# Each node takes its coordinate from its event, on its own timeline's
+# axis: quarters on the score, seconds on the recording.
 
 # %%
 event_claims[2]
 
 # %% [markdown]
-# ## A side without an event: a Projection
+# ## A node without an event: a Projection
 #
 # The recording holds no event for `n4`, but the editor hears it begin at
-# 3.5 seconds. Give that side as a position, a dict with `start` (and `end`
+# 3.5 seconds. Give that node as a position, a dict with `start` (and `end`
 # for a span). A **Projection** is added to the recording there: an event
 # that stands on the recording for `n4`, which its `projection_of` names.
-# The claim then joins two events like any other.
+# The claim then relates two events like any other, and its recording node
+# names the Projection.
 
 # %%
 projected = bundle.create_match_claims(
@@ -184,7 +212,7 @@ projected = bundle.create_match_claims(
     actor=EDITOR,
     date=DAY,
 )[0]
-recording.get_event(projected.event_b_id)
+recording.get_event(projected.nodes_on(recording.id)[0].event_id)
 
 # %% [markdown]
 # The timeline keeps one Projection per event it stands for and position.
@@ -198,7 +226,7 @@ again = bundle.create_match_claims(
     actor=EDITOR,
     date=DAY,
 )[0]
-{"claim": again.id, "its recording event": again.event_b_id}
+{"claim": again.id, "its recording event": again.nodes_on(recording.id)[0].event_id}
 
 # %% [markdown]
 # `Timeline.add_projections()` is the same operation, for adding
@@ -223,8 +251,9 @@ recording.add_projections(
 # believes nothing, so the aligner gives a `provenance` and no `actor`. One
 # claim matches the third note to the second onset. The other places
 # quarter 6, where the score has no event, at 5 seconds, where the recording
-# has none: both sides are positions, so neither gets a Projection. Each side
-# is the sentinel CHUNK, whose coordinate the claim's anchor states.
+# has none: both nodes are positions, so neither gets a Projection. Each
+# node names the sentinel CHUNK in place of an event and holds its
+# position.
 
 # %%
 proposed = Provenance(service=ALIGNER, method="inferred", date=DAY)
@@ -315,17 +344,17 @@ show(manifest_path, "resources")
 # ## What the tables hold
 #
 # The MatchClaim table has one row per claim and one column per property of
-# a MatchClaim: its two timelines and two events, the anchors' coordinates,
-# its provenance with the beliefs, and more. An event ID cell is never empty:
-# a side without an event holds a sentinel, `NOMATCH_SENTINEL` for the absent
-# side of a NOMATCH and `CHUNK_SENTINEL` for a side whose coordinate the
-# anchor states, as on both sides of the doubted claim. Its identifying
-# columns:
+# a MatchClaim: its id, its `nodes`, its provenance with the beliefs, and
+# more. The `nodes` column holds a list per claim, one entry per node: its
+# timeline, its event ID, its name, its `start` and `end` in the package
+# form, and the parse it was read from. An event ID is never empty: a node
+# without an event holds a sentinel, `NOMATCH_SENTINEL` for a timeline that
+# holds nothing for a NOMATCH claim's other nodes and `CHUNK_SENTINEL` for
+# a position, as on both nodes of the doubted claim. The claims' nodes,
+# with their starts:
 
 # %%
-pq.read_table(package / "match_claims.parquet").select(
-    ["id", "timeline_a_id", "event_a_id", "timeline_b_id", "event_b_id"]
-).to_pandas()
+node_rows(pq.read_table(package / "match_claims.parquet"))
 
 # %% [markdown]
 # A Projection's registry row holds its id, its timeline and its position
@@ -373,8 +402,8 @@ pq.read_table(package / "match_claims.parquet").select(
 # holds the same claims and the same manifest, and its belief filter gives
 # the same answers. Its timelines hold their Projections but not the notes
 # and onsets, which the manifest does not carry (the score read holds no
-# event at all). Each claim keeps the coordinates of its two
-# sides, so MatchStamps need no event: under the editor's beliefs the
+# event at all). Each claim keeps the coordinates of its
+# nodes, so MatchStamps need no event: under the editor's beliefs the
 # third note, at quarter 2, still lies at 1.75 seconds.
 
 # %%
@@ -409,7 +438,7 @@ read.to_file(copy / "song.yaml")
 # A MatchClaim is never deleted and its id never changes; whoever disagrees
 # states a belief instead. So writing over a package's MatchClaim table
 # obeys the succession rule: every claim of the old table is in the new
-# one, with the same timelines, events and anchors; only its provenance
+# one, with the same nodes; only its provenance
 # may differ. Adding a claim, stating a belief and writing the bundle back
 # is fine. The editor goes on in the bundle that holds the events: a
 # conceptual claim between the second note and the second onset, and a
@@ -438,6 +467,60 @@ try:
 except ValueError as refusal:
     print(refusal)
 len(AlignmentBundle.from_file(manifest_path).get_match_claims())
+
+# %% [markdown]
+# ## A claim of three nodes
+#
+# A MatchClaim is not limited to two timelines. A second take of the song
+# is recorded, and the editor hears the held fourth note begin at 3.5
+# seconds in the first recording and at 3.8 seconds in the second take.
+# One claim states all three at once: `MatchClaim.from_events()` takes an
+# event dict and its timeline per node, here the score's note `n4` and a
+# position on each recording. A position names no event, so its node is
+# CHUNK, and no Projection is added.
+
+# %%
+second_take = ContinuousPhysicalTimeline(
+    length=7.0, uid="second_take", name="Second take"
+)
+three = MatchClaim.from_events(
+    {"id": "n4", "start": Fraction(4)},
+    score,
+    {"start": 3.5},
+    recording,
+    {"start": 3.8},
+    second_take,
+    provenance=stated,
+)
+three.nodes
+
+# %% [markdown]
+# Its anchors are not stored but derived: `anchors()` pairs every two
+# nodes of a synchronous claim, so three nodes give three anchors.
+
+# %%
+three.anchors()
+
+# %% [markdown]
+# Claims read from a source often come as columns.
+# `MatchClaimField.from_node_columns()` builds claims of any number of
+# nodes from columns with one entry per node; `rows` names the claim each
+# node belongs to, and each start is a position on its node's timeline. The
+# field's table is the MatchClaim table, the claim's three nodes in its
+# `nodes` column:
+
+# %%
+field = MatchClaimField.from_node_columns(
+    rows=[0, 0, 0],
+    timeline_ids=[score.id, recording.id, second_take.id],
+    event_ids=["n4", CHUNK, CHUNK],
+    starts=[Fraction(4), 3.5, 3.8],
+    timelines=[score, recording, second_take],
+)
+{"same nodes": field[0].nodes == three.nodes}
+
+# %%
+node_rows(field.package_table)
 
 # %% [markdown]
 # ## Next

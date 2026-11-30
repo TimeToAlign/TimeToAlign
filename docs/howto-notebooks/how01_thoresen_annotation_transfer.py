@@ -30,7 +30,7 @@
 # Eleven annotated sound-object rectangles are placed on DGT2.  The goal is to
 # project them onto DGT1 via a shared physical timeline (seconds), creating
 # cross-domain `MatchClaims` that record the correspondence. DGT1 has no
-# events of its own, so each claim's DGT1 side is a `Projection`: an event
+# events of its own, so each claim's DGT1 node names a `Projection`: an event
 # standing on DGT1 for the DGT2 rectangle it projects.
 #
 # ## Key Concepts Demonstrated
@@ -328,7 +328,7 @@ print(bundle)
 #
 # For each event on DGT2, we:
 # 1. Get its `TimeIntervalStamp` to extract global pixel coordinates and seconds.
-# 2. State the DGT1 side as a position in seconds: DGT1's ScalarMap places it
+# 2. State the DGT1 node as a position in seconds: DGT1's ScalarMap places it
 #    on DGT1's pixel axis.
 # 3. Let `bundle.create_match_claims()` add a `Projection` of the DGT2 event
 #    at that position on DGT1 and make the MatchClaim between the two events.
@@ -352,13 +352,13 @@ for event_id in event_ids:
     sec_start = dgt2_global_px_to_sec(dgt2_start.value)
     sec_end = dgt2_global_px_to_sec(dgt2_end.value)
 
-    # The DGT1 side: a span in seconds, which DGT1's ScalarMap places on its
+    # The DGT1 node: a span in seconds, which DGT1's ScalarMap places on its
     # pixel axis when the Projection is added
-    dgt1_side = {
+    dgt1_node = {
         "start": Coordinate(sec_start, TimeUnit.seconds),
         "end": Coordinate(sec_end, TimeUnit.seconds),
     }
-    event_pairs.append((event_id, dgt2.id, dgt1_side, dgt1.id))
+    event_pairs.append((event_id, dgt2.id, dgt1_node, dgt1.id))
 
     # Track data for the summary table
     projection_data.append(
@@ -379,19 +379,21 @@ claims = bundle.create_match_claims(
     ),
 )
 
-# The DGT1 pixels each claim holds, for the summary table
+# The DGT1 pixels each claim's DGT1 node holds, for the summary table
 for row, claim in zip(projection_data, claims):
-    row["dgt1_start_px"] = claim.start_anchor.coordinate_b.value
-    row["dgt1_end_px"] = claim.end_anchor.coordinate_b.value
+    dgt1_span = claim.get_interval_for(dgt1.id)
+    row["dgt1_start_px"] = dgt1_span.start.value
+    row["dgt1_end_px"] = dgt1_span.end.value
 
 {"claims": len(claims), "DGT1 events": dgt1.n_events}
 
 # %% [markdown]
-# Each claim joins a DGT2 rectangle and the Projection added for it on DGT1.
-# A Projection records the event it stands for in `projection_of`:
+# Each claim relates two nodes, a DGT2 rectangle and the Projection added for
+# it on DGT1. A Projection records the event it stands for in
+# `projection_of`:
 
 # %%
-dgt1.get_event(claims[0].event_b_id)
+dgt1.get_event(claims[0].nodes_on(dgt1.id)[0].event_id)
 
 # %%
 # Display an example claim (shows event ID, timelines, coordinates)
@@ -402,28 +404,24 @@ claims[0]
 #
 # ### Event H MatchStamp (from a single claim)
 #
-# Since each MatchClaim has two anchors (start and end of the interval),
-# the claim-level `get_matchstamp(from_graph=False)` returns a reduced
-# stamp for the start anchor, showing the coordinate on both DGT2 and DGT1.
+# Each MatchClaim relates two interval nodes, so it gives two anchors (the
+# nodes' starts and their ends). The claim-level
+# `get_matchstamp(from_graph=False)` returns a reduced stamp for the starts,
+# showing the coordinate on both DGT2 and DGT1.
 
 # %%
 # Find the claim for Event H (rect_h2)
-claim_h = next(c for c in claims if c.event_a_id == "rect_h2")
+claim_h = next(c for c in claims if c.nodes_on(dgt2.id)[0].event_id == "rect_h2")
 matchstamp_h_start = claim_h.get_matchstamp(from_graph=False)
 matchstamp_h_start
 
 # %%
-# The end anchor can be queried the same way by creating a fresh claim
-# from just the end anchor, or we can read the coordinates directly:
+# Both ends can be read from each node's interval directly:
+dgt2_span_h = claim_h.get_interval_for(dgt2.id)
+dgt1_span_h = claim_h.get_interval_for(dgt1.id)
 {
-    "start": {
-        "DGT2 px": claim_h.start_anchor.coordinate_a.value,
-        "DGT1 px": claim_h.start_anchor.coordinate_b.value,
-    },
-    "end": {
-        "DGT2 px": claim_h.end_anchor.coordinate_a.value,
-        "DGT1 px": claim_h.end_anchor.coordinate_b.value,
-    },
+    "start": {"DGT2 px": dgt2_span_h.start.value, "DGT1 px": dgt1_span_h.start.value},
+    "end": {"DGT2 px": dgt2_span_h.end.value, "DGT1 px": dgt1_span_h.end.value},
 }
 
 # %% [markdown]

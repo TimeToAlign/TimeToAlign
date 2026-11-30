@@ -60,9 +60,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
@@ -496,6 +497,79 @@ class Parse:
             "log": self.log,
             "log_url": self.log_url,
         }
+
+
+_TIMES = re.compile(r" \((\d+) times\)$")
+
+
+def log_counts(log: str | None) -> dict[str, int]:
+    """The messages of a parse's *log*, each with the times it was given, in order.
+
+    The inverse of :func:`log_text`: a line not indented starts a message,
+    a line indented by two spaces continues it, and a message ending
+    `` (N times)`` was given *N* times.
+    """
+    messages: list[str] = []
+    for line in [] if log is None else log.split("\n"):
+        if line.startswith("  ") and messages:
+            messages[-1] += "\n" + line[2:]
+        else:
+            messages.append(line)
+    counts: dict[str, int] = {}
+    for message in messages:
+        times = _TIMES.search(message)
+        if times is not None:
+            message = message[: times.start()]
+        counts[message] = int(times.group(1)) if times is not None else 1
+    return counts
+
+
+def log_text(counts: Mapping[str, int]) -> str | None:
+    """A parse's log of *counts*: one message per line in order, None where none.
+
+    A message given *N* times ends with `` (N times)``. A message spanning
+    lines continues on lines indented by two spaces, so every line not
+    indented starts a message.
+    """
+    if not counts:
+        return None
+    return "\n".join(
+        (line if count == 1 else f"{line} ({count} times)").replace("\n", "\n  ")
+        for line, count in counts.items()
+    )
+
+
+def merge_log_counts(held: Mapping[str, int], new: Mapping[str, int]) -> dict[str, int]:
+    """The messages of two readings of one source: each once, given the most times.
+
+    *held*'s messages keep their order, *new*'s others follow in theirs; a
+    message in both counts the times the reading giving it more often gave
+    it, so merging a reading's log with itself, or with the log of a
+    reading giving no other message, changes nothing.
+    """
+    merged = dict(held)
+    for line, count in new.items():
+        merged[line] = max(merged.get(line, 0), count)
+    return merged
+
+
+def merge_logs(*logs: str | None) -> str | None:
+    """The log of one parse held with *logs* by several timelines, whatever their order.
+
+    The logs are merged (:func:`merge_log_counts`) in the order of their
+    text, so the result does not depend on the order *logs* are given in.
+    """
+    merged: dict[str, int] = {}
+    for log in sorted({log for log in logs if log is not None}):
+        merged = merge_log_counts(merged, log_counts(log))
+    return log_text(merged)
+
+
+def _merged_parse(held: Parse, parse: Parse) -> Parse:
+    """*held*, its log merged with *parse*'s (:func:`merge_logs`): one parse held twice."""
+    if held.log == parse.log:
+        return held
+    return replace(held, log=merge_logs(held.log, parse.log))
 
 
 def _without_run_columns(parse: Parse) -> dict[str, Any]:
@@ -1130,9 +1204,17 @@ class _Family:
         self.parts[timeline_id] = held
 
     def _record(self, parses: Iterable[Parse]) -> None:
-        """Hold *parses*, refused already where they conflict; one held stays."""
+        """Hold *parses*, refused already where they conflict.
+
+        A parse held already stays, its log merged with the given one's
+        (:func:`merge_logs`), so the family holds the same parse whatever
+        order its timelines joined in.
+        """
         for parse in parses:
-            self.parses.setdefault(parse.id, parse)
+            held = self.parses.get(parse.id)
+            self.parses[parse.id] = (
+                parse if held is None else _merged_parse(held, parse)
+            )
 
     def registry_rows(
         self,
@@ -2219,7 +2301,11 @@ class EventRegistry:
 
     @property
     def parses(self) -> list[Parse]:
-        """The parses the rows of this view name, in the families' order."""
+        """The parses the rows of this view name, in the families' order.
+
+        A parse two families hold with different logs is given once, its
+        logs merged (:func:`merge_logs`), whatever the families' order.
+        """
         named = set(
             pc.unique(self.table.column("parse_id").combine_chunks()).to_pylist()
         )
@@ -2227,7 +2313,10 @@ class EventRegistry:
         for family, _ in self._families():
             for parse_id, parse in family.parses.items():
                 if parse_id in named:
-                    found.setdefault(parse_id, parse)
+                    held = found.get(parse_id)
+                    found[parse_id] = (
+                        parse if held is None else _merged_parse(held, parse)
+                    )
         return list(found.values())
 
     def relog(self, parses: Iterable[Parse]) -> None:

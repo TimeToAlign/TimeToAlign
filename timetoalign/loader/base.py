@@ -692,8 +692,11 @@ class Loader(ABC, Generic[PayloadT]):
         warning filters (the warnings it issues about the source, the
         overlapping notes a MIDI file's pairing decided). The messages a
         loader gives about a file it read while it creates a timeline from
-        it are added to that log (a score's floating measures and flow
-        control, a beat table's metric map), once per call that gives them.
+        it join that log (a score's floating measures and flow control, a
+        beat table's metric map, a TiLiA file's metric map) as one creation
+        gives them, however many timelines are created from the file (a
+        message given once per creation is logged once), and only from a
+        creation that does not raise.
         Loggers, their handlers and the warning filters are left as they
         are; a warning another package issues (music21's
         ``MusicXMLWarning``, say) reaches no log, since the ``warnings``
@@ -879,6 +882,7 @@ class Loader(ABC, Generic[PayloadT]):
         """Forget the parses, their logs and the ``load`` calls recorded."""
         self._parses: dict[str, Parse] = {}
         self._logs: dict[str, SourceLog] = {}
+        self._creating: dict[str, SourceLog] = {}
         self._load_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self._loading = False
 
@@ -928,14 +932,35 @@ class Loader(ABC, Generic[PayloadT]):
         through :meth:`_load_source`; a loader reading its files by a
         ``load`` of its own, each file it makes a parse of), so that a new
         reading's messages replace the log of an earlier one. With *after*,
-        the messages are added to the log *source* has: those a loader
+        the block's messages join the log *source* has: those a loader
         gives about a file it read while it creates from it (a score's
-        floating measures, a beat table's metric map). The log is recorded
-        when the block ends without raising.
+        floating measures, a beat table's metric map). They are collected
+        apart and merged in (:meth:`SourceLog.merge`), so a message given
+        once per creation stays given once however often the loader
+        creates, and one given twice in one creation ``(2 times)``. The
+        messages are recorded when the block ends without raising, and
+        only then: a block that raises leaves the log as it was. An *after*
+        block inside another for the same file is part of it: its messages
+        are the outer block's, recorded or dropped with them.
         """
         text = _source_text(source)
-        with source_log(self._logs.get(text) if after else None) as log:
-            yield log
+        if after and text in self._creating:
+            yield self._creating[text]
+            return
+        with source_log() as log:
+            if after:
+                self._creating[text] = log
+            try:
+                yield log
+            finally:
+                if after:
+                    del self._creating[text]
+        held = self._logs.get(text) if after else None
+        if held is not None:
+            merged = SourceLog()
+            merged.merge(held)
+            merged.merge(log)
+            log = merged
         self._record_log(source, log)
 
     def _record_log(self, source: Source, log: SourceLog) -> None:

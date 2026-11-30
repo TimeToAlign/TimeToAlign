@@ -41,6 +41,8 @@ import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 
+from timetoalign.storage.registry import log_text, merge_log_counts
+
 __all__ = [
     "SourceLog",
     "log_for_source",
@@ -66,19 +68,23 @@ class SourceLog:
         """Add *line*; a line given before counts once more."""
         self._counts[line] = self._counts.get(line, 0) + 1
 
+    def merge(self, other: SourceLog) -> None:
+        """Add *other*'s messages, each counted the times the log giving it more gave it.
+
+        Merging the log of a second reading giving the same messages
+        changes nothing (:func:`~timetoalign.storage.registry.merge_log_counts`).
+        """
+        self._counts = merge_log_counts(self._counts, other._counts)
+
     def text(self) -> str | None:
         """The log: one message per line in the order first given, None where none.
 
         A message given *N* times ends with `` (N times)``. A message
         spanning lines continues on lines indented by two spaces, so every
-        line not indented starts a message.
+        line not indented starts a message
+        (:func:`~timetoalign.storage.registry.log_text`).
         """
-        if not self._counts:
-            return None
-        return "\n".join(
-            (line if count == 1 else f"{line} ({count} times)").replace("\n", "\n  ")
-            for line, count in self._counts.items()
-        )
+        return log_text(self._counts)
 
 
 class _SpanHandler(logging.Handler):
@@ -197,17 +203,13 @@ def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
 
 
 @contextmanager
-def source_log(log: SourceLog | None = None) -> Generator[SourceLog, None, None]:
+def source_log() -> Generator[SourceLog, None, None]:
     """Collect the messages given in the block for the source read in it.
 
-    Args:
-        log: The log to continue (a source's, for messages given about it
-            after it was read); a new one where None.
-
     Yields:
-        The log the messages are added to; complete when the block ends.
+        A new log the messages are added to; complete when the block ends.
     """
-    log = SourceLog() if log is None else log
+    log = SourceLog()
     handler = _SpanHandler(log)
     logger = logging.getLogger(LOGGER_NAME)
     logger.addHandler(handler)

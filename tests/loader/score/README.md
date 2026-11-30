@@ -10,7 +10,7 @@ loaded by `Ms3Loader` is authoritative whenever loaders are compared.
 | `conftest.py` | Seven specimen definitions, source lookup, size guards, `.flow.csv` parsing, a timeline's flow in the form of that file, and the stress score's repair. |
 | `test_score_parsing_matrix.py` | CSV modes, folded counts, loader/format combinations, exact flow-control profiles, each loader's played default flow against the target, cross-loader counts, and pinned parser differences. |
 | `test_flow_gold.py` | The gold flows played from the ms3 measures tables (see "Gold flows"), and the signs a loader writes as flow control (see "Signs written as flow control"). |
-| `test_loaders.py` | MS3 coordinate and duration semantics, pitch schema, Partitura measure/MIDI regressions, shared `mc_onset`, anacrusis offsets, ticks only at a named resolution (see "Ticks only at a stated resolution" below), and parquet round trips. |
+| `test_loaders.py` | MS3 coordinate and duration semantics, pitch schema, Partitura measure/MIDI regressions, shared `mc_onset`, anacrusis offsets, ticks only at a named resolution (see "Ticks only at a stated resolution" below), music21's exact tuplet positions and measure labels (see "Music21 positions are music21's exact values" below), and parquet round trips. |
 | `test_cross_validation.py` | Exact Chopin note-count, MIDI-pitch and pitch-name agreement across MS3, Partitura, and Music21; measure onsets only where the source states them (see "Cross-loader parity" below); the type each loader gives its notes (see "The type of a note" below). |
 | `test_measuremap_loader.py` | MeasureMap expansion, validation, schema, and comparison with MS3. |
 | `test_flow_csv_validation.py` | Right-open ranges, exact atomic boundaries, and live Partitura boundaries. |
@@ -50,9 +50,9 @@ on a wrong reading, since the file is the third party.
 
 - **Music21 MusicXML**: `op18_no4_mov4_flow` plays the target flow. Both loaders write the
   measure table from the first part, since every part states the score's measures (see
-  "MusicXML measures through Partitura and music21"). Two scores are strict `xfail`s
-  (`ValueError`): on `polyrhythm_only` music21 positions a tuplet through a float, which lies
-  outside every measure (the open exact-source defect of `Music21Loader`); on `c05n05_musete`
+  "MusicXML measures through Partitura and music21"). `polyrhythm_only` plays the target flow
+  since music21's tuplet positions are read exactly (see "Music21 positions are music21's exact
+  values"). One score is a strict `xfail` (`ValueError`): on `c05n05_musete`
   music21 reads each staff's measures apart, and the lower staff of MC 5 runs on with a
   `<forward>` to 3 quarters while the upper staff, whose measures form the table, ends at 3/2
   (as the ms3 table states), so the lower staff's last notes lie past the measures.
@@ -690,6 +690,43 @@ loader numbering by its own count gives the same numbers here, so the names are 
 file whose upbeat is numbered 0 (`number` 0 to 3, counts 1 to 4). The measure table holds exactly
 four rows for each layout: a loader writing one set of measures per part or per staff writes
 eight, which no measure map accepts (two measures of one ID).
+
+## Music21 positions are music21's exact values
+
+music21 states every offset and length exactly: as a float where the value is a binary
+fraction (`0.5`), as a `Fraction` otherwise (a triplet eighth lasts `Fraction(1, 3)`).
+`Music21Loader` used to turn every value into a float before building a `Fraction` from it, so
+a third became the binary fraction nearest to it (`6004799503160661/2**54`), and a note's end,
+the sum of two such values with different denominators, needed a numerator past int64 once
+the note lay beyond 512 quarters: such a score was refused with `ValueError: exact numerator
+... does not fit in int64`. A loader that reads music21's value as it is stores the third as
+`1/3` at any position. What proves it (`test_loaders.py`, `TestMusic21ExactPositions`): a
+MusicXML written in `tmp_path`, one part in 4/4 at 3 divisions per quarter, 130 measures
+(`number` 1 to 130) each holding one rest of 4 quarters, then measure `131a` at 520 quarters
+holding three triplet eighths C4, D4, E4 (duration 1 each, so `1/3` quarter), a `<direction>`
+`<dynamics><p/>` between the first and the second, and a rest of 3 quarters. On the loader
+before the fix the load raises the int64 refusal; now:
+
+| Row | Start | End | Duration | `mc` | `mn` | `mc_onset` |
+|---|---:|---:|---:|---:|---|---:|
+| C4 | 520 | 1561/3 | 1/3 | 131 | `"131a"` | 0 |
+| D4 | 1561/3 | 1562/3 | 1/3 | 131 | `"131a"` | 1/3 |
+| E4 | 1562/3 | 521 | 1/3 | 131 | `"131a"` | 2/3 |
+| `Dynamic` | 1561/3 | | | 131 | `"131a"` | 1/3 |
+
+every value read from the cell's numerator and denominator, no float compared. The last
+measure row starts at 520 and lasts 4. The three notes are the only notes (rests are not
+stored), and the dynamic is the only `Dynamic` control.
+
+A row's `mn` is the label of the loader's measure holding it, the label the measure table
+writes for that measure (`"131a"`, the file's `number`, where music21's `measureNumber` is the
+integer 131). The element of a flattened part answers music21's `measureNumber` by
+searching the streams it sits in, and for a time signature that search gave a different
+measure from run to run (`mn` `"1"`, `"226"`, `"27"` for one time signature of one file). The file
+states its 4/4 in measure 1 and again in measure `131a`: two loads in one process give the
+two `TimeSignature` controls, each at its position, `mn` `"1"` at 0 and `"131a"` at 520, and
+equal rows. One process cannot show a cross-run difference; the loader no longer reads
+`measureNumber` at all, which the fixed expectation `"131a"` (never music21's `131`) pins.
 
 ## MS3 files that hold no table
 

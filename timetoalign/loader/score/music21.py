@@ -328,9 +328,9 @@ class Music21Loader(ScoreLoader):
                 dur_qb = Fraction(obj.duration.quarterLength)
                 mc, mc_onset = get_mc_and_onset(qb)
                 # The label of the loader's measure holding the element. An
-                # object music21 shares between streams (a time signature)
-                # answers ``measureNumber`` from whichever site it looked up
-                # last, which differs between runs.
+                # element of the flattened part answers music21's
+                # ``measureNumber`` by searching the streams it sits in, and
+                # for a time signature the measure found differed between runs.
                 mn = measure_info[mc - 1]["mn"] if mc is not None else None
 
                 # Notes (Rests are tracked but not added to notes store)

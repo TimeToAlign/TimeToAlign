@@ -31,9 +31,10 @@ to the relevant section of the conceptual model.
 :   A coordinate pair associating one coordinate on timeline A with one on
     timeline B; a neutral record with no claim semantics---provenance is
     carried by the enclosing {{< glossary MatchClaim >}}. Only synchronous
-    MatchClaims produce AlignmentAnchors. From a {{< glossary MatchClaim >}}
-    of {{< glossary TimeIntervalEvent >}}s, one derives a **StartAnchor** and
-    an **EndAnchor**.
+    MatchClaims produce AlignmentAnchors, derived by `MatchClaim.anchors()`
+    for every pair of the claim's nodes and never stored. A pair of nodes
+    spanning intervals (such as {{< glossary TimeIntervalEvent >}}s) gives
+    two anchors, one for their starts and one for their ends.
     See [Alignment](concepts.qmd#alignment).
 
 **AlignmentBundle**
@@ -191,32 +192,33 @@ to the relevant section of the conceptual model.
     See [Nested timelines](concepts.qmd#nested-timelines).
 
 **CHUNK**
-:   A sentinel value in a synchronous {{< glossary MatchClaim >}} for a side
-    whose coordinate the claim states without an event: the claim's
-    {{< glossary AlignmentAnchor >}}s hold the coordinate (its start, and its
-    end for a span), and no event or {{< glossary Projection >}} is added. A
-    synchronous claim between two bare positions is CHUNK on both sides;
-    `MatchClaim.from_events()` also takes a position on one side only. The
-    MatchClaim table writes it as `CHUNK_SENTINEL` in the side's event ID
-    column; in code it is the constant `CHUNK`, and `MatchClaim.chunk_sides`
-    lists the timelines of a claim's CHUNK sides. Unrelated to the chunks of
-    a {{< glossary FlowMap >}}, the stretches it plays.
+:   A sentinel value in a synchronous {{< glossary MatchClaim >}} for a node
+    that is a position without an event: the node names CHUNK in place of
+    an event ID and holds the position itself (its start, and its end for a
+    span), and no event or {{< glossary Projection >}} is added. A
+    synchronous claim between bare positions is CHUNK on every node;
+    `MatchClaim.from_events()` also takes a position for some nodes only.
+    The MatchClaim table writes it as `CHUNK_SENTINEL`, the node's event ID;
+    in code it is the constant `CHUNK`, and `MatchClaim.chunk_nodes` lists a
+    claim's CHUNK nodes. Unrelated to the chunks of a
+    {{< glossary FlowMap >}}, the stretches it plays.
     See [Alignment Bundles and MatchClaims](tutorials/tut06_alignment_bundles.ipynb).
 
 **ClaimType**
 :   The semantic kind of a {{< glossary MatchClaim >}}, derived from its
     structure rather than stored --- read from whether the claim is
-    synchronous and whether both of its sides name an event or one names
-    the {{< glossary NOMATCH >}} sentinel. Each side of a MatchClaim names
-    an event or a sentinel: a side without an event of its own is given a
-    {{< glossary Projection >}}, except on a synchronous claim between two
-    bare positions, which is {{< glossary CHUNK >}} on both sides. Three
-    members: **event_match** (synchronous, an event or CHUNK on each side;
-    the case that yields
-    {{< glossary AlignmentAnchor >}}s), **nomatch** (non-synchronous, one
-    event and the sentinel on the other side; see {{< glossary NOMATCH >}}),
-    and **conceptual** (non-synchronous, an event on each side --- a
-    structural correspondence with no temporal commitment). What a
+    synchronous and whether every node names an event or some name the
+    {{< glossary NOMATCH >}} sentinel. Each node of a MatchClaim names an
+    event or a sentinel: a node given as a position on a timeline without an
+    event of its own is given a {{< glossary Projection >}}, except on a
+    synchronous claim between bare positions, which is
+    {{< glossary CHUNK >}} on every node. Three members: **event_match**
+    (synchronous, an event or CHUNK on each node; the case that yields
+    {{< glossary AlignmentAnchor >}}s), **nomatch** (non-synchronous, an
+    event and the sentinel on the other timeline; see
+    {{< glossary NOMATCH >}}), and **conceptual** (non-synchronous, an event
+    on each node --- a structural correspondence with no temporal
+    commitment). What a
     {{< glossary MatchGraph >}} infers through groups is the graph's own
     inferred edge and has no kind here.
     See [Alignment](concepts.qmd#alignment).
@@ -540,15 +542,19 @@ to the relevant section of the conceptual model.
     See the [API reference](reference/MatchfileLoader.qmd).
 
 **MatchClaim**
-:   A claim of equivalence between two events on different timelines, each
-    coordinate on its own timeline's axis, with its
+:   A claim of equivalence that relates two or more **nodes**, with its
     {{< glossary Provenance >}} (how it was made and who believes it) and a
-    certainty. A side without an event of its own is given a
-    {{< glossary Projection >}}, or is the sentinel {{< glossary CHUNK >}}
-    on a synchronous claim stated from positions. May be synchronous (producing
-    {{< glossary AlignmentAnchor >}}s) or not: conceptual (structural
-    equivalence without temporal commitment) or {{< glossary NOMATCH >}}
-    (an event on one side, the sentinel on the other). A MatchClaim is
+    certainty. A node is a position or an event on one timeline: it names
+    its timeline, an event ID or a sentinel, and its coordinates on that
+    timeline's own axis (`nodes`, each a `ClaimNode`; `timelines`,
+    `nodes_on()`). A node given as a position on a timeline without an event
+    of its own is given a {{< glossary Projection >}}, or names the sentinel
+    {{< glossary CHUNK >}} on a synchronous claim stated from positions. May
+    be synchronous (producing {{< glossary AlignmentAnchor >}}s, one per
+    pair of nodes, derived by `anchors()` and never stored) or not:
+    conceptual (structural equivalence without temporal commitment) or
+    {{< glossary NOMATCH >}} (an event on one timeline, the sentinel on
+    another). A MatchClaim is
     always stated: what a {{< glossary MatchGraph >}} infers through groups
     is the graph's own (its inferred edges), never a MatchClaim. A person
     stating claims is recorded as believing them `"true"`
@@ -558,8 +564,8 @@ to the relevant section of the conceptual model.
     claims, the MatchStamp and coordinate getters included, takes the
     belief filter (`believer=`, `beliefs=`; see
     {{< glossary Provenance >}}). Readers of claims take the same timeline
-    filters: `timeline_ids` keeps a claim with any of the named timelines
-    on either side, `within` a claim whose both timelines are in the set.
+    filters: `timeline_ids` keeps a claim with a node on any of the named
+    timelines, `within` a claim whose nodes' timelines are all in the set.
     Held individually, or in the bundle's one MatchClaim table, a
     {{< glossary MatchClaimField >}}. Its ID never changes: a claim given
     none is minted one when it is constructed (`claim_` and 13 random
@@ -574,14 +580,14 @@ to the relevant section of the conceptual model.
 **MatchClaimField**
 :   The MatchClaim table: a columnar, PyArrow-backed store holding a set of
     {{< glossary MatchClaim >}}s of every kind as Arrow columns, one per
-    property of a MatchClaim (the two timeline IDs, the start and end
-    anchors, each holding `coordinate_a` and `coordinate_b` only, the row's
-    timelines being theirs, `is_synchronous`, the `provenance` and
-    `certainty`, the event IDs, each an event's ID or a sentinel's string
-    and never null, the event names, and `id`), rather than as one
-    frozen MatchClaim object per claim; its columns are TimeToShare's
-    MatchClaim table. Each anchor coordinate is a cell naming its own `unit`
-    and `number_type` beside its number. In memory (`table`) the number
+    property of a MatchClaim (`id`, `is_synchronous`, the `nodes`, the
+    `certainty` and the `provenance`), rather than as one frozen MatchClaim
+    object per claim; its columns are TimeToShare's MatchClaim table. The
+    `nodes` column holds a list per claim, one entry per node: its
+    `timeline_id`, its `event_id` (an event's ID or a sentinel's string,
+    never null), its `event_name`, its `start` and `end`, and its
+    `parse_id`. Each node coordinate is a cell naming its own `unit` and
+    `number_type` beside its number. In memory (`table`) the number
     keeps both sides, `value` and the exact `numerator` / `denominator`; the
     **package form** (`package_table`, the table `to_parquet()` writes)
     writes it once, in the member its number type names (an int as
@@ -589,11 +595,14 @@ to the relevant section of the conceptual model.
     as `value` alone), the others null, and `from_package_table()` reads
     that form back, refusing a cell that does not stand as its number type
     says and a null coordinate. A fraction is read in any terms (`2/4` is
-    the value `1/2`), and a claim gives an end on both sides or on neither.
+    the value `1/2`), and a synchronous claim gives an end on every node or
+    on none.
     Either way a claim's coordinate comes back in its
     axis's declared number type instead of being flattened on the way
     through the column. Individual MatchClaims are materialised on demand when a row is
-    indexed or iterated. Built vectorized via `from_columns()`, it is the
+    indexed or iterated. Built vectorized via `from_columns()` (claims of
+    two nodes, one entry per claim) or `from_node_columns()` (claims of any
+    number of nodes, one entry per node), it is the
     scalable backing for dense {{< glossary AlignmentMatrix >}} alignments,
     where the complete pairwise topology of a whole work runs to roughly a
     million claims, and an {{< glossary AlignmentBundle >}} keeps all its
@@ -608,7 +617,7 @@ to the relevant section of the conceptual model.
     beside the manifest, named in the manifest's `resources` (see
     {{< glossary Resource >}}), and `from_file()` reads it back; writing over
     an existing table keeps every claim it holds (the succession rule: same
-    timelines, events and anchors, only the provenance may differ).
+    nodes, only the provenance may differ).
     `to_dict()` renders the same table as `{"provenance": …, "rows": […]}`,
     one mapping per claim keyed by the columns, and `from_dict()` reads it
     back.
@@ -625,7 +634,7 @@ to the relevant section of the conceptual model.
     membership (`inferred_edges`, each naming its group and the claim it
     comes from); an inferred edge is the graph's own, never a MatchClaim.
     `filter()` keeps the claims the unified filters choose (`timeline_id`
-    and `timeline_ids` on either side, `within` both sides in the set, the
+    and `timeline_ids` on any node, `within` every node's timeline in the set, the
     belief filter, `stated_only` for no inferred edges) and rebuilds the
     graph from them, extended through the same groups. Each Match box
     M1--M15 in the Hendrix figure is a MatchGraph.
@@ -826,12 +835,13 @@ to the relevant section of the conceptual model.
 
 **NOMATCH**
 :   A sentinel value in a {{< glossary MatchClaim >}} explicitly encoding the
-    absence of a corresponding event on the other timeline. The MatchClaim
-    records both timeline IDs and names the event of the timeline that has
-    it, but has no {{< glossary AlignmentAnchor >}}s; `is_synchronous` is
-    always `False`. Written `NOMATCH_SENTINEL` in the event ID column of the
+    absence of a corresponding event on a timeline. The MatchClaim names the
+    event in a node on the timeline that has it, and gives each timeline
+    that lacks it a node naming the sentinel, without a coordinate; it has
+    no {{< glossary AlignmentAnchor >}}s, and `is_synchronous` is always
+    `False`. Written `NOMATCH_SENTINEL` as the node's event ID in the
     MatchClaim table; in code, the constant `NOMATCH`, which
-    `create_match_claims()` takes as the side without an event.
+    `create_match_claims()` takes for the timeline without the event.
     See [Alignment](concepts.qmd#alignment).
 
 ## O
@@ -907,8 +917,8 @@ to the relevant section of the conceptual model.
     {{< glossary Timeline >}} per recording (seconds), and emits a
     {{< glossary MatchClaim >}} per alignment row. A located row, note, bar or
     beat alike, is an alignment anchor: a synchronous claim with
-    {{< glossary CHUNK >}} on both sides, its anchor stating the score
-    quarters and the performed seconds (a note row is one score position,
+    {{< glossary CHUNK >}} on both nodes, holding the score quarters and the
+    performed seconds (a note row is one score position,
     its time the mean onset of the audio events matched there). A dangling
     row is a {{< glossary NOMATCH >}} from a score
     {{< glossary Projection >}} standing for no event, one per position. The
@@ -969,18 +979,18 @@ to the relevant section of the conceptual model.
 
 **Projection**
 :   An event standing on a timeline for an event that timeline does not
-    hold, so that a {{< glossary MatchClaim >}} can join two events: its ID
+    hold, so that a {{< glossary MatchClaim >}} can relate two events: its ID
     (`projection_` and 13 random characters when none is given), its position on the timeline's own
     axis (`start`, and a `duration` for a span), and `projection_of`, the
     event it stands for (`{timeline_id, event_id}`), or none where no such
     event is known: the source names an event the package does not hold, a
     {{< glossary NOMATCH >}} is stated from a position, or a conceptual
-    claim relates two positions. A synchronous claim between two positions
-    adds no Projection: both its sides are {{< glossary CHUNK >}}. `Timeline.add_projections()` adds
+    claim relates two positions. A synchronous claim between positions
+    adds no Projection: its nodes are {{< glossary CHUNK >}}. `Timeline.add_projections()` adds
     Projections, reusing one the timeline already holds for the same event
     and position; `AlignmentBundle.create_match_claims()`, the alignment
     loaders and `match_notes_by_attributes()` give a Projection to every
-    side stated as a position, except the CHUNK sides. A package holds
+    node stated as a position, except the CHUNK nodes. A package holds
     every timeline's Projections as rows of the {{< glossary Registry >}},
     which hold their positions and their `projection_of`, all there is of a
     Projection: it has no {{< glossary "Pre-parsed table" >}}. An

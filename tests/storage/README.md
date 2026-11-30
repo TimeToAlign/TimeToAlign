@@ -1039,8 +1039,10 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   the parse 'parse_nowhere', which this family does not hold:
   give it with the rows (EventData.with_parses)`).
 - **A held parse takes the log of its run** (`TestRelog`).
-  `EventRegistry.relog` replaces a parse a family holds by one of its ID
-  that differs in the run's columns only (`date`, `log`, `log_url`). What
+  `EventRegistry.relog` merges into a parse a family holds one of its ID
+  that differs in the run's columns only (`date`, `log`, `log_url`), by
+  the rule two runs of one parse meet by (each message once, given the
+  most times; the earlier date). What
   would break it: the family keeping the parse as first given (no log),
   a parse of another ID joining the family, or a parse of other content
   slipping in under a held ID. A timeline holding `e1` (no log) on its
@@ -1083,6 +1085,19 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `2026-11-30T10:00:00Z` with the log `"WARNING: late"`. In one family:
   holding the later run after the earlier, and the earlier after the
   later, both leave the earlier date.
+- **Relogging merges, never replaces** (`TestRelog`). Two loaders with
+  the same settings reading one file give one parse ID, and their logs
+  may differ (one creation gave a message twice, the other once, or
+  another message): relogging a timeline with the second loader's parse
+  must lose no line the first gave, and the result must not depend on
+  which loader relogs first. Checks, exact: `e1` dated
+  `2026-11-30T11:00:00Z` with the log `"WARNING: a (2 times)\nWARNING: b"`
+  and `e1` dated `2026-11-30T10:00:00Z` with the log
+  `"WARNING: a\nWARNING: c"`; a timeline holding either, relogged with the
+  other, holds one parse dated `2026-11-30T10:00:00Z` with the log
+  `"WARNING: a (2 times)\nWARNING: c\nWARNING: b"`, in both orders (the
+  logs are merged in the order of their text, `merge_logs`, so the line
+  order does not follow the order of relogging).
 - **One `jar:` URI** (`TestParses`). `storage.registry.member_uri` is
   the one function: `loader._sources.member_uri` is the same object, and
   the URI of `inner/sc ore.txt` in an archive is

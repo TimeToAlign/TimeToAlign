@@ -25,6 +25,7 @@ from timetoalign.loader.score import Music21Loader, VerovioLoader
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.tabular import RwcBeatLoader
 from timetoalign.testdata import ensure_data
+from timetoalign.timelines import ContinuousLogicalTimeline
 from timetoalign.timelines.base import Timeline
 
 PARANGONADA_DIR = ensure_data("parangonar") / "Beethoven_Eroica_op35-cpjku"
@@ -408,9 +409,9 @@ class TestOneReading:
     def test_a_parse_held_with_and_without_its_log_merges(self, tmp_path: Path) -> None:
         loader = self._loader(tmp_path)
         a, _ = _created(loader)
-        b, _ = _created(loader)
-        (held,) = b.registry.parses
-        b.registry.relog([replace(held, log=None)])
+        (held,) = a.registry.parses
+        b = ContinuousLogicalTimeline(length=4, unit="quarters", uid="clt_b")
+        b.registry.hold_readings("clt_b", [replace(held, log=None)])
         assert _logs(b) == [None]
 
         assert self._bundled(a, b) == self._bundled(b, a) == [held]

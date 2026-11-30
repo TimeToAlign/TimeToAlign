@@ -1849,6 +1849,28 @@ class TestRelog:
         assert timeline.registry.table.column("parse_id").to_pylist() == [e1.id] * 2
         assert e2.id not in timeline._registry._family.parses
 
+    def test_relogging_merges_in_either_order(self, tmp_path: Path) -> None:
+        plain = self._parse(tmp_path, "one.txt")
+        late = replace(
+            plain, date="2026-11-30T11:00:00Z", log="WARNING: a (2 times)\nWARNING: b"
+        )
+        early = replace(
+            plain, date="2026-11-30T10:00:00Z", log="WARNING: a\nWARNING: c"
+        )
+        held = []
+        for first, second in ((late, early), (early, late)):
+            timeline = _quarters("clt_e", 8)
+            timeline.add_events(TestAddEvents._rows(plain.id, "n1"), parses=[first])
+            timeline.registry.relog([second])
+            held.append(timeline.registry.parses)
+
+        assert held[0] == held[1]
+        (parse,), _ = held
+        assert (parse.date, parse.log) == (
+            "2026-11-30T10:00:00Z",
+            "WARNING: a (2 times)\nWARNING: c\nWARNING: b",
+        )
+
     def test_other_content_is_refused_over_every_family(self, tmp_path: Path) -> None:
         e1 = self._parse(tmp_path, "one.txt")
         e2 = self._parse(tmp_path, "two.txt")

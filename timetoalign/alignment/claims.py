@@ -445,7 +445,9 @@ class MatchClaim(BaseModel):
     - A claim that is not synchronous is conceptual (every node an event)
       or states absence: one or more NOMATCH nodes, at most one per
       timeline, each without a coordinate, and at least one node naming an
-      event. Its event nodes may hold coordinates.
+      event or :data:`CHUNK`. Its event nodes may hold coordinates.
+    - A :data:`CHUNK` node, on any claim, synchronous or not, holds a
+      ``start``: a position, which states nothing without one.
 
     Every coordinate is on its node's timeline's own axis, in the
     timeline's unit and declared number type (:meth:`check_on_timelines`).

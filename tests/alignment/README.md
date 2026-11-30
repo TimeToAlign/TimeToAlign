@@ -80,8 +80,7 @@ table carries every node exactly.
 2. **A repeat on one timeline.** A claim with two nodes on `take_1` (the
    passage played twice) answers both of its positions there through the
    plural getter, in node order; its anchors to `score` are one per
-   `take_1` node. Whether two nodes on one timeline give an anchor between
-   them is open and asserted neither way.
+   `take_1` node. The anchors between nodes on one timeline are item 9.
 3. **Each refusal with its exact message**, from the scalar and from the
    table reader (the same rule read twice must refuse twice): fewer than
    two nodes, NOMATCH on a synchronous claim, NOMATCH on every node, two
@@ -126,11 +125,25 @@ table carries every node exactly.
    the same `take_1` coordinate either way (the earlier position, first in
    the canonical order). Anchors read in stored order would come back
    reordered or swapped, and the closure would follow whichever repeat was
-   stored first. Whether the two `take_1` nodes give an anchor between
-   them stays open: only the equality of the two lists is asserted.
-
-Rules still open (CHUNK on a claim that is not synchronous; which
-manifests a claim belongs to) are asserted neither way.
+   stored first.
+8. **CHUNK on a claim that is not synchronous.** A claim that is not
+   synchronous of an event node on `score` and a CHUNK node on `take_1`
+   at 1.5 seconds is accepted, gives no anchors, and comes back equal from
+   the table reader and from a Parquet file, its CHUNK node keeping its
+   start; a CHUNK node without a start stays refused on either kind of
+   claim (item 3).
+9. **Every pair of nodes gives an anchor, duplicates kept.** A synchronous
+   claim of `score` at `1/3` and three nodes on `take_1` (CHUNK at 61.5,
+   the event `e1` at 1.5, CHUNK at 1.5) gives exactly six anchors in the
+   canonical order: `score`–`take_1` at 1.5, 61.5 and 1.5 again (two
+   distinct nodes at one position give two equal anchors, neither dropped),
+   then `take_1` 1.5–61.5, 1.5–1.5 and 61.5–1.5, pairs of nodes on the one
+   recording. The anchors the claim's table gives when read column by
+   column are the same six in the same order and orientation, and the
+   MatchGraph built from the claim joins the two positions of `take_1`
+   (its four edges: `score` to each `take_1` position, 1.5 to 61.5, and
+   1.5 to itself). Deduplicating, or skipping pairs on one timeline, would
+   change the count.
 
 ## Consumers Read a Claim of Many Nodes as Its Pairs (`test_many_node_consumers.py`)
 

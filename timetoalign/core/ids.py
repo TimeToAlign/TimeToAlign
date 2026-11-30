@@ -56,8 +56,9 @@ its id (:func:`validate_id`)."""
 
 CHUNK = "CHUNK_SENTINEL"
 """The CHUNK sentinel: the event ID of a MatchClaim node naming a position
-on its timeline where the timeline holds no event; the node's coordinate
-states the position. Reserved: no element takes it as its id
+on its timeline where the timeline holds no event, on any MatchClaim,
+synchronous or not; the node's ``start`` states the position, and a CHUNK
+node always holds one. Reserved: no element takes it as its id
 (:func:`validate_id`)."""
 
 SENTINELS: tuple[str, ...] = (NOMATCH, CHUNK)

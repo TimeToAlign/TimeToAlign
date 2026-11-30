@@ -15,6 +15,8 @@ from pydantic import ValidationError
 from timetoshare.tables import MATCH_CLAIM_SCHEMA
 
 from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
+from timetoalign.alignment.graph import MatchGraph
+from timetoalign.alignment.stamp_table import _table_anchors
 from timetoalign.core import Coordinate
 from timetoalign.core.ids import CHUNK, NOMATCH, reset_content_minters
 from timetoalign.timelines.types import (
@@ -641,3 +643,60 @@ class TestNodeOrder:
                 {key: coordinate.value for key, coordinate in stamp.coordinates.items()}
             )
         assert reached[0] == reached[1] == {"score": Fraction(1, 3), "take_1": 1.5}
+
+
+class TestChunkOnAnyClaim:
+    """A CHUNK node with a start on a claim that is not synchronous (README
+    item 8)."""
+
+    CLAIM = claim(node("score", "m1"), node("take_1", CHUNK, 1.5), is_synchronous=False)
+
+    def test_scalar(self) -> None:
+        assert self.CLAIM.nodes[1].event_id == CHUNK
+        assert self.CLAIM.nodes[1].start == Coordinate(1.5, "seconds")
+        assert self.CLAIM.anchors() == []
+
+    def test_table_round_trip(self, tmp_path: Path) -> None:
+        assert MatchClaimField.from_table(table_of(self.CLAIM)).to_claims() == [
+            self.CLAIM
+        ]
+        MatchClaimField.from_claims([self.CLAIM]).to_parquet(tmp_path)
+        read = MatchClaimField.from_parquet(tmp_path).to_claims()
+        assert read == [self.CLAIM]
+        assert read[0].nodes[1].start == Coordinate(1.5, "seconds")
+
+
+class TestEveryPairIsAnAnchor:
+    """Pairs of nodes on one timeline give anchors, duplicates kept (README
+    item 9)."""
+
+    CLAIM = claim(
+        SCORE,
+        node("take_1", CHUNK, 61.5),
+        node("take_1", "e1", 1.5),
+        node("take_1", CHUNK, 1.5),
+    )
+    EXPECTED = [
+        ("score", Fraction(1, 3), "take_1", 1.5),
+        ("score", Fraction(1, 3), "take_1", 61.5),
+        ("score", Fraction(1, 3), "take_1", 1.5),
+        ("take_1", 1.5, "take_1", 61.5),
+        ("take_1", 1.5, "take_1", 1.5),
+        ("take_1", 61.5, "take_1", 1.5),
+    ]
+
+    def test_scalar_anchors(self) -> None:
+        assert anchor_values(self.CLAIM.anchors()) == self.EXPECTED
+
+    def test_table_anchors_agree(self) -> None:
+        read = _table_anchors(MatchClaimField.from_claims([self.CLAIM]))
+        assert [(a, x.value, b, y.value) for a, x, b, y in read] == self.EXPECTED
+
+    def test_graph_joins_the_two_positions_of_the_recording(self) -> None:
+        graph = MatchGraph(claims=[self.CLAIM])
+        assert {frozenset(edge) for edge in graph._graph.edges()} == {
+            frozenset({("score", Fraction(1, 3)), ("take_1", 1.5)}),
+            frozenset({("score", Fraction(1, 3)), ("take_1", 61.5)}),
+            frozenset({("take_1", 1.5), ("take_1", 61.5)}),
+            frozenset({("take_1", 1.5)}),
+        }

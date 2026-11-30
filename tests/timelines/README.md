@@ -579,8 +579,9 @@ the library writes back against the same literal text.
   child does not grow the page: its length stays `932.2326510101616`, the
   child's end placed on the page by the same double sum the validator
   computes (`test_a_float_child_ending_at_the_double_sum_keeps_the_length`).
-  A position carried across an offset is decimal-exact instead
-  (`test_offset_arithmetic.py`, the known issue under "Lanes agree"). The same values
+  A position carried across an offset is decimal-exact instead; whether a
+  child holds it is decided against this end (`test_offset_arithmetic.py`,
+  "Float siblings tile"). The same values
   as Fraction pairs on a `fraction` page are refused with the exact end
   `[65600040932999587, 70368744177664]`; a `ticks` parent of length `2**53`
   holding a child at offset 1 of length `2**53` is refused with `ends at
@@ -2763,8 +2764,15 @@ A position carried further down reaches a descendant only if every timeline
 on the way holds it, so a grandchild never shows a position its parent leaves
 to a sibling. Every reader follows that one rule: the timeline's stamps, its
 tables, `get_children_at`, `get_events_at` and a bundle's stamps across the
-tree. A test proves it only if all of them give the same answer on cases where
-a lane deciding otherwise would differ:
+tree. Each decides on the axis the position was queried on, against the
+child's boundaries as the format places them there (its start, and its end as
+the format's sum of offset and length, the double sum on a `float` axis); only
+a position held is then carried down to a local coordinate, by the
+decimal-exact step. A bundle queried on a member decides each relative on the
+axis of the nearest timeline on the way up that it descends from (the member
+itself for its own descendants), so it names a relative exactly where that
+timeline's own stamp does. A test proves the rule only if all readers give the
+same answer on cases where a lane deciding otherwise would differ:
 
 - **The grandchild at a shared boundary.** `P` (length 8) with `A` at 0 and
   `B` at 4 (length 4 each), `A1` filling `A`, `B1` filling `B`. At `P` 4 the
@@ -2788,24 +2796,30 @@ a lane deciding otherwise would differ:
   set of timelines in the root's stamp, its table row and the bundle's stamp,
   on an exact (quarters), a float (seconds) and an int (samples) axis, and the
   table's values equal the stamp's.
-- **Known issue: a float child's end and a position carried onto it.** A
-  position carried across an offset on a `float` axis is decimal-exact
-  (the shortest decimals of the two doubles summed exactly), while a child's
-  end is the format's double sum of its offset and length, which a reader
-  computes and the validator checks (TimeToShare's `child_end`). Where the
-  two sums differ by one rounding, a position can land on a child's end by
-  one rule and inside it by the other. In the seconds case of
-  `test_lanes_agree_at_every_position`, `A2` at `0.1` of length `0.2` ends on
-  `A` at `0.1 + 0.2`, the double `0.30000000000000004`, so `A` (length `0.3`)
-  grows to that end; the root's `0.4`, carried to `A` decimal-exactly, is
-  `0.3`, inside the grown `A` and at `A2`'s own end, so `A` and `A2` hold the
-  position `B` starts at as well, and the stamp at `0.4` names `A` and `A2`
-  beside `B` and `B1`. The format's rule for the end is kept for now, so the
-  data is not bent and no tolerance is added: that case alone is marked
-  `xfail(strict=True)`, so a fix that brings the two rules together shows as
-  an unexpected pass. Every position of the sweep still agrees across stamp,
-  table and bundle in that case; only the boundary assertion fails. The
-  quarters and samples cases pass.
+  The seconds case is the one where deciding after the decimal step would
+  differ: `A2` at `0.1` of length `0.2` ends on `A` at the double sum
+  `0.30000000000000004`, so `A` (length `0.3`) grows to that end, which lies
+  on the root at the double sum `0.1 + 0.30000000000000004`, the double `0.4`,
+  where `B` starts. Decided on the root, `0.4` belongs to `B` and `B1` alone;
+  carried to `A` first (`0.3`, inside the grown `A`) it would also land in `A`
+  and `A2`.
+- **Float siblings tile.** Where the decimal step and the format's end differ
+  by one rounding, a position decided after the step could fall between two
+  adjoining siblings, held by neither. Root `P` (seconds, length `1.0`), `A`
+  at `0.1` of length `0.2`, `B` at `0.30000000000000004` (`A`'s end by the
+  format): `0.3` lies strictly inside `A` by the format, so the stamp names
+  `P` `0.3` and `A` `0.2`, and the table row, `get_children_at` (`A`), the
+  bundle's stamp and `_get_child_coordinate("A", 0.3)` (`0.2`) agree. A held
+  position's local coordinate can equal the child's length while the position
+  lies strictly inside it by the format: `A`'s `0.2` here. Around the shared
+  boundary every probe is held by exactly one of `A` and `B`, in the stamp,
+  the table row, `get_children_at` and the bundle's stamp: `0.1` and the
+  double after it, `0.29999999999999993` and `0.3` by `A`;
+  `0.30000000000000004` and the double after it by `B`; the double before
+  `0.1` by neither. A segment line built in code by `append_child` of lengths
+  `0.1`, `0.2`, `0.5` places its segments at `0.0`, `0.1` and
+  `0.30000000000000004` (the double sums), and its stamp and table row at
+  `0.3` name the second segment at `0.2`.
 - **A zero-length child** is held at its offset, which is its end, even where
   a sibling starts there too; it takes no position from the child ending
   there either: `Z` (length 0) and `C` (length 4) at 4 with `A` (length 4) at
@@ -2838,6 +2852,7 @@ a lane deciding otherwise would differ:
 | `TestContainmentAlongThePath` | The grandchild at a shared boundary, in stamp, table, bundle and `get_children_at`; a timeline's own end |
 | `TestExactTableContainment` | The two exact-axis cases |
 | `test_lanes_agree_at_every_position` | Stamp, table and bundle agree on three axes, values included |
+| `TestFloatSiblingsTile` | Adjoining float siblings tile: `0.3` inside `A` by the format, the probes around the shared boundary, the segment line built by `append_child` |
 | `TestZeroLengthChild` | A zero-length child is held at its offset and takes no end away |
 | `test_a_timeline_with_a_parent_is_refused_a_second_one` | A second parent is refused, naming both; the first answers as before |
 
@@ -5618,6 +5633,22 @@ half-open stretch out of a timeline, and the assembly of slices into a
    - Parameterized SegmentLine slicing preserves its dynamic class
    - Discrete and physical timeline support
    - Error cases (invalid range, out of bounds)
+
+   - A child's slice and its events are carried by one rule: the overlap is
+     decided on the parent's axis against the child's end as the format
+     places it, and its bounds, the child's offset in the slice and the
+     events are carried by the decimal-exact step. A parent (seconds, length
+     `1.0`) holding a child at `0.1` of length `0.5`, with an instant at `0.25`
+     and an interval `[0.15, 0.35)`, sliced from `0.3` to `0.8`: the child's
+     slice lies at offset `0` with length `0.3` (local `0.2` to `0.5`; its
+     end is clamped to the child's length), its instant at `0.05` and its
+     interval clipped to `[0, 0.15)`; the slice's stamp at `0.05` names the
+     child's slice at `0.05`. Subtracting the offset in binary would have
+     started the child's slice at `0.19999999999999998` and put the instant at
+     `0.05000000000000002`. A child whose overlap carries down to no span (a
+     child at `0.1` of length `0.2`, whose format end `0.30000000000000004`
+     lies one rounding above the slice's start `0.3`) is left out, where a
+     binary step had asked it for a slice ending past its length.
 
 2. **SegmentLine Assembly Integration Tests** (5 tests)
    - Contiguity enforcement (each segment starts where previous ended)

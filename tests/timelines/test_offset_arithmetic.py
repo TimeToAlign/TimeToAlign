@@ -7,6 +7,7 @@ This eliminates floating-point drift for hierarchical coordinate resolution.
 
 from __future__ import annotations
 
+import math
 from fractions import Fraction
 
 import pandas as pd
@@ -438,20 +439,7 @@ def _three_levels(cls: type[Timeline], number: object) -> Timeline:
     ("cls", "number"),
     [
         pytest.param(ContinuousLogicalTimeline, Fraction, id="quarters"),
-        pytest.param(
-            ContinuousPhysicalTimeline,
-            float,
-            id="seconds",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "A2's end on A is the double sum 0.1 + 0.2 = 0.30000000000000004 "
-                    "(the format's child end), A grows to it, while the root's 0.4 "
-                    "carried to A decimal-exactly is 0.3: A and A2 hold B's start too"
-                ),
-            ),
-        ),
+        pytest.param(ContinuousPhysicalTimeline, float, id="seconds"),
         pytest.param(
             DiscretePhysicalTimeline, lambda value: int(value * 1000), id="samples"
         ),
@@ -485,6 +473,70 @@ def test_lanes_agree_at_every_position(cls: type[Timeline], number: object) -> N
         "A": number(Fraction(1, 10)),
         "A2": number(0),
     }
+
+
+def _adjoining_float_siblings() -> ContinuousPhysicalTimeline:
+    """``P`` (1.0) with ``A`` at 0.1 (0.2) and ``B`` at ``A``'s format end."""
+    root = ContinuousPhysicalTimeline(length=1.0, uid="P")
+    root.add_child(ContinuousPhysicalTimeline(length=0.2, uid="A"), 0.1)
+    root.add_child(ContinuousPhysicalTimeline(length=0.5, uid="B"), 0.30000000000000004)
+    return root
+
+
+class TestFloatSiblingsTile:
+    """Adjoining float siblings leave no position to neither of them."""
+
+    def test_a_position_inside_by_the_format_is_held(self) -> None:
+        """0.3 < 0.30000000000000004, ``A``'s end: ``A`` holds it, at its length."""
+        root = _adjoining_float_siblings()
+        expected = {"P": 0.3, "A": 0.2}
+        assert _present(root.get_timestamp_at(0.3)) == expected
+        assert _row(root, 0.3) == expected
+        assert [child.id for child in root.get_children_at(0.3)] == ["A"]
+        assert root._get_child_coordinate("A", 0.3) == 0.2
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        assert _present(bundle.get_matchstamp_at(0.3, "P")) == expected
+
+    @pytest.mark.parametrize(
+        ("position", "holder"),
+        [
+            pytest.param(math.nextafter(0.1, 0.0), None, id="before-A"),
+            pytest.param(0.1, "A", id="A-start"),
+            pytest.param(math.nextafter(0.1, 1.0), "A", id="after-A-start"),
+            pytest.param(0.29999999999999993, "A", id="before-0.3"),
+            pytest.param(0.3, "A", id="0.3"),
+            pytest.param(0.30000000000000004, "B", id="B-start"),
+            pytest.param(math.nextafter(0.30000000000000004, 1.0), "B", id="after-B"),
+        ],
+    )
+    def test_every_probe_is_held_by_one_sibling(
+        self, position: float, holder: str | None
+    ) -> None:
+        """Stamp, table row, ``get_children_at`` and bundle name one holder."""
+        root = _adjoining_float_siblings()
+        expected = set() if holder is None else {holder}
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        assert set(_present(root.get_timestamp_at(position))) - {"P"} == expected
+        assert set(_row(root, position)) - {"P"} == expected
+        assert {child.id for child in root.get_children_at(position)} == expected
+        stamp = bundle.get_matchstamp_at(position, "P")
+        assert set(_present(stamp)) - {"P"} == expected
+
+    def test_segment_line_built_by_append_child(self) -> None:
+        """Segments at the double sums; 0.3 lies in the second one, at 0.2."""
+        line = ContinuousPhysicalTimeline(uid="S")
+        for uid, length in (("X", 0.1), ("Y", 0.2), ("Z", 0.5)):
+            line.append_child(ContinuousPhysicalTimeline(length=length, uid=uid))
+        assert [line._child_offsets[uid].value for uid in ("X", "Y", "Z")] == [
+            0.0,
+            0.1,
+            0.30000000000000004,
+        ]
+        expected = {"S": 0.3, "Y": 0.2}
+        assert _present(line.get_timestamp_at(0.3)) == expected
+        assert _row(line, 0.3) == expected
 
 
 class TestZeroLengthChild:

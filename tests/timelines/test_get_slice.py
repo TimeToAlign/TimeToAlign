@@ -319,6 +319,49 @@ class TestGetSlice:
         events = list(sliced.get_events())
         assert len(events) == 1  # Only Onset@5.0 -> 3.0
 
+    def test_child_slice_and_its_events_follow_one_rule(self):
+        """A child at 0.1 sliced from 0.3 starts at its 0.2, its events with it."""
+        tl = ContinuousPhysicalTimeline(length=1.0, uid="P")
+        child = ContinuousPhysicalTimeline(length=0.5, uid="A")
+        tl.add_child(child, 0.1)
+        child.add_events(
+            [
+                {"event_type": "Onset", "instant": 0.25},
+                {"event_type": "Note", "start": 0.15, "end": 0.35},
+            ]
+        )
+
+        sliced = tl.get_slice(0.3, 0.8)
+        assert sliced.length.value == 0.5
+        ((child_id, offset),) = sliced._child_offsets.items()
+        assert offset.value == 0.0
+        child_slice = sliced._children[child_id]
+        assert child_slice.length.value == 0.3
+
+        spans = sorted(
+            (
+                event["event_type"],
+                event["start"]["value"],
+                (event.get("end") or {}).get("value"),
+            )
+            for event in child_slice.get_events()
+        )
+        assert spans == [("Note", 0.0, 0.15), ("Onset", 0.05, None)]
+        stamp = sliced.get_timestamp_at(0.05)
+        assert stamp.coordinates[child_id].value == 0.05
+
+    def test_child_with_no_span_left_is_left_out(self):
+        """A child whose format end lies one rounding above the start is left out."""
+        tl = ContinuousPhysicalTimeline(length=1.0, uid="P")
+        tl.add_child(ContinuousPhysicalTimeline(length=0.2, uid="A"), 0.1)
+        tl.add_child(
+            ContinuousPhysicalTimeline(length=0.5, uid="B"), 0.30000000000000004
+        )
+
+        # Only B's slice: A's overlap [0.3, 0.30000000000000004) is no span on A.
+        sliced = tl.get_slice(0.3, 0.6)
+        assert len(sliced._children) == 1
+
     def test_invalid_range_start_ge_end(
         self, simple_logical_timeline: ContinuousLogicalTimeline
     ):

@@ -1677,6 +1677,40 @@ def _rows_all(node_mask: pa.Array, parents: pa.Array, n: int) -> pa.Array:
     )
 
 
+def _belonging(
+    timelines: pa.Array,
+    parents: pa.Array,
+    count: int,
+    manifests: Iterable[Collection[str]],
+) -> np.ndarray:
+    """Per row of *count*, whether its MatchClaim belongs to one of *manifests*.
+
+    *timelines* and *parents* are every node's timeline and row
+    (:func:`_flat_nodes`); each manifest is given by the timelines it
+    holds. A MatchClaim belongs to every manifest holding at least two of
+    its distinct timelines; one whose nodes all lie on one timeline belongs
+    to the manifest holding that timeline. A null timeline names none.
+    Vectorized: no claim is materialised.
+    """
+    belongs = np.zeros(count, dtype=bool)
+    if not count:
+        return belongs
+    named = pa.table(
+        {"row": pc.cast(parents, pa.int64()), "timeline": timelines}
+    ).filter(pc.is_valid(timelines))
+    distinct = named.group_by(["row", "timeline"]).aggregate([])
+    rows = distinct.column("row").to_numpy()
+    total = np.bincount(rows, minlength=count)
+    for held in manifests:
+        listed = pa.array(sorted(held), pa.string())
+        inside = pc.is_in(distinct.column("timeline"), value_set=listed)
+        within = np.bincount(
+            rows, weights=inside.to_numpy().astype(np.int64), minlength=count
+        )
+        belongs |= (within >= 2) | ((total == 1) & (within == 1))
+    return belongs
+
+
 class MatchClaimField(SemanticField[MatchClaim]):
     """The MatchClaim table: a ``SemanticField[MatchClaim]`` columnar store.
 
@@ -2600,6 +2634,21 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """The claim ids, one per row."""
         return self._struct_array().field("id")
 
+    def _belonging_to(self, timeline_ids: Collection[str]) -> np.ndarray:
+        """Per row, whether its MatchClaim belongs to a holder of *timeline_ids*.
+
+        A MatchClaim belongs where at least two of its distinct timelines
+        are held, or the one timeline all its nodes lie on
+        (:func:`_belonging`).
+        """
+        data = self._raw.data
+        if data is None or len(data) == 0:
+            return np.zeros(0, dtype=bool)
+        nodes, parents = _flat_nodes(_struct_array(data))
+        return _belonging(
+            nodes.field("timeline_id"), parents, len(data), [timeline_ids]
+        )
+
     def check_on_timelines(
         self, timelines: Iterable[Any] | Mapping[str, Any]
     ) -> "MatchClaimField":
@@ -2629,11 +2678,16 @@ class MatchClaimField(SemanticField[MatchClaim]):
         self,
         timelines: Iterable[Any] | Mapping[str, Any],
         labels: np.ndarray | None = None,
+        *,
+        others_skipped: bool = False,
     ) -> "MatchClaimField":
         """Implement :meth:`check_on_timelines`, naming a row by *labels*.
 
         *labels* are the caller's labels of the rows (None: their
-        positions), for :meth:`from_node_columns`.
+        positions), for :meth:`from_node_columns`. With *others_skipped*, a
+        node on a timeline not given is passed over instead of refused: a
+        bundle holds a MatchClaim belonging to it whole, nodes on timelines
+        of other manifests included, whose axes the package check compares.
         """
         data = self._struct_array()
         if len(data) == 0:
@@ -2655,7 +2709,9 @@ class MatchClaimField(SemanticField[MatchClaim]):
             valid = cells.is_valid()
             position = pc.index_in(timeline_ids, value_set=keys)
             unknown = pc.and_(valid, pc.is_null(position))
-            if pc.any(unknown).as_py():
+            if others_skipped:
+                valid = pc.and_(valid, pc.is_valid(position))
+            elif pc.any(unknown).as_py():
                 node = pc.index(unknown, True).as_py()
                 row = _label(parents[node].as_py(), labels)
                 where = _node_path(row, within[node], name)

@@ -1319,9 +1319,12 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     def add_match_claims(self, claims: Iterable[MatchClaim]) -> "AlignmentBundle":
         """Add MatchClaims to the bundle's MatchClaim table.
 
-        A claim names timelines of the bundle's trees, and each of its
-        coordinates is on its timeline's own axis, its unit and declared
-        number type (:meth:`MatchClaim.check_on_timelines`): a position in
+        A claim belongs to the bundle: the bundle's trees hold at least two
+        of its distinct timelines, or the one timeline all its nodes lie on;
+        it is kept whole, a node on a timeline of another manifest of a
+        package included. Each coordinate on a timeline the bundle holds is
+        on its timeline's own axis, its unit and declared number type
+        (:meth:`MatchClaim.check_on_timelines`): a position in
         another unit is converted when the claim is made
         (:meth:`create_match_claims`, :meth:`MatchClaim.from_events`), never
         here, and a claim holding one is refused.
@@ -1346,7 +1349,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Raises:
             TypeError: If an item is not a MatchClaim.
-            KeyError: If a claim names a timeline the bundle does not hold.
+            KeyError: If a claim does not belong to the bundle.
             ValueError: If a claim's id is held by another claim of the
                 bundle or by two of the claims, or a coordinate is not on
                 its timeline's axis.
@@ -1359,8 +1362,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         The columnar counterpart of :meth:`add_match_claims`, for a bulk
         producer (an alignment loader, a MatchClaim table read from its
         file): no claim is materialised. The same checks hold: every row
-        names timelines of the bundle's trees with coordinates on their
-        axes, and no row's id is held by the bundle (ids never change). The field passed in is left as it is.
+        belongs to the bundle, its coordinates on timelines the bundle
+        holds on their axes, and no row's id is held by the bundle (ids
+        never change). The field passed in is left as it is.
 
         Args:
             claim_field: The MatchClaims.
@@ -1369,7 +1373,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             self (for method chaining)
 
         Raises:
-            KeyError: If a row names a timeline the bundle does not hold.
+            KeyError: If a row does not belong to the bundle.
             ValueError: If a row's id is held by another claim of the
                 bundle, or a coordinate is not on its timeline's axis.
         """
@@ -1443,11 +1447,19 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         )
 
     def _check_rows(self, rows: MatchClaimField) -> None:
-        """Refuse rows naming a timeline the bundle lacks or one off its axis.
+        """Refuse rows not belonging to the bundle or a coordinate off its axis.
+
+        A MatchClaim belongs to the bundle where the bundle holds at least
+        two of its distinct timelines, or the one timeline all its nodes lie
+        on. Such a claim is kept whole: a node on a timeline the bundle does
+        not hold (one of another manifest of a package) is kept as data, its
+        axis compared by the package check, not here.
 
         Raises:
-            KeyError: Naming the timelines the bundle does not hold.
-            ValueError: If a coordinate is not on its timeline's axis.
+            KeyError: Naming a MatchClaim that does not belong to the
+                bundle, its timelines and those the bundle holds.
+            ValueError: If a coordinate on a timeline the bundle holds is
+                not on its axis.
         """
         return claim_store._check_rows(self, rows)
 
@@ -3250,7 +3262,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 timeline, an ID is held twice in a family, or as
                 :meth:`MatchClaimField.from_package_table` and
                 :meth:`add_match_claim_field` refuse the MatchClaim table.
-            KeyError: If a row names a timeline the bundle does not hold.
+            KeyError: If a row does not belong to the bundle.
         """
         return package._read_tables(self, path, data)
 

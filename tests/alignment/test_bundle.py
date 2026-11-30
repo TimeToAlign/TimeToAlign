@@ -1376,17 +1376,23 @@ class TestAddMatchClaims:
         ]
 
     def test_claim_naming_an_unknown_timeline_is_refused(self) -> None:
-        """A claim naming a timeline the bundle does not hold adds nothing."""
+        """A claim on one timeline the bundle holds and one it does not
+        belongs elsewhere: nothing is added."""
         bundle, score_tl, _, audio_tl, _ = _make_cross_group_bundle()
         claims = [
             _seconds_claim(score_tl.id, 0.0, audio_tl.id, 0.0),
             _seconds_claim(score_tl.id, 50.0, "ghost", 25.0),
         ]
 
-        with pytest.raises(
-            KeyError, match=r"\['ghost'\] that this bundle does not hold"
-        ):
+        with pytest.raises(KeyError) as refused:
             bundle.add_match_claims(claims)
+        assert refused.value.args[0].startswith(
+            f"The MatchClaim '{claims[1].id}' on the timelines "
+            f"['{score_tl.id}', 'ghost'] does not belong to this bundle, which "
+            f"holds ['{score_tl.id}'] of them: a MatchClaim belongs to a bundle "
+            "holding at least two of its timelines, or the one timeline all its "
+            "nodes lie on. Available timelines: "
+        )
 
         assert len(bundle.match_claim_table) == 0
         assert bundle.get_match_claims() == []

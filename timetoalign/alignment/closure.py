@@ -435,11 +435,12 @@ def _interval_claim_candidate(
     if not claim.is_interval or queried_timeline_id not in claim.timelines:
         raise ValueError("Interval claim does not contain the queried timeline")
     queried_interval = claim.get_interval_for(queried_timeline_id)
-    # The counterpart is the first node on another timeline.
+    # The counterpart is the first node on another timeline the bundle holds.
+    known = self._known_timelines()
     counterpart_id = next(
         node.timeline_id
         for node in claim.nodes
-        if node.timeline_id != queried_timeline_id
+        if node.timeline_id != queried_timeline_id and node.timeline_id in known
     )
     counterpart_interval = claim.get_interval_for(counterpart_id)
     query_value = query.value
@@ -1130,6 +1131,7 @@ def _assemble_matchstamp(
     bool,
 ]:
     """Implement :meth:`AlignmentBundle._assemble_matchstamp`."""
+    known = self._known_timelines()
     coordinates: dict[str, CoordinateValue | None] = {}
     stated_pairs: list[tuple[str, str]] = []
     inferred_pairs: list[tuple[str, str]] = []
@@ -1215,6 +1217,9 @@ def _assemble_matchstamp(
             # first anchor reaching it decides, whatever the stored order.
             for anchor in claim.anchors(node_id):
                 target_id = anchor.timeline_b_id
+                if target_id not in known:
+                    # A node on a timeline of another manifest of a package.
+                    continue
                 target_coordinate = anchor.coordinate_b.value
                 if (node_id, target_id) not in stated_pairs and (
                     target_id,
@@ -1339,9 +1344,12 @@ def _get_or_build_match_line(
 
     # Building a line from claims checked on entry has no failure that
     # means "no line": an error here propagates and is never cached.
+    # With the bundle as source, the line uses only anchors between
+    # timelines the bundle holds.
     match_line = MatchLine.from_claims(
         claims=self._materialized(naming),
         source_timeline_id=source_tl_id,
+        source=self,
     )
     self._matchline_cache[cache_key] = match_line
     return match_line

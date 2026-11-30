@@ -369,14 +369,28 @@ def _add_match_claim_belief(
 def _check_rows(self: AlignmentBundle, rows: MatchClaimField) -> None:
     """Implement :meth:`AlignmentBundle._check_rows`."""
     known = self._known_timelines()
-    named = rows.timeline_ids
-    unknown = sorted(named.difference(known))
-    if unknown:
-        raise KeyError(
-            f"MatchClaims name timeline(s) {unknown} that this bundle does "
-            f"not hold. Available timelines: {list(known)}"
+    belongs = rows._belonging_to(known)
+    if not belongs.all():
+        row = int((~belongs).argmax())
+        claim = rows._struct_array()[row].as_py() or {}
+        named = list(
+            dict.fromkeys(node["timeline_id"] for node in claim.get("nodes") or ())
         )
-    rows.check_on_timelines({timeline_id: known[timeline_id] for timeline_id in named})
+        held = [timeline_id for timeline_id in named if timeline_id in known]
+        raise KeyError(
+            f"The MatchClaim {quote_id(claim.get('id'))} on the timelines "
+            f"{named} does not belong to this bundle, which holds {held} of them: "
+            "a MatchClaim belongs to a bundle holding at least two of its "
+            "timelines, or the one timeline all its nodes lie on. Available "
+            f"timelines: {list(known)}"
+        )
+    rows._check_on_axes(
+        {
+            timeline_id: known[timeline_id]
+            for timeline_id in rows.timeline_ids & known.keys()
+        },
+        others_skipped=True,
+    )
 
 
 def _claims_in_force(

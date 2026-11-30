@@ -2519,9 +2519,12 @@ class TestFolderResources:
                 ),
             ]
 
-    def test_a_match_claim_reaching_outside_the_manifest_is_refused(
+    def test_a_match_claim_belonging_to_no_manifest_is_read_by_none(
         self, tmp_path: Path
     ) -> None:
+        # claim_10 lies on dpt_1 (Bach's) and clt_2 (Handel's): no manifest
+        # holds two of its timelines, so it belongs to none. Neither bundle
+        # reads it; the package check refuses it.
         package = tmp_path / "shared"
         shutil.copytree(_SHARED, package)
         claims = pq.read_table(package / "tables" / "MatchClaim" / "part_a.parquet")
@@ -2532,16 +2535,18 @@ class TestFolderResources:
         row = with_node_column(row, 1, "timeline_id", ["clt_2"])
         pq.write_table(row, package / "tables" / "MatchClaim" / "part_c.parquet")
 
-        for manifest, outside, held in (
-            ("bach", "clt_2", ["clt_1", "dpt_1"]),
-            ("handel", "dpt_1", ["clt_2", "dpt_2", "clt_3"]),
-        ):
-            with pytest.raises(KeyError) as refused:
-                AlignmentBundle.from_file(package / f"{manifest}.tts.yaml")
-            assert refused.value.args[0] == (
-                f"MatchClaims name timeline(s) ['{outside}'] that this bundle "
-                f"does not hold. Available timelines: {held}"
-            )
+        for manifest in ("bach", "handel"):
+            bundle = AlignmentBundle.from_file(package / f"{manifest}.tts.yaml")
+            assert "claim_10" not in bundle.match_claim_table._ids.to_pylist()
+        found = [
+            problem.message
+            for problem in package_problems(package / "package.yaml")
+            if problem.code == "claim_across_manifests"
+        ]
+        assert found == [
+            "no manifest of the package holds two of the timelines of the "
+            "MatchClaim: 'dpt_1', 'clt_2'"
+        ]
 
     @pytest.mark.parametrize("manifest", ["bach", "handel"])
     def test_a_bundle_read_through_a_package_is_not_written_alone(

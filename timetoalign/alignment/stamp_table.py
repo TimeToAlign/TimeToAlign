@@ -184,8 +184,14 @@ def _get_matchstamp_table(
             for anchor in claim.anchors()
         ]
     )
+    # A claim may hold nodes on timelines of other manifests of a package:
+    # only anchors between timelines the bundle holds are used.
+    known = self._known_timelines()
+    anchors = [
+        anchor for anchor in anchors if anchor[0] in known and anchor[2] in known
+    ]
     if from_graph:
-        rows = self._collapsed_claim_rows(anchors, list(self._known_timelines()))
+        rows = self._collapsed_claim_rows(anchors, list(known))
     else:
         rows = [
             {timeline_a: coordinate_a, timeline_b: coordinate_b}

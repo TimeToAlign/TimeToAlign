@@ -64,7 +64,7 @@ from timetoshare.tables.package import non_event_rows_of, table_non_event_rows
 from timetoshare.validation.diagnostics import axes_by_id, manifest_ids
 
 from timetoalign.alignment.claim_store import _refuse_shared_claim_ids
-from timetoalign.alignment.claims import MatchClaimField
+from timetoalign.alignment.claims import MatchClaimField, _belonging
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.fields import _filled
 from timetoalign.core.ids import (
@@ -1209,25 +1209,10 @@ def _claims_of(table: pa.Table, manifests: Iterable[Collection[str]]) -> pa.Arra
     belongs to. A claim no manifest holds two timelines of belongs to none,
     which the package check refuses.
     """
-    count = table.num_rows
-    belongs = np.zeros(count, dtype=bool)
-    if "nodes" not in table.column_names or not count:
-        return pa.array(belongs)
+    if "nodes" not in table.column_names:
+        return pa.array(np.zeros(table.num_rows, dtype=bool))
     node_timelines, parents = _node_timelines(table.column("nodes"))
-    named = pa.table(
-        {"row": pc.cast(parents, pa.int64()), "timeline": node_timelines}
-    ).filter(pc.is_valid(node_timelines))
-    distinct = named.group_by(["row", "timeline"]).aggregate([])
-    rows = distinct.column("row").to_numpy()
-    total = np.bincount(rows, minlength=count)
-    for timelines in manifests:
-        listed = pa.array(sorted(timelines), pa.string())
-        inside = pc.is_in(distinct.column("timeline"), value_set=listed)
-        held = np.bincount(
-            rows, weights=inside.to_numpy().astype(np.int64), minlength=count
-        )
-        belongs |= (held >= 2) | ((total == 1) & (held == 1))
-    return pa.array(belongs)
+    return pa.array(_belonging(node_timelines, parents, table.num_rows, manifests))
 
 
 @dataclass(frozen=True)

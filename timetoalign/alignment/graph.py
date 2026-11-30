@@ -83,6 +83,13 @@ class _TimelineUnit(NamedTuple):
     unit: TimeUnit
 
 
+def _held_by(source: AlignmentBundle | None) -> frozenset[str] | None:
+    """The timelines a graph's anchors may join: with a source bundle, those
+    it holds, since a claim of the bundle may hold nodes on timelines of
+    other manifests of its package; without one, any (``None``)."""
+    return None if source is None else frozenset(source._known_timelines())
+
+
 def _anchor_nodes(anchor: AlignmentAnchor) -> tuple[_GraphNode, _GraphNode]:
     """The two graph nodes an anchor joins."""
     return (
@@ -250,6 +257,7 @@ class MatchGraph:
         )
         self._inferred: list[InferredEdge] = []
         self._extensions: tuple[_Extension, ...] = ()
+        self._held = _held_by(source)
         self._graph: nx.Graph = self._build_graph()
         self._logger = module_logger.getChild("MatchGraph")
         self._units = dict(units or {})
@@ -328,16 +336,29 @@ class MatchGraph:
         for claim in self._claims:
             # A claim of many nodes acts as the set of its pairs: each pair's
             # start anchor and, on an interval claim, its end anchor.
-            for anchor in claim.anchors():
+            for anchor in self._claim_anchors(claim):
                 self._add_anchor_edge(G, anchor, claim)
 
         return G
 
+    def _claim_anchors(self, claim: MatchClaim) -> list[AlignmentAnchor]:
+        """A claim's anchors (:meth:`MatchClaim.anchors`) the graph uses: with
+        a source bundle, those between two timelines the bundle holds."""
+        anchors = claim.anchors()
+        if self._held is None:
+            return anchors
+        held = self._held
+        return [
+            anchor
+            for anchor in anchors
+            if anchor.timeline_a_id in held and anchor.timeline_b_id in held
+        ]
+
     def _anchors(self) -> list[AlignmentAnchor]:
         """Every anchor of the graph: its claims', then its inferred edges'."""
-        return [anchor for claim in self._claims for anchor in claim.anchors()] + [
-            edge.anchor for edge in self._inferred
-        ]
+        return [
+            anchor for claim in self._claims for anchor in self._claim_anchors(claim)
+        ] + [edge.anchor for edge in self._inferred]
 
     def _timeline_rank(self) -> dict[str, int]:
         """The place of each timeline in registration order.
@@ -870,7 +891,7 @@ class MatchGraph:
         timeline_id, coord = node
         for claim in self._claims:
             # Check if this claim's anchors touch this node
-            for anchor in claim.anchors():
+            for anchor in self._claim_anchors(claim):
                 if (
                     anchor.timeline_a_id == timeline_id
                     and anchor.coordinate_a.value == coord
@@ -949,6 +970,7 @@ class MatchGraph:
         instance._inferred = list(inferred or [])
         instance._extensions = extensions
         instance._graph = graph
+        instance._held = _held_by(source)
         instance._logger = module_logger.getChild("MatchGraph")
         instance._units = dict(units or {})
         instance._timeline_units = instance._collect_timeline_units()

@@ -2664,7 +2664,74 @@ def _preimage_bound(value: float, offset: float, member: int, direction: int) ->
     return member + direction * good
 
 
-def _shortest_preimage(value: float, offset: float, nearest: float) -> float:
+def _preimage_shortcut(
+    value: float, offset: float, nearest: float, first: float
+) -> float | None:
+    """The shortest preimage of *value* read off its first preimage *first*, or None.
+
+    **Lemma.** Two preimages c and c' of a value R both put the exact sum
+    of their shortest decimal and the offset's into R's rounding interval,
+    which is at most ``u = math.ulp(abs(R))`` wide; so their shortest
+    decimals lie within u of each other, and every preimage's shortest
+    decimal lies within u of *first*'s. Two tests follow, both exact:
+
+    1. Where *first* is *nearest* and its last significant digit has a
+       place value above u, *first* is the answer: a decimal with fewer
+       digits, or as many in another decade, differs from it by at least
+       that place value, so no other preimage has fewer digits, and of
+       equal ones *first* lies nearest to *nearest*.
+    2. Otherwise the window ``[d - w, d + w]`` around *first*'s shortest
+       decimal d, with w a decimal of at least u, holds every preimage's
+       decimal. At the coarsest place p with a multiple in the window, no
+       decimal in it has fewer digits than those multiples (at most nine),
+       each of which reads as itself. The multiples the add step carries
+       onto *value* therefore hold every preimage with the fewest digits,
+       and the order of :func:`_shortest_preimage` picks among them. Where
+       none qualifies, or the window holds 0, the answer is left to the
+       interval search (None).
+    """
+    unit = Decimal(math.ulp(abs(value)))
+    digits = Decimal(repr(first))
+    if first == nearest:
+        place = digits.adjusted() - _significant_digits(first) + 1
+        if Decimal(1).scaleb(place) > unit:
+            return first
+    reach = Decimal(repr(2 * math.ulp(abs(value))))
+    low = _OFFSET_DECIMAL_CONTEXT.subtract(digits, reach)
+    high = _OFFSET_DECIMAL_CONTEXT.add(digits, reach)
+    if low <= 0 <= high:
+        return None
+    place = max(low.copy_abs(), high.copy_abs()).adjusted() + 1
+    while True:
+        quantum = Decimal(1).scaleb(place)
+        lowest = low.quantize(
+            quantum, rounding=ROUND_CEILING, context=_OFFSET_DECIMAL_CONTEXT
+        )
+        highest = high.quantize(
+            quantum, rounding=ROUND_FLOOR, context=_OFFSET_DECIMAL_CONTEXT
+        )
+        if lowest <= highest:
+            break
+        place -= 1
+    candidates = []
+    multiple = lowest
+    while multiple <= highest:
+        candidate = float(multiple)
+        if _decimal_add(candidate, offset) == value:
+            candidates.append(candidate)
+        multiple = _OFFSET_DECIMAL_CONTEXT.add(multiple, quantum)
+    if not candidates:
+        return None
+    origin = _double_key(nearest)
+    return min(
+        candidates,
+        key=lambda c: (_significant_digits(c), abs(_double_key(c) - origin), c),
+    )
+
+
+def _shortest_preimage(
+    value: float, offset: float, nearest: float, *, exhaustive: bool = False
+) -> float:
     """The inverse of the add step: the preimage of *value* with the shortest decimal.
 
     *nearest* is the decimal-exact difference of *value* and *offset*. A
@@ -2680,6 +2747,10 @@ def _shortest_preimage(value: float, offset: float, nearest: float) -> float:
     Every preimage with the fewest digits lies between the first preimage
     and such a multiple, so the multiples hold the best one. Where the
     offset itself adds to *value*, 0 is a preimage and is returned.
+
+    Before the interval search, :func:`_preimage_shortcut` settles most
+    values from the first preimage alone, with the same result;
+    *exhaustive* skips it (the tests compare the two).
     """
     if _decimal_add(nearest, offset) == value:
         member = _double_key(nearest)
@@ -2697,6 +2768,10 @@ def _shortest_preimage(value: float, offset: float, nearest: float) -> float:
         member = found[0]
     if offset == value:
         return 0.0
+    if not exhaustive:
+        shortcut = _preimage_shortcut(value, offset, nearest, _key_double(member))
+        if shortcut is not None:
+            return shortcut
     low = _key_double(_preimage_bound(value, offset, member, -1))
     high = _key_double(_preimage_bound(value, offset, member, 1))
     first = _key_double(member)

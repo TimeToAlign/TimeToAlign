@@ -167,11 +167,13 @@ Overlap lines come only from the library's own pairing of a file's messages. Mus
 PartituraLoader join their parser's notes to the file's messages; those notes are paired by
 their parser, so this section's first file read by either logs no overlap line: Music21Loader
 gives no log, PartituraLoader only Partitura's warning (`Partitura leaves out 2 of the 4 notes
-'<path>' states: …`). The Partitura path of
+the file states: …`). The Partitura path of
 `ScoreMidiLoader` logs none of this either (its pairing keeps no groups); the file of the section
 above, read by its default path, has the log
-`UserWarning: Partitura leaves out 4 of the 8 notes '<path>' states: …`, the warning's whole text,
-and that warning is still shown. The library's warnings about the file being read are recorded
+`UserWarning: Partitura leaves out 4 of the 8 notes the file states: …`, the warning's whole
+text with `the file` where the shown warning names the file's path (`'<path>'`): a log names no
+path, since its parse names the file, so it reads the same on every machine. That warning is
+still shown, unchanged. The library's warnings about the file being read are recorded
 in its log whatever the warning filters: under `simplefilter("ignore")` that read shows nothing
 and has the same log.
 
@@ -265,7 +267,9 @@ or duration is fractional does not equal Partitura's integer row and keeps an em
 the one warning. Truncating the times to integers in the loader would instead join such notes by a
 rule Partitura does not state. The test loads `vienna_1x22/Chopin_op10_no3_p01.mid` with
 `quantization_unit=2.5` and pins the result: 288 of the 451 velocities are null and exactly one
-`UserWarning` names `288 of 451 notes` (truncation gives 99 of 451).
+`UserWarning` names `288 of 451 notes` (truncation gives 99 of 451). The parse's log holds that
+warning's whole text, Partitura's first such note `'n7'` (onset 677, pitch 40, duration 1772)
+included, with `the file` in place of the file's path.
 
 **A note that cannot be joined is read without a velocity, channel or track.** The file is valid MIDI and Partitura
 reads it; the join only reproduces Partitura's numbering, which a Partitura release could change.
@@ -284,7 +288,8 @@ consecutive notes agree in onset, pitch and duration. It asserts:
   (`111 of 111 notes`), the file's path and Partitura's first note `'n0'` (onset 0, pitch 24,
   duration 106); the first loaded row, Partitura's `n0` (rows keep Partitura's order), is
   asserted to have these three values, so the literal is tied to the file and not to the
-  loader's message alone. Every row's ID is minted (`note_…`): a MIDI file states no note IDs,
+  loader's message alone. The parse's log holds the same text with `the file` in place of the
+  quoted path: a log names no path, its parse names the file. Every row's ID is minted (`note_…`): a MIDI file states no note IDs,
   and Partitura's numbering serves the velocity join only, whichever parser reads the file.
 
 ## End of track

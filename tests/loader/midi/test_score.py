@@ -312,6 +312,13 @@ class TestScoreMidiVelocities:
             f"288 of 451 notes of '{chopin_perf_path}' are left without a velocity, "
             "channel and track: "
         )
+        (parse,) = loader.parses
+        assert parse.log == (
+            "UserWarning: 288 of 451 notes of the file are left without a velocity, "
+            "channel and track: Partitura's note 'n7' (onset 677, pitch 40, duration "
+            "1772) is the first that is not the file's note of that number. "
+            "parser='mido' reads every one."
+        )
 
     def test_a_note_that_cannot_be_joined_keeps_an_empty_velocity(
         self, score_midi_dir: Path, monkeypatch: pytest.MonkeyPatch
@@ -352,6 +359,13 @@ class TestScoreMidiVelocities:
                 "reads every one.",
             )
         ]
+        (parse,) = loader.parses
+        assert parse.log == (
+            "UserWarning: 111 of 111 notes of the file are left without a velocity, "
+            "channel and track: Partitura's note 'n0' (onset 0, pitch 24, duration 106) "
+            "is the first that is not the file's note of that number. parser='mido' "
+            "reads every one."
+        )
 
 
 class TestScoreMidiLoader:

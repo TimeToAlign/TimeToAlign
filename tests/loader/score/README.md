@@ -261,6 +261,8 @@ What proves it, in `test_cross_validation.py` (`TestNoteTypes`):
   `_StatedMidiNotes.messages` given four reader notes of part 0 (track 1), two of pitch 60
   where the file states one, gives `(None, None, None)` for both, the other notes their
   messages, and one `UserWarning` naming the two of four notes, MIDI pitch 60 and part 0.
+  Called inside a source's log, the log holds that warning's exact text with `the file` in place
+  of the quoted path: a log names no path, its parse names the file.
   A note split at a barline into tied notes is one note of the file: each of its rows takes the
   messages of the note (`beethoven_op18.mid`, slow, through Partitura: every one of its 4186 rows
   joined without a warning, by `(channel, track)` `(0, 1)` 1325, `(1, 2)` 1163, `(2, 3)` 934,

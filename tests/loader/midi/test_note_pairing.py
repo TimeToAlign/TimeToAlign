@@ -149,10 +149,15 @@ def test_unended_note_ends_with_its_track(name: str, tmp_path: Path) -> None:
     assert _notes(loader) == Counter([(0, 67, 960, 64, 0, 0)])
 
 
-def _left_out(path: Path, left: int, stated: int) -> str:
-    """The warning naming the notes Partitura's reading leaves out of *path*."""
+def _left_out(path: Path | None, left: int, stated: int) -> str:
+    """The warning naming the notes Partitura's reading leaves out of *path*.
+
+    Without *path*, the text the parse's log records: it names no path,
+    since the parse names its file.
+    """
+    where = "the file" if path is None else f"'{path}'"
     return (
-        f"Partitura leaves out {left} of the {stated} notes '{path}' states: a "
+        f"Partitura leaves out {left} of the {stated} notes {where} states: a "
         "note-on of a pitch still sounding on its track and channel replaces that "
         "note, and a note no message ends is not read. "
         "ScoreMidiLoader(parser='mido') reads every one."
@@ -278,7 +283,7 @@ def test_partitura_s_warning_is_its_parse_s_log(overlapping_path: Path) -> None:
         _left_out(overlapping_path, 4, 8)
     ]
     (parse,) = loader.parses
-    assert parse.log == f"UserWarning: {_left_out(overlapping_path, 4, 8)}"
+    assert parse.log == f"UserWarning: {_left_out(None, 4, 8)}"
     ignoring = ScoreMidiLoader()
     with warnings.catch_warnings(record=True) as shown:
         warnings.simplefilter("ignore")
@@ -347,5 +352,5 @@ def test_a_join_of_another_parser_s_notes_logs_no_overlap(
         (parse,) = reader().load(path).parses
 
     assert parse.log == (
-        None if reader is Music21Loader else f"UserWarning: {_left_out(path, 2, 4)}"
+        None if reader is Music21Loader else f"UserWarning: {_left_out(None, 2, 4)}"
     )

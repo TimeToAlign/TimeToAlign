@@ -524,13 +524,14 @@ class TestMidiMessages:
         ]
 
     def test_counts_that_disagree_join_nothing(self, tmp_path):
+        from timetoalign.loader._source_log import source_log
         from timetoalign.loader.midi.base import _StatedMidiNotes
 
         stated = _StatedMidiNotes(_two_tracks(tmp_path), "Reader")
         assert stated.tracks == [1, 2]
         assert [stated.part_id(part) for part in (0, 1, 2)] == ["1", "2", "2"]
         notes = [(0, 60, 0, 1), (0, 60, 2, 1), (0, 64, 1, 1), (1, 67, 2, 1)]
-        with pytest.warns(UserWarning) as caught:
+        with pytest.warns(UserWarning) as caught, source_log() as log:
             messages = stated.messages(notes)
         assert messages == [
             (None, None, None),
@@ -538,6 +539,12 @@ class TestMidiMessages:
             (51, 0, 1),
             (91, 5, 2),
         ]
+        # The log names no path: the parse names the file.
+        assert log.text() == (
+            "UserWarning: 2 of 4 notes of the file are left without a velocity, "
+            "channel and track: Reader holds 2 notes of MIDI pitch 60 in part 0, the "
+            "file states 1 in its track."
+        )
         assert [str(warning.message) for warning in caught] == [
             "2 of 4 notes of '"
             + str(tmp_path / "two_tracks.mid")

@@ -226,16 +226,22 @@ class ScoreMidiLoader(MidiLoader):
                 first_unjoined = (note_id, note)
         if first_unjoined is not None:
             note_id, (onset, pitch, duration) = first_unjoined
-            message = (
-                f"{messages.count(unjoined)} of {len(messages)} notes of "
-                f"'{describe_source(source)}' "
-                f"are left without a velocity, channel and track: Partitura's "
-                f"note {note_id!r} (onset {onset}, pitch {pitch}, duration "
-                f"{duration}) is the first that is not the file's note of that "
-                f"number. parser='mido' reads every one."
+            count = messages.count(unjoined)
+
+            def message(where: str) -> str:
+                return (
+                    f"{count} of {len(messages)} notes of {where} are left without a "
+                    f"velocity, channel and track: Partitura's note {note_id!r} "
+                    f"(onset {onset}, pitch {pitch}, duration {duration}) is the "
+                    f"first that is not the file's note of that number. "
+                    f"parser='mido' reads every one."
+                )
+
+            # The log names no path: its parse names the file.
+            note_for_source(message("the file"), UserWarning.__name__)
+            warnings.warn(
+                message(f"'{describe_source(source)}'"), UserWarning, stacklevel=4
             )
-            note_for_source(message, UserWarning.__name__)
-            warnings.warn(message, UserWarning, stacklevel=4)
         return messages
 
     def _load_source(self, source: Source) -> LoadSourceResult:

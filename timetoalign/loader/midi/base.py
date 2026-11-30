@@ -387,15 +387,20 @@ def _warn_partitura_left_out(mid: mido.MidiFile, source: Source, paired: int) ->
         if message.type == "note_on" and message.velocity > 0
     )
     if stated > paired:
-        message = (
-            f"Partitura leaves out {stated - paired} of the {stated} notes "
-            f"'{describe_source(source)}' states: a note-on of a pitch still "
-            f"sounding on its track and channel replaces that note, and a note "
-            f"no message ends is not read. ScoreMidiLoader(parser='mido') reads "
-            f"every one."
+
+        def message(where: str) -> str:
+            return (
+                f"Partitura leaves out {stated - paired} of the {stated} notes "
+                f"{where} states: a note-on of a pitch still sounding on its track "
+                f"and channel replaces that note, and a note no message ends is "
+                f"not read. ScoreMidiLoader(parser='mido') reads every one."
+            )
+
+        # The log names no path: its parse names the file.
+        note_for_source(message("the file"), UserWarning.__name__)
+        warnings.warn(
+            message(f"'{describe_source(source)}'"), UserWarning, stacklevel=4
         )
-        note_for_source(message, UserWarning.__name__)
-        warnings.warn(message, UserWarning, stacklevel=4)
 
 
 class _StatedMidiNotes:
@@ -576,14 +581,20 @@ class _StatedMidiNotes:
         if unjoined:
             part, pitch, held, stated_count = unjoined[0]
             left = sum(held for _, _, held, _ in unjoined)
-            message = (
-                f"{left} of {len(notes)} notes of '{describe_source(self._source)}' "
-                f"are left without a velocity, channel and track: {self._reader} "
-                f"holds {held} notes of MIDI pitch {pitch} in part {part}, the file "
-                f"states {stated_count} in its track."
+
+            def message(where: str) -> str:
+                return (
+                    f"{left} of {len(notes)} notes of {where} are left without a "
+                    f"velocity, channel and track: {self._reader} holds {held} notes "
+                    f"of MIDI pitch {pitch} in part {part}, the file states "
+                    f"{stated_count} in its track."
+                )
+
+            # The log names no path: its parse names the file.
+            note_for_source(message("the file"), UserWarning.__name__)
+            warnings.warn(
+                message(f"'{describe_source(self._source)}'"), UserWarning, stacklevel=3
             )
-            note_for_source(message, UserWarning.__name__)
-            warnings.warn(message, UserWarning, stacklevel=3)
         return messages
 
 

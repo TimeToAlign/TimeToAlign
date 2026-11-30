@@ -15,7 +15,7 @@ module level so the corpus is materialised once, before collection.
 |------|-------------------|
 | `test_ieee1599.py` | `Ieee1599Loader` against all six IEEE 1599 specimens — spine delta accumulation, the four projection layers, verbatim media references, and the spine-hub claim topology. Zero-tolerance counts and coordinates (see below). |
 | `test_ieee1599_structural.py` | The `<structural>` layer of the gymnopédie specimen — the segment ↔ Petri-net-place resolution and the `external_references` rows it produces on the spine. Exact row counts and exact resolutions (see below). |
-| `test_mtd.py` | `MtdLoader` on the `mtd` corpus (four themes of the Musical Theme Dataset, all sixteen files each, in an archive of MTD's layout): one timeline per file and its length, the groups by encoding and the children through which a longer member takes part, the items, derivations and statements, the notes, one MatchClaim per aligned onset, the selection, the archive and an extracted folder alike, the package round trip, and every refusal (see below). |
+| `test_mtd.py` | `MtdLoader` on the `mtd` corpus (four themes of the Musical Theme Dataset, all sixteen files each, in an archive of MTD's layout): one timeline per file and its length, the groups by encoding and the children through which a longer member takes part, the items, derivations and statements, the notes, one Projection on the excerpt and one MatchClaim per aligned note, the selection, the archive and an extracted folder alike, the package round trip, and every refusal (see below). |
 | `test_trompa_maps.py` | `MapsLoader` on a MEI score and a MAPS file the tests write — one claim per listed `xml:id`, both sides of every claim, retrieval through a bundle on a samples and on a seconds performance, and every refusal (see below). |
 
 Fast lane: gymnopédie, animals, khomus.  The three large specimens
@@ -925,11 +925,30 @@ equal length) changes one file in a copy of the extracted archive.
   EDM-corr file is in the shape of MTD's EDM files (type 1 with a meta
   track; note-offs as note-ons of velocity 0), which is what the default
   encoding meets in the full archive.
-* **Each alignment row but the last is one claim, at the exact onset.**
-  Claims per theme = rows − 1 (10, 16, 10, 28; 64 in all), because every
-  onset of these themes holds one note. MTD0807's row `6.66667;2.20401` is
+* **Each alignment row but the last is one Projection and one claim per
+  note at its onset.** MTD's alignment states, for each onset of the
+  EDM-corr MIDI file, the second of the excerpt at which a person heard it:
+  an event of the MIDI file placed on the recording. That is a Projection
+  of the note on the excerpt, never a CHUNK (a position holding no event):
+  no claim of the loader names CHUNK on either node. Per theme Projections
+  = claims = alignment rows − 1 = EDM-corr notes matched (10, 16, 10, 28;
+  64 in all), because every onset of these themes holds one note; a
+  Projection count differing from the claim count, or from the rows, would
+  show a note left out or projected twice. Each claim is synchronous and
+  has two nodes: node 1 the EDM-corr note, node 2 a Projection held by the
+  excerpt timeline whose `projection_of` names exactly node 1's timeline
+  and event; checked for every claim of the four themes, so a claim
+  pointing at the wrong note's Projection shows. The excerpt's Projections
+  are exactly those the claims name (equal ID lists, in claim order), and
+  each Projection's start is its claim's second on the excerpt's axis
+  (seconds, float, the excerpt's declared number type, never another).
+  MTD0807's Projections start at `0.12855` (the first row) … `2.35321`
+  (the last row but one), the floats of the decimals the CSV writes,
+  every one an instant but the last (see the next item). MTD0807's row
+  `6.66667;2.20401` is
   the claim from the note at tick `3200` (pitch 77) of the EDM-corr MIDI
-  timeline to CHUNK on the excerpt, anchored at tick `3200` (int, on the
+  timeline to its Projection on the excerpt at `2.20401` seconds, anchored
+  at tick `3200` (int, on the
   MIDI timeline's own axis, ticks) and `2.20401` seconds: the row's
   quarters (`6.66667`) times the 480 ticks per quarter of the C-Map,
   `3200.0016`, lie within half a tick of `3200`. The product is compared
@@ -941,10 +960,23 @@ equal length) changes one file in a copy of the extracted archive.
   names `meets 2 onsets` and `['1/480', '1/240']`, where a row rounded
   to a tick first would meet tick `2` alone). MTD1044's `3.16667` is
   tick `1520`. With
-  `theme_midi="data_SCORE_MID"` the claims name the notes of the SCORE
-  MIDI timeline instead (the same onsets, velocity 80, which tells the
-  two files apart). Provenance `imported`, basis the DOI. A row
-  meeting no onset within half a tick is refused.
+  `theme_midi="data_SCORE_MID"` the claims and Projections name the notes
+  of the SCORE MIDI timeline instead (the same onsets, velocity 80, which
+  tells the two files apart). Provenance `imported`, basis the DOI, note
+  `MTD 1.0.0 data_ALIGNMENT`. A row meeting no onset within half a tick
+  is refused.
+* **The Projections are the loader's, minted at `load`.** The dataset
+  build writes the timelines of `create_timelines()` and the claims of
+  `get_field(MatchClaim)` without `create_bundle()`, so the excerpts of
+  `create_timelines()` already hold their Projections, and the claims name
+  them: the excerpt's Projection IDs equal the claims' node-2 event IDs.
+  A second `create_timelines()` of the same loader gives excerpts holding
+  the same Projection IDs, each once (no Projection added twice), and the
+  excerpts of `create_bundle()` hold the same IDs too; two fresh loaders
+  of the same themes with the same seed give equal Projection IDs, and so
+  do the archive and its extracted folder. Projection IDs are unique
+  across all themes of one load (four themes: 64 distinct IDs), since one
+  package holds them all.
 * **The last row is checked, not kept.** A row moved by one tick's worth
   (`7.99792` → `8.00000`) is refused.
 * **The excerpt is a child of its track at StartTime.** MTD0807 at `0.2`,
@@ -967,7 +999,8 @@ equal length) changes one file in a copy of the extracted archive.
   clt dlt cpt cgt dlt cpt`), the children a longer member takes part
   through (excerpt/EDM-alig pair first, a `dlt`, then MusicXML/SCORE
   MIDI, a `clt`), the four groups (`group`); then the tracks (`cpt`);
-  then the claims (`claim`). Then, when `create_timelines()` builds them,
+  then the Projections (`projection`, one batch, in the order of the
+  claims); then the claims (`claim`). Then, when `create_timelines()` builds them,
   the maps of each MIDI file's timeline, in the order of `THEME_FILES`
   (EDM-orig, EDM-corr, SCORE, EDM-alig), six per file, as the MIDI
   loader's store mints them from the minter it is given: the ticks →
@@ -1014,8 +1047,12 @@ equal length) changes one file in a copy of the extracted archive.
   change of either rule shows.
 * **The package round trip keeps it all.** The bundle written with
   `to_file(..., events=False)` validates with `timetoshare.validate`,
-  reads back with 64 claims, every timeline's statements and length
-  unchanged, the four groups per theme with their members.
+  reads back with 64 claims, equal row for row to `get_field(MatchClaim)`,
+  every timeline's statements and length unchanged, the four groups per
+  theme with their members, and each excerpt's Projections (written
+  although `events=False`: the Projections table holds them, so the
+  claims' events resolve) read back with their IDs, starts, durations and
+  `projection_of` unchanged.
 
 ### Known issues of the data, stored as given
 

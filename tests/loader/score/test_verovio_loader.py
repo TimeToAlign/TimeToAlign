@@ -420,6 +420,27 @@ APPARATUS = (
 )
 
 
+#: A ``<choice>`` within a layer and, in the next measure, an ``<app>`` whose ``<rdg>``
+#: holds only a direction (``<dir>``), beside an empty ``<lem>``.
+CHOICE = (
+    _HEAD
+    + _score(
+        "2/4",
+        '<measure xml:id="m1" n="1"><staff xml:id="m1s" n="1"><layer xml:id="m1l" n="1">'
+        '<choice xml:id="choice1"><sic xml:id="sic1">'
+        '<note xml:id="s1" pname="c" oct="4" dur="2"/></sic><corr xml:id="corr1">'
+        '<note xml:id="c1" pname="d" oct="4" dur="4"/>'
+        '<note xml:id="c2" pname="e" oct="4" dur="4"/></corr></choice>'
+        "</layer></staff></measure>"
+        '<measure xml:id="m2" n="2"><staff xml:id="m2s" n="1"><layer xml:id="m2l" n="1">'
+        '<note xml:id="m2n" pname="f" oct="4" dur="2"/></layer></staff>'
+        '<app xml:id="app3"><lem xml:id="lem3"/><rdg xml:id="rdg3">'
+        '<dir xml:id="dir1" staff="1" tstamp="1">dolce</dir></rdg></app></measure>',
+    )
+    + _TAIL
+)
+
+
 UNNUMBERED = (
     _HEAD
     + _score(
@@ -436,6 +457,7 @@ FIXTURES = {
     "basic": BASIC,
     "unnumbered": UNNUMBERED,
     "apparatus": APPARATUS,
+    "choice": CHOICE,
     "grace": GRACE,
     "repeat": REPEAT,
     "repeat_endings": REPEAT_ENDINGS,
@@ -1515,6 +1537,12 @@ class TestNamedMovements:
 class TestEditorialAlternatives:
     """The loader reads the alternatives Verovio renders and no other."""
 
+    #: The measure map of ``choice.mei``, whichever child of its ``<choice>`` is rendered.
+    _CHOICE_MEASURES = [
+        ("m1", "1", Fraction(0), Fraction(2)),
+        ("m2", "2", Fraction(2), Fraction(2)),
+    ]
+
     @staticmethod
     def _read(
         path: Path, **options: object
@@ -1565,6 +1593,32 @@ class TestEditorialAlternatives:
             "m4n": (Fraction(6), Fraction(10)),
         }
         assert loader.store.metadata["unselected_alternatives"] == ["lem1", "lem2"]
+
+    def test_the_first_child_of_a_choice_by_default(self, mei: dict[str, Path]) -> None:
+        loader, timeline = self._read(mei["choice"])
+        assert [
+            (m.id, m.name, m.qstamp, m.actual_length) for m in timeline.measure_map
+        ] == self._CHOICE_MEASURES
+        assert timeline.length.value == Fraction(4)
+        assert self._spans(timeline) == {
+            "s1": (Fraction(0), Fraction(2)),
+            "m2n": (Fraction(2), Fraction(4)),
+        }
+        # rdg3 holds only a <dir>: not listed, and no row (the loader reads no <dir>).
+        assert loader.store.metadata["unselected_alternatives"] == ["corr1"]
+
+    def test_the_child_of_a_choice_chosen(self, mei: dict[str, Path]) -> None:
+        loader, timeline = self._read(mei["choice"], choiceXPathQuery=["./corr"])
+        assert [
+            (m.id, m.name, m.qstamp, m.actual_length) for m in timeline.measure_map
+        ] == self._CHOICE_MEASURES
+        assert timeline.length.value == Fraction(4)
+        assert self._spans(timeline) == {
+            "c1": (Fraction(0), Fraction(1)),
+            "c2": (Fraction(1), Fraction(2)),
+            "m2n": (Fraction(2), Fraction(4)),
+        }
+        assert loader.store.metadata["unselected_alternatives"] == ["sic1"]
 
     def test_none_without_alternatives(self, loader: VerovioLoader) -> None:
         assert loader.store.metadata["unselected_alternatives"] == []

@@ -1503,9 +1503,25 @@ whichever alternative it chooses:
   child nor drops a fixed one: it reads what the timemap places.
 - **A file without alternatives** lists none: `basic.mei` has `"unselected_alternatives": []`.
 
-Before the loader followed the rendering, `apparatus.mei` raised in both cases. An alternative
-is left out when it holds a measure, note, rest or measure rest and Verovio places none of them;
-one holding none of these (a direction, a slur) is read as it stands.
+An alternative is left out when it holds a measure, note, rest or measure rest and Verovio places
+none of them; one holding none of these (a direction, a slur) is read as it stands. A second
+fixture proves that this holds for `<choice>` as for `<app>`, and that an alternative of the
+second kind is neither listed nor refused:
+
+- **The fixture** `choice.mei` (2/4, one staff). In `m1` (n 1) a `<choice>` chooses within a
+  layer: `sic1` holds `s1`, a C4 half note; `corr1` holds `c1` D4 and `c2` E4, quarters. `m2`
+  (n 2) holds `m2n`, an F4 half note, and an `<app>` (`app3`) whose `<lem>` (`lem3`) is empty and
+  whose `<rdg>` (`rdg3`) holds only a `<dir>` (`dir1`, "dolce").
+- **By default Verovio renders the first child of a `<choice>`**: the measure map is `m1`, `m2`
+  at 0 and 2, lengths 2 and 2, the timeline 4 long; the notes are `s1` 0–2 and `m2n` 2–4; the
+  unselected alternatives are `["corr1"]`.
+- **With `choiceXPathQuery: ["./corr"]`** the measure map and length are the same; the notes are
+  `c1` 0–1, `c2` 1–2 and `m2n` 2–4; the unselected alternatives are `["sic1"]`.
+- **In both, `rdg3` is not listed** (the timemap cannot tell whether Verovio rendered a
+  direction), the load does not refuse it, and no row comes from it: the loader reads no
+  `<dir>`, so the events are the notes alone.
+
+Before the loader followed the rendering, `apparatus.mei` raised in both cases.
 
 ### Guards
 

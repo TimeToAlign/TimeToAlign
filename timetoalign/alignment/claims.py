@@ -508,6 +508,12 @@ class MatchClaim(BaseModel):
                     f"{_side_text(node.event_id)}, same start and end)."
                 )
             seen[key] = index
+        for index, node in enumerate(nodes):
+            # A CHUNK node is a position; without one it states nothing.
+            if node.event_id == CHUNK and node.start is None:
+                raise ValueError(
+                    f"MatchClaim nodes[{index}] is {CHUNK} without a start."
+                )
         if self.is_synchronous:
             for index, node in enumerate(nodes):
                 if node.event_id == NOMATCH:
@@ -1226,8 +1232,9 @@ class MatchClaim(BaseModel):
             TypeError: If *nodes* is not pairs of an event dict and a
                 timeline, or names fewer than two nodes.
             ValueError: If an event dict's ``id`` is :data:`NOMATCH` or
-                :data:`CHUNK` (a sentinel is no event), or a coordinate
-                cannot be placed on its timeline's axis.
+                :data:`CHUNK` (a sentinel is no event), an event dict holds
+                neither an ``id`` nor a start (a CHUNK node is a position),
+                or a coordinate cannot be placed on its timeline's axis.
         """
         if len(nodes) % 2 or len(nodes) < 4:
             raise TypeError(
@@ -1251,6 +1258,12 @@ class MatchClaim(BaseModel):
                     continue
                 coordinates[name] = _on_timeline(
                     _event_coordinate(event[key]), timeline, f"{where}.{name}"
+                )
+            if event.get("id") is None and coordinates["start"] is None:
+                raise ValueError(
+                    f"MatchClaim.from_events nodes[{index}] is {CHUNK} without a "
+                    f"start: an event dict without an id states a position, "
+                    f"under {coord_key!r}."
                 )
             parse_id = event.get("parse_id")
             made.append(

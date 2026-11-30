@@ -16,6 +16,10 @@ from timetoshare.tables import MATCH_CLAIM_SCHEMA
 from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
 from timetoalign.core import Coordinate
 from timetoalign.core.ids import CHUNK, NOMATCH
+from timetoalign.timelines.types import (
+    ContinuousLogicalTimeline,
+    ContinuousPhysicalTimeline,
+)
 
 AXES = {
     "score": ("quarters", "fraction"),
@@ -199,7 +203,7 @@ class TestRefusals:
             (
                 [
                     {"timeline_id": "score", "event_id": "m1", "start": q(1)},
-                    {"timeline_id": "take_1", "event_id": CHUNK},
+                    {"timeline_id": "take_1", "event_id": "t1"},
                 ],
                 True,
                 "MatchClaim table row 0 nodes[1] holds no start; every node of a "
@@ -268,6 +272,50 @@ class TestRefusals:
         assert str(caught.value) == (
             f"MatchClaim table row 0 names {NOMATCH} twice on timeline 'take_1'; "
             f"at most one NOMATCH node per timeline."
+        )
+
+    @pytest.mark.parametrize("is_synchronous", [True, False])
+    def test_reader_refuses_a_chunk_node_without_a_start(
+        self, is_synchronous: bool
+    ) -> None:
+        table = with_nodes(
+            table_of(claim(SCORE, TAKE_1)),
+            [
+                [
+                    {"timeline_id": "score", "event_id": "m1", "start": q(1)},
+                    {"timeline_id": "take_1", "event_id": CHUNK},
+                ]
+            ],
+        )
+        table = table.set_column(
+            1, table.schema.field("is_synchronous"), pa.array([is_synchronous])
+        )
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_table(table)
+        assert str(caught.value) == (
+            f"MatchClaim table row 0 nodes[1] is {CHUNK} without a start."
+        )
+
+    @pytest.mark.parametrize("is_synchronous", [True, False])
+    def test_scalar_refuses_a_chunk_node_without_a_start(
+        self, is_synchronous: bool
+    ) -> None:
+        with pytest.raises(
+            ValueError,
+            match=re.escape(f"MatchClaim nodes[1] is {CHUNK} without a start."),
+        ):
+            claim(SCORE, node("take_1", CHUNK), is_synchronous=is_synchronous)
+
+    def test_from_events_makes_no_chunk_node_without_a_position(self) -> None:
+        score = ContinuousLogicalTimeline(length=8, uid="score")
+        take = ContinuousPhysicalTimeline(length=8, uid="take_1")
+        with pytest.raises(ValueError) as caught:
+            MatchClaim.from_events(
+                {"id": "m1", "start": 1}, score, {}, take, is_synchronous=False
+            )
+        assert str(caught.value) == (
+            f"MatchClaim.from_events nodes[1] is {CHUNK} without a start: an "
+            f"event dict without an id states a position, under 'start'."
         )
 
     def test_scalar_refuses_identical_nodes(self) -> None:

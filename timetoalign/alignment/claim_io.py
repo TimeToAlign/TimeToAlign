@@ -849,6 +849,14 @@ def _refuse_malformed(data: pa.StructArray, labels: np.ndarray | None = None) ->
             "has an end but no start",
         ),
         (
+            pc.and_(
+                _filled(_compared("equal", events, CHUNK), pa.scalar(False)),
+                start.is_null(),
+            ),
+            parents,
+            f"is {CHUNK} without a start",
+        ),
+        (
             pc.and_(node_sync, start.is_null()),
             parents,
             "holds no start; every node of a synchronous MatchClaim holds one",

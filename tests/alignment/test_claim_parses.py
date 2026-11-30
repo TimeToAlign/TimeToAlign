@@ -184,11 +184,14 @@ class TestWritten:
         read = AlignmentBundle.from_file(path)
         assert sorted(item.name for item in tmp_path.iterdir()) == [
             "cp.tts.yaml",
-            "match_claims.parquet",
+            "tables",
+        ]
+        assert sorted(item.name for item in (tmp_path / "tables").iterdir()) == [
+            "MatchClaim.parquet",
             "parses.parquet",
             "registry.parquet",
         ]
-        registry = read_table(tmp_path / "registry.parquet", type="Registry")
+        registry = read_table(tmp_path / "tables" / "registry.parquet", type="Registry")
         resources = sorted(resource.id for resource in read.resources)
         assert registry.select(["id", "kind", "location"]).to_pylist() == [
             {"id": "cp_score", "kind": "Timeline", "location": "cp.tts.yaml"},
@@ -201,12 +204,18 @@ class TestWritten:
             {
                 "id": field[0].id,
                 "kind": "MatchClaim",
-                "location": "match_claims.parquet",
+                "location": "tables/MatchClaim.parquet",
             },
-            {"id": "parse_beats", "kind": "Parse", "location": "parses.parquet"},
-            {"id": "parse_measures", "kind": "Parse", "location": "parses.parquet"},
+            {"id": "parse_beats", "kind": "Parse", "location": "tables/parses.parquet"},
+            {
+                "id": "parse_measures",
+                "kind": "Parse",
+                "location": "tables/parses.parquet",
+            },
         ]
-        rows = read_table(tmp_path / "parses.parquet", type="Parse").to_pylist()
+        rows = read_table(
+            tmp_path / "tables" / "parses.parquet", type="Parse"
+        ).to_pylist()
         assert [Parse.from_row(row) for row in rows] == [_BEATS, _MEASURES]
         assert read.match_claim_table == bundle.match_claim_table
         assert read.match_claim_parses == [_BEATS, _MEASURES]

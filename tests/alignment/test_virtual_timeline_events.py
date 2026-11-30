@@ -436,14 +436,14 @@ class TestEvents:
         _score, bundle = _performance()
         _add_chords(bundle)
         path = bundle.to_file(tmp_path / "performance.tts.yaml", events=True)
-        registry = pq.read_table(tmp_path / "registry.parquet")
+        registry = pq.read_table(tmp_path / "tables" / "registry.parquet")
         rows = registry.to_pylist()
         for row in rows:
             if row["id"] == "chord_3":
                 row["start"] = _pair(Fraction(38))
         pq.write_table(
             pa.Table.from_pylist(rows, schema=registry.schema),
-            tmp_path / "registry.parquet",
+            tmp_path / "tables" / "registry.parquet",
         )
         with pytest.raises(ValueError) as raised:
             AlignmentBundle.from_file(path)
@@ -562,7 +562,7 @@ class TestFloatingMeasures:
         path = package.to_file(tmp_path / "package.yaml")
         assert package_problems(path) == []
         ((*head, start, duration, _parse),) = _registry_rows(
-            tmp_path / "registry", "measures"
+            tmp_path / "tables" / "registry", "measures"
         )
         assert head == [
             "key_1",
@@ -598,7 +598,7 @@ def _written_by_package(
     assert package_problems(path) == []
     return (
         Package.from_file(path).bundle("performance.tts.yaml"),
-        folder / "registry",
+        folder / "tables" / "registry",
     )
 
 
@@ -608,7 +608,7 @@ def _written_by_to_file(
     bundle.to_file(folder / "performance.tts.yaml", events=True)
     return (
         AlignmentBundle.from_file(folder / "performance.tts.yaml"),
-        folder / "registry.parquet",
+        folder / "tables" / "registry.parquet",
     )
 
 
@@ -636,7 +636,7 @@ class TestRoundTrip:
         ]
         rows = _registry_rows(registry, "played")
         by_package = write is _written_by_package
-        location = "tables/Chord/" if by_package else "Chord.parquet"
+        location = "tables/Chord/" if by_package else "tables/Chord.parquet"
         (library_parse,) = {row[8] for row in rows if row[1] == "Projection"}
         assert library_parse != "parse_chords"
         chords = [

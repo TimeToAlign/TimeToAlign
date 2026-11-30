@@ -481,7 +481,7 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
     assert shape(first.nodes[0].event_id) == "projection"
 
     bundle.to_file(tmp_path / "package.yaml")
-    registry = pq.read_table(tmp_path / "registry.parquet")
+    registry = pq.read_table(tmp_path / "tables" / "registry.parquet")
     table = registry.filter(pc.equal(registry.column("kind"), "Projection"))
     ids = table.column("id").to_pylist()
     assert len(set(ids)) == len(ids) == 79
@@ -496,13 +496,13 @@ def test_the_bundle_s_package_is_written_and_read_back(bundle, tmp_path: Path) -
     assert {row["values"]: row["counts"] for row in counts} == {score_id: 79}
     # A Projection lives in the registry alone: no pre-parsed table holds it,
     # and its registry row states what it stands for, as the event in memory.
-    assert not (tmp_path / "projections.parquet").exists()
+    assert not (tmp_path / "tables" / "Projection.parquet").exists()
     assert set(table.column("location").to_pylist()) == {None}
     in_memory = _events_by_id(bundle.get_timeline(score_id))
     assert {row["id"]: row["projection_of"] for row in table.to_pylist()} == {
         event_id: in_memory[event_id]["projection_of"] for event_id in ids
     }
-    claims = pq.read_table(tmp_path / "match_claims.parquet")
+    claims = pq.read_table(tmp_path / "tables" / "MatchClaim.parquet")
     sides = list(
         zip(
             node_column(claims, 0, "event_id"),

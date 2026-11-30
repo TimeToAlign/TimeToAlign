@@ -48,7 +48,7 @@ _LIMIT = Chunks(max_mb=0.01)
 _TYPES = ("Registry", "Parse", "Note", "Box", "MatchClaim")
 
 _FILE_URLS = (
-    "registry.parquet",
+    "tables/registry.parquet",
     "tables/parses.parquet",
     "tables/Note.parquet",
     "tables/Box.parquet",
@@ -56,7 +56,7 @@ _FILE_URLS = (
 )
 
 _FOLDER_URLS = (
-    "registry/",
+    "tables/registry/",
     "tables/parses/",
     "tables/Note/",
     "tables/Box/",
@@ -124,9 +124,9 @@ def _runs(directory: Path, folder: str) -> list[tuple[Any, ...]]:
     runs = []
     for path in sorted((directory / folder).glob("*.parquet")):
         rows = pq.read_table(
-            path, columns=["id", "kind"] if folder == "registry" else ["id"]
+            path, columns=["id", "kind"] if folder == "tables/registry" else ["id"]
         )
-        kinds = rows.column("kind").to_pylist() if folder == "registry" else None
+        kinds = rows.column("kind").to_pylist() if folder == "tables/registry" else None
         ids = rows.column("id").to_pylist()
         events = [
             i
@@ -168,7 +168,7 @@ def _in_parts(directory: Path, folder: str, staged: list[str]) -> list[str]:
     parts = []
     for path in (directory / folder).glob("*.parquet"):
         rows = pq.read_table(
-            path, columns=["id", "kind"] if folder == "registry" else ["id"]
+            path, columns=["id", "kind"] if folder == "tables/registry" else ["id"]
         ).to_pylist()
         ids = [row["id"] for row in rows if row.get("kind") not in NON_EVENT_KINDS]
         if ids:
@@ -236,11 +236,11 @@ class TestUrls:
             assert sorted(names) == sorted(urls)
         else:
             assert sorted(name.rsplit("/", 1)[0] + "/" for name in names) == sorted(
-                [*urls, "registry/"]
+                [*urls, "tables/registry/"]
             )
             assert all(_PART.fullmatch(name.rsplit("/", 1)[1]) for name in names)
-            assert f"registry/{_FIRST}" in names
-            assert _runs(tmp_path, "registry")[-1][:3] == (None, None, 0)
+            assert f"tables/registry/{_FIRST}" in names
+            assert _runs(tmp_path, "tables/registry")[-1][:3] == (None, None, 0)
         assert _resources(tmp_path / "a.tts.yaml") == [
             ("MatchClaim", urls[4]),
             ("Registry", urls[0]),
@@ -316,7 +316,7 @@ class TestSameBundlesAgain:
             name for name in two if name.endswith(".parquet")
         ]
         assert len([name for name in one if name.endswith(".parquet")]) == 3
-        assert f"registry/{_FIRST}" in one
+        assert f"tables/registry/{_FIRST}" in one
         assert one == two
 
 
@@ -325,7 +325,7 @@ class TestChunks:
         bundles = {f"{m}.tts.yaml": _piece(m) for m in "xyz"}
         path = _written(tmp_path, _LIMIT, bundles)
 
-        assert _runs(tmp_path, "registry") == [
+        assert _runs(tmp_path, "tables/registry") == [
             ("x_t0_n0", "y_t0_n99", 700, 0),
             ("y_t0_n100", "z_t0_n199", 700, 0),
             ("z_t0_n200", "z_t1_n299", 400, 0),
@@ -343,18 +343,18 @@ class TestChunks:
             .rows.column("id")
             .to_pylist()
         ]
-        for folder in ("registry", "tables/Note"):
+        for folder in ("tables/registry", "tables/Note"):
             assert _in_parts(tmp_path, folder, staged) == staged
         # The first part holds the non-event rows, and no event row.
-        first = sorted((tmp_path / "registry").glob("*.parquet"))[0]
+        first = sorted((tmp_path / "tables" / "registry").glob("*.parquet"))[0]
         assert first.name == _FIRST
         kinds = pq.read_table(first, columns=["kind"]).column("kind").to_pylist()
         assert len(kinds) == 18
         assert all(kind in NON_EVENT_KINDS for kind in kinds)
         # Closed at the first row group of 100 rows whose bytes reach the
         # limit (10,485), the table's last part below it.
-        assert _rolled(tmp_path, "registry", _LIMIT) == [
-            (18, 1234, 1230),
+        assert _rolled(tmp_path, "tables/registry", _LIMIT) == [
+            (18, 1232, 1228),
             (400, 6168, 1530),
             (700, 10802, 1530),
             (700, 10846, 1574),
@@ -402,15 +402,15 @@ class TestChunks:
         before = after
         untouched = [name for name in before if _holds_none_of(tmp_path / name, "x_")]
         assert [name.rsplit("/", 1)[0] for name in untouched] == [
-            "registry",
-            "registry",
             "tables/Note",
             "tables/parses",
+            "tables/registry",
+            "tables/registry",
         ]
         opened.write_bundle(_piece("x", n=600, pitch=61), "x.tts.yaml")
 
         after = _files(tmp_path)
-        assert _runs(tmp_path, "registry") == [
+        assert _runs(tmp_path, "tables/registry") == [
             ("x_t1_n0", "x_t1_n599", 600, 0),
             ("y_t0_n0", "x_t0_n599", 700, 0),
             ("y_t0_n100", "z_t0_n199", 700, 0),
@@ -424,8 +424,8 @@ class TestChunks:
         ]
         for name in untouched:
             assert after[name] == before[name]
-        assert _rolled(tmp_path, "registry", _LIMIT) == [
-            (18, 1234, 1230),
+        assert _rolled(tmp_path, "tables/registry", _LIMIT) == [
+            (18, 1232, 1228),
             (400, 6168, 1530),
             (600, 9228, 1530),
             (700, 10802, 1530),
@@ -445,7 +445,7 @@ class TestChunks:
             empty.add_timeline(DiscreteLogicalTimeline(length=100000, uid=f"x_t{k}"))
         opened.write_bundle(empty, "x.tts.yaml")
 
-        assert _runs(tmp_path, "registry") == [
+        assert _runs(tmp_path, "tables/registry") == [
             ("y_t0_n0", "y_t0_n99", 100, 0),
             ("y_t0_n100", "z_t0_n199", 700, 0),
             ("z_t0_n200", "z_t1_n299", 400, 0),
@@ -472,7 +472,7 @@ class TestPerWrite:
             {"x.tts.yaml": _piece("x"), "y.tts.yaml": _piece("y")},
         )
         for folder, parts in (
-            ("registry", 2),
+            ("tables/registry", 2),
             ("tables/Note", 1),
             ("tables/parses", 1),
         ):
@@ -485,16 +485,16 @@ class TestPerWrite:
         after = _files(tmp_path)
         new = sorted(set(after) - set(before))
         assert [name.rsplit("/", 1)[0] for name in new] == [
-            "registry",
             "tables/Note",
             "tables/parses",
+            "tables/registry",
             "z.tts.yaml",
         ]
         # The registry's first part in file-name order takes z's non-event
         # rows; package.yaml lists z.
         assert [name for name in before if before[name] != after[name]] == [
             "package.yaml",
-            f"registry/{_FIRST}",
+            f"tables/registry/{_FIRST}",
         ]
         assert package_problems(path) == []
 
@@ -566,7 +566,7 @@ class TestConversion:
         opened.write_bundle(opened.bundle("b.tts.yaml"), "b.tts.yaml")
 
         assert _tables(path) == [
-            ("Registry", "registry/"),
+            ("Registry", "tables/registry/"),
             ("Parse", "tables/parses/"),
             ("Note", "tables/Note/"),
             ("Box", "tables/Box.parquet"),
@@ -574,15 +574,15 @@ class TestConversion:
         ]
         names = sorted(name for name in _files(tmp_path) if name.endswith(".parquet"))
         assert [name.rsplit("/", 1)[0] for name in names] == [
-            "registry",
-            "registry",
             "tables",
             "tables",
             "tables/Note",
             "tables/parses",
+            "tables/registry",
+            "tables/registry",
         ]
-        assert f"registry/{_FIRST}" in names
-        assert _runs(tmp_path, "registry")[-1][:3] == (None, None, 0)
+        assert f"tables/registry/{_FIRST}" in names
+        assert _runs(tmp_path, "tables/registry")[-1][:3] == (None, None, 0)
         assert [
             name
             for name in names
@@ -593,14 +593,16 @@ class TestConversion:
         ]
         assert _resources(tmp_path / "a.tts.yaml") == [
             ("MatchClaim", "tables/MatchClaim.parquet"),
-            ("Registry", "registry/"),
+            ("Registry", "tables/registry/"),
         ]
         old = timetoshare.loads(before["a.tts.yaml"].decode("utf-8"))
         new = timetoshare.loads((tmp_path / "a.tts.yaml").read_text(encoding="utf-8"))
         assert [r for r in new["resources"] if r["type"] != "Registry"] == [
             r for r in old["resources"] if r["type"] != "Registry"
         ]
-        registry = read_table(tmp_path / "registry", type="Registry").to_pylist()
+        registry = read_table(
+            tmp_path / "tables" / "registry", type="Registry"
+        ).to_pylist()
         assert {row["location"] for row in registry if row["kind"] == "Note"} == {
             "tables/Note/"
         }
@@ -617,7 +619,9 @@ class TestConversion:
         assert sorted(
             name for name in _files(tmp_path) if name.endswith(".parquet")
         ) == sorted(_FILE_URLS)
-        assert _resources(tmp_path / "b.tts.yaml") == [("Registry", "registry.parquet")]
+        assert _resources(tmp_path / "b.tts.yaml") == [
+            ("Registry", "tables/registry.parquet")
+        ]
         assert package_problems(path) == []
         for url, bundle in (("a.tts.yaml", a), ("b.tts.yaml", b)):
             assert _rows(Package.from_file(path).bundle(url)) == _rows(bundle)
@@ -632,7 +636,7 @@ class TestRegistryFolder:
 
         path = _written(tmp_path, Chunks(), {"bare.tts.yaml": bundle})
 
-        (part,) = (tmp_path / "registry").glob("*.parquet")
+        (part,) = (tmp_path / "tables" / "registry").glob("*.parquet")
         assert part.name == _FIRST
         kinds = pq.read_table(part, columns=["kind"]).column("kind").to_pylist()
         assert kinds and all(kind in NON_EVENT_KINDS for kind in kinds)
@@ -660,9 +664,9 @@ class TestNonEventRows:
         split = sorted(set(after) - set(before) - set(claims))
         assert len(claims) == 2 and len(split) == 1
         assert _changed(before, after) == sorted(
-            ["package.yaml", f"registry/{_FIRST}", "x.tts.yaml", *split, *claims]
+            ["package.yaml", f"tables/registry/{_FIRST}", "x.tts.yaml", *split, *claims]
         )
-        assert _runs(tmp_path, "registry") == [
+        assert _runs(tmp_path, "tables/registry") == [
             ("x_t0_n0", "y_t0_n99", 700, 0),
             ("y_t0_n100", "z_t0_n199", 700, 0),
             ("z_t0_n200", "z_t1_n299", 400, 0),
@@ -672,8 +676,10 @@ class TestNonEventRows:
         # Rolled in their order at the first row group reaching the limit:
         # the first part keeps its name and the first 600 of the 619
         # non-event rows, no event row among them.
-        assert pq.read_metadata(tmp_path / "registry" / _FIRST).num_rows == 600
-        assert _rolled(tmp_path, "registry", _LIMIT) == [
+        assert (
+            pq.read_metadata(tmp_path / "tables" / "registry" / _FIRST).num_rows == 600
+        )
+        assert _rolled(tmp_path, "tables/registry", _LIMIT) == [
             (19, 1299, 1295),
             (400, 6168, 1530),
             (600, 12403, 2060),
@@ -718,9 +724,9 @@ class TestNonEventRows:
         # The registry part rolled over into and the two MatchClaim parts.
         assert rolled == [
             [
-                "registry/part_4yfc5ay2fik86.parquet",
                 "tables/MatchClaim/part_0m05njjlc5u2j.parquet",
                 "tables/MatchClaim/part_2yjpci3ixe7ik.parquet",
+                "tables/registry/part_4yfc5ay2fik86.parquet",
             ]
         ]
         assert _files(tmp_path) == before
@@ -734,7 +740,7 @@ class TestNonEventRows:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         path = _written(tmp_path, _LIMIT, {f"{m}.tts.yaml": _piece(m) for m in "xyz"})
-        registry = tmp_path / "registry"
+        registry = tmp_path / "tables" / "registry"
         (event,) = [
             p
             for p in sorted(registry.glob("*.parquet"))
@@ -760,7 +766,7 @@ class TestNonEventRows:
         assert sorted(zip(*first.to_pydict().values(), strict=True)) == sorted(
             zip(*held.select(["id", "location"]).to_pydict().values(), strict=True)
         )
-        assert [run[3] for run in _runs(tmp_path, "registry")] == [0, 0, 0, 18]
+        assert [run[3] for run in _runs(tmp_path, "tables/registry")] == [0, 0, 0, 18]
 
 
 class TestColumnTypes:

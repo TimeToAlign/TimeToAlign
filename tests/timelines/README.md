@@ -449,7 +449,7 @@ the library writes back against the same literal text.
   numbers are doubles`), and an unknown serialization name (`"rfc8785"`)
   raises its own; in both cases the directory stays empty and the
   bundle's `resources` are unchanged (a writer that wrote the tables
-  first leaves `match_claims.parquet` and `registry.parquet` behind and
+  first leaves `tables/MatchClaim.parquet` and `tables/registry.parquet` behind and
   renames the resources). Into a directory already holding the bundle's
   package, written in YAML, and then given a belief that changes its
   MatchClaim table, the refused `jcs` writing leaves every file with its
@@ -928,13 +928,14 @@ tables are absent, is one more byte-identical round trip.
   decide what is written, each independently, so a writer that dropped the
   rows, or wrote both keys whenever it found one, fails. A bundle's
   manifest names no event, so its events go into its registry and
-  pre-parsed tables beside it: a variant holding `events` writes the
+  pre-parsed tables in `tables/` beside it: a variant holding `events` writes the
   manifest without `events`, in the same serialization, byte for byte that
   variant's text without the key apart from its `resources`, which name
-  exactly the registry (`Registry`, `take_1`, `registry.parquet`), the
-  files beside it being `Note.parquet`, `parses.parquet` and
-  `registry.parquet` (the Beat `e1` holds nothing but its ID, so it lies
-  in its registry row alone, `location` null, and no `Beat.parquet` is
+  exactly the registry (`Registry`, `take_1`, `tables/registry.parquet`),
+  no Parquet file lying beside the manifest and the files in `tables/`
+  being `Note.parquet`, `parses.parquet` and `registry.parquet` (the Beat
+  `e1` holds nothing but its ID, so it lies in its registry row alone,
+  `location` null, and no `Beat.parquet` is
   written); read back, its timelines
   hold the same event rows (`to_dict(events=True)` gives the literal's
   timelines). The variant without `events` is written back byte for byte.
@@ -3290,7 +3291,7 @@ x_min`, where `o(T)` is the x at which the timeline stands in its image: the
 `Box` scalar, as a dict row (`add_events`, `Timeline.from_events`), as an
 event row of a manifest (`Timeline.from_dict`, which an `AlignmentBundle`
 read uses too) and as a package's registry row with its row of the
-pre-parsed Box table (`registry.parquet`, `boxes.parquet`). Every
+pre-parsed Box table (`tables/registry.parquet`, `tables/Box.parquet`). Every
 one of these paths passes the same rules, in this order, for all rows before
 any is added: exactly one shape; a duration; `start = x_min − o(T)`;
 `duration = x_max − x_min`. The Box's own rules (one shape, its duration) are
@@ -3408,8 +3409,9 @@ refusal leaves `seg_2` with no event and its length 867):
   `Box 'rect_h2' starts at 1 on timeline 'seg_2', but its shape starts at x
   385 and the timeline stands at x 7 of its image (meta["box"]): its start
   is 378.`; its `bounding_box` set to null, the one-shape sentence.
-- **A package.** A bundle holding `seg_2` writes `registry.parquet` (the
-  positions) and `boxes.parquet` (the shapes) beside its manifest; the
+- **A package.** A bundle holding `seg_2` writes `tables/registry.parquet`
+  (the positions) and `tables/Box.parquet` (the shapes) beside its
+  manifest; the
   registry's `start` of the Box's row `rect_h2` changed to 1 (the package
   form of an int, numerator 1, denominator and value null; the registry's
   other rows, its non-event rows, unchanged) is refused by
@@ -3814,8 +3816,8 @@ page.to_dict(events=True))`, and (b) the package: an `AlignmentBundle`
 holding the page written with `to_file` into a folder as `boxes.tts.yaml`,
 issuing exactly one `UserWarning` naming the page's source where it was
 read from a file (which lies beside the folder, so it is written as its
-`file:` URI) and none for the thirds page made in code (the folder then holds exactly `boxes.parquet`, `boxes.tts.yaml`,
-`parses.parquet` and `registry.parquet`) and read with
+`file:` URI) and none for the thirds page made in code (the folder then holds exactly `boxes.tts.yaml` and `tables/`, which holds
+`Box.parquet`, `parses.parquet` and `registry.parquet`) and read with
 `AlignmentBundle.from_file`. What would show it
 broken: a Box read back unequal to the one added (an ID, a number or its
 type changed on the way), or a form that loses the Boxes.

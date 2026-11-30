@@ -393,8 +393,11 @@ class TestRoundTrips:
             str(warning.message).split(" and is ")[0] for warning in caught
         ] == named
         assert sorted(path.name for path in directory.iterdir()) == [
-            "boxes.parquet",
             "boxes.tts.yaml",
+            "tables",
+        ]
+        assert sorted(path.name for path in (directory / "tables").iterdir()) == [
+            "Box.parquet",
             "parses.parquet",
             "registry.parquet",
         ]

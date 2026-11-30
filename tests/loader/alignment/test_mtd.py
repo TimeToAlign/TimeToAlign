@@ -1714,7 +1714,7 @@ class TestBundle:
         with pytest.warns(UserWarning, match="lie outside the package's root"):
             bundle.to_file(manifest, serialization="json", events=False)
         timetoshare.validate(json.loads(manifest.read_text(encoding="utf-8")))
-        assert (tmp_path / "match_claims.parquet").is_file()
+        assert (tmp_path / "tables" / "MatchClaim.parquet").is_file()
         read = AlignmentBundle.from_file(manifest)
         assert len(read.match_claim_table) == 64
         assert read.match_claim_table.table.to_pylist() == claims_of(loader)
@@ -1741,7 +1741,7 @@ class TestBundle:
                 excerpt.registry.table.select(["id", "locator", "parse_id"])
             ), excerpt.name
             assert list(again.registry.parses) == list(excerpt.registry.parses)
-        parses = pq.read_table(tmp_path / "parses.parquet")
+        parses = pq.read_table(tmp_path / "tables" / "parses.parquet")
         assert sorted(parses.column("parser").to_pylist()) == ["MtdLoader"] * 4
 
     @pytest.mark.xfail(

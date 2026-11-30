@@ -74,7 +74,7 @@ from fractions import Fraction
 from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import numpy as np
 import pyarrow as pa
@@ -733,14 +733,10 @@ def resource_path(directory: str | PathLike[str], url: str) -> Path:
 
 # region The registry and the pre-parsed tables
 
-REGISTRY_FILE_NAME = "registry.parquet"
-"""The file name of a lone manifest's registry beside it."""
-
-PARSES_FILE_NAME = "parses.parquet"
-"""The file name of a lone manifest's Parse table beside it."""
-
-BOXES_FILE_NAME = "boxes.parquet"
-"""The file name of a lone manifest's pre-parsed Box table beside it."""
+TABLES_FOLDER = "tables"
+"""The folder, beside a lone manifest or at a package's root, holding every
+table the library writes, the registry included, that no held entry places
+elsewhere."""
 
 #: The kinds a bundle writes whatever ``events`` says: their rows are part
 #: of what the manifest states (a MatchClaim's side, an image's areas). A
@@ -765,14 +761,21 @@ _POSITION_COLUMNS = frozenset({"start", "end", "duration"})
 _ROW_GROUP_SIZE = 65_536
 
 
-def pre_parsed_file_name(kind: str) -> str:
-    """The file name of the pre-parsed table of *kind* beside a lone manifest.
+def table_url(kind: str) -> str:
+    """The URL, from a lone manifest's folder or a package's root, of the
+    single file the library writes the table of *kind* in where no held entry
+    places it: ``tables/registry.parquet``, ``tables/parses.parquet`` for the
+    Parse table, else ``tables/<Kind>.parquet`` (the MatchClaim table, each
+    pre-parsed table).
 
     Examples:
-        >>> pre_parsed_file_name("Box"), pre_parsed_file_name("Note")
-        ('boxes.parquet', 'Note.parquet')
+        >>> [table_url(kind) for kind in ("Registry", "Parse", "MatchClaim", "Box")]
+        ['tables/registry.parquet', 'tables/parses.parquet', 'tables/MatchClaim.parquet', 'tables/Box.parquet']
+        >>> table_url("Score Note")
+        'tables/Score%20Note.parquet'
     """
-    return BOXES_FILE_NAME if kind == "Box" else f"{kind}.parquet"
+    name = {"Registry": "registry", "Parse": "parses"}.get(kind, kind)
+    return f"{TABLES_FOLDER}/{quote(name)}.parquet"
 
 
 def _package_type(type_: pa.DataType) -> pa.DataType:

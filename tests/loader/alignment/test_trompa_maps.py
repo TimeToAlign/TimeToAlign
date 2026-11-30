@@ -483,10 +483,11 @@ def test_the_bundle_s_package_is_written_and_read_back(
     )
     with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
         bundle.to_file(package / "package.yaml")
-    registry = pq.read_table(package / "registry.parquet")
+    registry = pq.read_table(package / "tables" / "registry.parquet")
     rows = registry.filter(pc.equal(registry.column("kind"), "Projection"))
     parses = {
-        row["id"]: row for row in pq.read_table(package / "parses.parquet").to_pylist()
+        row["id"]: row
+        for row in pq.read_table(package / "tables" / "parses.parquet").to_pylist()
     }
     tool = next(row["parse_id"] for row in rows.to_pylist() if row["id"] == own)
     assert (parses[tool]["source"], parses[maps.id]["source"]) == (

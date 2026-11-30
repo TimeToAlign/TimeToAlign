@@ -2374,15 +2374,15 @@ A manifest and the files it names make a package. The manifest's
 `resources` is a modelled list (`timelines/manifest.py::Resource`, with
 `Integrity`), read and written by the one manifest module, and
 `AlignmentBundle.to_file` writes the bundle's tables beside the manifest:
-the **registry** (`registry.parquet`: the non-event rows of the manifest's
+the **registry** (`tables/registry.parquet`: the non-event rows of the manifest's
 elements, its MatchClaims and its parses, then one event row per
 event, its position on the axis of its timeline's root), the **Parse
-table** (`parses.parquet`), one **pre-parsed table** per kind whose
-events hold more than their IDs (`boxes.parquet`, `<Kind>.parquet`: each
+table** (`tables/parses.parquet`), one **pre-parsed table** per kind whose
+events hold more than their IDs (`tables/Box.parquet`, `tables/<Kind>.parquet`: each
 event's content by ID, no position; a Projection lies in its registry row
 alone, whose `projection_of` names the event it stands for) and the
 **MatchClaim table**
-(`match_claims.parquet`). The manifest names the registry and the
+(`tables/MatchClaim.parquet`). The manifest names the registry and the
 MatchClaim table in `resources`; `AlignmentBundle.from_file` reads them
 back through those entries, the registry rows installed in each timeline's
 family and each event's content read from the table its `location` names.
@@ -2426,7 +2426,7 @@ the time of the run, compared with the parse the bundle holds.
   `audio`. A test reads each claim's id, and the ID of the Projection its
   side B names, from the claim (claims 1–4 name `P1` … `P4`).
   `to_file(dir / "package.yaml")` leaves exactly `package.yaml`,
-  `parses.parquet`, `match_claims.parquet` and `registry.parquet` (the
+  `tables/parses.parquet`, `tables/MatchClaim.parquet` and `tables/registry.parquet` (the
   Notes are not written without `events`; a Projection has no pre-parsed
   table). The
   registry's event rows, in the registry's order (never sorted: the
@@ -2444,8 +2444,8 @@ the time of the run, compared with the parse the bundle holds.
   non-event rows are, never sorted, the manifest's elements at
   `package.yaml` as the manifest lists them (`audio`, `pcm`, `score`,
   `part`, the two resources, `package` the manifest), then the five
-  MatchClaims at `match_claims.parquet` and the two parses at
-  `parses.parquet` in their tables' order, each without position and `projection_of`. `parses.parquet`
+  MatchClaims at `tables/MatchClaim.parquet` and the two parses at
+  `tables/parses.parquet` in their tables' order, each without position and `projection_of`. `tables/parses.parquet`
   holds the two parses the
   families hold, equal to `bundle.registry.parses` row for row
   (`Parse.from_row`). The registry passes TimeToShare's check
@@ -2454,7 +2454,7 @@ the time of the run, compared with the parse the bundle holds.
   fourth MatchClaim is claim
   4, `p1` ↔ `P4`. `bundle.resources` names an entry of type `Registry`
   (timelines `audio`, `pcm`: the timelines holding event rows,
-  `registry.parquet`) and one of type `MatchClaim` (`audio`, `part`,
+  `tables/registry.parquet`) and one of type `MatchClaim` (`audio`, `part`,
   `pcm`, `score`), each under an ID minted when it was made (`resource_` +
   13 base-36 characters, two distinct), with the Parquet media type, and
   `size` and `integrity` the file's byte count and the SHA-256 of its
@@ -2503,8 +2503,8 @@ the time of the run, compared with the parse the bundle holds.
   which holds no `resources`.
 - **Projections without claims.** A bundle whose `pcm` holds one
   Projection (22050, no source) and no MatchClaim writes the manifest,
-  `parses.parquet` and `registry.parquet`, named by one entry under a
-  minted ID (`Registry`, `pcm`, `registry.parquet`); read back, the
+  `tables/parses.parquet` and `tables/registry.parquet`, named by one entry under a
+  minted ID (`Registry`, `pcm`, `tables/registry.parquet`); read back, the
   registry's rows are the written ones (the Projection's `projection_of`
   null) and the bundle holds no MatchClaim.
 - **A named table that is absent.** The fixture `bundle_resources.yaml`
@@ -2519,7 +2519,7 @@ the time of the run, compared with the parse the bundle holds.
 - **No event row in the manifest.** `to_file(..., events=True)` of the
   synthetic package writes its Notes `n1`, `n2` and `p1` into the
   registry alone, each `location` null (they hold nothing but their IDs:
-  no `Note.parquet`, the four files alone), and the manifest written holds no `events` key in any timeline
+  no `tables/Note.parquet`, the four files alone), and the manifest written holds no `events` key in any timeline
   object; so does a bundle holding Projections alone (no Note file then).
   A manifest whose event rows name the Projections the registry holds too
   (written by hand: the package's manifest with the rows of every timeline
@@ -2630,18 +2630,18 @@ the time of the run, compared with the parse the bundle holds.
     2/3.
 
   It holds neither MatchClaims nor Projections, and `to_file` writes
-  exactly `boxes.parquet`, `parses.parquet`, `registry.parquet` and
+  exactly `tables/Box.parquet`, `tables/parses.parquet`, `tables/registry.parquet` and
   the manifest. The registry's event rows give the positions on each
   root's axis: `m1` and `m2` on `sys` at 1221 and 2151 (its offset 1221
   added: the root `page`'s axis), `rect_h2` at 378, `f` at `{1, 3, null}`
-  for `{2, 3, null}`. `boxes.parquet` holds their shapes alone, in the
+  for `{2, 3, null}`. `tables/Box.parquet` holds their shapes alone, in the
   registry's order: `f.bounding_box.y` `{0, 1, null}` and
   `f.bounding_box.height` `{1, 1, null}` (a fraction keeps its
   denominator, 1 included), `m1.quadrilateral.bottom_right` `{x: {2161,
   null, null}, y: {2266, null, null}}` (a shape lies on its image, never
   shifted), `rect_h2.quadrilateral` and `m1.bounding_box` null. The
   resource is one entry under a minted ID, type `"Registry"`, timelines
-  `["seg_2", "sys", "uu"]`, URL `registry.parquet`. `from_file` reads back
+  `["seg_2", "sys", "uu"]`, URL `tables/registry.parquet`. `from_file` reads back
   the four Boxes equal to the originals (each timeline's Box rows read by
   `Box.from_row` on its axis: `m1` at its own 0), the timelines' `meta` as
   written; written again into a fresh directory, the files are byte for
@@ -2671,10 +2671,10 @@ the time of the run, compared with the parse the bundle holds.
   `seg_2`'s events equal to those in memory, row for row, the
   `quadrilateral` null.
 - **The package never drops data silently.** `rect_h2` given with `name
-  "crop"`: `boxes.parquet` holds, after the declared columns, `name`
+  "crop"`: `tables/Box.parquet` holds, after the declared columns, `name`
   (`"crop"`, string: a name is an event's content, never the registry's,
   whose rows have no `name` column); given with `staff 1` instead,
-  `boxes.parquet` holds, after the declared columns, `staff` (`1`, int64);
+  `tables/Box.parquet` holds, after the declared columns, `staff` (`1`, int64);
   read back, `seg_2`'s row equals the one added, the further value
   included.
 - **Pre-parsed tables of timelines holding other events**
@@ -2687,7 +2687,7 @@ the time of the run, compared with the parse the bundle holds.
     holds `n1` (start 0, duration 1, `midi` 60) and `n2` (start 3/2, `midi`
     62), then one Projection added by `add_projections` (start 1/3,
     duration 2/3). The bundle `one` holds `score` alone; `to_file` writes
-    exactly `one.yaml`, `parses.parquet` and `registry.parquet` (no
+    exactly `one.yaml`, `tables/parses.parquet` and `tables/registry.parquet` (no
     pre-parsed table: a Projection lies in its registry row): one event
     row, the Projection, at `{1, 3, null}` for `{2, 3, null}`, its
     `location` and `projection_of` null; the Registry resource names
@@ -2695,9 +2695,9 @@ the time of the run, compared with the parse the bundle holds.
   - *Two Boxes beside a Note.* `seg_2` holds the Note `note_a` (start 0,
     duration 10, `midi` 60), `rect_h2` (385, 46, 139, 20) and `rect_b`
     (400, 100, 50, 30: start 393, duration 50). `to_file` writes exactly the
-    manifest, `boxes.parquet`, `parses.parquet` and
-    `registry.parquet`; the registry's event rows are `rect_h2` and
-    `rect_b` (starts 378, 393, durations 139, 50), `boxes.parquet` their
+    manifest, `tables/Box.parquet`, `tables/parses.parquet` and
+    `tables/registry.parquet`; the registry's event rows are `rect_h2` and
+    `rect_b` (starts 378, 393, durations 139, 50), `tables/Box.parquet` their
     shapes; read back, `seg_2` holds those two Boxes, equal to the
     originals.
   - *Two timelines, one holding a Projection.* `score` holds `n1` and `pcm`
@@ -2740,8 +2740,8 @@ written.
   `audio.parquet`). `from_file` holds every MatchClaim of the bundle
   written and the same event rows as the original;
   `resources` keeps the three entries as read. Written into a fresh
-  directory, the files are exactly `package.yaml`, `parses.parquet`,
-  `match_claims.parquet` and `pcm.parquet`, whose
+  directory, the files are exactly `package.yaml`, `pcm.parquet`,
+  `tables/MatchClaim.parquet` and `tables/parses.parquet`, whose
   bytes are the original registry's (one registry at the first entry's
   URL); the Registry entry is the one entry `resource_p`, timelines
   `["audio", "pcm"]`, size and SHA-256 its file's; `resource_a` is gone. A
@@ -2901,7 +2901,9 @@ by hand in TimeToShare's emission script.
 - Written to a fresh directory, `match_claims.parquet` is the fixture's
   byte for byte and its resource entry the fixture's (size and digest
   included); the registry's event rows (`projection_of` among them) hold
-  the fixture's rows in the writer's order, no other file is written, the
+  the fixture's rows in the writer's order, the Parse table, which no
+  resource places, is written at `tables/parses.parquet` (the registry's
+  Parse rows locating it) and no other file is written, the
   Registry entry keeps the
   fixture's ID, type, timelines and URL with the new file's size and
   digest; written again from the bundle read back, every file is byte for
@@ -2975,10 +2977,10 @@ Each test starts with no content minter held (the suite's autouse fixture).
 
 | Writer | type | URL | ID | timelines (smaller → larger) |
 |---|---|---|---|---|
-| `Package.write_bundle` + `to_file` | `Registry` | `registry/` | `resource_0cprpm28xccl7` | `recording`, `score` → `beats`, `recording`, `score` |
+| `Package.write_bundle` + `to_file` | `Registry` | `tables/registry/` | `resource_130ufo6po1r1o` | `recording`, `score` → `beats`, `recording`, `score` |
 | `Package.write_bundle` + `to_file` | `MatchClaim` | `tables/MatchClaim/` | `resource_2xt5fayr5nrbh` | the same |
-| `AlignmentBundle.to_file(events=True)` | `Registry` | `registry.parquet` | `resource_1auef5glhs223` | the same |
-| `AlignmentBundle.to_file(events=True)` | `MatchClaim` | `match_claims.parquet` | `resource_0098a12gcnbwe` | the same |
+| `AlignmentBundle.to_file(events=True)` | `Registry` | `tables/registry.parquet` | `resource_3rpp5fq1v7su0` | the same |
+| `AlignmentBundle.to_file(events=True)` | `MatchClaim` | `tables/MatchClaim.parquet` | `resource_287b422al4otd` | the same |
 
 - **(a) In a package.** Each build is written by `Package.write_bundle`
   into its own new package directory; the manifest file written holds
@@ -2989,8 +2991,9 @@ Each test starts with no content minter held (the suite's autouse fixture).
   `timetoshare.tables.package_problems`.
 - **(b) Beside a lone manifest.** The same with
   `AlignmentBundle.to_file(events=True)` into two directories. The
-  `Registry` entry lies at `registry.parquet` beside the manifest and at
-  `registry/` in a package of the default layout, so the two IDs differ;
+  `Registry` entry lies at `tables/registry.parquet` beside the manifest
+  and at `tables/registry/` in a package of the default layout, so the two
+  IDs differ;
   each is the same in both of its writes.
 - **(c) `Resource.of_file`.** For one file: `type="Registry"`,
   `url="registry.parquet"` with `timelines=["recording", "score"]` gives
@@ -3017,7 +3020,7 @@ a folder of manifests
 sharing one registry, one Parse table, one pre-parsed table per kind and
 one MatchClaim table, which `package.yaml` lists. These tests write a
 package in the default layout, `Chunks()`: each table a folder of parts
-(`registry/`, `tables/parses/`, `tables/<Kind>/`, `tables/MatchClaim/`),
+(`tables/registry/`, `tables/parses/`, `tables/<Kind>/`, `tables/MatchClaim/`),
 every package here small enough for one part per table; the layouts
 themselves are validated in `test_package_layout.py`. A manifest never names
 an event ID: the events lie in the tables alone. What would show the
@@ -3063,12 +3066,66 @@ Three families, so three parses of events made in code: `a_score`'s
 The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
 `b_n1` (start 0, `midi` 67) and the Beat `b_b1` (start 1/2).
 
+### Every table in `tables/` (`TestTablesFolder`)
+
+Where no held entry places a table, both writers put every table, the
+registry included, in the folder `tables/`: beside a lone manifest, or at
+the root of a package, beside `package.yaml`. The default is right when the
+files lie exactly there, when every place that names a table (a resource,
+an entry of `package.yaml`, a registry row's `location`) names that URL,
+when the files read back through those names, and when a location an entry
+already holds survives a write. What would show it broken: a table still
+written at the root (the registry was, until now, the one that was), a
+file in `tables/` that nothing names, a resource or registry row naming
+the old place, a held URL replaced by the default, or a Parse table left
+behind at its old place after a rewrite moved it.
+
+- **A lone manifest, nothing held.** `a.to_file(dir/"a.yaml",
+  events=True)` leaves at the root exactly `a.yaml` and `tables/`, and in
+  `tables/` exactly `Box.parquet`, `MatchClaim.parquet`, `Note.parquet`,
+  `parses.parquet`, `registry.parquet`. `a.resources` names the `Registry`
+  at `tables/registry.parquet` and the `MatchClaim` table at
+  `tables/MatchClaim.parquet`. The registry's rows locate, by kind:
+  `Note` → `tables/Note.parquet`, `Box` → `tables/Box.parquet`, `Parse` →
+  `tables/parses.parquet`, `MatchClaim` → `tables/MatchClaim.parquet`
+  (`Beat` and `Projection` rows locate nothing, the manifest's elements
+  `a.yaml`). `AlignmentBundle.from_file` reads back every event row
+  (`_rows`) and the one MatchClaim as written.
+- **A package, nothing held.** `Package.write_bundle` of `a` and `b` in the
+  layout `"file"` lists in `package.yaml` `Registry` →
+  `tables/registry.parquet`, `Parse` → `tables/parses.parquet`, `Note` →
+  `tables/Note.parquet`, `Box` → `tables/Box.parquet`, `MatchClaim` →
+  `tables/MatchClaim.parquet`; the root holds `a.yaml`, `b.yaml`,
+  `package.yaml` and `tables/` alone. The folder layouts' URLs
+  (`tables/registry/` …) are pinned in `test_package_layout.py`
+  ("The URLs of each layout").
+- **A lone manifest keeps the places it holds.** TimeToShare's fixture
+  `tables/0.2.0/tables.tts.yaml` names its registry at `registry.parquet`
+  and its MatchClaim table at `match_claims.parquet`; read and written into
+  a new folder, the manifest names both there again and the files lie
+  there, while its Parse table, which no resource places, is written at
+  `tables/parses.parquet` (pinned in `test_bundle_package.py`,
+  `TestTimeToShareFixturePackage`). Read and rewritten in place, a copy of
+  that fixture whose Parse table lies at the root leaves no
+  `parses.parquet` at the root: the root holds the manifest, the registry,
+  the MatchClaim table and `tables/` holding `parses.parquet` alone, the
+  registry's Parse rows locating `tables/parses.parquet`.
+- **A package keeps the places `package.yaml` holds.** A copy of
+  TimeToShare's package fixture `shared/`, whose `package.yaml` lists the
+  registry as the file `registry.parquet` at the root, opened in the layout
+  `"file"` and `bach.tts.yaml` written back through it: `package.yaml`
+  lists the registry at `registry.parquet` still and the Parse table at
+  `tables/parses.parquet`, both files lie there, `tables/registry.parquet`
+  does not exist, and `package_problems` reports nothing. (In a layout of
+  folders a held file is converted, and lands at the layout's URL,
+  `tables/registry/`: `TestPackage`, "a shared file is rewritten".)
+
 ### The tables beside a lone manifest (`TestTablesBesideAManifest`)
 
 - **Every event is written, the manifest naming none.**
   `a.to_file(dir/"a.yaml", events=True)` writes exactly `a.yaml`,
-  `Note.parquet`, `boxes.parquet`, `match_claims.parquet`,
-  `parses.parquet` and `registry.parquet` (no table of Beats or
+  `tables/Note.parquet`, `tables/Box.parquet`, `tables/MatchClaim.parquet`,
+  `tables/parses.parquet` and `tables/registry.parquet` (no table of Beats or
   Projections: theirs hold nothing but their IDs); no
   timeline object of the manifest holds `events`; its resources name the
   registry (`Registry`, timelines `a_bar`, `a_pcm`, `a_score`, `a_seg`)
@@ -3082,9 +3139,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   named by `a_score`'s parse; `a_o1` on `a_pcm` (`{22050, null, null}`) by `a_pcm`'s;
   `a_rect` on `a_seg` (`{378, null, null}` for `{139, null, null}`) by
   `a_seg`'s; each Note and the Box at the location of its kind's table
-  (`Note.parquet`, `boxes.parquet`), the Beat and the Projection at none;
+  (`tables/Note.parquet`, `tables/Box.parquet`), the Beat and the Projection at none;
   the Projection's `projection_of` `{a_pcm, a_o1}`, every other row's
-  null; no row has a `name` column. `Note.parquet` holds `id`, then the
+  null; no row has a `name` column. `tables/Note.parquet` holds `id`, then the
   further columns its rows hold in the events' order (`name`, `midi`,
   `staff`: a name is content), its rows in their timelines' order:
   `a_n1` "C4" 60, `a_n2` 62 with `staff` 1, `a_n3` 64, `a_o1` none. The non-event rows are
@@ -3122,8 +3179,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   user's `Segment` row `s1` (start 1, duration 1) with a Note `n1` at 0:
   `to_file(events=True)` writes the registry rows of `s1` and `n1` alone,
   `location` null (both hold nothing but their IDs: the folder holds
-  exactly `parses.parquet`, `registry.parquet` and `seg.yaml`, no
-  `Segment.parquet` or `Note.parquet`; the child's own `Segment` row, ID
+  exactly `tables/parses.parquet`, `tables/registry.parquet` and `seg.yaml`, no
+  `tables/Segment.parquet` or `tables/Note.parquet`; the child's own `Segment` row, ID
   `seg_c`, is not written: the manifest's child states it); read
   back, `seg_t` holds `s1`, `n1` and the child's row, `seg_c` still its
   child. The inline form (`Timeline.to_dict(events=True)`,
@@ -3149,8 +3206,8 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   written with `to_file(events=True)` and read back, the resource is
   carried as it stands and the rows are the same. The same folder lying
   there, holding `page1.png`, is carried as well, never read.
-- **Without `events`**, `a` writes exactly `a.yaml`, `boxes.parquet`,
-  `match_claims.parquet`, `parses.parquet` and `registry.parquet`, the
+- **Without `events`**, `a` writes exactly `a.yaml`, `tables/Box.parquet`,
+  `tables/MatchClaim.parquet`, `tables/parses.parquet` and `tables/registry.parquet`, the
   registry's event rows the Projection and the Box alone, in that order
   (the families' order).
 - **The rows keep the order added.** The event rows of a bundle of three timelines'
@@ -3168,7 +3225,7 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   writer sorting the rows, or passing a start through a float, fails.
 - **A further coordinate cell is written once.** A Note holding a further
   column `alt` of coordinate cells (0.5 seconds as a float, 3/4 quarters as
-  a fraction) is written into `Note.parquet` as the package's coordinate
+  a fraction) is written into `tables/Note.parquet` as the package's coordinate
   cell, `{null, null, 0.5, "seconds", "float"}` and `{3, 4, null,
   "quarters", "fraction"}`, and read back gives both sides
   (`content_in_memory`).
@@ -3192,7 +3249,7 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
 - **A column held in two widths is widened, never lost.** Two timelines on
   ticks made from event tables (as a MIDI loader makes them), `s1` holding
   the Note `s1_n` with `velocity` 100 as `int8` and `s2` the Note `s2_n`
-  with 300 as `int64`, are written with `events=True`: `Note.parquet`
+  with 300 as `int64`, are written with `events=True`: `tables/Note.parquet`
   holds `velocity` as `int64`, `s1_n` 100 and `s2_n` 300, and each
   timeline reads its value back. A widening that may change a value is
   never taken: `int64` and `double` (`velocity` 100 and 100.5) are refused
@@ -3275,9 +3332,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   written.
 - **A rewrite leaves no pre-parsed file of a kind it no longer holds.**
   `a` written with `events=True`, then written again at the same path
-  without `events`: the folder holds exactly `a.yaml`, `boxes.parquet`,
-  `match_claims.parquet`, `parses.parquet` and `registry.parquet`
-  (`Note.parquet`, which the new registry no longer locates, deleted). Where the rewrite fails (a file
+  without `events`: the folder holds exactly `a.yaml`, `tables/Box.parquet`,
+  `tables/MatchClaim.parquet`, `tables/parses.parquet` and `tables/registry.parquet`
+  (`tables/Note.parquet`, which the new registry no longer locates, deleted). Where the rewrite fails (a file
   write raising), every file keeps its bytes, the deleted ones included.
 
 ### Packages (`TestPackage`)
@@ -3286,18 +3343,18 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   name="Pieces")`, `write_bundle(a, "a.tts.yaml")`,
   `write_bundle(b, "b.tts.yaml")`, `to_file(dir/"package.yaml")`: the
   folder holds exactly `package.yaml`, both manifests, the registry's two
-  parts (its first part `registry/part_0000000000000.parquet` and one part
-  `registry/part_<13 base-36 characters>.parquet`), the Parse
+  parts (its first part `tables/registry/part_0000000000000.parquet` and one part
+  `tables/registry/part_<13 base-36 characters>.parquet`), the Parse
   table's one part in `tables/parses/` (the four parses, `a_score`'s,
   `a_pcm`'s, `a_seg`'s and `b_score`'s), and one part per pre-parsed kind
   and of MatchClaims, `tables/<Type>/part_<13 base-36 characters>.parquet`
   (`Box`, `MatchClaim`, `Note`), the Note part holding both bundles' rows;
   no folder of `Beat` or `Projection` (their events hold nothing but their
   IDs). `package_problems` reports nothing. `package.yaml`
-  lists the two manifests (YAML) and the entries `Registry` `registry/`,
+  lists the two manifests (YAML) and the entries `Registry` `tables/registry/`,
   `Parse` `tables/parses/`, then one folder per kind in
   the order first written, Parquet; `Package.from_file` reads the same
-  `manifests` and `tables`. Each manifest's resources name `registry/`
+  `manifests` and `tables`. Each manifest's resources name `tables/registry/`
   (its timelines holding events) and `tables/MatchClaim/` (its
   MatchClaims' timelines; `a` alone), Parquet, without size or integrity,
   and each bundle's `resources` are then its manifest's. Every file states
@@ -3316,9 +3373,9 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   bundle of `o_take` (seconds, float, length 10.0) holding the `Onset`
   events `o1` (start 0.5) and `o2` (start 1.25, duration 0.25), nothing
   else, staged at `o.tts.yaml` and written: the package holds exactly
-  `o.tts.yaml`, `package.yaml`, two parts in `registry/` (its first part
+  `o.tts.yaml`, `package.yaml`, two parts in `tables/registry/` (its first part
   and one of the event rows) and one in `tables/parses/`, no `tables/Onset/`; `package.yaml` lists the
-  tables `Registry` (`registry/`) and `Parse` (`tables/parses/`) alone; the registry's event rows are `o1`
+  tables `Registry` (`tables/registry/`) and `Parse` (`tables/parses/`) alone; the registry's event rows are `o1`
   and `o2`, kind `Onset`, `location` null, at `{null, null, 0.5}` and
   `{null, null, 1.25}` for `{null, null, 0.25}`; `package_problems`
   reports nothing. Read through the opened package, the bundle's rows
@@ -3362,10 +3419,10 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   `bach` read through the package and written back at its URL in the
   default layout: the registry and the Parse table, which every write
   concerns, lie in another form than the layout's and are converted into
-  folders of one part each, `registry/` and `tables/parses/`
+  folders of one part each, `tables/registry/` and `tables/parses/`
   (`registry.parquet` and `tables/parses.parquet` gone), their entries in
   `package.yaml` replaced in place and `handel`'s manifest, not written,
-  rewritten to name `registry/`, its other resources as they were. The
+  rewritten to name `tables/registry/`, its other resources as they were. The
   registry holds `bach`'s event rows those read back (its parse
   `parse_1`'s `projection_1`, `projection_2`, `projection_9`,
   `projection_7`, and `parse_3`'s `note_1`, `note_2`, `note_4`, `note_3`,
@@ -3373,7 +3430,7 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   value as the fixture holds them; the ScoreNote, MidiNote and MatchClaim
   parts, whose rows the write gives back unchanged, keep their bytes; the
   package lists its tables in their order with the two converted URLs,
-  `registry/`, `tables/parses/`, `tables/MatchClaim/`,
+  `tables/registry/`, `tables/parses/`, `tables/MatchClaim/`,
   `tables/ScoreNote/`, `tables/MidiNote/` (no Projection
   table is written: the Projections lie in the registry alone); the
   Parse table holds `parse_1`, `parse_2` and `parse_3` once each, the
@@ -3427,7 +3484,7 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   bundle `c` holding a Note `a_n1` on `c_score` (`The event 'a_n1' of
   timeline 'c_score' of the manifest 'c.tts.yaml' cannot join the
   package: its ID is held by the event of timeline 'a_score' in
-  'registry/<its one part>'; nothing is renamed.`); a
+  'tables/registry/<its one part>'; nothing is renamed.`); a
   bundle holding a timeline `a_pcm` (`timeline 'a_pcm' of the manifest
   'c.tts.yaml' cannot join the package: its id 'a_pcm' is already held
   by a timeline of the manifest 'a.tts.yaml'`); a MatchClaim of `a`'s
@@ -3575,11 +3632,11 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   more ...`). The package then lists no manifest and stays unwritten.
 - **A write cut short leaves no hidden file once the package is opened.**
   A package of `a` written; a hidden part `.part_<13>.parquet` placed in
-  `tables/Note/`, in the registry's folder `registry/` and in a folder of
+  `tables/Note/`, in the registry's folder `tables/registry/` and in a folder of
   a new type `tables/Chord/`: `Package.from_file` removes all three. The
   same package written as files (`parquet_layout="file"`), given the
-  hidden names of its registry, `.registry.parquet` and
-  `..registry.parquet`, and of its Note table, `tables/.Note.parquet`:
+  hidden names of its registry, `tables/.registry.parquet` and
+  `tables/..registry.parquet`, and of its Note table, `tables/.Note.parquet`:
   `Package.from_file` removes all three. Each time every other file keeps
   its bytes and the package check reports nothing.
 - **A bundle of the package is written through it.** A bundle read through
@@ -3587,7 +3644,7 @@ The bundle `b` holds `b_score` (quarters, fraction, length 8) with the Note
   (its resources then the manifest's), and a merge of a bundle read
   through the package (`AlignmentBundle.from_bundles`), each written with
   `to_file(events=True)` alone (so that it writes its registry), are
-  refused (`NotImplementedError`, naming the folder `'registry/'` and
+  refused (`NotImplementedError`, naming the folder `'tables/registry/'` and
   `Package.write_bundle`), nothing written.
 
 - **A column two manifests hold in two widths is widened.** The bundle of
@@ -3734,12 +3791,12 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
 
 - **The URLs of each layout.** `a` and `b` staged and written in each
   layout: `package.yaml` lists `Registry`, `Parse`, `Note`, `Box`,
-  `MatchClaim` at `registry.parquet`, `tables/parses.parquet`,
+  `MatchClaim` at `tables/registry.parquet`, `tables/parses.parquet`,
   `tables/Note.parquet`, `tables/Box.parquet`, `tables/MatchClaim.parquet`
-  for `"file"`, and at `registry/`, `tables/parses/`, `tables/Note/`,
+  for `"file"`, and at `tables/registry/`, `tables/parses/`, `tables/Note/`,
   `tables/Box/`, `tables/MatchClaim/` for `"per_write"` and `Chunks()`; on
   disk exactly those files, or one part `part_<13 base-36 characters>.parquet`
-  in each folder, and in `registry/` two: its first part, holding the
+  in each folder, and in `tables/registry/` two: its first part, holding the
   non-event rows alone, and one part of the event rows; `a`'s resources name the registry and the MatchClaim
   table at those URLs, `b`'s the registry alone; neither manifest nor
   `package.yaml` holds the word of a layout; `package_problems` reports
@@ -3811,7 +3868,7 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   package check reports nothing after each write.
 - **`"file"` rewrites the one file.** `x` and `y` in one package, `x` then
   written with new `midi` values: `tables/Note.parquet` is rewritten, its
-  rows `y`'s and `x`'s new ones, `registry.parquet` and
+  rows `y`'s and `x`'s new ones, `tables/registry.parquet` and
   `tables/parses.parquet` keep their bytes.
 - **A package in another layout is converted by a write.** The package of
   `a` and `b` written as files, opened with `Chunks()`: opening changes no
@@ -3822,14 +3879,14 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
   rows), their files deleted,
   their entries in `package.yaml` replaced in place; the Box and MatchClaim
   tables, which the write does not concern, stay files; `a`'s manifest,
-  not written, names `registry/` (its MatchClaim resource unchanged), its
+  not written, names `tables/registry/` (its MatchClaim resource unchanged), its
   other resources as they were; every Note row's registry `location` is
   `tables/Note/`; the package check reports nothing; both manifests read
   back the rows written. Opened again with `"file"` and `a` written back:
-  every table is a file again, `b`'s manifest naming `registry.parquet`,
+  every table is a file again, `b`'s manifest naming `tables/registry.parquet`,
   and the package check reports nothing.
 - **A registry folder always holds its first part.** A bundle of one
-  timeline holding no event, written with `Chunks()`: `registry/` holds
+  timeline holding no event, written with `Chunks()`: `tables/registry/` holds
   exactly `part_0000000000000.parquet`, the manifest's non-event rows
   alone; the package check reports nothing.
 - **A non-event change rewrites no event part.** The chunked package of
@@ -3972,8 +4029,8 @@ naming it, a merge (`from_bundles`) dropping its sources' claim parses.
   `parse_id`s `parse_measures`, `parse_beats`) and `match_claim_parses ==
   [beats, measures]`.
 - **Written alone** (`to_file`): beside the manifest lie
-  `registry.parquet` (its non-event rows alone), `parses.parquet` (the two
-  parses) and `match_claims.parquet`; read back, the same table and
+  `tables/registry.parquet` (its non-event rows alone), `tables/parses.parquet` (the two
+  parses) and `tables/MatchClaim.parquet`; read back, the same table and
   parses.
 - **Merged.** `AlignmentBundle.from_bundles([cp])` holds the claim and
   `match_claim_parses == [beats, measures]`.
@@ -4047,7 +4104,7 @@ the registry and the Note table, is cut under the limit).
   before writing.
 - **A write that fails keeps what was staged.** `x`, `y`, `z` staged, then
   `to_file` aimed at `<tmp>/blocker/package.yaml`, where `blocker` is a
-  file, so the first folder of a part (`blocker/registry`) cannot be made:
+  file, so the first folder of a part (`blocker/tables/registry`) cannot be made:
   `NotADirectoryError` is raised from inside the write, after the staged
   tables were read back, not by the checks made up front. The staging
   folder then still holds its 9 files (`1.arrow` … `9.arrow`, three per
@@ -4102,7 +4159,7 @@ table reader opens and the writer never writes.
   exactly as constructed: `source_b`'s MatchClaim entry is not among them,
   while the merged MatchClaim table holds `claim_a` and `claim_b`. Both
   sources' MatchClaim entries hold one ID (each is the type `MatchClaim` at
-  `match_claims.parquet` in its own manifest, and the writer mints a table
+  `tables/MatchClaim.parquet` in its own manifest, and the writer mints a table
   entry's ID from its type and URL alone), so `source_b`'s is told absent
   by its timelines (`b_pcm`, `b_score`), not by its ID. The IDs are read
   from the objects, never typed.

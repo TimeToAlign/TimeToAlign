@@ -3367,21 +3367,22 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         external_references: bool | None = None,
         published: Mapping[str | PathLike[str], str] | None = None,
     ) -> Path:
-        """Write the package: the manifest and, beside it, the bundle's tables.
+        """Write the package: the manifest and, in ``tables/`` beside it, the
+        bundle's tables.
 
         As :meth:`ManifestFileMixin.to_file
         <timetoalign.timelines.manifest.ManifestFileMixin.to_file>` writes
         a manifest, with the bundle's tables (:meth:`_write_tables`),
         written between a first writing of the manifest, which validates and
         serializes it before any file is written, and the writing that names
-        them. Beside the manifest: the registry (``registry.parquet``, the
-        non-event rows of the manifest's elements, its MatchClaims and its
-        parses, then one event row per event on the axis of its
-        timeline's root), the Parse table (``parses.parquet``),
-        one pre-parsed table per kind holding more than IDs
-        (``boxes.parquet``, ``ScoreNote.parquet``; a Projection lies in its
-        registry row alone) and the MatchClaim table
-        (``match_claims.parquet``). Projections and Boxes are written
+        them. In the folder ``tables/`` beside the manifest: the registry
+        (``tables/registry.parquet``, the non-event rows of the manifest's
+        elements, its MatchClaims and its parses, then one event row per
+        event on the axis of its timeline's root), the Parse table
+        (``tables/parses.parquet``), one pre-parsed table per kind holding
+        more than IDs (``tables/Box.parquet``, ``tables/ScoreNote.parquet``;
+        a Projection lies in its registry row alone) and the MatchClaim
+        table (``tables/MatchClaim.parquet``). Projections and Boxes are written
         always; with ``events`` (given, or as the file read had events of
         other kinds), every other kind the bundle's timelines hold as well.
         The manifest names the registry and the MatchClaim table, never an
@@ -3470,17 +3471,18 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         always, lies in its registry rows alone, and an event with nothing
         to store whose parse names a source file stays re-parsable, its
         ``location`` null in both cases). A pre-parsed file the registry replaced located
-        and the new one does not (a kind no longer written) is deleted, so
-        no file is left that nothing names. A bundle holding
+        and the new one does not (a kind no longer written), and a Parse
+        table it located elsewhere than ``tables/parses.parquet``, are
+        deleted, so no file is left that nothing names. A bundle holding
         MatchClaims writes its MatchClaim table
         (:attr:`match_claim_table`, :meth:`MatchClaimField.to_parquet`, so
         that a table already lying there must be succeeded). The registry
         and the MatchClaim table lie where the entry read with the manifest
-        places them, else beside it (``registry.parquet``,
-        ``match_claims.parquet``); the Parse and pre-parsed tables lie
-        beside it (``parses.parquet``, ``boxes.parquet``, else the kind's
-        name,
-        :func:`~timetoalign.timelines.manifest.pre_parsed_file_name`).
+        places them, else in ``tables/`` beside it
+        (``tables/registry.parquet``, ``tables/MatchClaim.parquet``); the
+        Parse and pre-parsed tables lie in ``tables/`` beside it
+        (``tables/parses.parquet``, ``tables/<Kind>.parquet``,
+        :func:`~timetoalign.timelines.manifest.table_url`).
         Each entry keeps its ID (a new entry's is minted,
         :meth:`Resource.of_file <timetoalign.timelines.manifest.Resource.of_file>`)
         and names the timelines it holds rows of (sorted, or in the order

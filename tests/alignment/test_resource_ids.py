@@ -24,10 +24,10 @@ from timetoalign.timelines.types import (
 )
 
 #: The minted IDs, computed once by the library and pinned.
-_REGISTRY = "resource_1auef5glhs223"
-_PACKAGE_REGISTRY = "resource_0cprpm28xccl7"
+_REGISTRY = "resource_3rpp5fq1v7su0"
+_PACKAGE_REGISTRY = "resource_130ufo6po1r1o"
 _PACKAGE_CLAIMS = "resource_2xt5fayr5nrbh"
-_LONE_CLAIMS = "resource_0098a12gcnbwe"
+_LONE_CLAIMS = "resource_287b422al4otd"
 #: ``Resource.of_file`` without an ID: type ``Registry`` at ``registry.parquet``.
 _OF_FILE_SMALLER = "resource_10id91rpyraqm"
 _OF_FILE_LARGER = "resource_1v8mz2lt9w2lc"
@@ -110,11 +110,11 @@ class TestMintedResourceIds:
         )
 
         assert first == {
-            "Registry": (_PACKAGE_REGISTRY, "registry/", _SMALLER),
+            "Registry": (_PACKAGE_REGISTRY, "tables/registry/", _SMALLER),
             "MatchClaim": (_PACKAGE_CLAIMS, "tables/MatchClaim/", _SMALLER),
         }
         assert second == {
-            "Registry": (_PACKAGE_REGISTRY, "registry/", _LARGER),
+            "Registry": (_PACKAGE_REGISTRY, "tables/registry/", _LARGER),
             "MatchClaim": (_PACKAGE_CLAIMS, "tables/MatchClaim/", _LARGER),
         }
 
@@ -126,12 +126,12 @@ class TestMintedResourceIds:
         second = _resources(_lone(_built(manifest, larger=True), tmp_path / "second"))
 
         assert first == {
-            "Registry": (_REGISTRY, "registry.parquet", _SMALLER),
-            "MatchClaim": (_LONE_CLAIMS, "match_claims.parquet", _SMALLER),
+            "Registry": (_REGISTRY, "tables/registry.parquet", _SMALLER),
+            "MatchClaim": (_LONE_CLAIMS, "tables/MatchClaim.parquet", _SMALLER),
         }
         assert second == {
-            "Registry": (_REGISTRY, "registry.parquet", _LARGER),
-            "MatchClaim": (_LONE_CLAIMS, "match_claims.parquet", _LARGER),
+            "Registry": (_REGISTRY, "tables/registry.parquet", _LARGER),
+            "MatchClaim": (_LONE_CLAIMS, "tables/MatchClaim.parquet", _LARGER),
         }
 
     def test_of_file_keeps_entries_of_different_timelines_apart(

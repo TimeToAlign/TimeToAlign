@@ -1107,17 +1107,17 @@ def test_the_tables_written_pass_the_package_s_checks(tmp_path: Path) -> None:
     path = bundle.to_file(tmp_path / "checked.yaml", events=True)
 
     manifest = loads(path.read_text(encoding="utf-8"))
-    registry = pq.read_table(tmp_path / "registry.parquet")
+    registry = pq.read_table(tmp_path / "tables" / "registry.parquet")
     assert registry_problems(registry, manifest) == []
-    assert parse_problems(pq.read_table(tmp_path / "parses.parquet")) == []
-    assert not (tmp_path / "projections.parquet").exists()
+    assert parse_problems(pq.read_table(tmp_path / "tables" / "parses.parquet")) == []
+    assert not (tmp_path / "tables" / "Projection.parquet").exists()
     copy = tmp_path / "as_package"
-    copy.mkdir()
+    (copy / "tables").mkdir(parents=True)
     for name in (
         "checked.yaml",
-        "registry.parquet",
-        "parses.parquet",
-        "match_claims.parquet",
+        "tables/registry.parquet",
+        "tables/parses.parquet",
+        "tables/MatchClaim.parquet",
     ):
         (copy / name).write_bytes((tmp_path / name).read_bytes())
     (copy / "package.yaml").write_text(
@@ -1126,9 +1126,9 @@ def test_the_tables_written_pass_the_package_s_checks(tmp_path: Path) -> None:
                 "timetoshare": "0.2.0",
                 "manifests": [{"url": "checked.yaml"}],
                 "tables": [
-                    {"type": "Registry", "url": "registry.parquet"},
-                    {"type": "Parse", "url": "parses.parquet"},
-                    {"type": "MatchClaim", "url": "match_claims.parquet"},
+                    {"type": "Registry", "url": "tables/registry.parquet"},
+                    {"type": "Parse", "url": "tables/parses.parquet"},
+                    {"type": "MatchClaim", "url": "tables/MatchClaim.parquet"},
                 ],
             }
         ),

@@ -253,24 +253,26 @@ def test_event_rows_and_external_references_are_written_back(
 def _assert_events_in_files(
     written: str, path: Path, manifest: dict[str, Any], *, serialization: str
 ) -> None:
-    """*written* is *manifest* without ``events``, naming the registry beside
-    it, and the bundle read from *path* holds the event rows of *manifest*."""
+    """*written* is *manifest* without ``events``, naming the registry in
+    ``tables/`` beside it, and the bundle read from *path* holds the event rows of *manifest*.
+    """
     data = loads(written)
     resources = data.pop("resources")
     assert sorted((r["type"], r["timelines"], r["url"]) for r in resources) == [
-        ("Registry", ["#take_1"], "registry.parquet"),
+        ("Registry", ["#take_1"], "tables/registry.parquet"),
     ]
     without = _without(manifest, "events")
     assert dumps(data, serialization=serialization) == dumps(
         without, serialization=serialization
     )
-    assert sorted(p.name for p in path.parent.iterdir() if p.suffix == ".parquet") == [
+    assert not [p for p in path.parent.iterdir() if p.suffix == ".parquet"]
+    assert sorted(p.name for p in (path.parent / "tables").iterdir()) == [
         "Note.parquet",
         "parses.parquet",
         "registry.parquet",
     ]
     # The Beat holds nothing but its ID: its registry row alone.
-    registry = pq.read_table(path.parent / "registry.parquet").to_pylist()
+    registry = pq.read_table(path.parent / "tables" / "registry.parquet").to_pylist()
     assert [(r["id"], r["location"]) for r in registry if r["kind"] == "Beat"] == [
         ("e1", None)
     ]

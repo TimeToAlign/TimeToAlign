@@ -418,7 +418,7 @@ class TestOneCheckEveryPath:
         bundle = AlignmentBundle()
         bundle.add_timeline(seg_2)
         manifest = bundle.to_file(tmp_path / "page.tts.yaml")
-        return manifest, tmp_path / "registry.parquet"
+        return manifest, tmp_path / "tables" / "registry.parquet"
 
     @staticmethod
     def _with_number(path: Path, column: str, numerator: int) -> None:

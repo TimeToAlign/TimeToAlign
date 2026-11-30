@@ -735,8 +735,11 @@ class TestPackageRoundTrip:
         with pytest.warns(UserWarning, match=f"^{re.escape(warning)} "):
             path = bundle.to_file(tmp_path / "package" / "choralbuch.tts.yaml")
         assert sorted(entry.name for entry in path.parent.iterdir()) == [
-            "boxes.parquet",
             "choralbuch.tts.yaml",
+            "tables",
+        ]
+        assert sorted(entry.name for entry in (path.parent / "tables").iterdir()) == [
+            "Box.parquet",
             "parses.parquet",
             "registry.parquet",
         ]

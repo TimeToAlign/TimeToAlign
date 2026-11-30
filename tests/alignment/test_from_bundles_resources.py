@@ -87,7 +87,7 @@ def test_resources_are_kept_with_their_ids_and_fields(tmp_path: Path) -> None:
     (a_entry,) = [r for r in source_a.resources if r.type == "MatchClaim"]
     (b_entry,) = [r for r in source_b.resources if r.type == "MatchClaim"]
     assert [r.type for r in source_a.resources] == ["Audio", "MatchClaim"]
-    # Both are the type MatchClaim at match_claims.parquet, each in its own
+    # Both are the type MatchClaim at tables/MatchClaim.parquet, each in its own
     # manifest: one ID, the entries told apart by their timelines.
     assert b_entry.id == a_entry.id
     assert b_entry.timelines != a_entry.timelines

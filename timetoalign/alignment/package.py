@@ -82,8 +82,7 @@ from timetoalign.timelines.manifest import (
     _ROW_GROUP_SIZE,
     ALWAYS_WRITTEN_KINDS,
     PARQUET_MEDIA_TYPE,
-    PARSES_FILE_NAME,
-    REGISTRY_FILE_NAME,
+    TABLES_FOLDER,
     EventTables,
     Integrity,
     Manifest,
@@ -98,10 +97,10 @@ from timetoalign.timelines.manifest import (
     joined_parts,
     joined_schema,
     non_event_table,
-    pre_parsed_file_name,
     pre_parsed_schema,
     registry_rows_in_memory,
     resource_path,
+    table_url,
 )
 from timetoalign.timelines.skeleton import _warn
 
@@ -868,17 +867,27 @@ def _kept_parses(
 
 
 def _stale_pre_parsed(registry: Path, root: Path, written: set[Path]) -> list[Path]:
-    """The pre-parsed files the registry lying at *registry* (a manifest's
-    alone in the folder *root*) locates that the write replacing it does not
-    write (*written*): the files of the kinds the new registry no longer
-    holds, which nothing would name once it is written. A file outside the
-    folder is never one of them."""
+    """The pre-parsed files and the Parse table the registry lying at
+    *registry* (a manifest's alone in the folder *root*) locates that the
+    write replacing it does not write (*written*): the files of the kinds the
+    new registry no longer holds, and a file the write places elsewhere (a
+    Parse table read beside the manifest, written in ``tables/``), which
+    nothing would name once it is written. A file outside the folder is
+    never one of them."""
     if not (registry.is_file() or registry.is_dir()):
         return []
     rows = read_table(registry, columns=["kind", "location"], type="Registry")
     if "location" not in rows.column_names or "kind" not in rows.column_names:
         return []
-    rows = rows.filter(pc.invert(_is_non_event(rows)))
+    # The event rows and the Parse rows: the rows locating a file of their own.
+    others = pa.array(
+        [kind for kind in NON_EVENT_KINDS if kind != "Parse"], pa.string()
+    )
+    rows = rows.filter(
+        pc.invert(
+            _filled(pc.is_in(rows.column("kind"), value_set=others), pa.scalar(False))
+        )
+    )
     stale: list[Path] = []
     for location in distinct_strings(rows.column("location")):
         target = _location_path(root, location)
@@ -935,14 +944,14 @@ def _write_tables(
         **{r.id: f"resource {quote_id(r.id)}" for r in self.resources},
     }
     planned: dict[str, Resource] = {}
-    for kind, default, timelines in (
-        ("Registry", REGISTRY_FILE_NAME, tables.timelines),
-        ("MatchClaim", MatchClaimField.file_name, _claim_timelines(claims.table)),
+    for kind, timelines in (
+        ("Registry", tables.timelines),
+        ("MatchClaim", _claim_timelines(claims.table)),
     ):
         if kind not in kinds:
             continue
         held = _held_entry(tabled, kind)
-        url = held.url if held is not None else quote(default)
+        url = held.url if held is not None else table_url(kind)
         if held is not None and set(held.timelines) == set(timelines):
             timelines = list(held.timelines)
         if held is None:
@@ -978,9 +987,9 @@ def _write_tables(
 
     files: list[tuple[Path, pa.Table]] = []
     if with_events:
-        urls = {kind: quote(pre_parsed_file_name(kind)) for kind in tables.contents}
+        urls = {kind: table_url(kind) for kind in tables.contents}
         rows = tables.located(urls)
-        parse_url = quote(PARSES_FILE_NAME)
+        parse_url = table_url("Parse")
         with _validated_by_the_file():
             manifest = _to_dict(self, minimal=False, resources=resources_with(planned))
         claim_ids = (
@@ -1110,9 +1119,6 @@ def _to_dict(
 
 # region Packages
 
-#: The folder of a package's tables, one folder per type inside it.
-_TABLES_FOLDER = "tables"
-
 #: The prefix of the names of the files the package writer mints.
 _PART_PREFIX = "part"
 
@@ -1213,17 +1219,12 @@ def _layout_url(kind: str, layout: ParquetLayout) -> str:
 
     Examples:
         >>> [_layout_url(kind, "file") for kind in ("Registry", "Parse", "ScoreNote")]
-        ['registry.parquet', 'tables/parses.parquet', 'tables/ScoreNote.parquet']
+        ['tables/registry.parquet', 'tables/parses.parquet', 'tables/ScoreNote.parquet']
         >>> [_layout_url(kind, Chunks()) for kind in ("Registry", "MatchClaim")]
-        ['registry/', 'tables/MatchClaim/']
+        ['tables/registry/', 'tables/MatchClaim/']
     """
-    if kind == "Registry":
-        name = REGISTRY_FILE_NAME
-    elif kind == "Parse":
-        name = f"{_TABLES_FOLDER}/{PARSES_FILE_NAME}"
-    else:
-        name = f"{_TABLES_FOLDER}/{quote(kind)}.parquet"
-    return name if layout == "file" else f"{name.removesuffix('.parquet')}/"
+    url = table_url(kind)
+    return url if layout == "file" else f"{url.removesuffix('.parquet')}/"
 
 
 def _relative_url(url: str, folder: str) -> str:
@@ -2543,10 +2544,10 @@ class Package:
     alone: nothing in a manifest or in ``package.yaml`` states it, beyond a
     table's URL naming a file or a folder. Its values:
 
-    - ``"file"``: one file per table, rewritten whole: ``registry.parquet``,
-      ``tables/parses.parquet``, ``tables/<Kind>.parquet``,
-      ``tables/MatchClaim.parquet``.
-    - ``"per_write"``: a folder per table (``registry/``, ``tables/parses/``,
+    - ``"file"``: one file per table, rewritten whole, all in ``tables/``:
+      ``tables/registry.parquet``, ``tables/parses.parquet``,
+      ``tables/<Kind>.parquet``, ``tables/MatchClaim.parquet``.
+    - ``"per_write"``: a folder per table (``tables/registry/``, ``tables/parses/``,
       ``tables/<Kind>/``, ``tables/MatchClaim/``), each write adding one new
       part: the rows kept of each part losing rows, then the rows it adds;
       each part losing rows deleted; the registry's non-event rows in its
@@ -2628,7 +2629,7 @@ class Package:
         >>> package.manifests
         ['piece.tts.yaml']
         >>> [(table["type"], table["url"]) for table in package.tables]
-        [('Registry', 'registry/'), ('Parse', 'tables/parses/'), ('ScoreNote', 'tables/ScoreNote/')]
+        [('Registry', 'tables/registry/'), ('Parse', 'tables/parses/'), ('ScoreNote', 'tables/ScoreNote/')]
         >>> read = Package.from_file(path).bundle("piece.tts.yaml")
         >>> read.get_timeline("score").events.table.column("id").to_pylist()
         ['n1']
@@ -2691,7 +2692,7 @@ class Package:
         path = Path(path)
         data = loads(path.read_text(encoding="utf-8"))
         timetoshare.validate_package(data)
-        tables = path.parent / _TABLES_FOLDER
+        tables = path.parent / TABLES_FOLDER
         folders = (
             [tables, *(f for f in tables.iterdir() if f.is_dir())]
             if tables.is_dir()
@@ -3111,11 +3112,11 @@ class Package:
             or parts.path.endswith("/")
             or path.startswith(("/", "../"))
             or path in (".", "..", PACKAGE_FILE)
-            or path.split("/")[0] == _TABLES_FOLDER
+            or path.split("/")[0] == TABLES_FOLDER
         ):
             raise ValueError(
                 f"A manifest of a package lies at a file path relative to its "
-                f"root, outside {_TABLES_FOLDER}/, not at {url!r}."
+                f"root, outside {TABLES_FOLDER}/, not at {url!r}."
             )
         return path
 
@@ -3294,7 +3295,7 @@ class Package:
                 resource.type,
                 self._path.parent / old,
                 False,
-                f"{_TABLES_FOLDER}/{resource.type}",
+                f"{TABLES_FOLDER}/{resource.type}",
                 reserved,
             )
             move = _Move(resource.type, entry["url"], old, replace(moved, copied=False))
@@ -3349,7 +3350,7 @@ class Package:
         if move is not None and inside == move.old:
             return move.copy
         held = self._local_entry(resource.type)
-        base = f"{_TABLES_FOLDER}/{resource.type}"
+        base = f"{TABLES_FOLDER}/{resource.type}"
         if held is not None:
             entry, path = held
             if inside == path:

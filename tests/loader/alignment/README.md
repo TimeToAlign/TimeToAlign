@@ -657,12 +657,12 @@ stated all the same.
   samples timeline joins both timelines before it makes the claims; the
   performance's 16 Projections (claims 2–15 and the inserted notes' claims
   16 and 17) hold 16 distinct minted IDs, none the score's. `to_file` writes
-  the package to `tmp_path`; its registry (`registry.parquet`) holds the 17
+  the package to `tmp_path`; its registry (`tables/registry.parquet`) holds the 17
   IDs as rows of kind `Projection`, the score's own on the score and the 16
   others on the performance. The registry's 17 Projection rows name where
   each came from: the 16 of the performance their locators of the item
   above and the MAPS file's parse, the score's own no locator and the
-  parse of events made in code (its row of `parses.parquet` has
+  parse of events made in code (its row of `tables/parses.parquet` has
   no `source`; the MAPS parse's row has the file's `file:` URI and
   parser `MapsLoader`, and the write issues one `UserWarning` naming that
   file as a source outside the package's folder). A Projection holds nothing but its ID, its
@@ -1090,7 +1090,7 @@ equal length) changes one file in a copy of the extracted archive.
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
   IDs, durations, `projection_of`, locators and parse unchanged; the
-  package's `parses.parquet` holds the four alignment files' parses (parser
+  package's `tables/parses.parquet` holds the four alignment files' parses (parser
   `MtdLoader`) and no other, the MIDI files' notes being left out with
   `events=False`. Writing warns that these parses' sources lie outside
   the package's folder and are written as `file:` URIs (the library's

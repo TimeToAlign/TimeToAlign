@@ -57,9 +57,10 @@ the loader returns, not on its internals:
    even where the single expected values were not spelled out.
 4. **The Boxes survive a package.** A manifest file holds no event, so a
    volume written alone comes back with empty accolades; the Boxes live in
-   the registry beside the manifest (`registry.parquet`, one row per Box
-   with its position, `parses.parquet` the parse those rows
-   name) and their content in the pre-parsed `boxes.parquet`. For each
+   the registry in `tables/` beside the manifest (`tables/registry.parquet`,
+   one row per Box with its position, `tables/parses.parquet` the parse
+   those rows name) and their content in the pre-parsed
+   `tables/Box.parquet`. For each
    reader of Boxes one volume is put
    in an `AlignmentBundle`, written to `tmp_path` (the write issues one
    `UserWarning` naming the volume's source, which lies outside the
@@ -247,8 +248,8 @@ warning names that one (`page 1, system 2`) alone.
 `uid="scan"` and `box_ids="m{n}"`, is written in a bundle to
 `package/gallica.tts.yaml` (a lone manifest: `package.yaml` is the name a
 package's descriptor takes); the directory then holds exactly
-`boxes.parquet`, `gallica.tts.yaml`, `parses.parquet` and
-`registry.parquet`. Read back, every value is one derived above: the volume
+`gallica.tts.yaml` and `tables/`, which holds `Box.parquet`,
+`parses.parquet` and `registry.parquet`. Read back, every value is one derived above: the volume
 `scan` is a locked segment line of length 53123 stating the
 `score_image_url`; its pages `dgt_…`, `dgt_…`, `dgt_…`, `dgt_…` (each
 page's number follows its predecessor's accolades: 4, 5 and 4 of them),
@@ -435,8 +436,8 @@ other numbers.
 - **The package round trip** (principle 4). The excerpt's volume, created
   with `uid="chorale"`, is written in a bundle to
   `package/choralbuch.tts.yaml` (a lone manifest; the directory then holds
-  exactly `boxes.parquet`, `choralbuch.tts.yaml`, `parses.parquet` and
-  `registry.parquet`) and read
+  exactly `choralbuch.tts.yaml` and `tables/`, which holds `Box.parquet`,
+  `parses.parquet` and `registry.parquet`) and read
   back. Every value is one derived above: the volume `chorale` is a
   locked segment line of length 5610 with empty `meta`; its one page has the
   surface's `xml:id`, name `"15"`, length 5610, `meta` the image alone and

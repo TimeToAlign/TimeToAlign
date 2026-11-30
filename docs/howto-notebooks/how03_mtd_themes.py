@@ -31,8 +31,8 @@
 #    made from;
 # 3. per theme, four {{< glossary TimelineGroup >}}s, one per encoding;
 # 4. MTD's alignment as {{< glossary Projection >}}s of the notes on the
-#    excerpt, with a {{< glossary MatchClaim >}} from each note to its
-#    Projection;
+#    excerpt, or on the CD track where a row lies outside the excerpt, with
+#    a {{< glossary MatchClaim >}} from each note to its Projection;
 #
 # and writes the {{< glossary AlignmentBundle >}} as a TimeToShare manifest.
 
@@ -48,8 +48,8 @@
 #
 # Four helpers show what the loader made: `files` one row per timeline of a
 # theme, `members` one row per member of a theme's groups, `projections` one
-# row per Projection on an excerpt, and `claims` one row per MatchClaim from
-# a timeline.
+# row per Projection on an excerpt or a track, and `claims` one row per
+# MatchClaim from a timeline.
 
 # %%
 import tempfile
@@ -133,19 +133,21 @@ def members(bundle, theme):
     return pd.DataFrame(rows)
 
 
-def projections(excerpt):
-    """One row per Projection on *excerpt*: its second, its note, its row and file."""
-    registry = excerpt.registry
+def projections(timeline):
+    """One row per Projection on *timeline* itself (an excerpt or a track, not its
+    children): its second and duration, its note, its row and file."""
+    registry = timeline.registry
     sources = {parse.id: parse.source.rpartition("!/")[2] for parse in registry.parses}
     located = {
         row["id"]: row
         for row in registry.table.select(["id", "locator", "parse_id"]).to_pylist()
     }
-    events = excerpt.get_events().table.select(["id", "start", "projection_of"])
+    events = timeline.get_events(include_children=False, event_type="Projection")
     return pd.DataFrame(
         {
             "Projection": event["id"],
             "seconds": event["start"]["value"],
+            "duration": event["duration"] and event["duration"]["value"],
             "projection of": event["projection_of"]["event_id"],
             "locator": ", ".join(
                 f"{step['name']}={step['value']}"
@@ -153,11 +155,11 @@ def projections(excerpt):
             ),
             "parse of": sources[located[event["id"]]["parse_id"]],
         }
-        for event in events.to_pylist()
+        for event in events.table.to_pylist()
     )
 
 
-def claims(field, timeline):
+def claims(field, timeline, bundle):
     """One row per MatchClaim with a node on *timeline*: the note, its Projection."""
     events = timeline.get_events().table
     pitches = dict(
@@ -168,13 +170,14 @@ def claims(field, timeline):
         if timeline.id not in claim.timelines:
             continue
         (note,) = claim.nodes_on(timeline.id)
-        (excerpt,) = (node for node in claim.nodes if node.timeline_id != timeline.id)
+        (projected,) = (node for node in claim.nodes if node.timeline_id != timeline.id)
         rows.append(
             {
                 "onset (ticks)": note.start.value,
                 "MIDI pitch": pitches[note.event_id],
-                "Projection": excerpt.event_id,
-                "excerpt (seconds)": excerpt.start.value,
+                "Projection": projected.event_id,
+                "on": bundle.get_timeline(projected.timeline_id).name,
+                "seconds": projected.start.value,
                 "claim type": claim.claim_type.value,
             }
         )
@@ -262,7 +265,8 @@ track.statements
 # list, a PDF and the Sibelius file state no end: their length is unknown
 # (`length` is `None`). Only the MIDI files' timelines hold notes; the
 # excerpt holds the Projections of EDM-corr's notes, which the alignment
-# places on it (see below).
+# places on it, and the track those it places outside the excerpt (see
+# below).
 
 # %%
 theme = excerpts[0].name.removeprefix("Theme ")
@@ -326,7 +330,9 @@ fifth_track.get_child(fifth_track.list_children()[0]).statements["rdfs:comment"]
 # at that onset of the EDM-corr MIDI timeline, the loader places a
 # {{< glossary Projection >}} on the excerpt at the row's second, an event
 # standing for the note on a timeline that does not hold it. Its
-# `projection_of` names the note. The registry also records where each
+# `projection_of` names the note. The last row is the end of the last
+# note; where it lies past the excerpt's end, as here, the last note's
+# Projection lies on the track (below). The registry also records where each
 # Projection was read: the parse of the alignment file and, as its locator,
 # the data row (`row=0` is the first row after the header).
 
@@ -335,8 +341,8 @@ projections(excerpts[0])
 
 # %% [markdown]
 # Each note and its Projection are joined by a synchronous MatchClaim: its
-# first node is on the note, its second names the note's Projection on the
-# excerpt. The file writes the onset with five decimals (`6.66667`); the
+# first node is on the note, its second names the note's Projection, on the
+# excerpt or the track. The file writes the onset with five decimals (`6.66667`); the
 # claim holds the onset of the note it meets on the MIDI file's own axis,
 # tick 3200. The loader hands the claims over as one field.
 
@@ -345,7 +351,7 @@ field = loader.get_field(MatchClaim)
 edm_corr = next(
     t for t in theme_timelines(bundle, theme) if label(t, theme) == "EDM-corr MIDI"
 )
-claims(field, edm_corr)
+claims(field, edm_corr, bundle)
 
 # %% [markdown]
 # The timeline's C-Map reads tick 3200 as exactly `20/3` quarters, the
@@ -357,15 +363,29 @@ claims(field, edm_corr)
 edm_corr.get_timestamp_at(3200)
 
 # %% [markdown]
-# A row whose second lies outside the excerpt has neither a Projection nor
-# a MatchClaim. The last row, the end of the last note, is such a row in
-# all but one theme of MTD 1.0.0: it lies 0.05 seconds past the excerpt's
-# end. The loader lists these rows in `rows_outside_excerpt`, with the
-# quarters and seconds the row writes, as exact values of its decimals, and
-# the row counted as a locator counts it.
+# The excerpt keeps the length META states, and the alignment file is read
+# as it is. A row whose second lies outside the excerpt places its notes'
+# Projections on the CD track instead, at `StartTime` plus the row's second,
+# the same second of the recording. The last row, the end of the last note,
+# lies 0.05 seconds past the excerpt's end in all but one theme of MTD
+# 1.0.0, so the last note's Projection lies on the track: from `StartTime`
+# plus its onset's second, with the duration to the last row's second, the
+# one end MTD states. The loader lists the rows outside the excerpt in
+# `rows_outside_excerpt`, with the quarters and seconds the row writes, as
+# exact values of its decimals, and the row counted as a locator counts it.
 
 # %%
 pd.DataFrame(loader.rows_outside_excerpt)
+
+# %% [markdown]
+# On the track, the last notes of both themes: B689's from 2.55321 seconds
+# (0.2 + 2.35321), ending at 3.05 (0.2 + 2.85), B690's from 88.9931
+# seconds. A row lying before the start of the track as well would have
+# neither a Projection nor a MatchClaim, and would be listed in
+# `rows_outside_track`; this movement has none.
+
+# %%
+projections(track)
 
 # %% [markdown]
 # The bundle holds the same claims (`bundle.match_claim_table`) beside its

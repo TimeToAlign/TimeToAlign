@@ -930,22 +930,28 @@ equal length) changes one file in a copy of the extracted archive.
   note at its onset.** MTD's alignment states, for each onset of the
   EDM-corr MIDI file, the second of the excerpt at which a person heard it:
   an event of the MIDI file placed on the recording. That is a Projection
-  of the note on the excerpt, never a CHUNK (a position holding no event):
+  of the note, on the excerpt or, where the row lies outside it, on the
+  excerpt's CD track (below), never a CHUNK (a position holding no event):
   no claim of the loader names CHUNK on either node. Per theme Projections
-  = claims = alignment rows − 1 = EDM-corr notes matched (10, 16, 10, 28;
-  64 in all), because every onset of these themes holds one note; a
-  Projection count differing from the claim count, or from the rows, would
-  show a note left out or projected twice. Each claim is synchronous and
-  has two nodes: node 1 the EDM-corr note, node 2 a Projection held by the
-  excerpt timeline whose `projection_of` names exactly node 1's timeline
-  and event; checked for every claim of the four themes, so a claim
-  pointing at the wrong note's Projection shows. The excerpt's Projections
-  are exactly those the claims name (equal ID lists, in claim order), and
-  each Projection's start is its claim's second on the excerpt's axis
-  (seconds, float, the excerpt's declared number type, never another).
-  MTD0807's Projections start at `0.12855` (the first row) … `2.35321`
-  (the last row but one), the floats of the decimals the CSV writes,
-  every one an instant (no duration). MTD0807's row
+  on excerpt and track = claims = alignment rows − 1 = EDM-corr notes
+  matched (10, 16, 10, 28; 64 in all), because every onset of these themes
+  holds one note; a Projection count differing from the claim count, or
+  from the rows, would show a note left out or projected twice. In the
+  corpus the excerpts hold 9, 15, 9 and 27 of them, the tracks the last
+  note of each theme (Brendel's track two, MTD0807's and MTD0808's; each
+  Abbado track one). Each claim is synchronous and has two nodes: node 1
+  the EDM-corr note, node 2 a Projection held by the excerpt or the track
+  that node 2 names, whose `projection_of` names exactly node 1's
+  timeline and event; checked for every claim of the four themes, so a
+  claim pointing at the wrong note's Projection, or at the wrong
+  timeline, shows. The excerpt's and the track's Projections are exactly
+  those the claims name (equal ID lists, in claim order), and each
+  Projection's start is its claim's second on its timeline's axis
+  (seconds, float, the declared number type of excerpt and track alike,
+  never another). MTD0807's excerpt Projections start at `0.12855` (the
+  first row) … `2.2885` (row 8), the floats of the decimals the CSV
+  writes, every one an instant (no duration); its last note's Projection
+  lies on the track (below). MTD0807's row
   `6.66667;2.20401` is
   the claim from the note at tick `3200` (pitch 77) of the EDM-corr MIDI
   timeline to its Projection on the excerpt at `2.20401` seconds, anchored
@@ -969,12 +975,13 @@ equal length) changes one file in a copy of the extracted archive.
 * **The Projections are the loader's, minted at `load`.** A caller
   writing a package of the timelines of `create_timelines()` and the
   claims of `get_field(MatchClaim)` without `create_bundle()` needs the
-  claims' events in those timelines, so the excerpts of
+  claims' events in those timelines, so the excerpts and tracks of
   `create_timelines()` already hold their Projections, and the claims name
-  them: the excerpt's Projection IDs equal the claims' node-2 event IDs.
-  A second `create_timelines()` of the same loader gives excerpts holding
-  the same Projection IDs, each once (no Projection added twice), and the
-  excerpts of `create_bundle()` hold the same IDs too; two fresh loaders
+  them: the Projection IDs of excerpts and tracks, together, equal the
+  claims' node-2 event IDs (64 each, the same set). A second
+  `create_timelines()` of the same loader gives excerpts and tracks
+  holding the same Projection IDs, each once (no Projection added twice),
+  and those of `create_bundle()` hold the same IDs too; two fresh loaders
   of the same themes with the same seed give equal Projection IDs, and so
   do the archive and its extracted folder. Projection IDs are unique
   across all themes of one load (four themes: 64 distinct IDs), since one
@@ -992,19 +999,22 @@ equal length) changes one file in a copy of the extracted archive.
   one parse with parser `MtdLoader` and source the alignment file's
   `jar:` URI (`…/MTD_sample.zip!/MTD/data_ALIGNMENT/<stem>.csv`, the form
   of the MIDI files' parses), the excerpt's registry holds that parse
-  alone, and its ten Projections name it with locators `row=0` …
-  `row=9`, in the order of the claims. Read from the extracted folder the
+  alone, and its nine Projections name it with locators `row=0` …
+  `row=8`, in the order of the claims; the track's registry row of the
+  last note's Projection names the same parse and `row=9`. Read from the extracted folder the
   source is the file's path. A Projection naming no parse would be one
   made in code, so the package would write a parse of events made in
   code; after the edits of "Rows outside the excerpt" the Projections
-  keep the locators of their own rows (`row=1` … `row=9` with the first
-  row set aside), so a row skipped shifts no locator.
-* **The last row is checked; no Projection stands for it.** MTD's last
-  row is the end of the last note, not an onset: it is checked to be that
-  end within half a tick (a row moved by one tick's worth, `7.99792` →
-  `8.00000`, is refused), and no Projection or claim is made of it (the
-  counts above). In all four themes its second lies past the excerpt's
-  end, 0.05 seconds (`2.85` against `2.8`, `4.55` / `4.5`, `7.95` / `7.9`,
+  keep the locators of their own rows (`row=1` … `row=8` on the excerpt,
+  `row=0` and `row=9` on the track, with the first row moved before the
+  excerpt), so a row placed elsewhere shifts no locator.
+* **The last row is checked; it is the end of the last note.** MTD's
+  last row is the end of the last note, not an onset: it is checked to be
+  that end within half a tick (a row moved by one tick's worth, `7.99792`
+  → `8.00000`, is refused), and it makes no Projection or claim of its
+  own (the counts above): it is the end of the last note's Projection
+  (below). In all four themes its second lies past the excerpt's end,
+  0.05 seconds (`2.85` against `2.8`, `4.55` / `4.5`, `7.95` / `7.9`,
   `5.6` / `5.55`), and the excerpts keep META's lengths. The loader's
   `rows_outside_excerpt` lists exactly these four rows, each as `(theme,
   row, quarters, seconds)`, the row the data row counted from 0 after
@@ -1086,7 +1096,8 @@ equal length) changes one file in a copy of the extracted archive.
   `to_file(..., events=False)` validates with `timetoshare.validate`,
   reads back with 64 claims, equal row for row to `get_field(MatchClaim)`,
   every timeline's statements and length unchanged, the four groups per
-  theme with their members, and each excerpt's Projections (written
+  theme with their members, and the Projections of each excerpt and
+  each track (written
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
   IDs, durations, `projection_of`, locators and parse unchanged; the
@@ -1099,42 +1110,90 @@ equal length) changes one file in a copy of the extracted archive.
   survive (see "Known issue: Projection starts after the package round
   trip").
 
-### Rows outside the excerpt
+### Rows outside the excerpt: Projections on the CD track
 
-A row whose second lies outside its excerpt, below `0` or past the
-excerpt's length (`EndTime − StartTime`, compared exactly with the
-decimals the files write), has no Projection and no claim, and the
-excerpt keeps the length META states: no timeline grows past what its
-file states. In MTD 1.0.0 this is every last row past the excerpt's end
-and 25 onset rows in 25 themes: 19 before the excerpt's start (MTD1275
-`0.00000;-0.30000`, most others a few ten-thousandths) and 6 past its end
-(MTD1063 `7.75000;3.32070` on an excerpt 3.3 seconds long). Both ends are
-treated alike. Each test edits one onset row of MTD0807 in a copy:
+The excerpt keeps the length META states (`EndTime − StartTime`, the
+WAV's): no timeline grows past what its file states, and MTD's files are
+read as they are. A row whose second lies outside its excerpt, below `0`
+or past its length (compared exactly with the decimals the files write),
+places its notes on the excerpt's CD track instead, at `StartTime +
+seconds` on the track: computed exactly from META's and the row's
+decimals, then written as the track declares (seconds, float). The
+excerpt starts at `StartTime` on the track, so this is the same second of
+the recording the row states; a Projection at the row's second on the
+track, or `StartTime + seconds` summed in floats, would show in the
+values below. Such a Projection is made as the excerpt's are
+(`projection_of` the note, the alignment file's parse, `row=<n>`, the ID
+from the same batch), and the claim from the note names it on the track.
+`rows_outside_excerpt` still lists every row outside the excerpt (its
+meaning unchanged). In MTD 1.0.0 these are every last row past the
+excerpt's end and 25 onset rows in 25 themes: 19 before the excerpt's
+start (MTD1275 `0.00000;-0.30000`, most others a few ten-thousandths)
+and 6 past its end (MTD1063 `7.75000;3.32070` on an excerpt 3.3 seconds
+long). Both ends are treated alike. Each test edits MTD0807 (excerpt at
+`0.2` on its track, `2.8` long) in a copy:
 
-* the first row `0.12855` → `-0.10000`: 9 Projections and 9 claims, none
-  naming the first note (the claims' notes are the EDM-corr notes 2 to
-  10, at ticks `480` … `3360`); the other nine Projections start at
-  `0.45519` … `2.35321`, unchanged; the excerpt is `2.8` seconds long;
+* the first row `0.12855` → `-0.10000`: still 10 claims, every note
+  named; the excerpt holds 8 Projections, rows 1 to 8 at `0.45519` …
+  `2.2885`, unchanged, locators `row=1` … `row=8`; the track holds the
+  first note's Projection at `0.1` (`1/5 − 1/10`), locator `row=0`, then the last note's (below); the claims name, in
+  order, the track's first Projection, the excerpt's eight, the track's
+  last, each on its own timeline; the excerpt is `2.8` seconds long;
   `rows_outside_excerpt` is `("MTD0807", 0, 0, -1/10)` followed by the
-  last row `("MTD0807", 10, 7.99792, 2.85)`; the nine Projections' locators
-  are `row=1` … `row=9`.
-* the row `2.35321` (onset `7`, data row 9) → `2.90000`, past the excerpt's
-  `2.8` seconds: 9 Projections and 9 claims, none naming the last note
-  (ticks `0` … `3280`); the other nine Projections start at `0.12855` …
-  `2.2885`, unchanged; the excerpt stays `2.8` seconds long (an excerpt
-  grown to `2.9` would show the row added); `rows_outside_excerpt` is
-  `("MTD0807", 9, 7, 29/10)` then `("MTD0807", 10, 7.99792, 2.85)`; the
-  nine Projections' locators are `row=0` … `row=8`.
-* the same row `2.35321` → `2.80000`, exactly the excerpt's length: the
-  upper bound is inclusive, as the lower one is (the first rows at
-  `0.00000` above). 10 Projections and 10 claims, every note named; the
-  first nine Projections start at `0.12855` … `2.2885`, unchanged, and
-  the last at `2.8` (a float, the excerpt's number type), exactly the
-  excerpt's length; the excerpt stays `2.8` seconds long;
-  `rows_outside_excerpt` is the last row `("MTD0807", 10, 7.99792, 2.85)`
-  alone; the ten Projections' locators are `row=0` … `row=9`. A bound
-  turned exclusive, or compared in floats that miss `2.8`, sets the row
-  aside and shows here.
+  last row `("MTD0807", 10, 7.99792, 2.85)`; `rows_outside_track` is
+  empty.
+* the row `2.35321` (onset `7`, data row 9, the last note) → `2.90000`
+  and the last row `2.85000` → `3.00000` (the end must follow the onset):
+  the last note's Projection on the track at `3.1` (`1/5 + 29/10`),
+  duration `0.1`, locator `row=9`; the excerpt holds rows 0 to 8,
+  unchanged, and stays `2.8` seconds long (an excerpt grown to `2.9` or
+  `3` would show the row added); `rows_outside_excerpt` is `("MTD0807",
+  9, 7, 29/10)` then `("MTD0807", 10, 7.99792, 3)`.
+* row 8 `2.28850` → `2.80000` and the last row `2.85000` → `2.80000`,
+  both exactly the excerpt's length: both bounds are inclusive, as the
+  lower one is (the first rows at `0.00000` above). Every Projection lies
+  on the excerpt (10, locators `row=0` … `row=9`), row 8's at `2.8` (a
+  float, exactly the excerpt's length), the last note's at `2.35321`
+  with duration `0.44679` (`2.8 − 2.35321` exactly, then the float),
+  ending at the excerpt's end; the track holds no Projection;
+  `rows_outside_excerpt` is empty. A bound turned exclusive, or compared
+  in floats that miss `2.8`, sends a row to the track and shows here.
+
+### The last note's Projection carries its end
+
+MTD states one end, the last note's (its last row); no other note's
+end, so only the last note's Projection has a duration, and every note
+keeps exactly one Projection. The last note is the note ending at the end
+the last row states. Its Projection lies on the excerpt with duration
+`end − onset` when its onset and end both lie within the excerpt;
+otherwise on the track, from `StartTime + onset seconds`, with the same
+duration (computed exactly, then written as a float). In the corpus every
+end lies past the excerpt, so every last note's Projection is on its
+track, read off the CSVs and META: MTD0807 at `2.55321` (`0.2 +
+2.35321`), duration `0.49679`, ending at `3.05` (`61/20`); MTD0808 at
+`88.9931` (`84.7 + 4.2931`), duration `0.2569`; MTD1044 at `254.26158`
+(`247.1 + 7.16158`), duration `0.78842`; MTD1080 at `66.05` (`60.75 +
+5.3`), duration `0.3`; each with locator `row=` its last onset row (9,
+15, 9, 27) and its claim naming it on the track at that start. No
+excerpt Projection has a duration (a duration on any other note would
+be an end MTD does not state), and every excerpt keeps its length (`2.8`,
+`4.5`, `7.9`, `5.55`).
+
+### Rows outside the CD track
+
+A row whose second lies before the track's start as well (`StartTime +
+seconds < 0`) has no Projection and no claim, and is listed in
+`rows_outside_track` (and, being outside the excerpt, in
+`rows_outside_excerpt`); it is never clamped to `0` nor shifted. The
+track's length is the caller's, given after `load` made the Projections,
+so no row is set aside for lying past the track's end; a track length
+given shorter than a Projection's end on it is refused by the track (a
+`ValueError`, as an excerpt past it is). The corpus holds no such row:
+the test edits MTD0807's first row `0.12855` → `-0.30000`, `0.2 − 0.3 =
+−0.1` on the track: 9 claims, none naming the first note (notes 2 to 10);
+the excerpt holds rows 1 to 8, the track only the last note's
+Projection; `rows_outside_track` is `("MTD0807", 0, 0, -3/10)` alone,
+`rows_outside_excerpt` that row and the last row.
 
 ### Known issue: Projection starts after the package round trip
 

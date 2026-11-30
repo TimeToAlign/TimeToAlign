@@ -825,32 +825,53 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
                 rows="MatchClaims",
             )
             self.add_match_claim_field(claims, parses=parses.values())
-    if not listed:
-        self._unnamed_parses = _unnamed_parses(self, registries, root)
+    claim_tables = [
+        target for resource, target in read if resource.type == "MatchClaim"
+    ]
+    _hold_readings_read(self, registries, claim_tables, root)
     return others
 
 
-def _unnamed_parses(
-    self: AlignmentBundle, registries: Sequence[Path], root: Path
-) -> dict[str, Parse]:
-    """The parses the registries lying at *registries* (a manifest's read
-    alone) locate that neither an event row nor a MatchClaim of the bundle
-    names, by ID: a reading that made no events (a score's measures read
-    for its structure alone) has its Parse row all the same."""
-    located = [
-        read_table(path, columns=_LOCATING_COLUMNS, type="Registry")
-        for path in registries
-    ]
-    ids = {
-        str(row["id"])
-        for table in located
-        for row in table.to_pylist()
-        if row["kind"] == "Parse" and row["id"] is not None
-    }
-    ids -= {parse.id for parse in self.registry.parses} | set(self._claim_parses)
-    if not ids:
-        return {}
-    return _read_parses(registries, root, sorted(ids), "the registry")
+def _hold_readings_read(
+    self: AlignmentBundle,
+    registries: Sequence[Path],
+    claim_tables: Sequence[Path],
+    root: Path,
+) -> None:
+    """Give the bundle's families back the parses the registries lying at
+    *registries* locate that no row names: neither an event row of those
+    registries nor a MatchClaim of the tables lying at *claim_tables*,
+    whichever manifest the row belongs to.
+
+    Such a parse is a reading that made no events (a score's measures read
+    for its structure alone), written with its Parse row all the same
+    (:meth:`EventRegistry.hold_readings
+    <timetoalign.storage.EventRegistry.hold_readings>`). Its row links it to
+    no timeline: it is found by its source. So every timeline of the trees
+    the manifest holds holds it as a reading, without rows, and a later
+    write holds it again; a parse a row names is held with that row alone.
+    """
+    located: set[str] = set()
+    named: set[str] = set()
+    for path in registries:
+        table = read_table(path, columns=["id", "kind", "parse_id"], type="Registry")
+        is_parse = _filled(
+            pc.equal(table.column("kind"), pa.scalar("Parse")), pa.scalar(False)
+        )
+        located.update(distinct_strings(table.column("id").filter(is_parse)))
+        if "parse_id" in table.column_names:
+            named.update(distinct_strings(table.column("parse_id")))
+    for path in claim_tables:
+        nodes = read_table(path, columns=["nodes"], type="MatchClaim").column("nodes")
+        flat = pc.list_flatten(nodes.combine_chunks())
+        named.update(distinct_strings(pc.struct_field(flat, "parse_id")))
+    unnamed = sorted(located - named)
+    if not unnamed:
+        return
+    parses = list(_read_parses(registries, root, unnamed, "the registry").values())
+    for tree in self._roots():
+        for timeline_id in (tree.id, *(child for child, _ in tree._iter_descendants())):
+            tree._registry.hold_readings(timeline_id, parses)
 
 
 def _timelines_elsewhere(
@@ -898,13 +919,10 @@ def _non_event_rows_of(
 def _written_parses(bundle: AlignmentBundle, tables: EventTables) -> tuple[Parse, ...]:
     """The parses a package holds of *bundle*: those its event rows name
     or its timelines were read from (*tables*), those its MatchClaims' nodes
-    name (:attr:`AlignmentBundle.match_claim_parses`) and those of the
-    manifest read alone that nothing names, each once (the events' where
-    several hold it), sorted by ID."""
+    name (:attr:`AlignmentBundle.match_claim_parses`), each once (the
+    events' where several hold it), sorted by ID."""
     found = {parse.id: parse for parse in tables.parses}
     for parse in bundle.match_claim_parses:
-        found.setdefault(parse.id, parse)
-    for parse in bundle._unnamed_parses.values():
         found.setdefault(parse.id, parse)
     return tuple(found[key] for key in sorted(found))
 

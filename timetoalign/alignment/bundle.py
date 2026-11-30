@@ -241,12 +241,6 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     _claim_parses: dict[str, Parse] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    # The parses of a manifest read alone that neither an event row nor a
-    # MatchClaim names (a reading that made structure only), by ID: the
-    # Parse table written again holds them.
-    _unnamed_parses: dict[str, Parse] = field(
-        default_factory=dict, init=False, repr=False, compare=False
-    )
     # Where the files the parses read are published, each local path with its
     # URL, while ``to_file`` writes (its ``published``); empty otherwise.
     _published: tuple[tuple[Path, str], ...] = field(

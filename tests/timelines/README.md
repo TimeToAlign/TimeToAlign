@@ -2830,14 +2830,22 @@ same answer on cases where a lane deciding otherwise would differ:
   outside, each read by every lane, because a lane carrying down without the
   clamp shows the defect:
   - Depth 2: `P` (seconds, length `200.0`) holds `C` (length `100.0`) at
-    `80.92264145816493`, `C` holds `G` (length `10.0`) at `48.352`, and `G`
-    holds an `Onset` at `0.0`. `G`'s start on `P`, the add step twice, is
-    `129.27464145816492`; carried down, `C` is `48.35199999999999` (the
-    inverse step's preferred preimage, not the stored offset), from which
-    the step alone gives `G` `-1e-14`. The stamp at that position, the
-    bundle's stamp from `P` and the table row of `G`'s onset (with and
-    without `include_boundaries`) all name `G` `0.0` exactly, and `C`
-    `48.35199999999999`: no value inside the span changes.
+    `48.35496079128638`, `C` holds `G` (length `10.0`) at
+    `54.87869330429923`, and `G` holds an `Onset` at `0.0`. `G`'s start on
+    `P`, the add step twice, is `103.2336540955856`; carried down, `C` is
+    `54.87869330429922` (the shortest preimage, one digit shorter than the
+    stored 17-digit offset), from which the step alone gives `G` `-1e-14`.
+    The stamp at that position, the bundle's stamp from `P` and the table
+    row of `G`'s onset (with and without `include_boundaries`) all name `G`
+    `0.0` exactly, and `C` `54.87869330429922`: no value inside the span
+    changes. With the lower clamp removed the stamp names `G` `-1e-14` and
+    the test fails.
+  - Depth 2, offset read back: the same shape with `C` at
+    `80.92264145816493` and `G` at `48.352` puts `G`'s start at
+    `129.27464145816492`; `C` reads back `48.352`, its stored offset to `G`
+    and the shortest preimage, so the step alone gives `G` `0.0`. The stamp,
+    the row and the table rows name `C` `48.352` and `G` `0.0`. This tree
+    pins the read, not the clamp.
   - Depth 1: `Q` (length `200.0`) holds `A` (length `1.1564852681413496`) at
     `60.21362779750172`. `61.37011306564307` lies below `A`'s format end
     `61.370113065643075`, so `A` holds it; the step alone gives

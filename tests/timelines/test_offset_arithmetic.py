@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from timetoalign import AlignmentBundle, Coordinate, IdCoordinate, Timeline, TimeUnit
+from timetoalign.core.time import shift_number
 from timetoalign.timelines import (
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
@@ -565,6 +566,28 @@ class TestHeldPositionLiesInTheChild:
         child = ContinuousPhysicalTimeline(length=100.0, uid="C")
         grandchild = ContinuousPhysicalTimeline(length=10.0, uid="G")
         grandchild.add_events([{"event_type": "Onset", "instant": 0.0}])
+        child.add_child(grandchild, 54.87869330429923)
+        root.add_child(child, 48.35496079128638)
+        position = 103.2336540955856
+        expected = {"P": position, "C": 54.87869330429922, "G": 0.0}
+
+        assert (
+            shift_number(54.87869330429922, 54.87869330429923, subtract=True) == -1e-14
+        )
+        assert _present(root.get_timestamp_at(position)) == expected
+        assert _row(root, position) == expected
+        for include_boundaries in (False, True):
+            assert _onset_rows(root, position, include_boundaries) == [expected]
+        bundle = AlignmentBundle()
+        bundle.add_timeline(root)
+        assert _present(bundle.get_matchstamp_at(position, "P")) == expected
+
+    def test_a_shorter_preimage_reads_the_stored_offset(self) -> None:
+        """``C`` reads ``48.352``, its offset to ``G``, so ``G`` is 0.0 by the step."""
+        root = ContinuousPhysicalTimeline(length=200.0, uid="P")
+        child = ContinuousPhysicalTimeline(length=100.0, uid="C")
+        grandchild = ContinuousPhysicalTimeline(length=10.0, uid="G")
+        grandchild.add_events([{"event_type": "Onset", "instant": 0.0}])
         child.add_child(grandchild, 48.352)
         root.add_child(child, 80.92264145816493)
         position = 129.27464145816492
@@ -574,9 +597,6 @@ class TestHeldPositionLiesInTheChild:
         assert _row(root, position) == expected
         for include_boundaries in (False, True):
             assert _onset_rows(root, position, include_boundaries) == [expected]
-        bundle = AlignmentBundle()
-        bundle.add_timeline(root)
-        assert _present(bundle.get_matchstamp_at(position, "P")) == expected
 
     def test_a_held_position_carries_down_to_the_length(self) -> None:
         """Below ``A``'s format end, the step alone would land past its length."""

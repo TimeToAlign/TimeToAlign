@@ -216,6 +216,16 @@ def _from_bundles(
     merged._shared_tables = frozenset().union(
         *(bundle._shared_tables for bundle in bundles)
     ) & {resource.id for resource in merged.resources}
+    read_through = [
+        bundle._package_registries
+        for bundle in bundles
+        if bundle._package_registries is not None
+    ]
+    merged._package_registries = (
+        tuple(dict.fromkeys(path for paths in read_through for path in paths))
+        if read_through
+        else None
+    )
     for bundle in bundles:
         for group in bundle.groups.values():
             rebuilt = TimelineGroup(
@@ -742,7 +752,10 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
             others |= _install_registry(
                 self, resource, target, root, data, listed, registries
             )
-    # The MatchClaims last: a side may name a Projection.
+    # A MatchClaim's node may lie on a timeline of another manifest of the
+    # package, which its registries list.
+    self._package_registries = tuple(registries) if listed else None
+    # The MatchClaims last: a node may name a Projection.
     for resource, target in read:
         if resource.type == "MatchClaim":
             table = (
@@ -752,6 +765,24 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
             )
             self.add_match_claim_field(MatchClaimField.from_package_table(table))
     return others
+
+
+def _timelines_elsewhere(
+    self: AlignmentBundle, wanted: Collection[str]
+) -> frozenset[str]:
+    """Implement :meth:`AlignmentBundle._timelines_elsewhere`."""
+    if not self._package_registries or not wanted:
+        return frozenset()
+    found: set[str] = set()
+    for path in self._package_registries:
+        held = read_table(
+            path, ids=sorted(wanted), columns=["id", "kind"], type="Registry"
+        )
+        timelines = held.column("id").filter(
+            pc.is_in(held.column("kind"), value_set=_TIMELINE_KINDS)
+        )
+        found.update(distinct_strings(timelines))
+    return frozenset(found)
 
 
 def _held_entry(tabled: Sequence[Resource], table_type: str) -> Resource | None:

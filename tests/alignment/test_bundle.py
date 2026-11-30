@@ -33,6 +33,7 @@ from timetoalign.alignment import (
     MatchIntervalStamp,
 )
 from timetoalign.alignment.claim_store import _ALL_BELIEFS
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.alignment.filters import ClaimFilter
 from timetoalign.alignment.graph import MatchGraph
 from timetoalign.alignment.matchline import MatchLine
@@ -1396,6 +1397,35 @@ class TestAddMatchClaims:
 
         assert len(bundle.match_claim_table) == 0
         assert bundle.get_match_claims() == []
+
+    def test_claim_with_a_node_on_an_unknown_timeline_is_refused(self) -> None:
+        """A claim on two timelines the bundle holds and one it does not
+        belongs to it, but outside a package every node lies on a timeline
+        the bundle holds: nothing is added."""
+        bundle, score_tl, _, audio_tl, _ = _make_cross_group_bundle()
+        claim = MatchClaim(
+            nodes=tuple(
+                ClaimNode(
+                    timeline_id=timeline_id,
+                    event_id=CHUNK,
+                    start=Coordinate(value, TimeUnit.seconds),
+                )
+                for timeline_id, value in (
+                    (score_tl.id, 50.0),
+                    (audio_tl.id, 25.0),
+                    ("ghost", 10.0),
+                )
+            )
+        )
+
+        with pytest.raises(KeyError) as refused:
+            bundle.add_match_claims([claim])
+        assert refused.value.args[0] == (
+            "MatchClaims have nodes on the timelines ['ghost'], which this "
+            f"bundle does not hold (the first: '{claim.id}'). Available "
+            f"timelines: {list(bundle._known_timelines())}"
+        )
+        assert len(bundle.match_claim_table) == 0
 
     @pytest.mark.parametrize(
         ("coordinate", "stated"),

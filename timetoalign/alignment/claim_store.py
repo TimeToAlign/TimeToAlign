@@ -384,11 +384,29 @@ def _check_rows(self: AlignmentBundle, rows: MatchClaimField) -> None:
             "timelines, or the one timeline all its nodes lie on. Available "
             f"timelines: {list(known)}"
         )
+    unheld = rows.timeline_ids - known.keys()
+    missing = sorted(unheld - self._timelines_elsewhere(unheld))
+    if missing:
+        from timetoalign.alignment.claims import _flat_nodes
+
+        data = rows._struct_array()
+        nodes, parents = _flat_nodes(data)
+        on_missing = pc.is_in(
+            nodes.field("timeline_id"), value_set=pa.array(missing, pa.string())
+        )
+        row = parents[pc.index(on_missing, True).as_py()].as_py()
+        where = (
+            "this bundle does not hold"
+            if self._package_registries is None
+            else "no manifest of the package holds"
+        )
+        raise KeyError(
+            f"MatchClaims have nodes on the timelines {missing}, which {where} "
+            f"(the first: {quote_id(data.field('id')[row].as_py())}). "
+            f"Available timelines: {list(known)}"
+        )
     rows._check_on_axes(
-        {
-            timeline_id: known[timeline_id]
-            for timeline_id in rows.timeline_ids & known.keys()
-        },
+        {timeline_id: known[timeline_id] for timeline_id in rows.timeline_ids - unheld},
         others_skipped=True,
     )
 

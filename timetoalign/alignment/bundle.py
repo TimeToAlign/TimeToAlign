@@ -228,6 +228,12 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     _shared_tables: frozenset[str] = field(
         default_factory=frozenset, init=False, repr=False, compare=False
     )
+    # The registries of the package the bundle was read through, where a
+    # MatchClaim's node on a timeline of another manifest is looked up;
+    # None outside a package.
+    _package_registries: tuple[Path, ...] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     # Where the files the parses read are published, each local path with its
     # URL, while ``to_file`` writes (its ``published``); empty otherwise.
     _published: tuple[tuple[Path, str], ...] = field(
@@ -1320,9 +1326,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         """Add MatchClaims to the bundle's MatchClaim table.
 
         A claim belongs to the bundle: the bundle's trees hold at least two
-        of its distinct timelines, or the one timeline all its nodes lie on;
-        it is kept whole, a node on a timeline of another manifest of a
-        package included. Each coordinate on a timeline the bundle holds is
+        of its distinct timelines, or the one timeline all its nodes lie on.
+        Every node lies on a timeline the bundle holds; in a bundle read
+        through a package, a node may lie on a timeline of another manifest
+        of the package, and the claim is kept whole. Each coordinate on a timeline the bundle holds is
         on its timeline's own axis, its unit and declared number type
         (:meth:`MatchClaim.check_on_timelines`): a position in
         another unit is converted when the claim is made
@@ -1349,7 +1356,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Raises:
             TypeError: If an item is not a MatchClaim.
-            KeyError: If a claim does not belong to the bundle.
+            KeyError: If a claim does not belong to the bundle, or a node
+                lies on a timeline neither the bundle nor (read through a
+                package) another manifest of it holds.
             ValueError: If a claim's id is held by another claim of the
                 bundle or by two of the claims, or a coordinate is not on
                 its timeline's axis.
@@ -1362,9 +1371,10 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         The columnar counterpart of :meth:`add_match_claims`, for a bulk
         producer (an alignment loader, a MatchClaim table read from its
         file): no claim is materialised. The same checks hold: every row
-        belongs to the bundle, its coordinates on timelines the bundle
-        holds on their axes, and no row's id is held by the bundle (ids
-        never change). The field passed in is left as it is.
+        belongs to the bundle, its nodes on timelines the bundle (or, read
+        through a package, another manifest of it) holds, its coordinates on
+        timelines the bundle holds on their axes, and no row's id is held by
+        the bundle (ids never change). The field passed in is left as it is.
 
         Args:
             claim_field: The MatchClaims.
@@ -1373,7 +1383,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             self (for method chaining)
 
         Raises:
-            KeyError: If a row does not belong to the bundle.
+            KeyError: If a row does not belong to the bundle, or a node lies
+                on a timeline neither the bundle nor (read through a package)
+                another manifest of it holds.
             ValueError: If a row's id is held by another claim of the
                 bundle, or a coordinate is not on its timeline's axis.
         """
@@ -1451,17 +1463,30 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         A MatchClaim belongs to the bundle where the bundle holds at least
         two of its distinct timelines, or the one timeline all its nodes lie
-        on. Such a claim is kept whole: a node on a timeline the bundle does
-        not hold (one of another manifest of a package) is kept as data, its
-        axis compared by the package check, not here.
+        on. Outside a package, the bundle holds the timeline of every node.
+        Read through a package, a claim is kept whole: a node may lie on a
+        timeline of another manifest of the package, which the package's
+        registry lists (:meth:`_timelines_elsewhere`); such a node is kept
+        as data, its axis compared by the package check, not here.
 
         Raises:
             KeyError: Naming a MatchClaim that does not belong to the
-                bundle, its timelines and those the bundle holds.
+                bundle, its timelines and those the bundle holds; or one
+                with a node on a timeline neither the bundle nor (read
+                through a package) another manifest of it holds.
             ValueError: If a coordinate on a timeline the bundle holds is
                 not on its axis.
         """
         return claim_store._check_rows(self, rows)
+
+    def _timelines_elsewhere(self, wanted: Collection[str]) -> frozenset[str]:
+        """Of *wanted*, the timelines another manifest of the bundle's package holds.
+
+        Those the registries of the package the bundle was read through hold
+        a timeline's row of, read by those IDs alone; none outside a
+        package.
+        """
+        return package._timelines_elsewhere(self, wanted)
 
     def _append_rows(self, rows: MatchClaimField) -> None:
         """Append checked, admitted rows to the table."""
@@ -3268,7 +3293,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 timeline, an ID is held twice in a family, or as
                 :meth:`MatchClaimField.from_package_table` and
                 :meth:`add_match_claim_field` refuse the MatchClaim table.
-            KeyError: If a row does not belong to the bundle.
+            KeyError: If a row does not belong to the bundle, or a node lies
+                on a timeline neither the bundle nor (read through a package)
+                another manifest of it holds.
         """
         return package._read_tables(self, path, data)
 

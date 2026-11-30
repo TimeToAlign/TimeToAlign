@@ -2548,6 +2548,49 @@ class TestFolderResources:
             "MatchClaim: 'dpt_1', 'clt_2'"
         ]
 
+    @staticmethod
+    def _with_third_node(tmp_path: Path, timeline_id: str) -> Path:
+        """The fixture with ``claim_10``: ``claim_5`` and a copy of its node
+        on ``clt_1`` on *timeline_id*."""
+        package = tmp_path / "shared"
+        shutil.copytree(_SHARED, package)
+        claims = pq.read_table(package / "tables" / "MatchClaim" / "part_a.parquet")
+        row = claims.filter(pc.equal(claims.column("id"), "claim_5"))
+        row = row.set_column(
+            row.schema.get_field_index("id"), "id", pa.array(["claim_10"])
+        )
+        (nodes,) = row.column("nodes").to_pylist()
+        nodes.append({**nodes[1], "timeline_id": timeline_id})
+        at = row.schema.get_field_index("nodes")
+        field = row.schema.field(at)
+        row = row.set_column(at, field, pa.array([nodes], type=field.type))
+        pq.write_table(row, package / "tables" / "MatchClaim" / "part_c.parquet")
+        return package
+
+    def test_a_node_on_a_timeline_of_another_manifest_is_kept(
+        self, tmp_path: Path
+    ) -> None:
+        package = self._with_third_node(tmp_path, "clt_2")
+        bach = AlignmentBundle.from_file(package / "bach.tts.yaml")
+        (claim,) = [
+            claim for claim in bach.get_match_claims() if claim.id == "claim_10"
+        ]
+        assert [node.timeline_id for node in claim.nodes] == ["dpt_1", "clt_1", "clt_2"]
+        handel = AlignmentBundle.from_file(package / "handel.tts.yaml")
+        assert "claim_10" not in handel.match_claim_table._ids.to_pylist()
+
+    def test_a_node_on_a_timeline_no_manifest_holds_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        package = self._with_third_node(tmp_path, "clt_9")
+        with pytest.raises(KeyError) as refused:
+            AlignmentBundle.from_file(package / "bach.tts.yaml")
+        assert refused.value.args[0] == (
+            "MatchClaims have nodes on the timelines ['clt_9'], which no manifest "
+            "of the package holds (the first: 'claim_10'). Available timelines: "
+            "['clt_1', 'dpt_1']"
+        )
+
     @pytest.mark.parametrize("manifest", ["bach", "handel"])
     def test_a_bundle_read_through_a_package_is_not_written_alone(
         self, tmp_path: Path, manifest: str

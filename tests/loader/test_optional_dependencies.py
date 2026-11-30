@@ -244,6 +244,7 @@ def test_drawing_without_pillow_names_the_extra(
         (
             "timetoalign.loader.alignment",
             [
+                "EncodingPairing",
                 "Ieee1599Loader",
                 "ListenHereLoader",
                 "MapsLoader",

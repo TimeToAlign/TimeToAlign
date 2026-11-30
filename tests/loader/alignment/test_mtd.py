@@ -12,6 +12,7 @@ the test that changes a file; the validation logic is written down in
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import zipfile
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import mido
+import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -32,7 +34,8 @@ from timetoalign import AlignmentBundle, MatchClaim
 from timetoalign.core import CHUNK, NumberType, Provenance, TimeUnit
 from timetoalign.core.ids import seed_from
 from timetoalign.loader._sources import member_uri
-from timetoalign.loader.alignment import MtdLoader
+from timetoalign.loader.alignment import EncodingPairing, MtdLoader
+from timetoalign.loader.alignment._theme_match import match_theme
 from timetoalign.loader.alignment.mtd import THEME_FILES
 from timetoalign.loader.midi import ScoreMidiLoader
 from timetoalign.testdata import ensure_data
@@ -1798,7 +1801,8 @@ class TestSelection:
         ]
         bundle = loader.create_bundle()
         assert bundle.name == "MTD, 3 movements"
-        assert len(bundle.match_claim_table) == 64
+        # The alignment's 64 claims and the 192 between the themes' encodings.
+        assert len(bundle.match_claim_table) == 64 + 192
         assert len(bundle.groups) == 16
 
     def test_unknown_names_raise(self, archive: Path) -> None:
@@ -2018,7 +2022,8 @@ class TestBundle:
         assert isinstance(bundle, AlignmentBundle)
         assert bundle.name == "Beethoven Op002No1-01"
         assert len(bundle.groups) == 8
-        assert len(bundle.match_claim_table) == 26
+        # The alignment's 26 claims and 3 × (10 + 16) between the encodings.
+        assert len(bundle.match_claim_table) == 26 + 78
 
     def test_package_round_trip(self, archive: Path, tmp_path: Path) -> None:
         loader = MtdLoader.from_file(archive)
@@ -2029,8 +2034,12 @@ class TestBundle:
         timetoshare.validate(json.loads(manifest.read_text(encoding="utf-8")))
         assert (tmp_path / "tables" / "MatchClaim.parquet").is_file()
         read = AlignmentBundle.from_file(manifest)
-        assert len(read.match_claim_table) == 64
-        assert read.match_claim_table.table.to_pylist() == claims_of(loader)
+        assert len(read.match_claim_table) == 64 + 192
+        assert read.match_claim_table.table.to_pylist() == claims_of(loader) + [
+            row
+            for field in loader.create_encoding_claims()
+            for row in field.table.to_pylist()
+        ]
         timelines = loader.create_timelines()
         for timeline in timelines:
             for original in (timeline, *children(timeline)):
@@ -2082,6 +2091,297 @@ class TestBundle:
             assert [(row["id"], row["start"]) for row in projections_of(again)] == [
                 (row["id"], row["start"]) for row in projections_of(excerpt)
             ], excerpt.name
+
+
+# endregion
+
+
+# region Claims between a theme's encodings
+
+#: The four themes' note counts, each theme's three pairs pairing every note.
+NOTES = {"MTD0807": 10, "MTD0808": 16, "MTD1044": 10, "MTD1080": 28}
+THEMES = {"MTD0807": "B689", "MTD0808": "B690", "MTD1044": "B926", "MTD1080": "B962"}
+PAIRS = [("EDM-orig", "EDM-corr"), ("EDM-corr", "EDM-alig"), ("EDM-corr", "SCORE")]
+CORR_0807 = f"MTD/data_EDM-corr_MID/{STEM_0807}.mid"
+ORIG_0807 = f"MTD/data_EDM-orig_MID/{STEM_0807}.mid"
+SCORE_0807 = f"MTD/data_SCORE_MID/{STEM_0807}.mid"
+
+
+def sorted_notes(timeline: Any) -> list[tuple[int, int, str]]:
+    """A MIDI timeline's notes as (onset in ticks, MIDI pitch, ID), sorted by onset and pitch."""
+    table = timeline.get_events().table
+    rows = zip(
+        exact(table.column("start")),
+        table.column("midi_pitch").to_pylist(),
+        table.column("id").to_pylist(),
+        strict=True,
+    )
+    return sorted(rows, key=lambda row: row[:2])
+
+
+def joined(field: Any) -> list[tuple[str, str, int, str, str, int]]:
+    """A field's claims as (timeline, note, onset) of node 1, then of node 2."""
+    rows = []
+    for row in field.table.to_pylist():
+        a, b = row["nodes"]
+        assert row["is_synchronous"] is True
+        assert a["start"]["unit"] == b["start"]["unit"] == "ticks"
+        assert a["start"]["number_type"] == b["start"]["number_type"] == "int"
+        rows.append(
+            (
+                a["timeline_id"],
+                a["event_id"],
+                a["start"]["numerator"],
+                b["timeline_id"],
+                b["event_id"],
+                b["start"]["numerator"],
+            )
+        )
+    return rows
+
+
+def expected_rows(
+    first: Any, second: Any, pairs: list[tuple[int, int]]
+) -> list[tuple[str, str, int, str, str, int]]:
+    """The claims joining the sorted notes of two timelines at the index pairs."""
+    a, b = sorted_notes(first), sorted_notes(second)
+    return [(first.id, a[i][2], a[i][0], second.id, b[j][2], b[j][0]) for i, j in pairs]
+
+
+def note_of(field: Any) -> str:
+    """The provenance note a field's claims share."""
+    notes = {row["provenance"]["note"] for row in field.table.to_pylist()}
+    assert len(notes) == 1
+    return notes.pop()
+
+
+def edited_midi(folder: Path, member: str, change: Any) -> None:
+    """Rewrite a MIDI file of the corpus copy with its notes changed by *change*."""
+    path = folder / member
+    write_edm_shaped(path, change(notes_of(path)))
+
+
+class TestEncodingClaims:
+    """The claims between a theme's MIDI files: the same note in two encodings."""
+
+    def test_every_note_has_its_partner(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive, seed=0)
+        assert loader.encoding_pairings == [
+            EncodingPairing(theme, first, second, n, 0, 0)
+            for theme, n in NOTES.items()
+            for first, second in PAIRS
+        ]
+        fields = loader.create_encoding_claims()
+        assert [len(field) for field in fields] == [
+            n for n in NOTES.values() for _ in PAIRS
+        ]
+        timelines = loader.create_timelines()
+        for index, (theme, n) in enumerate(NOTES.items()):
+            label = f"{THEMES[theme]} (MTD {theme.removeprefix('MTD')})"
+            files = by_label(timelines, label)
+            for offset, (first, second) in enumerate(PAIRS):
+                field = fields[3 * index + offset]
+                assert joined(field) == expected_rows(
+                    files[f"{first} MIDI"],
+                    files[f"{second} MIDI"],
+                    [(k, k) for k in range(n)],
+                )
+                provenance = field.to_claims()[0].provenance
+                assert (provenance.method, provenance.basis) == ("inferred", (DOI,))
+                assert note_of(field).startswith(
+                    f"{theme}, {first} MIDI and {second} MIDI: "
+                )
+                assert note_of(field).endswith(
+                    f"; {n} pairs, 0 of {first}'s {n} notes and 0 of "
+                    f"{second}'s {n} notes without a partner"
+                )
+        assert note_of(fields[0]) == (
+            "MTD0807, EDM-orig MIDI and EDM-corr MIDI: EDM-corr is corrected from "
+            "EDM-orig; notes equal in onset, MIDI pitch and duration (in ticks), "
+            "paired by a longest common subsequence of the notes sorted by onset "
+            "and pitch; 10 pairs, 0 of EDM-orig's 10 notes and 0 of EDM-corr's 10 "
+            "notes without a partner"
+        )
+        assert note_of(fields[1]) == (
+            "MTD0807, EDM-corr MIDI and EDM-alig MIDI: EDM-alig is EDM-corr's notes "
+            "with the timing of the recording; notes of equal MIDI pitch, paired by "
+            "a longest common subsequence of the notes sorted by onset and pitch; 10 "
+            "pairs, 0 of EDM-corr's 10 notes and 0 of EDM-alig's 10 notes without a "
+            "partner"
+        )
+        assert note_of(fields[2]) == (
+            "MTD0807, EDM-corr MIDI and SCORE MIDI: SCORE is an independent encoding "
+            "of the theme; EDM-corr's notes located in SCORE's by a local alignment "
+            "of their intervals and onset distances, the pairs of its first hit "
+            "(score 1.0, scale 1.0); 10 pairs, 0 of EDM-corr's 10 notes and 0 of "
+            "SCORE's 10 notes without a partner"
+        )
+
+    def test_the_octave_rule(self, folder: Path) -> None:
+        edited_midi(
+            folder,
+            CORR_0807,
+            lambda notes: [
+                (start, end - 100 if index == 0 else end, pitch - 12)
+                for index, (start, end, pitch) in enumerate(notes)
+            ],
+        )
+        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
+        assert loader.encoding_pairings == [
+            EncodingPairing("MTD0807", "EDM-orig", "EDM-corr", 10, 0, 0),
+            EncodingPairing("MTD0807", "EDM-corr", "EDM-alig", 3, 7, 7),
+            EncodingPairing("MTD0807", "EDM-corr", "SCORE", 10, 0, 0),
+        ]
+        moved, aligned, located = loader.create_encoding_claims()
+        files = by_label(loader.create_timelines())
+        orig, corr, alig = (
+            files[f"{e} MIDI"] for e in ("EDM-orig", "EDM-corr", "EDM-alig")
+        )
+        assert [p for _, p, _ in sorted_notes(corr)] == [
+            48,
+            53,
+            56,
+            60,
+            65,
+            68,
+            67,
+            65,
+            64,
+            65,
+        ]
+        assert joined(moved) == expected_rows(orig, corr, [(k, k) for k in range(10)])
+        assert note_of(moved) == (
+            "MTD0807, EDM-orig MIDI and EDM-corr MIDI: EDM-corr is EDM-orig moved by "
+            "-1 octave(s); notes equal in onset (in ticks), each pitch shifted by -12 "
+            "semitones, 1 durations changed by the correction, paired one to one in "
+            "order of onset and pitch; 10 pairs, 0 of EDM-orig's 10 notes and 0 of "
+            "EDM-corr's 10 notes without a partner"
+        )
+        assert joined(aligned) == expected_rows(corr, alig, [(3, 0), (4, 1), (5, 2)])
+        assert len(located) == 10
+
+    def test_one_unmoved_pitch_is_no_move_by_octaves(self, folder: Path) -> None:
+        edited_midi(
+            folder,
+            CORR_0807,
+            lambda notes: [
+                (start, end, pitch if index == 9 else pitch - 12)
+                for index, (start, end, pitch) in enumerate(notes)
+            ],
+        )
+        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
+        assert loader.encoding_pairings[0] == EncodingPairing(
+            "MTD0807", "EDM-orig", "EDM-corr", 1, 9, 9
+        )
+        files = by_label(loader.create_timelines())
+        corrected = loader.create_encoding_claims()[0]
+        assert joined(corrected) == expected_rows(
+            files["EDM-orig MIDI"], files["EDM-corr MIDI"], [(9, 9)]
+        )
+        assert "longest common subsequence" in note_of(corrected)
+
+    def test_quarters_where_the_resolutions_differ(self, folder: Path) -> None:
+        path = folder / ORIG_0807
+        midi = mido.MidiFile(path)
+        midi.ticks_per_beat = 960
+        for track in midi.tracks:
+            for message in track:
+                message.time *= 2
+        midi.save(path)
+        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
+        assert loader.encoding_pairings[0] == EncodingPairing(
+            "MTD0807", "EDM-orig", "EDM-corr", 10, 0, 0
+        )
+        corrected = loader.create_encoding_claims()[0]
+        files = by_label(loader.create_timelines())
+        rows = joined(corrected)
+        assert rows == expected_rows(
+            files["EDM-orig MIDI"], files["EDM-corr MIDI"], [(k, k) for k in range(10)]
+        )
+        assert [row[2] for row in rows] == [2 * tick for tick in TICKS_0807]
+        assert [row[5] for row in rows] == TICKS_0807
+        assert "duration (in quarters)" in note_of(corrected)
+
+    def test_no_hit_no_claims(self, folder: Path) -> None:
+        edited_midi(folder, SCORE_0807, lambda notes: notes[:1])
+        loader = MtdLoader.from_file(folder, themes=["MTD0807"])
+        assert loader.encoding_pairings[2] == EncodingPairing(
+            "MTD0807", "EDM-corr", "SCORE", 0, 10, 1
+        )
+        fields = loader.create_encoding_claims()
+        assert len(fields) == 2
+        assert [note_of(field).split(":")[0] for field in fields] == [
+            "MTD0807, EDM-orig MIDI and EDM-corr MIDI",
+            "MTD0807, EDM-corr MIDI and EDM-alig MIDI",
+        ]
+
+    def test_a_theme_of_one_onset_has_no_hit(self) -> None:
+        theme = pd.DataFrame({"onset": [0.0, 0.0], "pitch": [60, 64]})
+        table = pd.DataFrame({"onset": [0.0, 1.0], "pitch": [60, 64]})
+        assert match_theme(theme, table) is None
+        two = pd.DataFrame({"onset": [0.0, 1.0], "pitch": [60, 64]})
+        hit = match_theme(two, table)
+        assert hit is not None
+        assert (hit.score, hit.scale, hit.pairs) == (1.0, 1.0, ((0, 0), (1, 1)))
+
+    def test_ids_from_the_loaders_seed(self, archive: Path) -> None:
+        loader = MtdLoader.from_file(archive, seed=0)
+        projections = [row["nodes"][1]["event_id"] for row in claims_of(loader)]
+        first = loader.create_encoding_claims()
+        expected = minted(
+            seed_from(0, "encoding claims", "MTD0807", "EDM-orig EDM-corr"),
+            *["claim"] * 10,
+        )
+        assert first[0].table.column("id").to_pylist() == expected
+        bundle = loader.create_bundle()
+        again = loader.create_encoding_claims()
+        ids = [field.table.column("id").to_pylist() for field in first]
+        assert [field.table.column("id").to_pylist() for field in again] == ids
+        held = set(bundle.match_claim_table.table.column("id").to_pylist())
+        assert {uid for field_ids in ids for uid in field_ids} <= held
+        assert len({uid for field_ids in ids for uid in field_ids}) == 192
+        assert [row["nodes"][1]["event_id"] for row in claims_of(loader)] == projections
+
+
+@pytest.mark.slow
+def test_the_whole_archive() -> None:
+    """MTD 1.0.0's published counts of the claims between the encodings."""
+    archive = os.environ.get("MTD_ARCHIVE")
+    if not archive or not Path(archive).is_file():
+        pytest.skip("MTD_ARCHIVE names no MTD 1.0.0 archive")
+    loader = MtdLoader.from_file(Path(archive), seed=0)
+    assert len(loader.themes) == 2067
+    pairings = loader.encoding_pairings
+    totals = {
+        pair: sum(p.claims for p in pairings if (p.first, p.second) == pair)
+        for pair in PAIRS
+    }
+    assert totals == {
+        ("EDM-orig", "EDM-corr"): 36849,
+        ("EDM-corr", "EDM-alig"): 39393,
+        ("EDM-corr", "SCORE"): 34874,
+    }
+    assert sum(totals.values()) == 111116
+    assert sum(1 for p in pairings if p.second == "SCORE" and p.claims == 0) == 153
+    assert [p for p in pairings if p.theme in ("MTD0949", "MTD0950", "MTD0951")] == [
+        EncodingPairing("MTD0949", "EDM-orig", "EDM-corr", 16, 0, 0),
+        EncodingPairing("MTD0949", "EDM-corr", "EDM-alig", 16, 0, 0),
+        EncodingPairing("MTD0949", "EDM-corr", "SCORE", 15, 1, 1),
+        EncodingPairing("MTD0950", "EDM-orig", "EDM-corr", 20, 0, 0),
+        EncodingPairing("MTD0950", "EDM-corr", "EDM-alig", 20, 0, 0),
+        EncodingPairing("MTD0950", "EDM-corr", "SCORE", 20, 0, 0),
+        EncodingPairing("MTD0951", "EDM-orig", "EDM-corr", 11, 0, 0),
+        EncodingPairing("MTD0951", "EDM-corr", "EDM-alig", 11, 0, 0),
+        EncodingPairing("MTD0951", "EDM-corr", "SCORE", 11, 0, 0),
+    ]
+    fields = loader.create_encoding_claims()
+    with_claims = [p for p in pairings if p.claims]
+    assert [len(field) for field in fields] == [p.claims for p in with_claims]
+    mtd0949 = fields[
+        with_claims.index(pairings[3 * loader.themes.index("MTD0949") + 2])
+    ]
+    assert note_of(mtd0949).startswith("MTD0949, EDM-corr MIDI and SCORE MIDI: ")
+    assert "(score 0.7833, scale 1.0); 15 pairs, 1 of" in note_of(mtd0949)
 
 
 # endregion

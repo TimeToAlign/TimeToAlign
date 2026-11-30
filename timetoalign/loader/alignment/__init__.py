@@ -26,7 +26,9 @@ Loaders:
         per theme, a child of the track; per theme a timeline per MTD file,
         grouped by encoding into four groups (the excerpt with EDM-alig);
         and the alignment as MatchClaims from the EDM-corr notes to the
-        excerpt. Rows whose second lies outside the excerpt are listed as
+        excerpt; and MatchClaims between each theme's MIDI files that encode
+        the same note, counted per pair of files as ``EncodingPairing``.
+        Rows whose second lies outside the excerpt are listed as
         ``RowOutsideExcerpt``.
     Ieee1599Loader: IEEE 1599 XML documents (spine + logic / notational /
         audio layers) ingested as one multimodal AlignmentBundle in which
@@ -45,7 +47,7 @@ from timetoalign.loader._optional import import_optional, resolve_optional
 
 from .ieee1599 import Ieee1599Loader
 from .listen_here import ListenHereLoader
-from .mtd import MtdLoader, RowOutsideExcerpt
+from .mtd import EncodingPairing, MtdLoader, RowOutsideExcerpt
 from .parangonada import ParangonadaLoader
 from .performance_precision import PerformancePrecisionLoader
 from .tilia import TiliaDictStore, TiliaJsonLoader
@@ -59,6 +61,7 @@ _OPTIONAL_LOADERS = {
 }
 
 __all__ = [
+    "EncodingPairing",
     "Ieee1599Loader",
     "ListenHereLoader",
     "MapsLoader",

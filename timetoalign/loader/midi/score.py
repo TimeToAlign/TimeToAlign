@@ -29,6 +29,7 @@ from .base import (
     _stated_meter_and_tempo,
     _stated_notes,
     _StatedNote,
+    _warn_partitura_left_out,
 )
 from .constants import MidiEventType
 
@@ -111,6 +112,13 @@ class ScoreMidiLoader(MidiLoader):
     numbering its notes otherwise) keeps an empty velocity, channel and
     track, and one ``UserWarning`` per file names the first such note;
     ``parser="mido"`` reads every one.
+
+    Partitura keeps one sounding note per track, channel and pitch: a
+    note-on of a pitch still sounding replaces that note, and a note no
+    message ends is not read. The default path then reads fewer notes than
+    the file states, and one ``UserWarning`` per file names how many;
+    ``parser="mido"`` reads every one, pairing several sounding notes of a
+    pitch first on, first off (see :class:`MidiLoader`).
 
     A MIDI file states no note IDs, so every event ID is minted by the
     loader's minter (``note_…``), whichever parser reads the file. Each
@@ -268,6 +276,12 @@ class ScoreMidiLoader(MidiLoader):
                 assign_note_ids=self._assign_note_ids,
             )
 
+        # The file's notes as Partitura pairs them, numbered as it numbers
+        # its own; the notes its pairing leaves out are named, also where
+        # it reads none.
+        stated = _partitura_stated_notes(mid, self._quantization_unit)
+        _warn_partitura_left_out(mid, source, len(stated))
+
         # Normalize to a list of parts
         parts: list[Part] = []
         if isinstance(score_data, Score):
@@ -304,9 +318,7 @@ class ScoreMidiLoader(MidiLoader):
         # file's, and are not read.
         note_array = note_array_from_part_list(parts)
 
-        messages = self._stated_messages(
-            note_array, _partitura_stated_notes(mid, self._quantization_unit), source
-        )
+        messages = self._stated_messages(note_array, stated, source)
 
         events = []
         for row, (velocity, channel, track, locator) in zip(note_array, messages):

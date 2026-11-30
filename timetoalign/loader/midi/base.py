@@ -224,6 +224,38 @@ def _stated_notes(
     return notes
 
 
+def _warn_partitura_left_out(mid: mido.MidiFile, source: Source, paired: int) -> None:
+    """Warn, once for the file, of the notes Partitura's reading leaves out.
+
+    The file states a note with every note-on of velocity above 0.
+    Partitura's score reading pairs *paired* of them (:func:`_stated_notes`
+    with ``as_partitura=True``): a note-on of a pitch still sounding on its
+    track and channel replaces that note, and a note no message ends is not
+    read. Nothing is said where Partitura reads every note.
+
+    Args:
+        mid: The parsed MIDI file.
+        source: The file, named in the warning.
+        paired: The number of notes Partitura's pairing gives.
+    """
+    stated = sum(
+        1
+        for track in mid.tracks
+        for message in track
+        if message.type == "note_on" and message.velocity > 0
+    )
+    if stated > paired:
+        warnings.warn(
+            f"Partitura leaves out {stated - paired} of the {stated} notes "
+            f"'{describe_source(source)}' states: a note-on of a pitch still "
+            f"sounding on its track and channel replaces that note, and a note "
+            f"no message ends is not read. ScoreMidiLoader(parser='mido') reads "
+            f"every one.",
+            UserWarning,
+            stacklevel=4,
+        )
+
+
 class _StatedMidiNotes:
     """The notes a MIDI file's messages state, joined to a score reader's notes.
 
@@ -246,13 +278,19 @@ class _StatedMidiNotes:
     ``UserWarning`` per file names the first pitch and part.
     """
 
-    def __init__(self, source: Source, reader: str) -> None:
+    def __init__(
+        self, source: Source, reader: str, *, as_partitura: bool = False
+    ) -> None:
         """Read the notes of the MIDI file *source* from its messages.
 
         Args:
             source: The MIDI file the reader reads.
             reader: The loader reading the file, named in a warning and
                 where mido is missing.
+            as_partitura: Pair the messages as Partitura's score reading
+                does (see :class:`_SoundingNotes`), so that the file's notes
+                are the ones Partitura reads; the notes it leaves out are
+                then named in one ``UserWarning``.
 
         Raises:
             ImportError: If mido is not installed, naming the extra.
@@ -264,9 +302,13 @@ class _StatedMidiNotes:
         self._source = source
         self._reader = reader
         self._by_track: dict[tuple[int, int | None], list[_StatedNote]] = {}
-        for channel_notes in _stated_notes(mid).values():
+        for channel_notes in _stated_notes(mid, as_partitura=as_partitura).values():
             for note in channel_notes:
                 self._by_track.setdefault((note[5], note[1]), []).append(note)
+        if as_partitura:
+            _warn_partitura_left_out(
+                mid, source, sum(len(notes) for notes in self._by_track.values())
+            )
         #: The tracks holding notes, the track of part ``i`` at index ``i``.
         self.tracks: list[int] = sorted({track for track, _ in self._by_track})
         # The reader's notes handed to the join, each with the rows of its

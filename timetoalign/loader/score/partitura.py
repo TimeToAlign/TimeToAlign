@@ -204,7 +204,7 @@ class PartituraLoader(ScoreLoader):
         # track, which Partitura's score reading keeps none of, and its
         # tracks the parts: Partitura's ids of them renumber the tracks.
         file_notes = (
-            _StatedMidiNotes(source, type(self).__name__)
+            _StatedMidiNotes(source, type(self).__name__, as_partitura=True)
             if note_type == ScoreEventType.MIDI_NOTE
             else None
         )

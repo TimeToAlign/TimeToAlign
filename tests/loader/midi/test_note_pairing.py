@@ -11,6 +11,7 @@ import mido
 import pytest
 
 from timetoalign.loader.midi import MidiLoader, PerformanceMidiLoader, ScoreMidiLoader
+from timetoalign.loader.score import PartituraLoader
 
 # The loaders that pair the file's messages themselves.
 LOADERS: dict[str, Callable[[], MidiLoader]] = {
@@ -145,3 +146,76 @@ def test_unended_note_ends_with_its_track(name: str, tmp_path: Path) -> None:
         "it ends with the track, at tick 960."
     ]
     assert _notes(loader) == Counter([(0, 67, 960, 64, 0, 0)])
+
+
+def _left_out(path: Path, left: int, stated: int) -> str:
+    """The warning naming the notes Partitura's reading leaves out of *path*."""
+    return (
+        f"Partitura leaves out {left} of the {stated} notes '{path}' states: a "
+        "note-on of a pitch still sounding on its track and channel replaces that "
+        "note, and a note no message ends is not read. "
+        "ScoreMidiLoader(parser='mido') reads every one."
+    )
+
+
+def _user_warnings(load: Callable[[], object]) -> list[str]:
+    """The ``UserWarning`` messages *load* emits."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        load()
+    return [str(w.message) for w in caught if w.category is UserWarning]
+
+
+def test_partitura_score_path_names_the_notes_it_leaves_out(
+    overlapping_path: Path,
+) -> None:
+    """Partitura keeps one note per key; its notes keep their joined messages."""
+    loader = ScoreMidiLoader()
+
+    assert _user_warnings(lambda: loader.load(overlapping_path)) == [
+        _left_out(overlapping_path, 4, 8)
+    ]
+    assert len(loader.events) == 4
+    assert _notes(loader) == Counter(
+        [
+            (240, 60, 240, 90, 0, 0),
+            (1200, 62, 100, 30, 0, 0),
+            (1000, 64, 600, 50, 1, 0),
+            (2100, 65, 140, 70, 0, 0),
+        ]
+    )
+
+
+def test_partitura_loader_names_the_notes_it_leaves_out(
+    overlapping_path: Path,
+) -> None:
+    """PartituraLoader joins the file's messages to the notes Partitura reads."""
+    loader = PartituraLoader()
+
+    assert _user_warnings(lambda: loader.load(overlapping_path)) == [
+        _left_out(overlapping_path, 4, 8)
+    ]
+    rows = [
+        row
+        for row in loader.events.table.to_pylist()
+        if row["event_type"] == "MidiNote"
+    ]
+    assert Counter(
+        (row["midi_pitch"], row["velocity"], row["channel"], row["track"])
+        for row in rows
+    ) == Counter([(60, 90, 0, 0), (62, 30, 0, 0), (64, 50, 1, 0), (65, 70, 0, 0)])
+
+
+def test_partitura_names_an_unended_note(tmp_path: Path) -> None:
+    """A note no message ends is not read by Partitura, and the warning says so."""
+    # Partitura's pitch spelling fails on a file of no note it reads, so one
+    # note here is ended.
+    path = _write(
+        tmp_path / "unended.mid",
+        [(0, _on(67, 64)), (0, _on(69, 60)), (480, _off(69))],
+        end=960,
+    )
+    loader = ScoreMidiLoader()
+
+    assert _user_warnings(lambda: loader.load(path)) == [_left_out(path, 1, 2)]
+    assert _notes(loader) == Counter([(0, 69, 480, 60, 0, 0)])

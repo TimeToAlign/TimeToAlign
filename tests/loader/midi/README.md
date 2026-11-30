@@ -102,6 +102,30 @@ whose one track holds a G4 note-on at 0 that no message ends, its track closed b
 `end_of_track` at 960, gives `(0, 67, 960, 64, 0, 0)` and exactly one `UserWarning` naming the
 one unended note.
 
+**Partitura reads fewer notes, and says so.** Partitura's score reading keeps one sounding note
+per track, channel and pitch: a note-on of a pitch still sounding replaces that note, which it
+then never reads, and a note no message ends is not read either. The loader cannot make Partitura
+read them; it can make the loss visible and keep the join right. The reading of the file joined to
+Partitura's notes (`ScoreMidiLoader`'s default path, `PartituraLoader` on a MIDI file) pairs the
+messages as Partitura does, through the same pairing in its Partitura mode, so every note
+Partitura holds still finds the file's note of its number and takes its velocity, channel and
+track. Each of the two paths then emits exactly one `UserWarning` per file naming how many of the
+file's notes (its note-ons of velocity above 0) Partitura left out, pointing to
+`ScoreMidiLoader(parser='mido')`. On the file above, worked by hand from Partitura's rule: C4
+keeps only the second note, ended at 480, `(240, 60, 240, 90, 0, 0)`; D4 only the third, ended at
+1,300, `(1200, 62, 100, 30, 0, 0)` (the note-offs at 1,400 and 1,500 end nothing); E4 on channel 1
+stays `(1000, 64, 600, 50, 1, 0)`; F4 only the second, ended by the velocity-0 note-on,
+`(2100, 65, 140, 70, 0, 0)`. Four notes of eight, and the warning reads `Partitura leaves out 4
+of the 8 notes '<path>' states: …`. `ScoreMidiLoader`'s default path is pinned on these rows in
+ticks; `PartituraLoader`, which writes quarters from its own first onset, on the multiset of
+`(pitch, velocity, channel, track)` (the velocities 90, 30, 50, 70 tell the joined notes apart).
+A file holding a G4 note-on no message ends and an A4 from 0 to 480 (velocity 60) gives
+Partitura's one note `(0, 69, 480, 60, 0, 0)` and the warning names `1 of the 2 notes` (a file
+of no note Partitura reads is not used: Partitura's pitch spelling fails on it, before the
+loader sees a note). A file
+without overlaps or unended notes gives no such warning: the fractional-unit test below counts
+exactly one `UserWarning` on `Chopin_op10_no3_p01.mid`, its join's.
+
 A real file of this kind is `RM-G026.MID` of the RWC music database (88 such overlaps, 10,475
 note-ons of velocity above 0); it is not among the downloaded test data, so the synthetic file
 above stands for it: its counts are the same check at a size a reader can work out by hand.

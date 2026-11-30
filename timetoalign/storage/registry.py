@@ -566,10 +566,18 @@ def merge_logs(*logs: str | None) -> str | None:
 
 
 def _merged_parse(held: Parse, parse: Parse) -> Parse:
-    """*held*, its log merged with *parse*'s (:func:`merge_logs`): one parse held twice."""
-    if held.log == parse.log:
+    """One parse held twice: *held*, its log merged with *parse*'s
+    (:func:`merge_logs`), dated the earlier of the two runs.
+
+    Neither depends on which of the two was held first, so the Parse
+    table of timelines holding one parse is the same in whatever order
+    they are put together.
+    """
+    date = min(held.date, parse.date)
+    log = held.log if held.log == parse.log else merge_logs(held.log, parse.log)
+    if date == held.date and log == held.log:
         return held
-    return replace(held, log=merge_logs(held.log, parse.log))
+    return replace(held, date=date, log=log)
 
 
 def _without_run_columns(parse: Parse) -> dict[str, Any]:
@@ -955,6 +963,9 @@ class _Family:
         self.rows: dict[str, pa.Table] = {}
         self.paths: dict[str, tuple[int | float | Fraction, ...]] = {timeline_id: ()}
         self.parses: dict[str, Parse] = {}
+        # Per timeline: the IDs of the parses it was read from that no row
+        # need name (a reading that made structure only), in the order held.
+        self.readings: dict[str, list[str]] = {}
         self.tool: Parse | None = None
         self.contents: dict[str, list[pa.Table | Callable[[], pa.Table]]] = {}
         self.registered = False
@@ -1216,6 +1227,46 @@ class _Family:
                 parse if held is None else _merged_parse(held, parse)
             )
 
+    def hold_readings(self, timeline_id: str, parses: Iterable[Parse]) -> None:
+        """Hold *parses* as parses *timeline_id* was read from, named by a row or not.
+
+        Raises:
+            ValueError: If a parse is held already under its ID with other
+                content (its date and log aside); nothing is held then.
+        """
+        given = list(parses)
+        self.refuse_parses(given)
+        self._record(given)
+        held = self.readings.setdefault(timeline_id, [])
+        held.extend(
+            parse_id
+            for parse_id in dict.fromkeys(parse.id for parse in given)
+            if parse_id not in held
+        )
+        self._changed()
+
+    def readings_kept(self, filters: Sequence[tuple[_Criteria, ...]]) -> set[str]:
+        """The IDs of the parses the family's timelines were read from (:attr:`readings`)
+        that a view reading the family through *filters* keeps.
+
+        A view keeps such a parse where one of its filters asks for no kind
+        and no position, and keeps the timeline and the parse, if it names
+        timelines or parses at all: a parse of structure is no row of a kind,
+        nor at a position.
+        """
+        kept: set[str] = set()
+        for timeline_id, parse_ids in self.readings.items():
+            for parse_id in parse_ids:
+                if any(
+                    all(
+                        criterion.keeps_reading(timeline_id, parse_id)
+                        for criterion in criteria
+                    )
+                    for criteria in filters
+                ):
+                    kept.add(parse_id)
+        return kept
+
     def registry_rows(
         self,
         timeline_id: str,
@@ -1442,6 +1493,8 @@ class _Family:
             self.copies.setdefault(timeline_id, {}).update(copies)
         for timeline_id, removed in other.removed.items():
             self.removed.setdefault(timeline_id, []).extend(removed)
+        for timeline_id, readings in other.readings.items():
+            self.readings[timeline_id] = list(readings)
         self.hosts.update(other.hosts)
         other.merged_into = self
         other.parts, other.rows, other.paths, other.hosts = {}, {}, {}, {}
@@ -1511,6 +1564,7 @@ class _Family:
             self.registered,
             {timeline_id: dict(copies) for timeline_id, copies in self.copies.items()},
             {timeline_id: list(ids) for timeline_id, ids in self.removed.items()},
+            {timeline_id: list(ids) for timeline_id, ids in self.readings.items()},
         )
 
     def restore(self, state: tuple[Any, ...]) -> None:
@@ -1525,6 +1579,7 @@ class _Family:
             self.registered,
             self.copies,
             self.removed,
+            self.readings,
         ) = state
         self._changed()
 
@@ -2130,6 +2185,17 @@ class _Criteria:
     min_coord: Any = None
     max_coord: Any = None
 
+    def keeps_reading(self, timeline_id: str, parse_id: str) -> bool:
+        """Whether these criteria keep the parse *parse_id* that *timeline_id*
+        was read from, no row naming it (:meth:`_Family.readings_kept`)."""
+        return (
+            self.kinds is None
+            and self.min_coord is None
+            and self.max_coord is None
+            and (self.within is None or timeline_id in self.within)
+            and (self.parses is None or parse_id in self.parses)
+        )
+
     def mask(self, table: pa.Table, family: _Family) -> pa.Array:
         """Which rows of *table*, *family*'s, these criteria keep."""
         mask = pa.array(np.ones(table.num_rows, dtype=bool))
@@ -2301,18 +2367,24 @@ class EventRegistry:
 
     @property
     def parses(self) -> list[Parse]:
-        """The parses the rows of this view name, in the families' order.
+        """The parses the rows of this view name, and those its timelines
+        were read from though no row names them, in the families' order.
 
-        A parse two families hold with different logs is given once, its
-        logs merged (:func:`merge_logs`), whatever the families' order.
+        A timeline holds the parse of a file it was read from whether or
+        not the reading made events (:meth:`hold_readings`): a score's
+        measures file read for its structure alone. A view filtering by
+        kind or position keeps such a parse only where a row names it.
+        A parse two families hold with different logs or dates is given
+        once (:func:`_merged_parse`), whatever the families' order.
         """
         named = set(
             pc.unique(self.table.column("parse_id").combine_chunks()).to_pylist()
         )
         found: dict[str, Parse] = {}
-        for family, _ in self._families():
+        for family, filters in self._families():
+            kept = named | family.readings_kept(filters)
             for parse_id, parse in family.parses.items():
-                if parse_id in named:
+                if parse_id in kept:
                     held = found.get(parse_id)
                     found[parse_id] = (
                         parse if held is None else _merged_parse(held, parse)
@@ -2339,6 +2411,34 @@ class EventRegistry:
             for parse in given:
                 if parse.id in family.parses:
                     family.parses[parse.id] = parse
+
+    def hold_readings(self, timeline_id: str, parses: Iterable[Parse]) -> None:
+        """Hold *parses* as parses the timeline *timeline_id* was read from.
+
+        A loader reading a file for a timeline's structure alone (its
+        measures, its length) makes no row naming the file's parse; held
+        here, the timeline holds the parse with its log all the same: the
+        view's :attr:`parses` give it, a package written from the timeline
+        holds its Parse row, and :meth:`relog` updates it.
+
+        Raises:
+            KeyError: If no family this view reads holds *timeline_id*.
+            ValueError: If a parse is held already under its ID with other
+                content (its date and log aside); nothing is held then.
+        """
+        families = [family for family, _ in self._families()]
+        family = next(
+            (family for family in families if timeline_id in family.parts), None
+        )
+        if family is None:
+            raise KeyError(
+                f"no timeline {quote_id(timeline_id)} holds its events here. "
+                f"Available timelines: "
+                f"{[held for family in families for held in family.parts]}"
+            )
+        family.hold_readings(timeline_id, parses)
+        self._cache = None
+        self._sources_cache = None
 
     @property
     def _family(self) -> _Family:
@@ -2501,14 +2601,16 @@ class EventRegistry:
 
         Returns:
             The rows, the contents per timeline and kind, the parses
-            the rows name and the families
-            (:class:`WrittenEvents`).
+            the rows name (with every kind, also those a timeline was read
+            from that no row names, :meth:`hold_readings`) and the
+            families (:class:`WrittenEvents`).
         """
         wanted = _frozen(kinds)
         row_parts: list[pa.Table] = []
         contents: dict[tuple[str, str], pa.Table] = {}
         found: dict[str, Parse] = {}
         families: list[RegistryFamily] = []
+        read: set[str] = set()
         for family, _ in self._families():
             families.append(
                 RegistryFamily(
@@ -2563,10 +2665,16 @@ class EventRegistry:
                     )
             for parse_id, parse in family.parses.items():
                 found.setdefault(parse_id, parse)
+            if wanted is None:
+                read.update(
+                    parse_id
+                    for parse_ids in family.readings.values()
+                    for parse_id in parse_ids
+                )
         table = (
             pa.concat_tables(row_parts) if row_parts else REGISTRY_SCHEMA.empty_table()
         )
-        named = {
+        named = read | {
             str(value)
             for value in pc.unique(table.column("parse_id")).to_pylist()
             if value is not None

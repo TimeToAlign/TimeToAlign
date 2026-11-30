@@ -7,10 +7,14 @@ recorded from MatchClaims").
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import pytest
 
 from tests.helpers import bare, filed
 from timetoalign.alignment import AlignmentBundle, MatchClaim
+from timetoalign.alignment.claims import ClaimNode
+from timetoalign.core import CHUNK, Coordinate, TimeUnit
 from timetoalign.timelines import TimelineGroup
 from timetoalign.timelines.types import ContinuousLogicalTimeline
 
@@ -137,3 +141,64 @@ def test_any_claim_kind_links_its_timelines() -> None:
     bundle = _track()
     bundle.add_match_claims([nomatch_claim("E", "ev_E", "b", id="claim_nomatch")])
     assert bundle.record_stacks() == (("A", "B"),)
+
+
+def test_chunk_and_three_node_claims_link_like_any_other() -> None:
+    """A CHUNK claim links its two timelines; three nodes link three items."""
+    chunk = _track()
+    chunk.add_match_claims(
+        [
+            MatchClaim(
+                nodes=tuple(
+                    ClaimNode(
+                        timeline_id=timeline_id,
+                        event_id=CHUNK,
+                        start=Coordinate(Fraction(1), TimeUnit("quarters")),
+                    )
+                    for timeline_id in ("b", "c")
+                ),
+                id="claim_chunk",
+            )
+        ]
+    )
+    assert chunk.record_stacks() == (("B", "C"),)
+
+    three = _track()
+    three.add_match_claims(
+        [
+            MatchClaim(
+                nodes=tuple(
+                    ClaimNode(timeline_id=timeline_id, event_id=f"ev_{timeline_id}")
+                    for timeline_id in ("b", "c", "d")
+                ),
+                is_synchronous=False,
+                id="claim_three",
+            )
+        ]
+    )
+    assert three.record_stacks() == (("B", "C", "D"),)
+
+
+def test_an_ungrouped_root_stacks_after_the_groups() -> None:
+    """An ungrouped root is an item; groups come first in drawing order."""
+    bundle = _track()
+    bundle.add_timeline(ContinuousLogicalTimeline(length=20, uid="0u"))
+    bundle.add_match_claims(_claims((("0u", "b"),)))
+    assert bundle.record_stacks() == (("B", "0u"),)
+
+
+def test_stacks_stand_by_their_earliest_item() -> None:
+    """Two stacks: the one whose earliest item comes first stands first,
+    though its hanging item, which leads it, comes later."""
+    bundle = AlignmentBundle(id="two")
+    for group_id in ("A", "B", "C"):
+        root = ContinuousLogicalTimeline(length=20, uid=group_id.lower())
+        bundle.add_group(TimelineGroup(id=group_id, timelines=[root]))
+    root = ContinuousLogicalTimeline(length=40, uid="r")
+    child = ContinuousLogicalTimeline(length=20, uid="z")
+    root.add_child(child, offset=10)
+    bundle.add_group(TimelineGroup(id="Z", timelines=[child]))
+    bundle.item_order = ["A", "B", "Z", "C"]
+    bundle.add_match_claims(_claims((("a", "z"), ("b", "c"))))
+
+    assert bundle.record_stacks() == (("Z", "A"), ("B", "C"))

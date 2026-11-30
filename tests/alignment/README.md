@@ -6012,3 +6012,18 @@ since it holds a member, and is drawn only as `A`'s ancestor card.
   with nodes on both (the rule names no claim kind), and no event is
   loaded or looked up (the claims name events none of the timelines
   hold).
+- A CHUNK claim, its nodes on `b` and `c` naming no event, gives
+  `(("B", "C"),)` like any other; one MatchClaim with three nodes, on
+  `b`, `c` and `d`, links all three and gives `(("B", "C", "D"),)`.
+- An ungrouped root is an item and stacks like a group: on the track
+  with an ungrouped root `0u` added, a claim `0u ↔ b` gives
+  `(("B", "0u"),)`. By id alone `0u` would sort before `B`; the groups
+  come before the ungrouped roots in drawing order.
+- Two stacks stand by the place of their earliest item in drawing
+  order, where the drawing gathers each stack: groups `A`, `B`, `C` of
+  the roots `a`, `b`, `c` and `Z` of `z`, a child of the root `r`, with
+  the item order `[A, B, Z, C]` stated and the claims `a ↔ z` and
+  `b ↔ c`, give `(("Z", "A"), ("B", "C"))`. `Z` hangs and leads its
+  stack, yet the stack stands first, since its earliest item `A` comes
+  before `B`; ordered by their first items, the stacks would be
+  reversed.

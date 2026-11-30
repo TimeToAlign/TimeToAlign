@@ -30,6 +30,7 @@ from timetoshare.tables import (
     package_fixture_path,
     package_problems,
     registry_problems,
+    write_registry,
 )
 
 from tests.alignment.helpers import assert_same_package, rows_by_id, with_node_column
@@ -41,6 +42,7 @@ from timetoalign.alignment import (
     MatchGraph,
     Package,
 )
+from timetoalign.alignment import package as package_module
 from timetoalign.core import (
     NOMATCH,
     BoundingBox,
@@ -2513,7 +2515,98 @@ class TestFolderResources:
             assert not (package / "package.yaml").exists()
         bach = AlignmentBundle.from_file(package / "bach.tts.yaml")
         handel = AlignmentBundle.from_file(package / "handel.tts.yaml")
+        self._expect_reads(bach, handel)
+        for bundle, timelines in (
+            (bach, (("clt_1", "dpt_1"), ("clt_1", "dpt_1"))),
+            (handel, (("clt_2", "dpt_2"), ("clt_2", "clt_3", "dpt_2"))),
+        ):
+            assert bundle.resources == [
+                Resource(
+                    "resource_1",
+                    "MatchClaim",
+                    timelines[0],
+                    claims,
+                    PARQUET_MEDIA_TYPE,
+                ),
+                Resource(
+                    "resource_2",
+                    "Registry",
+                    timelines[1],
+                    registry,
+                    PARQUET_MEDIA_TYPE,
+                ),
+            ]
 
+    def test_manifests_alone_in_subfolders_share_the_tables_above_them(
+        self, tmp_path: Path
+    ) -> None:
+        package = self._alone(tmp_path, "tables/MatchClaim/")
+        places = {
+            "bach.tts.yaml": "pieces/bach/bach.tts.yaml",
+            "handel.tts.yaml": "manifests/handel.tts.yaml",
+        }
+        registry = pq.read_table(package / "tables" / "registry.parquet")
+        location = registry.column("location")
+        for old, new in places.items():
+            location = pc.if_else(pc.equal(location, old), new, location)
+        write_registry(
+            registry.set_column(
+                registry.schema.get_field_index("location"), "location", location
+            ),
+            package / "tables" / "registry.parquet",
+        )
+        for old, new in places.items():
+            up = "../" * new.count("/")
+            text = (package / old).read_text(encoding="utf-8")
+            for table in ("tables/registry.parquet", "tables/MatchClaim/"):
+                assert text.count(f"url: {table}\n") == 1
+                text = text.replace(f"url: {table}\n", f"url: {up}{table}\n")
+            (package / new).parent.mkdir(parents=True, exist_ok=True)
+            (package / new).write_text(text, encoding="utf-8")
+            (package / old).unlink()
+
+        bach = AlignmentBundle.from_file(package / places["bach.tts.yaml"])
+        handel = AlignmentBundle.from_file(package / places["handel.tts.yaml"])
+        self._expect_reads(bach, handel)
+        for bundle, up, timelines in (
+            (bach, "../../", (("clt_1", "dpt_1"), ("clt_1", "dpt_1"))),
+            (handel, "../", (("clt_2", "dpt_2"), ("clt_2", "clt_3", "dpt_2"))),
+        ):
+            assert bundle.resources == [
+                Resource(
+                    "resource_1",
+                    "MatchClaim",
+                    timelines[0],
+                    f"{up}tables/MatchClaim/",
+                    PARQUET_MEDIA_TYPE,
+                ),
+                Resource(
+                    "resource_2",
+                    "Registry",
+                    timelines[1],
+                    f"{up}tables/registry.parquet",
+                    PARQUET_MEDIA_TYPE,
+                ),
+            ]
+        top = package.resolve()
+        for place in places.values():
+            assert package_module._package_root(package / place) == (top, False)
+
+    def test_a_manifest_alone_beside_its_tables_keeps_its_own_folder(
+        self, tmp_path: Path
+    ) -> None:
+        package = self._alone(tmp_path, "tables/MatchClaim/")
+        assert package_module._package_root(package / "bach.tts.yaml") == (
+            package.resolve(),
+            False,
+        )
+        sub = Path(shutil.move(package, tmp_path / "top" / "sub"))
+        for name in ("bach.tts.yaml", "handel.tts.yaml"):
+            assert package_module._package_root(sub / name) == (sub.resolve(), False)
+
+    def _expect_reads(self, bach: AlignmentBundle, handel: AlignmentBundle) -> None:
+        """Expect the two manifests' reads of the fixture: their MatchClaims,
+        Projections and notes, each manifest's own."""
         assert bach.match_claim_table.table.column("id").to_pylist() == [
             "claim_1",
             "claim_2",
@@ -2550,26 +2643,6 @@ class TestFolderResources:
             ("projection_5", {"value": 4.5, "numerator": 9, "denominator": 2}),
             ("projection_8", {"value": 5.5, "numerator": 11, "denominator": 2}),
         ]
-        for bundle, timelines in (
-            (bach, (("clt_1", "dpt_1"), ("clt_1", "dpt_1"))),
-            (handel, (("clt_2", "dpt_2"), ("clt_2", "clt_3", "dpt_2"))),
-        ):
-            assert bundle.resources == [
-                Resource(
-                    "resource_1",
-                    "MatchClaim",
-                    timelines[0],
-                    claims,
-                    PARQUET_MEDIA_TYPE,
-                ),
-                Resource(
-                    "resource_2",
-                    "Registry",
-                    timelines[1],
-                    registry,
-                    PARQUET_MEDIA_TYPE,
-                ),
-            ]
 
     def test_a_match_claim_belonging_to_no_manifest_is_read_by_none(
         self, tmp_path: Path

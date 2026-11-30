@@ -52,6 +52,7 @@ from timetoshare.tables import (
     RegistryWriter,
     check_parses,
     check_registry,
+    is_table_resource,
     package_problems,
     read_table,
 )
@@ -255,10 +256,15 @@ _READ_TYPES = ("Registry", "MatchClaim")
 _OWN_TYPES = ("Registry", "Parse", "MatchClaim")
 
 
-def _package_root(manifest: Path) -> tuple[Path, bool]:
+def _package_root(
+    manifest: Path, data: Mapping[str, Any] | None = None
+) -> tuple[Path, bool]:
     """The root of the package the manifest file *manifest* lies in, and
     whether a ``package.yaml`` lists it: the nearest folder above it whose
-    ``package.yaml`` lists it, else its own folder (a manifest alone)."""
+    ``package.yaml`` lists it, else the nearest folder holding the manifest
+    and every file or folder its table resources name (a manifest alone:
+    its own folder where its tables lie beside it). *data* is the
+    manifest's value, read from the file where not given."""
     resolved = manifest.resolve()
     for folder in resolved.parents:
         listing = folder / PACKAGE_FILE
@@ -278,7 +284,34 @@ def _package_root(manifest: Path) -> tuple[Path, bool]:
                 continue
             if listed.resolve() == resolved:
                 return folder, True
-    return resolved.parent, False
+    return _lone_root(resolved, data), False
+
+
+def _lone_root(manifest: Path, data: Mapping[str, Any] | None) -> Path:
+    """The root of the manifest file *manifest* (resolved) that no
+    ``package.yaml`` lists: the nearest folder holding it and every local
+    file or folder its table resources name."""
+    if data is None:
+        try:
+            data = loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return manifest.parent
+    held = [manifest.parent]
+    resources = data.get("resources") if isinstance(data, Mapping) else None
+    for resource in resources if isinstance(resources, list) else ():
+        if not isinstance(resource, Mapping) or not isinstance(
+            resource.get("url"), str
+        ):
+            continue
+        if not is_table_resource(resource):
+            continue
+        try:
+            target = resource_path(manifest.parent, resource["url"])
+        except ValueError:
+            continue
+        # A folder or a file is held by the folder it lies in.
+        held.append(Path(os.path.abspath(target)).parent)
+    return Path(os.path.commonpath(held))
 
 
 def _location_path(root: Path, location: str) -> Path | None:
@@ -733,7 +766,7 @@ def _pairs(rows: pa.Table) -> list[tuple[tuple[str, str], np.ndarray]]:
 def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> bool:
     """Implement :meth:`AlignmentBundle._read_tables`."""
     directory = path.parent
-    root, listed = _package_root(path)
+    root, listed = _package_root(path, data)
     carried: dict[str, Path] = {}
     read: list[tuple[Resource, Path]] = []
     for resource in self.resources:

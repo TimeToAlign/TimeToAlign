@@ -2792,6 +2792,24 @@ written.
   both MatchClaim URLs rewritten): a single file beside a manifest read
   alone is filtered too, so Bach holds `claim_1`, `claim_2`, `claim_5`
   alone of the five. Each bundle's entries name those URLs.
+  **The root of a manifest alone** is the nearest folder holding the
+  manifest and every file or folder its table resources name, so that
+  manifests in subfolders share the tables of a folder above them as a
+  package's do, and a manifest with its tables beside it keeps its own
+  folder. The registry's locations and the parses' sources are read from
+  that root. The fixture copied as above (the MatchClaim folder), with
+  Bach at `pieces/bach/bach.tts.yaml` and Handel at
+  `manifests/handel.tts.yaml`, each manifest's URLs rewritten to name the
+  same tables from its place (`../../tables/…`, `../tables/…`) and the
+  registry's non-event rows of each manifest at its new path (written by
+  TimeToShare's `write_registry`): each manifest read alone holds exactly
+  the rows, positions, contents and MatchClaims above (before, the root
+  was the manifest's own folder, where the registry's `tables/ScoreNote/`
+  and `tables/MidiNote/` lie not), its entries naming the rewritten URLs;
+  the root of each, and of `bach.tts.yaml` at the top of the copy of the
+  case above, is the copy's top folder, not listed by a `package.yaml`.
+  The copy of the case above moved whole into `sub/` (manifests and
+  `tables/` beside each other there) gives each manifest the root `sub`.
 - **A MatchClaim belonging to no manifest is read by none.** The fixture
   copied, with a third file in its MatchClaim folder: `claim_5`'s row with
   the ID `claim_10` and its second node on `clt_2` (Handel's score), its

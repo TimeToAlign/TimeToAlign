@@ -170,8 +170,29 @@ node against each other, would lose the `take_1`–`take_2` edge and fail.
    matchstamp at `score`'s position reaches the same coordinates on both
    takes.
 
-Whether two nodes on one timeline give an anchor between them is open and
-asserted neither way.
+A stamp holds one coordinate per timeline, so a pair of nodes on one
+timeline (a repeat) is an anchor (`test_claim_nodes.py` item 9) but no
+edge of a stamp: a stamp's pairs join two of its timelines. A consumer
+that took the pair `take_1`–`take_1` for an edge would list it as a stated
+pair of a stamp holding `take_1` once; one that picked a claim's node by
+its timeline alone would refuse the repeat or map from the wrong node.
+
+5. **Instant repeat in a matchstamp.** A claim of `score` at `1/3` and
+   `take_1` at 10.0 and 2.0: the matchstamp at `take_1` 10.0 and the one
+   at 2.0 each give `score` `1/3`, the query kept on `take_1`, and the one
+   stated pair `(take_1, score)`; the one at `score` `1/3` gives `take_1`
+   2.0 (the earlier node, first in the canonical node order) with the same
+   one pair. A claim of `take_1` 2.0 and 10.0 alone gives, at 2.0, a stamp
+   of `take_1` alone without pairs; so does each stamp of its MatchGraph,
+   while that of the three-node claim lists `(score, take_1)` once.
+6. **Interval repeat in a matchstamp.** A claim of `score` `[0, 1)` and
+   `take_1` `[10, 12)` and `[2, 4)`: the matchstamp at `take_1` 11.0 is
+   read on the node holding 11.0 and gives `score` `1/2`, as the one at
+   3.0 does from the other node; the one at `score` `1/2` gives `take_1`
+   3.0 (the counterpart is the first node on another timeline in the
+   canonical node order); each lists the one inferred pair between
+   `take_1` and `score`. A claim of the two `take_1` intervals alone gives,
+   at 3.0, a stamp of `take_1` alone without pairs.
 
 ## TimelineGroup Architecture
 

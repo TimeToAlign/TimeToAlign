@@ -178,13 +178,15 @@ class MatchStamp(Stamp["AlignmentBundle"]):
         for claim in self.interval_claims:
             try:
                 read_id, read_at = self.source._interval_claim_reading(claim, positions)
-                target_id, coordinate, _ = self.source._interval_claim_candidate(
-                    claim, read_id, read_at
-                )
+                found = self.source._interval_claim_candidate(claim, read_id, read_at)
             except Exception:
                 if not for_display:
                     raise
                 continue
+            if found is None:
+                # Every other node lies on the timeline it was read on.
+                continue
+            target_id, coordinate, _ = found
             rows.append((claim, target_id, coordinate))
         return rows
 

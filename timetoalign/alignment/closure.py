@@ -18,7 +18,7 @@ import pyarrow.compute as pc
 from timetoshare import DEFAULT_BELIEFS, BeliefState, check_belief_filter
 
 from timetoalign.alignment.claim_store import _ALL_BELIEFS, _belief_key, _BeliefKey
-from timetoalign.alignment.claims import MatchClaim
+from timetoalign.alignment.claims import ClaimNode, MatchClaim, _canonical_node_order
 from timetoalign.alignment.filters import ClaimFilter, belief_context, believed
 from timetoalign.alignment.graph import MatchGraph
 from timetoalign.alignment.matchline import MatchLine
@@ -379,10 +379,7 @@ def _interval_claim_reading(
 ) -> tuple[str, Coordinate]:
     """Implement :meth:`AlignmentBundle._interval_claim_reading`."""
     for member_id, position in positions.items():
-        if member_id not in claim.timelines:
-            continue
-        span = claim.get_interval_for(member_id)
-        if span.start.value <= position.value <= span.end.value:
+        if _interval_node_at(claim, member_id, position) is not None:
             return member_id, position
     raise ValueError(
         f"Interval claim {claim.id!r} holds none of the positions " f"{list(positions)}"
@@ -425,24 +422,56 @@ def _interval_readings(
     return readings
 
 
+def _interval_node_at(
+    claim: MatchClaim, timeline_id: str, position: Coordinate
+) -> ClaimNode | None:
+    """The first node of an interval claim on *timeline_id* whose span holds *position*.
+
+    The nodes are read in the canonical node order, so where a timeline
+    holds several (a repeat), the one containing the position is found
+    whatever order they were stored in.
+    """
+    for node in _canonical_node_order(claim.nodes):
+        if node.timeline_id != timeline_id or node.start is None or node.end is None:
+            continue
+        if node.start.value <= position.value <= node.end.value:
+            return node
+    return None
+
+
 def _interval_claim_candidate(
     self: AlignmentBundle,
     claim: MatchClaim,
     queried_timeline_id: str,
     query: Coordinate,
-) -> tuple[str, Coordinate | None, bool]:
+) -> tuple[str, Coordinate | None, bool] | None:
     """Implement :meth:`AlignmentBundle._interval_claim_candidate`."""
     if not claim.is_interval or queried_timeline_id not in claim.timelines:
         raise ValueError("Interval claim does not contain the queried timeline")
-    queried_interval = claim.get_interval_for(queried_timeline_id)
-    # The counterpart is the first node on another timeline the bundle holds.
-    known = self._known_timelines()
-    counterpart_id = next(
-        node.timeline_id
-        for node in claim.nodes
-        if node.timeline_id != queried_timeline_id and node.timeline_id in known
+    # The queried node is the one holding the query (where the timeline
+    # holds several, a repeat); without one (the groups changed since the
+    # claim was read), the timeline's first node.
+    ordered = _canonical_node_order(claim.nodes)
+    queried_node = _interval_node_at(claim, queried_timeline_id, query) or next(
+        node for node in ordered if node.timeline_id == queried_timeline_id
     )
-    counterpart_interval = claim.get_interval_for(counterpart_id)
+    # The counterpart is the first node on another timeline the bundle
+    # holds. A node on the queried timeline is no counterpart: a stamp holds
+    # one coordinate per timeline, the query's.
+    known = self._known_timelines()
+    counterpart_node = next(
+        (
+            node
+            for node in ordered
+            if node.timeline_id != queried_timeline_id and node.timeline_id in known
+        ),
+        None,
+    )
+    if counterpart_node is None:
+        return None
+    counterpart_id = counterpart_node.timeline_id
+    queried_interval = MatchClaim._interval_of(queried_node)
+    counterpart_interval = MatchClaim._interval_of(counterpart_node)
     query_value = query.value
     queried_start = queried_interval.start.value
     queried_end = queried_interval.end.value
@@ -839,9 +868,11 @@ def _get_matchstamp_at(
     interval_claims = [claim for claim, _, _ in readings]
     candidate_groups: dict[str, list[tuple[str, Coordinate | None, bool]]] = {}
     for claim, read_id, read_at in readings:
-        target_id, candidate, is_anchor = self._interval_claim_candidate(
-            claim, read_id, read_at
-        )
+        found = self._interval_claim_candidate(claim, read_id, read_at)
+        if found is None:
+            # Every other node lies on the timeline it was read on.
+            continue
+        target_id, candidate, is_anchor = found
         candidate_groups.setdefault(target_id, []).append(
             (read_id, candidate, is_anchor)
         )
@@ -1217,8 +1248,11 @@ def _assemble_matchstamp(
             # first anchor reaching it decides, whatever the stored order.
             for anchor in claim.anchors(node_id):
                 target_id = anchor.timeline_b_id
-                if target_id not in known:
-                    # A node on a timeline of another manifest of a package.
+                if target_id not in known or target_id == node_id:
+                    # A node on a timeline of another manifest of a package,
+                    # or a second node on this one: a stamp holds one
+                    # coordinate per timeline, and a pair on one timeline
+                    # is no edge between two of its timelines.
                     continue
                 target_coordinate = anchor.coordinate_b.value
                 if (node_id, target_id) not in stated_pairs and (

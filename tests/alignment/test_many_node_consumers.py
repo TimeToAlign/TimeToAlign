@@ -136,3 +136,123 @@ def test_closure_reaches_the_same_coordinates(timelines):
             "take_2": (3.0, TimeUnit.seconds),
         }
     )
+
+
+def _bundle(timelines: dict[str, Any], claim: MatchClaim) -> AlignmentBundle:
+    """``score`` and ``take_1`` as standalone groups, holding *claim*."""
+    bundle = AlignmentBundle()
+    for name in ("score", "take_1"):
+        bundle.add_timeline(timelines[name], as_group=name)
+    bundle.add_match_claims([claim])
+    return bundle
+
+
+def _read(bundle: AlignmentBundle, at: IdCoordinate) -> tuple[Any, ...]:
+    """A matchstamp's coordinate values and its stated and inferred pairs."""
+    stamp = bundle.get_matchstamp_at(at)
+    return (
+        {key: coordinate.value for key, coordinate in stamp.coordinates.items()},
+        stamp.stated_pairs,
+        stamp.inferred_pairs,
+    )
+
+
+def _take(value: float) -> IdCoordinate:
+    return IdCoordinate(value, TimeUnit.seconds, "take_1")
+
+
+def _score(value: Fraction) -> IdCoordinate:
+    return IdCoordinate(value, TimeUnit.quarters, "score")
+
+
+class TestRepeatInAMatchstamp:
+    """Two nodes on one timeline are no edge of a stamp (README items 5, 6)."""
+
+    def test_instant(self, timelines):
+        score, take = timelines["score"], timelines["take_1"]
+        claim = MatchClaim.from_events(
+            {"start": Fraction(1, 3)},
+            score,
+            {"start": 10.0},
+            take,
+            {"start": 2.0},
+            take,
+        )
+        bundle = _bundle(timelines, claim)
+        third = Fraction(1, 3)
+        assert _read(bundle, _take(10.0)) == (
+            {"take_1": 10.0, "score": third},
+            [("take_1", "score")],
+            [],
+        )
+        assert _read(bundle, _take(2.0)) == (
+            {"take_1": 2.0, "score": third},
+            [("take_1", "score")],
+            [],
+        )
+        assert _read(bundle, _score(third)) == (
+            {"score": third, "take_1": 2.0},
+            [("take_1", "score")],
+            [],
+        )
+        assert [
+            ({k: c.value for k, c in stamp.coordinates.items()}, stamp.stated_pairs)
+            for stamp in MatchGraph(claims=[claim]).get_stamps()
+        ] == [({"score": third, "take_1": 2.0}, [("score", "take_1")])]
+
+    def test_instant_on_one_timeline_alone(self, timelines):
+        take = timelines["take_1"]
+        claim = MatchClaim.from_events({"start": 2.0}, take, {"start": 10.0}, take)
+        assert _read(_bundle(timelines, claim), _take(2.0)) == (
+            {"take_1": 2.0},
+            [],
+            [],
+        )
+        assert [
+            (
+                {k: c.value for k, c in stamp.coordinates.items()},
+                stamp.stated_pairs,
+                stamp.inferred_pairs,
+            )
+            for stamp in MatchGraph(claims=[claim]).get_stamps()
+        ] == [({"take_1": 2.0}, [], [])]
+
+    def test_interval(self, timelines):
+        score, take = timelines["score"], timelines["take_1"]
+        claim = MatchClaim.from_events(
+            {"start": Fraction(0), "end": Fraction(1)},
+            score,
+            {"start": 10.0, "end": 12.0},
+            take,
+            {"start": 2.0, "end": 4.0},
+            take,
+            end_coord_key="end",
+        )
+        bundle = _bundle(timelines, claim)
+        half = Fraction(1, 2)
+        assert _read(bundle, _take(11.0)) == (
+            {"take_1": 11.0, "score": half},
+            [],
+            [("take_1", "score")],
+        )
+        assert _read(bundle, _take(3.0)) == (
+            {"take_1": 3.0, "score": half},
+            [],
+            [("take_1", "score")],
+        )
+        assert _read(bundle, _score(half)) == (
+            {"score": half, "take_1": 3.0},
+            [],
+            [("score", "take_1")],
+        )
+
+    def test_interval_on_one_timeline_alone(self, timelines):
+        take = timelines["take_1"]
+        claim = MatchClaim.from_events(
+            {"start": 2.0, "end": 4.0},
+            take,
+            {"start": 10.0, "end": 12.0},
+            take,
+            end_coord_key="end",
+        )
+        assert _read(_bundle(timelines, claim), _take(3.0)) == ({"take_1": 3.0}, [], [])

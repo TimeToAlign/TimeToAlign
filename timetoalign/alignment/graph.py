@@ -1177,6 +1177,11 @@ class MatchGraph:
                 u, v = v, u
             edges.append((rank[u], rank[v], u, v, data))
         for _, _, u, v, data in sorted(edges, key=lambda edge: edge[:2]):
+            if u[0] == v[0]:
+                # Two positions of one timeline (a repeat): the stamp holds
+                # one coordinate per timeline, and the edge joins none of
+                # its timelines to another.
+                continue
             edge_pair = (u[0], v[0])
             # Avoid duplicates (edges are undirected)
             reverse_pair = (v[0], u[0])

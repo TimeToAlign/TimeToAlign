@@ -1863,8 +1863,13 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         claim: MatchClaim,
         queried_timeline_id: str,
         query: Coordinate,
-    ) -> tuple[str, Coordinate | None, bool]:
+    ) -> tuple[str, Coordinate | None, bool] | None:
         """Map one query through an interval claim onto its counterpart axis.
+
+        The query is read on the claim's node on *queried_timeline_id* whose
+        span holds it (a timeline may hold several, a repeat); the
+        counterpart is the first node, in the canonical node order, on
+        another timeline the bundle holds.
 
         Exact endpoints are returned directly. An interior position is mapped
         affinely, in exact rational arithmetic when the query and the four
@@ -1877,7 +1882,8 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
 
         Returns:
             Counterpart timeline ID, mapped coordinate or ``None``, and whether
-            the query is one of the claim's stored anchors.
+            the query is one of the claim's stored anchors; ``None`` when no
+            node lies on another timeline the bundle holds.
         """
         return closure._interval_claim_candidate(
             self, claim, queried_timeline_id, query

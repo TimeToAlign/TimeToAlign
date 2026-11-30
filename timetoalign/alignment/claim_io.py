@@ -22,6 +22,7 @@ import pyarrow.compute as pc
 from timetoshare.statements import used_prefixes
 
 from timetoalign.alignment.anchors import _axes, _Axis, _coordinate_to_dict
+from timetoalign.alignment.claim_store import _canonical_nodes
 from timetoalign.core import Coordinate
 from timetoalign.core.fields import (
     _compared,
@@ -1103,8 +1104,10 @@ def _refuse_unless_succeeding(
         )
     old = pa.Table.from_struct_array(existing._struct_array())
     new = pa.Table.from_struct_array(self._struct_array()).take(positions)
-    old_nodes = old.column("nodes").combine_chunks()
-    new_nodes = new.column("nodes").combine_chunks()
+    # Node order carries no meaning: both tables' nodes in the canonical order.
+    given_nodes = old.column("nodes").combine_chunks()
+    old_nodes, old_order = _canonical_nodes(given_nodes)
+    new_nodes = _canonical_nodes(new.column("nodes"))[0]
     changed = _first_difference(
         old.drop_columns(["provenance", "nodes"]).append_column(
             "nodes", pc.list_value_length(old_nodes)
@@ -1120,10 +1123,11 @@ def _refuse_unless_succeeding(
             pa.Table.from_struct_array(_struct_array(pc.list_flatten(new_nodes))),
         )
         if node_changed is not None:
-            flat_index = node_changed[0]
-            row = pc.list_parent_indices(old_nodes)[flat_index].as_py()
-            offsets = old_nodes.offsets
-            first = flat_index - (offsets[row].as_py() - offsets[0].as_py())
+            # Name the node at its position in the existing table as given.
+            given_index = old_order[node_changed[0]].as_py()
+            row = pc.list_parent_indices(given_nodes)[given_index].as_py()
+            offsets = given_nodes.offsets
+            first = given_index - (offsets[row].as_py() - offsets[0].as_py())
             changed = (row, f"nodes[{first}].{node_changed[1]}")
     if changed is not None:
         row, name = changed

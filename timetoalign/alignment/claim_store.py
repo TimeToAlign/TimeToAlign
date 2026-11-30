@@ -69,6 +69,58 @@ def _refuse_held_claim_ids(ids: pa.Array, taken: pa.Array, *, holder: str) -> No
         )
 
 
+_NODE_ORDER = ("timeline_id", "event_id", "start", "end", "parse_id")
+
+
+def _canonical_nodes(
+    nodes: pa.Array | pa.ChunkedArray,
+) -> tuple[pa.ListArray, pa.Array]:
+    """Each row's nodes in the canonical node order, and that order.
+
+    A MatchClaim's node order carries no meaning, so its identity (the
+    content-minted id, the succession check) reads its nodes in one order:
+    by ``timeline_id``, ``event_id``, ``start``, ``end`` and ``parse_id``,
+    a missing value first. A coordinate is ordered by its value, two values
+    a double cannot tell apart by their exact numerator and denominator,
+    so no two coordinates of different value tie. Vectorized: one sort over
+    every node of the column.
+
+    Args:
+        nodes: The ``nodes`` column of a MatchClaim table.
+
+    Returns:
+        The column, each row's nodes reordered (a null row stays null), and
+        for each node of the reordered column, its index among the nodes
+        of the column as given (both flattened).
+    """
+    if isinstance(nodes, pa.ChunkedArray):
+        nodes = nodes.combine_chunks()
+    flat = nodes.flatten()
+    keys: dict[str, pa.Array] = {"row": pc.list_parent_indices(nodes)}
+    for name in _NODE_ORDER:
+        member = pc.struct_field(flat, name)
+        # A missing value first: each key follows whether it is present.
+        keys[f"{name} present"] = pc.is_valid(member)
+        if not pa.types.is_struct(member.type):
+            keys[name] = member
+            continue
+        children = [member.type.field(i).name for i in range(member.type.num_fields)]
+        if "value" in children:
+            children.remove("value")
+            children.insert(0, "value")
+        for child in children:
+            keys[f"{name}.{child}"] = pc.struct_field(member, child)
+    order = pc.sort_indices(
+        pa.table(keys), sort_keys=[(name, "ascending") for name in keys]
+    )
+    lengths = pc.cast(pc.fill_null(pc.list_value_length(nodes), 0), pa.int32())
+    offsets = pa.concat_arrays([pa.array([0], pa.int32()), pc.cumulative_sum(lengths)])
+    reordered = pa.ListArray.from_arrays(
+        offsets, flat.take(order), type=nodes.type, mask=pc.is_null(nodes)
+    )
+    return reordered, order
+
+
 def _minted_claim_ids(
     struct_array: pa.StructArray, minter: IdMinter | None
 ) -> pa.StructArray:
@@ -77,7 +129,8 @@ def _minted_claim_ids(
     The ids are drawn from *minter* in row order (``claim_…``); without a
     minter, from the content minter of the rows
     (:func:`~timetoalign.core.ids.content_minter` of ``"claim"`` and the
-    Arrow IPC bytes of every column of the rows but ``id``). Given ids are
+    Arrow IPC bytes of every column of the rows but ``id``, each row's nodes
+    in the canonical node order, :func:`_canonical_nodes`). Given ids are
     kept.
     """
     ids = pc.cast(struct_array.field("id"), pa.string())
@@ -88,6 +141,12 @@ def _minted_claim_ids(
         rows = pa.Table.from_batches(
             [pa.RecordBatch.from_struct_array(struct_array)]
         ).drop_columns(["id"])
+        position = rows.schema.get_field_index("nodes")
+        rows = rows.set_column(
+            position,
+            rows.schema.field(position),
+            _canonical_nodes(rows.column(position))[0],
+        )
         minter = content_minter(CLAIM_PREFIX, rows)
     filled = pc.replace_with_mask(
         ids, pc.is_null(ids), minter.mint_many(CLAIM_PREFIX, count)

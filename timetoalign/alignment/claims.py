@@ -386,6 +386,34 @@ register_value_projector(ClaimNode, "start", coordinate_cell_projector)
 register_value_projector(ClaimNode, "end", coordinate_cell_projector)
 
 
+def _coordinate_order(coordinate: Coordinate | None) -> tuple[Any, ...]:
+    """A coordinate's place in the canonical node order: missing first, then by value."""
+    if coordinate is None:
+        return (False,)
+    return (True, coordinate.value, str(coordinate.unit), str(coordinate.number_type))
+
+
+def _canonical_node_order(nodes: Sequence[ClaimNode]) -> tuple[ClaimNode, ...]:
+    """The nodes in the canonical node order, which a claim's identity reads.
+
+    By ``timeline_id``, ``event_id``, ``start``, ``end`` and ``parse_id``, a
+    missing value first; coordinates by their exact value (a Fraction and a
+    float compare exactly).
+    """
+    return tuple(
+        sorted(
+            nodes,
+            key=lambda node: (
+                node.timeline_id,
+                node.event_id,
+                _coordinate_order(node.start),
+                _coordinate_order(node.end),
+                (node.parse_id is not None, node.parse_id or ""),
+            ),
+        )
+    )
+
+
 class MatchClaim(BaseModel):
     """A claim that events, or positions, on timelines correspond: a hyperedge.
 
@@ -394,7 +422,8 @@ class MatchClaim(BaseModel):
     (:data:`CHUNK`, :data:`NOMATCH`). Two or more nodes may lie on one
     timeline (a repeat); two identical nodes (same timeline, event, start
     and end) are refused. The nodes are kept in the order given, which
-    carries no meaning.
+    carries no meaning: the content-minted id and equality read them in the
+    canonical node order (by timeline, event, start, end and parse).
 
     - A synchronous claim states where its nodes coincide: every node has a
       ``start``, and either every node or none an ``end`` (the claim is an
@@ -425,7 +454,7 @@ class MatchClaim(BaseModel):
             construction (``claim_…``): from ``IdMinter(seed)`` when
             :meth:`from_events` or :meth:`nomatch` is given ``seed=``, else
             from the content minter of its other properties (:meth:`to_dict`
-            without ``id``).
+            without ``id``, its nodes in the canonical node order).
         is_synchronous: True if the nodes are temporally synchronous.
         nodes: The claim's nodes, at least two.
         certainty: How certain the claim is, in [0, 1] (1.0, certain;
@@ -558,6 +587,9 @@ class MatchClaim(BaseModel):
             content = {
                 key: value for key, value in self.to_dict().items() if key != "id"
             }
+            content["nodes"] = [
+                node.to_dict() for node in _canonical_node_order(self.nodes)
+            ]
             # Frozen model: its id is set once, here, through object.__setattr__.
             object.__setattr__(
                 self,
@@ -567,16 +599,25 @@ class MatchClaim(BaseModel):
         return self
 
     def __eq__(self, other: object) -> bool:
-        """Compare every field; the bundle back-reference takes no part.
+        """Compare every field, the nodes in the canonical node order.
 
-        A claim records the bundle holding it (:attr:`bundle`) for
-        :meth:`get_matchstamp`; that is where the claim is, not what it
-        claims, so a claim equals its copy read back from a
-        :class:`MatchClaimField`, in a bundle or not.
+        Node order carries no meaning, so two claims whose nodes differ only
+        in their order are equal. A claim records the bundle holding it
+        (:attr:`bundle`) for :meth:`get_matchstamp`; that is where the claim
+        is, not what it claims, so it takes no part: a claim equals its copy
+        read back from a :class:`MatchClaimField`, in a bundle or not.
         """
         if not isinstance(other, MatchClaim):
             return NotImplemented
-        return type(self) is type(other) and self.__dict__ == other.__dict__
+        if type(self) is not type(other):
+            return False
+        mine = {**self.__dict__, "nodes": _canonical_node_order(self.nodes)}
+        theirs = {**other.__dict__, "nodes": _canonical_node_order(other.nodes)}
+        return mine == theirs
+
+    def __hash__(self) -> int:
+        """Hash the id, which equal claims share whatever their node order."""
+        return hash(self.id)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> "MatchClaim":
         """Copy every field deeply; never copy the bundle holding the claim.
@@ -2938,9 +2979,11 @@ class MatchClaimField(SemanticField[MatchClaim]):
         """Refuse this table as a successor of *existing* unless it keeps it.
 
         Every MatchClaim of *existing*, by its id, must be here, its row
-        equal in every column of the MatchClaim table but ``provenance``;
-        further columns are not compared. Vectorized: the rows are matched
-        by id and compared leaf column by leaf column.
+        equal in every column of the MatchClaim table but ``provenance``,
+        the nodes of both in the canonical node order (a table rewritten
+        with a claim's nodes reordered succeeds itself); further columns are
+        not compared. Vectorized: the rows are matched by id and compared
+        leaf column by leaf column.
 
         Args:
             existing: The table written before.

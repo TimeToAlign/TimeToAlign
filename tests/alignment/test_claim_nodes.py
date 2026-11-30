@@ -15,7 +15,7 @@ from timetoshare.tables import MATCH_CLAIM_SCHEMA
 
 from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
 from timetoalign.core import Coordinate
-from timetoalign.core.ids import CHUNK, NOMATCH
+from timetoalign.core.ids import CHUNK, NOMATCH, reset_content_minters
 from timetoalign.timelines.types import (
     ContinuousLogicalTimeline,
     ContinuousPhysicalTimeline,
@@ -461,3 +461,58 @@ class TestFromNodeColumns:
             claim(SCORE, TAKE_1, TAKE_2, id=field[1].id),
         ]
         assert list(field) == expected
+
+
+class TestNodeOrder:
+    """Node order carries no meaning: identity reads the canonical node order."""
+
+    def test_reversed_claim_mints_the_same_id_and_is_equal(self) -> None:
+        written = claim(SCORE, TAKE_1, TAKE_2)
+        reset_content_minters()
+        reversed_ = claim(TAKE_2, TAKE_1, SCORE)
+        assert reversed_.id == written.id
+        assert reversed_ == written
+        assert hash(reversed_) == hash(written)
+        assert reversed_.nodes == (TAKE_2, TAKE_1, SCORE)
+        assert written.nodes == (SCORE, TAKE_1, TAKE_2)
+        other = claim(SCORE, TAKE_1, node("take_2", CHUNK, 2.5), id=written.id)
+        assert other != written
+
+    def test_reversed_rows_mint_the_same_ids(self) -> None:
+        def minted(nodes: list[ClaimNode]) -> MatchClaimField:
+            table = table_of(claim(*nodes, id="claim_a"))
+            table = table.set_column(
+                0, table.schema.field("id"), pa.array([None], pa.string())
+            )
+            return MatchClaimField.from_table(table)
+
+        written = minted([SCORE, TAKE_1, TAKE_2])
+        reset_content_minters()
+        reversed_ = minted([TAKE_2, TAKE_1, SCORE])
+        assert reversed_[0].id == written[0].id
+        assert reversed_[0].nodes == (TAKE_2, TAKE_1, SCORE)
+        reset_content_minters()
+        assert minted([SCORE, TAKE_1, node("take_2", CHUNK, 2.5)])[0].id != (
+            written[0].id
+        )
+
+    def test_rewritten_with_reordered_nodes_succeeds(self, tmp_path: Path) -> None:
+        MatchClaimField.from_claims(
+            [claim(SCORE, TAKE_1, TAKE_2, id="claim_a")]
+        ).to_parquet(tmp_path)
+        reordered = claim(TAKE_2, TAKE_1, SCORE, id="claim_a")
+        MatchClaimField.from_claims([reordered]).to_parquet(tmp_path)
+        read = MatchClaimField.from_parquet(tmp_path).to_claims()
+        assert read == [reordered]
+        assert read[0].nodes == (TAKE_2, TAKE_1, SCORE)
+
+        # TAKE_2 is first in the file and last in the canonical order: the
+        # refusal names it where the file holds it.
+        moved = claim(node("take_2", CHUNK, 2.5), TAKE_1, SCORE, id="claim_a")
+        with pytest.raises(ValueError) as caught:
+            MatchClaimField.from_claims([moved]).to_parquet(tmp_path)
+        assert str(caught.value) == (
+            "The new MatchClaim table changes the MatchClaim 'claim_a' of the "
+            "existing one in 'nodes[0].start.value': only a MatchClaim's "
+            "provenance may change; a correction is a new MatchClaim under a new id."
+        )

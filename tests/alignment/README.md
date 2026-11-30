@@ -105,6 +105,18 @@ table carries every node exactly.
 6. **`from_node_columns` equals `from_claims`.** The claims built from one
    entry per node equal the claims built one by one, row numbers given out
    of order coming back in ascending order.
+7. **Node order carries no meaning.** A claim and the same claim with its
+   nodes reversed (three nodes, a Fraction and two floats, so a sort by
+   any one column or by node position would tell them apart) mint the same
+   content id and compare equal, while each keeps its nodes in the order
+   written. The table side reads the nodes the same way: two tables whose
+   rows hold the same nodes in reversed order mint the same ids for their
+   rows without one, and a MatchClaim table written again with a claim's
+   nodes reversed succeeds the file it replaces, while changing one node's
+   coordinate still fails, naming that node at its position in the
+   existing file. A canonicalisation that dropped or merged nodes would
+   fail the equality of the reversed claim with a claim of other nodes,
+   which is asserted unequal.
 
 Rules still open (CHUNK on a claim that is not synchronous; which
 manifests a claim belongs to) are asserted neither way.

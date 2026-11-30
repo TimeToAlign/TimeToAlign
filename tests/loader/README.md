@@ -334,6 +334,28 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     the parse was made (to stamp the rows) before the log was known. The
     parse's ID is the one of the same file read without messages. A
     reading that raises leaves the warnings shown and the error raised.
+* **Every table a loader hands out carries the parse with its log.** A
+  table made while a file is read names its parse by `parse_id` only, since
+  the log is complete only when the reading ends; the loader gives it the
+  parse where it hands it out (`events`, `get_events`, `store`, a timeline
+  it creates, a package written from that timeline). What would break it is
+  a table holding the parse as it was made, before its log: then the
+  loader's `parses` hold the log and the table or the written Parse row do
+  not. The checks compare against the loader's own parse, log included:
+  * *`EventLoader`* (the talking loader above, `a.txt`): `events`,
+    `get_events(False)` and `store["events"]` each carry exactly the
+    loader's parse, log `"UserWarning: odd a.txt\nWARNING: late"`; a
+    package written from the created timeline holds one Parse row whose
+    `log` is that text.
+  * *`NormalisedTablesLoader`* (a `JsonLoader` subclass logging `WARNING`
+    `"late located.json"` before it reads the JSON file of the format
+    tests, principal key `audio`): `store["audio"]` carries exactly the
+    loader's parse, log `"WARNING: late located.json"`.
+  * *`ScoreLoader`* (a `PartituraLoader` subclass logging `WARNING`
+    `"late score.musicxml"` before it reads the two-measure score above):
+    the store's notes and measures, `events` and the created timeline's
+    registry carry exactly the loader's parse, log
+    `"WARNING: late score.musicxml"`.
 
 ## Single-source loaders
 

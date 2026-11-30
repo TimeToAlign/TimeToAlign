@@ -19,16 +19,19 @@ from typing import Any
 import mido
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
 
 from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
+from timetoalign.alignment import Package
 from timetoalign.core import TimeUnit
 from timetoalign.loader._source_log import note_for_source, source_log
 from timetoalign.loader._sources import as_source
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
 from timetoalign.loader.base import EventLoader, locate, locators
+from timetoalign.loader.format import JsonLoader
 from timetoalign.loader.midi import PerformanceMidiLoader, ScoreMidiLoader
 from timetoalign.loader.score import MeasureMapLoader, Music21Loader, PartituraLoader
 from timetoalign.loader.tabular import CsvLoader
@@ -939,3 +942,73 @@ class TestTheLog:
             _TalkingLoader().load(_talking(tmp_path, "f.txt", "fail"))
 
         assert _logger_state() == before
+
+
+class _TalkingJsonLoader(JsonLoader):
+    """Logs ``late <name>`` before it reads a JSON file."""
+
+    def _load_source(self, source: Any) -> Any:
+        logging.getLogger("timetoalign.loader.test").warning(f"late {source.name}")
+        return super()._load_source(source)
+
+
+class _TalkingPartituraLoader(PartituraLoader):
+    """Logs ``late <name>`` before it reads a score."""
+
+    def _load_source(self, source: Any) -> Any:
+        logging.getLogger("timetoalign.loader.test").warning(f"late {source.name}")
+        return super()._load_source(source)
+
+
+class TestTheLogReachesWhatIsHandedOut:
+    """Values in tests/loader/README.md, "Every table a loader hands out
+    carries the parse with its log"."""
+
+    def test_events_store_and_package(self, tmp_path: Path) -> None:
+        root = tmp_path / "package"
+        (root / "sources").mkdir(parents=True)
+        path = _talking(root / "sources", "a.txt")
+        with pytest.warns(Warning):
+            loader = _TalkingLoader().load(path)
+
+        (parse,) = loader.parses
+        assert parse.log == "UserWarning: odd a.txt\nWARNING: late"
+        handed = [loader.events, loader.get_events(False), loader.store["events"]]
+        assert [data.parses for data in handed] == [(parse,)] * 3
+        assert [data.parses[0].log for data in handed] == [parse.log] * 3
+        bundle = AlignmentBundle(id="piece")
+        bundle.add_timeline(loader.create_timeline())
+        package = Package()
+        package.write_bundle(bundle, "a.tts.yaml")
+        package.to_file(root / "package.yaml")
+        rows = pq.read_table(root / "tables" / "parses").to_pylist()
+        assert [(row["id"], row["log"]) for row in rows] == [(parse.id, parse.log)]
+
+    def test_normalised_tables(self, tmp_path: Path) -> None:
+        from tests.loader.format.test_json_loader import LOCATED
+
+        path = tmp_path / "located.json"
+        path.write_text(json.dumps(LOCATED), encoding="utf-8")
+        loader = _TalkingJsonLoader(principal_keys=["audio"]).load(path)
+
+        (parse,) = loader.parses
+        assert parse.log == "WARNING: late located.json"
+        held = loader.store["audio"].parses
+        assert (held, held[0].log) == ((parse,), parse.log)
+
+    def test_score_store_events_and_timeline(self, tmp_path: Path) -> None:
+        path = tmp_path / "score.musicxml"
+        path.write_text(SCORE_XML, encoding="utf-8")
+        loader = _TalkingPartituraLoader().load(path)
+
+        (parse,) = loader.parses
+        assert parse.log == "WARNING: late score.musicxml"
+        store = loader.store
+        handed = [
+            store.notes.parses,
+            store.measures.parses,
+            loader.events.parses,
+            tuple(loader.create_timeline().registry.parses),
+        ]
+        assert handed == [(parse,)] * 4
+        assert [held[0].log for held in handed] == [parse.log] * 4

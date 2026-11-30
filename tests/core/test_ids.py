@@ -9,7 +9,8 @@ import pyarrow as pa
 import pytest
 
 import timetoalign.core.ids as ids_module
-from timetoalign.alignment import AlignmentAnchor, MatchClaim
+from timetoalign.alignment import MatchClaim
+from timetoalign.alignment.claims import ClaimNode
 from timetoalign.core import Coordinate, TimeUnit
 from timetoalign.core.ids import (
     IdMinter,
@@ -287,15 +288,17 @@ class TestContentMinter:
         before = _live_minters()
         ids = {
             MatchClaim(
-                timeline_a_id="a",
-                timeline_b_id="b",
-                event_a_id=f"a{k}",
-                event_b_id=f"b{k}",
-                start_anchor=AlignmentAnchor(
-                    timeline_a_id="a",
-                    coordinate_a=Coordinate(k, TimeUnit.ticks),
-                    timeline_b_id="b",
-                    coordinate_b=Coordinate(k, TimeUnit.ticks),
+                nodes=(
+                    ClaimNode(
+                        timeline_id="a",
+                        event_id=f"a{k}",
+                        start=Coordinate(k, TimeUnit.ticks),
+                    ),
+                    ClaimNode(
+                        timeline_id="b",
+                        event_id=f"b{k}",
+                        start=Coordinate(k, TimeUnit.ticks),
+                    ),
                 ),
             ).id
             for k in range(1000)

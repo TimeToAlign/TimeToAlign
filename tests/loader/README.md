@@ -378,6 +378,15 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     (no path: the parse names the file), and the warning shown names the
     file as before. A notes file loaded without `auto_discover` has the
     log None.
+  * *Ms3Loader with `auto_discover`, a notes file `notes/p.notes.tsv`
+    with no companion.* The log names the six candidates looked for
+    relative to the file's folder (`'p.measures.tsv'`,
+    `'../measures/p.measures.tsv'`, and so for chords and harmonies), so
+    the log's bytes do not depend on where the files lie; an absolute path
+    in it would (the warning shown keeps naming every path in full, as
+    `test_ms3_facets.py` checks). The warning shown is attributed to the line of the test
+    calling `from_file` (filename and line), not to a frame inside the
+    library: one frame too few or too many names a library line.
   * *RwcBeatLoader, a beat table whose labels skip beat 3.* After
     `create_timeline` the log is
     `"UserWarning: the beats hold no metric map: row 2 labels its beat 4 after beat 2: ..."`
@@ -390,6 +399,46 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     the `mpm_toolbox` corpus.* It reads its files clean: every parse it
     holds, and every parse its timelines hold, has the log None (and the
     parses exist: the `.mpm`, `.mpr` and `.msm` files').
+  * *The loaders with a `load` of their own, given a message while they
+    read.* Neither MpmLoader nor ParangonadaLoader says anything about the
+    corpus files, so the clean case alone would pass with their reading
+    blocks deleted. The test makes one step of the reading give a message
+    (the loader's module logger at `WARNING`, from a step the reading of
+    exactly one file runs) and checks where it lands, exact text:
+    MpmLoader's step reading the performance's markup gives it, and the
+    `.mpr` file's parse holds it while the `.msm` and `.mpm` files' hold
+    None; ParangonadaLoader's score step gives one message and one
+    performer's step another, and `part.csv`'s parse holds the first only,
+    that performer's `ppart.csv`'s the second only, every other parse
+    (the other `ppart.csv` files, the beat and dynamics feature files)
+    None. The timelines the loader hands out hold the same logs. A message
+    landing in the wrong file's log, or in none, fails.
+  * *VerovioLoader with `expandNever`, an MEI file whose second measure
+    holds a D.S. and no measure a segno.* The unexpanded reading builds
+    its structure on a path of its own (no expansion to read the flow
+    from), and the flow control's warning
+    `"WARNING: The D.S. of MC 2 goes back to 'segno', which no measure carries; it is not written."`
+    must reach the MEI file's parse, the loader's and the timeline's. It
+    breaks where a score loader builds its structure outside the one
+    method every score loader builds it in.
+* **A file's log is one reading's, however often timelines are created
+  from it.** The messages a loader gives about a file while it creates
+  from it join the file's log as one creation gives them: the log may not
+  depend on how many timelines were created, nor on the order timelines
+  holding the parse are put together, nor on a creation that raised.
+  Otherwise the bytes of a package depend on how the script that wrote it
+  called the loader. Checked on Music21Loader's short-bar file (the
+  floating-measure doubt, given once per creation):
+  * two `create_timeline` calls leave the loader's log, and the log each
+    timeline holds, exactly the one-call log (no `(2 times)`);
+  * an `AlignmentBundle` given the two timelines as `[a, b]` and one given
+    them as `[b, a]` have equal Parse tables (the registry's `parses`);
+    where two timelines hold the same parse with different logs (one with
+    the log, one without), both orders give the merged log;
+  * a creation that raises inside the structure's block (the measure map
+    made to raise after the message is given) leaves the log as it was
+    before it (None after `load`), and a later creation gives the
+    one-call log.
 * **Every table a loader hands out carries the parse with its log.** A
   table made while a file is read names its parse by `parse_id` only, since
   the log is complete only when the reading ends; the loader gives it the

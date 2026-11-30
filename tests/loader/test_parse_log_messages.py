@@ -7,20 +7,26 @@ The validation logic is written down in ``tests/loader/README.md``
 from __future__ import annotations
 
 import json
+import sys
 import warnings
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import timetoalign as tta
+from timetoalign.loader.alignment import mpm, parangonada
 from timetoalign.loader.alignment.mpm import MpmLoader
+from timetoalign.loader.alignment.parangonada import ParangonadaLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
-from timetoalign.loader.score import Music21Loader
+from timetoalign.loader.score import Music21Loader, VerovioLoader
 from timetoalign.loader.score.ms3 import Ms3Loader
 from timetoalign.loader.tabular import RwcBeatLoader
 from timetoalign.testdata import ensure_data
 from timetoalign.timelines.base import Timeline
 
+PARANGONADA_DIR = ensure_data("parangonar") / "Beethoven_Eroica_op35-cpjku"
 REGER_MPR = (
     ensure_data("mpm_toolbox")
     / "Max Reger - Moment Musical (MPM Toolbox Tutorial)"
@@ -70,6 +76,32 @@ SKIPPED_BEAT = (
     "by one, and a measure begins at beat 1 (only the first may begin later); a "
     "skipped or repeated beat has no reading as a metric map"
 )
+
+
+#: An MEI file of one 2/4 movement; ``{measures}`` its measures.
+MEI = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.1">'
+    "<meiHead><fileDesc><titleStmt><title>T</title></titleStmt><pubStmt/>"
+    "</fileDesc></meiHead><music><body><mdiv><score>"
+    '<scoreDef meter.count="2" meter.unit="4"><staffGrp><staffDef n="1" '
+    'lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>'
+    "<section>{measures}</section></score></mdiv></body></music></mei>"
+)
+
+
+def _mei_bar(xml_id: str, n: int, extra: str = "") -> str:
+    """One 2/4 measure holding one half note."""
+    return (
+        f'<measure xml:id="{xml_id}" n="{n}"><staff n="1"><layer n="1">'
+        f'<note xml:id="{xml_id}n" pname="c" oct="4" dur="2"/></layer></staff>'
+        f"{extra}</measure>"
+    )
+
+
+def _line() -> int:
+    """The line this is called from."""
+    return sys._getframe(1).f_lineno
 
 
 def _logs(timeline: Timeline) -> list[str | None]:
@@ -131,6 +163,29 @@ class TestMs3:
             f"UserWarning: auto_discover found no companion facet file: {detail}. "
             "It is loaded alone."
         ]
+
+    def test_candidates_are_named_from_the_files_folder(self, tmp_path: Path) -> None:
+        path = tmp_path / "notes" / "p.notes.tsv"
+        path.parent.mkdir()
+        path.write_text(NOTES, encoding="utf-8")
+        looked_at = [
+            "p.measures.tsv",
+            "../measures/p.measures.tsv",
+            "p.chords.tsv",
+            "../chords/p.chords.tsv",
+            "p.harmonies.tsv",
+            "../harmonies/p.harmonies.tsv",
+        ]
+
+        with pytest.warns(UserWarning) as shown:
+            line = _line() + 1
+            loader = Ms3Loader.from_file(path, auto_discover=True)
+
+        assert [parse.log for parse in loader.parses] == [
+            "UserWarning: auto_discover found no companion facet file: none of these "
+            f"files exists: {looked_at}. It is loaded alone."
+        ]
+        assert [(w.filename, w.lineno) for w in shown] == [(__file__, line)]
 
     def test_without_auto_discover_no_log(self, tmp_path: Path) -> None:
         path = tmp_path / "p.tsv"
@@ -207,3 +262,173 @@ class TestMpm:
         assert [parse.log for parse in loader.parses] == [None, None, None]
         for timeline in loader.create_timelines():
             assert set(_logs(timeline)) <= {None}
+
+    def test_a_message_while_reading_is_the_mpr_files(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        markup = MpmLoader._parse_mpm_markup
+
+        def talking(self: MpmLoader, performance: Any) -> list[dict[str, Any]]:
+            mpm.module_logger.warning("markup read")
+            return markup(self, performance)
+
+        monkeypatch.setattr(MpmLoader, "_parse_mpm_markup", talking)
+        loader = MpmLoader().load(REGER_MPR)
+
+        logs = {Path(parse.source).suffix: parse.log for parse in loader.parses}
+        assert logs == {".mpr": "WARNING: markup read", ".msm": None, ".mpm": None}
+        held = [
+            parse
+            for timeline in loader.create_timelines()
+            for parse in timeline.registry.parses
+        ]
+        assert "WARNING: markup read" in {parse.log for parse in held}
+        for parse in held:
+            assert parse.log == logs[Path(parse.source).suffix]
+
+
+class TestParangonada:
+    def test_each_message_is_the_log_of_the_file_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        score = ParangonadaLoader._build_score_timelines
+        performer = ParangonadaLoader._build_one_performer
+
+        def score_talking(self: ParangonadaLoader, *args: Any) -> Any:
+            parangonada.module_logger.warning("score read")
+            return score(self, *args)
+
+        def performer_talking(self: ParangonadaLoader, key: str, *args: Any) -> Any:
+            if key == "1970_Gould":
+                parangonada.module_logger.warning("Gould read")
+            return performer(self, key, *args)
+
+        monkeypatch.setattr(ParangonadaLoader, "_build_score_timelines", score_talking)
+        monkeypatch.setattr(
+            ParangonadaLoader, "_build_one_performer", performer_talking
+        )
+        loader = ParangonadaLoader.from_file(PARANGONADA_DIR)
+
+        folder = PARANGONADA_DIR.resolve()
+        logs = {
+            Path(parse.source).resolve().relative_to(folder).as_posix(): parse.log
+            for parse in loader.parses
+        }
+        match = "match/match_transkun"
+        assert logs == {
+            f"{match}/1966_Szegedi_parangonada/part.csv": "WARNING: score read",
+            f"{match}/1966_Szegedi_parangonada/ppart.csv": None,
+            "features/1966_Szegedi_measure_fix.beats": None,
+            "features/1966_Szegedi_measure_fix.dyn": None,
+            f"{match}/1970_Gould_parangonada/ppart.csv": "WARNING: Gould read",
+            "features/1970_Gould_measure.beats": None,
+            "features/1970_Gould_measure.dyn": None,
+            f"{match}/1971_Curzon/ppart.csv": None,
+            "features/1971_Curzon_measure.beats": None,
+            "features/1971_Curzon_measure.dyn": None,
+            f"{match}/1985_Brendel/ppart.csv": None,
+            "features/1985_Brendel_measure.beats": None,
+            "features/1985_Brendel_measure.dyn": None,
+            f"{match}/2023_Hewitt/ppart.csv": None,
+            "features/2023_Hewitt_measure.beats": None,
+            "features/2023_Hewitt_measure.dyn": None,
+        }
+        by_id = {parse.id: parse.log for parse in loader.parses}
+        held = [
+            parse
+            for timeline in loader.create_timelines()
+            for parse in timeline.registry.parses
+        ]
+        assert {"WARNING: score read", "WARNING: Gould read"} <= {p.log for p in held}
+        for parse in held:
+            assert parse.log == by_id[parse.id]
+
+
+class TestVerovioUnexpanded:
+    def test_a_flow_warning_is_in_the_log(self, tmp_path: Path) -> None:
+        mark = (
+            '<repeatMark xml:id="rm1" func="dalSegno" staff="1" tstamp="2">D.S.'
+            "</repeatMark>"
+        )
+        path = tmp_path / "ds.mei"
+        measures = _mei_bar("m1", 1) + _mei_bar("m2", 2, mark)
+        path.write_text(MEI.format(measures=measures), encoding="utf-8")
+        loader = VerovioLoader.from_file(path, options={"expandNever": True})
+        assert [parse.log for parse in loader.parses] == [None]
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            timeline = loader.create_timeline()
+
+        log = (
+            "WARNING: The D.S. of MC 2 goes back to 'segno', which no measure "
+            "carries; it is not written."
+        )
+        assert [parse.log for parse in loader.parses] == [log]
+        assert _logs(timeline) == [log]
+
+
+class TestOneReading:
+    """A file's log is one reading's, however often timelines are created from it."""
+
+    LOG = "UserWarning: " + SHORT_BAR.replace("\n", "\n  ")
+
+    @staticmethod
+    def _loader(tmp_path: Path) -> Music21Loader:
+        path = tmp_path / "short.musicxml"
+        path.write_text(MUSICXML.format(second=THREE_QUARTERS), encoding="utf-8")
+        return Music21Loader.from_file(path)
+
+    @staticmethod
+    def _bundled(*timelines: Timeline) -> list[Any]:
+        bundle = tta.AlignmentBundle()
+        for timeline in timelines:
+            bundle.add_timeline(timeline)
+        return bundle.registry.parses
+
+    def test_two_creations_log_as_one(self, tmp_path: Path) -> None:
+        loader = self._loader(tmp_path)
+
+        a, _ = _created(loader)
+        b, _ = _created(loader)
+
+        assert [parse.log for parse in loader.parses] == [self.LOG]
+        assert _logs(a) == [self.LOG]
+        assert _logs(b) == [self.LOG]
+
+    def test_bundles_hold_one_parse_in_either_order(self, tmp_path: Path) -> None:
+        loader = self._loader(tmp_path)
+        a, _ = _created(loader)
+        b, _ = _created(loader)
+
+        assert self._bundled(a, b) == self._bundled(b, a) == loader.parses
+        assert [parse.log for parse in self._bundled(a, b)] == [self.LOG]
+
+    def test_a_parse_held_with_and_without_its_log_merges(self, tmp_path: Path) -> None:
+        loader = self._loader(tmp_path)
+        a, _ = _created(loader)
+        b, _ = _created(loader)
+        (held,) = b.registry.parses
+        b.registry.relog([replace(held, log=None)])
+        assert _logs(b) == [None]
+
+        assert self._bundled(a, b) == self._bundled(b, a) == [held]
+
+    def test_a_creation_that_raises_leaves_no_message(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        loader = self._loader(tmp_path)
+
+        def refusing(*args: Any) -> Any:
+            raise ValueError("refused")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(Music21Loader, "_flow_control_elements", refusing)
+            with pytest.raises(ValueError, match="refused"), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                loader.create_timeline()
+        assert [parse.log for parse in loader.parses] == [None]
+
+        timeline, _ = _created(loader)
+        assert [parse.log for parse in loader.parses] == [self.LOG]
+        assert _logs(timeline) == [self.LOG]

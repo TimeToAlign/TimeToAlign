@@ -480,9 +480,9 @@ class Parse:
         }
 
 
-def _without_date(parse: Parse) -> dict[str, Any]:
-    """*parse*'s row but what belongs to one run of it, its date and its
-    log (``log``, ``log_url``): what two runs of one parse share."""
+def _without_run_columns(parse: Parse) -> dict[str, Any]:
+    """*parse*'s row without the columns of one run of it (``date``,
+    ``log``, ``log_url``): what two runs of one parse share."""
     row = parse.to_row()
     for key in ("date", *PARSE_OPTIONAL):
         del row[key]
@@ -1082,10 +1082,13 @@ class _Family:
         return alone
 
     def refuse_parses(self, parses: Iterable[Parse]) -> None:
-        """Refuse a parse held under its ID with other content (but its date)."""
+        """Refuse a parse held under its ID with other content (its date and
+        log aside)."""
         for parse in parses:
             held = self.parses.get(parse.id)
-            if held is not None and _without_date(held) != _without_date(parse):
+            if held is not None and _without_run_columns(held) != _without_run_columns(
+                parse
+            ):
                 raise ValueError(
                     f"parse {quote_id(parse.id)} is held already, of " "other content"
                 )

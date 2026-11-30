@@ -1078,9 +1078,10 @@ def _sourced(
     source: Path | zipfile.Path,
     log: str | None = None,
     log_url: str | None = None,
+    row: int = 0,
 ) -> tuple[Timeline, Parse]:
     """The root *uid* (quarters) holding the Note ``<uid>_n`` made by the
-    parse of *source*, at the locator ``row=0``, and that parse (with
+    parse of *source*, at the locator ``row=<row>``, and that parse (with
     *log* and *log_url*)."""
     parse = replace(
         Parse.of_source(source, parser="TestParser", parser_version="1"),
@@ -1095,7 +1096,7 @@ def _sourced(
                 "event_type": "Note",
                 "start": Fraction(0),
                 "parse_id": parse.id,
-                "locator": [{"name": "row", "value": "0"}],
+                "locator": [{"name": "row", "value": str(row)}],
             }
         ],
         parses=[parse],
@@ -1474,16 +1475,68 @@ class TestParseSources:
             "seed",
             "date",
         ]
+
+    def test_a_package_keeps_a_held_row_without_a_log(self, tmp_path: Path) -> None:
+        """Known limit: a package never rewrites a row of its Parse table."""
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
+        score, parse = _sourced("score", root / "sources" / "notes.csv")
+        package = Package()
+        package.write_bundle(_bundle_of(score), "score.tts.yaml")
+        package.to_file(root / "package.yaml")
         logged, _ = _sourced(
             "score", root / "sources" / "notes.csv", "INFO: another run"
         )
+
         opened = Package.from_file(root / "package.yaml")
         opened.write_bundle(_bundle_of(logged), "score.tts.yaml")
         opened.to_file(root / "package.yaml")
+
         assert Package.from_file(root / "package.yaml").bundle(
             "score.tts.yaml"
         ).registry.parses == [parse]
         assert pq.read_table(_one_part(root, "tables/parses")).num_columns == 10
+
+    def test_a_held_row_without_a_log_takes_the_new_log(self, tmp_path: Path) -> None:
+        folder = (tmp_path / "lone").resolve()
+        folder.mkdir()
+        source = folder / "notes.csv"
+        source.write_bytes(b"a\n1\n")
+        plain, _ = _sourced("score", source)
+        logged, _ = _sourced("score", source, "INFO: another run")
+        again, _ = _sourced("score", source, "INFO: a third run", "logs/third.log")
+
+        _bundle_of(plain).to_file(folder / "a.yaml", events=True)
+        (first,) = pq.read_table(folder / "parses.parquet").to_pylist()
+        _bundle_of(logged).to_file(folder / "a.yaml", events=True)
+        (second,) = pq.read_table(folder / "parses.parquet").to_pylist()
+        _bundle_of(again).to_file(folder / "a.yaml", events=True)
+        (third,) = pq.read_table(folder / "parses.parquet").to_pylist()
+
+        assert "log" not in first
+        assert second == {**first, "log": "INFO: another run"}
+        assert third == second
+
+    def test_two_manifests_naming_one_parse_write_its_log(self, tmp_path: Path) -> None:
+        root = (tmp_path / "package").resolve()
+        (root / "sources").mkdir(parents=True)
+        (root / "sources" / "notes.csv").write_bytes(b"a\n1\n")
+        plain, _ = _sourced("score", root / "sources" / "notes.csv")
+        logged, parse = _sourced(
+            "other", root / "sources" / "notes.csv", "INFO: another run", row=1
+        )
+        package = Package()
+        package.write_bundle(_bundle_of(plain), "a.tts.yaml")
+        package.write_bundle(_bundle_of(logged), "b.tts.yaml")
+
+        package.to_file(root / "package.yaml")
+
+        table = pq.read_table(_one_part(root, "tables/parses"))
+        assert table.column_names[-1] == "log"
+        assert [(row["id"], row["log"]) for row in table.to_pylist()] == [
+            (parse.id, "INFO: another run")
+        ]
 
     @pytest.mark.parametrize(
         ("published", "member_url"),

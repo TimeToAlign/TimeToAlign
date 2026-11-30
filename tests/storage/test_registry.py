@@ -28,7 +28,7 @@ from timetoalign.loader import _sources
 from timetoalign.storage import EventData, EventRegistry, Parse
 from timetoalign.storage.registry import (
     REGISTRY_SCHEMA,
-    _without_date,
+    _without_run_columns,
     member_uri,
     parse_table,
 )
@@ -1545,7 +1545,7 @@ class TestParses:
             "INFO: first\nUserWarning: second",
             "logs/score.log",
         )
-        assert _without_date(filed) == _without_date(plain)
+        assert _without_run_columns(filed) == _without_run_columns(plain)
 
     def test_the_id_never_depends_on_where_the_file_lies(self, tmp_path: Path) -> None:
         (tmp_path / "one").mkdir()

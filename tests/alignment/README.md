@@ -3707,8 +3707,20 @@ resource of the written manifest still names.
   columns: the ten columns of a table written before the format had
   them (`id` … `date`), so a package without logs writes the bytes it
   wrote before. A parse already held under its ID differing only in its
-  log joins: the log, like the date, is the run's, not the parse's
-  content; the row held is kept, its log with it.
+  date and log joins: both are the run's, not the parse's content. The
+  row held is written again where it carries a log (`log` or
+  `log_url`), its log with it; where it carries none, the row written
+  takes the log and `log_url` of the parse written now and keeps the
+  date held. Proved on the lone manifest, whose Parse table is written
+  whole: written first without a log, then with `"INFO: another run"`,
+  the one row holds that log and the first write's date; written again
+  with `"INFO: a third run"`, it still holds `"INFO: another run"`. In a
+  package, two manifests written in one call naming the same parse, the
+  first without a log, the second with one, write one row with the
+  second's log. A package whose Parse table on disk holds the parse
+  without a log keeps that row as it is when a manifest naming the parse
+  with a log is written into it (the package adds rows to its Parse
+  table and never rewrites one): a known limit, pinned by its own test.
 - **Staging many bundles checks each against them all.** Six bundles
   `s0` … `s5`, each a root `s<i>_score` holding the Note `s<i>_n1`, staged
   in order; a seventh at `s6.tts.yaml` holding the Note `s0_n1` is

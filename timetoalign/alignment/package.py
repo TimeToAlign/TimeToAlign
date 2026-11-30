@@ -75,7 +75,7 @@ from timetoalign.core.ids import (
     quote_id,
     seed_from,
 )
-from timetoalign.storage.registry import Parse, _without_date, parse_table
+from timetoalign.storage.registry import Parse, _without_run_columns, parse_table
 from timetoalign.timelines import TimelineGroup
 from timetoalign.timelines.manifest import (
     _NEW_FILE,
@@ -849,8 +849,9 @@ def _kept_parses(
     the files *published* maps by their public URLs
     (:func:`_source_written`); a parse the table lying there holds
     under its ID, of the same content but its date and log, is that
-    parse, written with the date and log it was first written with; every
-    other as the bundle holds it. A log column no parse fills is left out
+    parse, written with the date it was first written with and its log
+    (:func:`_held_with_log`); every other as the bundle holds it. A log
+    column no parse fills is left out
     (:func:`~timetoalign.storage.registry.parse_table`)."""
     held: dict[str, Parse] = {}
     if target.is_file():
@@ -861,10 +862,22 @@ def _kept_parses(
     rows = []
     for _, parse in pairs:
         kept = held.get(parse.id)
-        same = kept is not None and _without_date(kept) == _without_date(parse)
-        rows.append(kept if kept is not None and same else parse)
+        same = kept is not None and _without_run_columns(kept) == _without_run_columns(
+            parse
+        )
+        rows.append(_held_with_log(kept, parse) if kept is not None and same else parse)
     table = parse_table(rows)
     return table.replace_schema_metadata({TYPE_METADATA_KEY: "Parse"})
+
+
+def _held_with_log(held: Parse, parse: Parse) -> Parse:
+    """*held*, the parse of *parse*'s ID written before, to write again for
+    *parse* (one run of the same parse): *held* itself where it carries a
+    log (``log`` or ``log_url``), else *held* with *parse*'s ``log`` and
+    ``log_url``, its date kept."""
+    if held.log is not None or held.log_url is not None:
+        return held
+    return replace(held, log=parse.log, log_url=parse.log_url)
 
 
 def _stale_pre_parsed(registry: Path, root: Path, kept: set[Path]) -> list[Path]:
@@ -4087,7 +4100,10 @@ class Package:
         none of, as a Parse table (stating its type), each source written
         from the package's root (:func:`_source_written`); a parse the
         package holds under its ID, of the same content but its date and
-        log, is that parse. A log column no parse fills is left out
+        log, is that parse: one the package holds on disk is not written
+        again; of one two bundles name, the first's is written with the
+        log of the next where it has none (:func:`_held_with_log`). A log
+        column no parse fills is left out
         (:func:`~timetoalign.storage.registry.parse_table`).
 
         Raises:
@@ -4117,7 +4133,10 @@ class Package:
             known = held.get(parse.id) or new.get(parse.id)
             if known is None:
                 new[parse.id] = parse
-            elif _without_date(known) != _without_date(parse):
+            elif _without_run_columns(known) == _without_run_columns(parse):
+                if parse.id in new:
+                    new[parse.id] = _held_with_log(known, parse)
+            else:
                 raise ValueError(
                     f"The parse {quote_id(parse.id)} of the manifest "
                     f"{written.url!r} cannot join the package: the package "

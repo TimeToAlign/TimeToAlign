@@ -705,11 +705,11 @@ def _claim_parses(
     Raises:
         ValueError: If two parses given, or a parse given and one the
             bundle holds, share an ID with other content (their dates
-            aside), or a node names a parse neither held nor given,
+            and logs aside), or a node names a parse neither held nor given,
             naming the MatchClaim, the node and the parse.
     """
     from timetoalign.alignment.claims import _flat_nodes
-    from timetoalign.storage.registry import _without_date
+    from timetoalign.storage.registry import _without_run_columns
 
     data = rows._struct_array()
     nodes, parents = _flat_nodes(data)
@@ -720,7 +720,7 @@ def _claim_parses(
         if parse.id not in named:
             continue
         kept = given.setdefault(parse.id, parse)
-        if _without_date(kept) != _without_date(parse):
+        if _without_run_columns(kept) != _without_run_columns(parse):
             raise ValueError(
                 f"parse {quote_id(parse.id)} is given twice, of other content"
             )
@@ -730,7 +730,9 @@ def _claim_parses(
             held.setdefault(parse.id, parse)
     for parse in given.values():
         kept = held.get(parse.id)
-        if kept is not None and _without_date(kept) != _without_date(parse):
+        if kept is not None and _without_run_columns(kept) != _without_run_columns(
+            parse
+        ):
             raise ValueError(
                 f"parse {quote_id(parse.id)} is held already, of other content"
             )

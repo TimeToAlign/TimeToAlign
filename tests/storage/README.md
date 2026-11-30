@@ -909,7 +909,7 @@ root at offset 2, and a child `clt_b` (length 4) holding the Beat `b1` at
   `log_url`), the eleven with `log`; a row without the two columns
   reads them as None; the same parse with a log and a `log_url` keeps
   its ID, round-trips through `to_row()` / `from_row()` with both, and
-  is the same run as the parse without them (`_without_date` of both is
+  is the same run as the parse without them (`_without_run_columns` of both is
   equal). **A member of a ZIP archive is read in place**: the
   bytes `abc` as the member `inner/score.txt` of an archive written by the
   test give the digest of `abc` and the ID of the same bytes on disk

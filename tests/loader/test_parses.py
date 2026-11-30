@@ -11,7 +11,10 @@ import hashlib
 import importlib.metadata
 import json
 import logging
+import os
 import re
+import subprocess
+import sys
 import warnings
 from pathlib import Path
 from typing import Any
@@ -26,7 +29,7 @@ from tests.helpers import steps, steps_text
 from timetoalign import AlignmentBundle, __version__
 from timetoalign.alignment import Package
 from timetoalign.core import TimeUnit
-from timetoalign.loader._source_log import note_for_source, source_log
+from timetoalign.loader._source_log import log_for_source, note_for_source, source_log
 from timetoalign.loader._sources import as_source
 from timetoalign.loader.alignment.matchfile import MatchfileLoader
 from timetoalign.loader.alignment.tilia import TiliaJsonLoader
@@ -791,6 +794,9 @@ class _TalkingLoader(EventLoader):
                 talk.warning(message)
         elif text == "filter":
             warnings.filterwarnings("ignore", message="added while reading")
+        elif text == "malformed":
+            talk.warning("bad %d", "x")
+            talk.warning("after")
         else:
             talk.info(f"read {source.name}")
             talk.debug("detail")
@@ -806,6 +812,43 @@ class _TalkingLoader(EventLoader):
             "event_type": ["Note"],
             "start": [0],
         }
+
+
+#: Run with no logging configured: what reaches stderr through the last resort.
+_UNCONFIGURED = """
+import logging, sys
+from pathlib import Path
+from timetoalign.core import TimeUnit
+from timetoalign.loader._source_log import log_for_source, source_log
+from timetoalign.loader.base import EventLoader
+
+talk = logging.getLogger("timetoalign.loader.test")
+
+
+class Late(EventLoader):
+    _default_unit = TimeUnit.ticks
+
+    def _load_source(self, source):
+        talk.info("read")
+        talk.warning("late")
+        return {}, {"id": ["n"], "temporal_type": ["instant"], "event_type": ["Note"],
+                    "start": [0]}
+
+
+path = Path(sys.argv[1])
+path.write_text("talk")
+talk.warning("outside")
+(parse,) = Late().load(path).parses
+with source_log() as outer:
+    with source_log() as inner:
+        talk.warning("inner")
+        log_for_source(talk, logging.WARNING, "noted")
+print(repr((parse.log, outer.text(), inner.text())))
+logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
+with source_log() as handled:
+    talk.warning("handled")
+print(repr(handled.text()))
+"""
 
 
 def _talking(tmp_path: Path, name: str, text: str = "talk") -> Path:
@@ -913,6 +956,51 @@ class TestTheLog:
         assert inner.text() == "WARNING: inner message"
         assert outer.text() == "WARNING: inner message\nWARNING: after inner"
         assert _logger_state() == before
+
+    def test_the_last_resort_prints_while_a_file_is_read(self, tmp_path: Path) -> None:
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+        done = subprocess.run(
+            [sys.executable, "-c", _UNCONFIGURED, str(tmp_path / "a.txt")],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+
+        assert done.stderr == "outside\nlate\ninner\nnoted\n"
+        assert done.stdout == (
+            repr(
+                (
+                    "WARNING: late",
+                    "WARNING: inner\nWARNING: noted",
+                    "WARNING: inner\nWARNING: noted",
+                )
+            )
+            + "\nhandled\n'WARNING: handled'\n"
+        )
+
+    def test_a_noted_record_is_logged_once_and_plain(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        talk = logging.getLogger("timetoalign.loader.test")
+
+        with caplog.at_level(logging.INFO, "timetoalign"), source_log() as log:
+            log_for_source(talk, logging.INFO, "noted")
+            talk.info("plain")
+
+        assert log.text() == "INFO: noted\nINFO: plain"
+        noted, plain = caplog.records
+        assert (noted.getMessage(), set(vars(noted))) == ("noted", set(vars(plain)))
+
+    def test_a_malformed_call_does_not_abort_the_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Silences the report of the bad call, here and in pytest's own handler.
+        monkeypatch.setattr(logging, "raiseExceptions", False)
+        loader = _TalkingLoader().load(_talking(tmp_path, "m.txt", "malformed"))
+
+        (parse,) = loader.parses
+        assert (parse.log, len(loader.events)) == ("WARNING: after", 1)
 
     def test_a_repeated_message_is_one_line(self, tmp_path: Path) -> None:
         (parse,) = _TalkingLoader().load(_talking(tmp_path, "r.txt", "repeat")).parses

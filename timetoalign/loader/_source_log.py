@@ -20,6 +20,10 @@ Spans nest: an inner span's messages are an outer span's too. A message
 repeated within one span is one line, ``(N times)`` appended where it
 was given more than once. A record logged where ``logging.logThreads``
 is False names no thread and reaches no log.
+
+A span's handler is no handler for the user: where the record's logger
+chain holds no other handler, the record goes to ``logging.lastResort``,
+as it would without the span (once, however many spans are open).
 """
 
 from __future__ import annotations
@@ -36,9 +40,6 @@ LOGGER_NAME = "timetoalign"
 
 #: The lowest level a source's log collects.
 LOG_LEVEL = logging.INFO
-
-#: The attribute marking a record :func:`log_for_source` has noted already.
-_NOTED = "_noted_for_source"
 
 
 class SourceLog:
@@ -75,16 +76,61 @@ class _SpanHandler(logging.Handler):
         self._thread = threading.get_ident()
 
     def emit(self, record: logging.LogRecord) -> None:
-        """Add *record* to the span's log where its thread read the source."""
-        if record.thread == self._thread and not getattr(record, _NOTED, False):
-            self._log.add(f"{record.levelname}: {record.getMessage()}")
+        """Add *record* to the span's log where its thread read the source.
+
+        Where no handler but the spans' own is on the record's logger
+        chain, the first span handler passes the record on to
+        ``logging.lastResort``, which the spans' handlers would otherwise
+        keep from firing.
+        """
+        try:
+            if record.thread == self._thread and not _OPEN.noting:
+                self._log.add(f"{record.levelname}: {record.getMessage()}")
+            last = logging.lastResort
+            if (
+                last is not None
+                and record.levelno >= last.level
+                and self._passes_on(record)
+            ):
+                last.handle(record)
+        except Exception:
+            self.handleError(record)
+
+    def _passes_on(self, record: logging.LogRecord) -> bool:
+        """Whether this handler gives *record* to ``logging.lastResort``.
+
+        True where this is the first span handler on the library's logger
+        and the record's logger chain, walked as ``Logger.callHandlers``
+        walks it, holds no other handler.
+        """
+        first = next(
+            (
+                h
+                for h in logging.getLogger(LOGGER_NAME).handlers
+                if isinstance(h, _SpanHandler)
+            ),
+            None,
+        )
+        if first is not self:
+            return False
+        logger: logging.Logger | None = logging.getLogger(record.name)
+        while logger is not None:
+            if any(not isinstance(h, _SpanHandler) for h in logger.handlers):
+                return False
+            logger = logger.parent if logger.propagate else None
+        return True
 
 
 class _OpenSpans(threading.local):
-    """The logs of the spans the calling thread has open, innermost last."""
+    """The logs of the spans the calling thread has open, innermost last.
+
+    ``noting`` is True while :func:`log_for_source` logs a message it
+    has noted already, so that the spans' handlers do not add it twice.
+    """
 
     def __init__(self) -> None:
         self.logs: list[SourceLog] = []
+        self.noting = False
 
 
 _OPEN = _OpenSpans()
@@ -109,7 +155,11 @@ def log_for_source(logger: logging.Logger, level: int, message: str) -> None:
     the source's log holds it (``LEVEL: message``) whatever that level.
     """
     note_for_source(message, logging.getLevelName(level))
-    logger.log(level, message, extra={_NOTED: True})
+    noting, _OPEN.noting = _OPEN.noting, True
+    try:
+        logger.log(level, message)
+    finally:
+        _OPEN.noting = noting
 
 
 @contextmanager

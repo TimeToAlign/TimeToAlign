@@ -322,6 +322,26 @@ themselves, step for step. What would prove it, on a small MIDI file the test wr
     empty when the inner opens: the inner's message is in both, a message
     after the inner closes only in the outer, and both close without
     error (a removal by value took the outer's list).
+  * *The user's output lost.* The span's handler on `timetoalign` counts
+    as a handler for Python, which then skips its last resort. Run in a
+    fresh interpreter with no logging configured (pytest's own handlers
+    would hide it): a `WARNING` `"outside"` logged before any reading, a
+    loader logging `INFO` `"read"` and `WARNING` `"late"` while it reads,
+    then two nested spans in which `WARNING` `"inner"` is logged and
+    `"noted"` goes through `log_for_source`. Standard error is exactly
+    `"outside\nlate\ninner\nnoted\n"`, each once, as without the spans;
+    the parse's log is `"WARNING: late"` and both spans hold
+    `"WARNING: inner\nWARNING: noted"`. With a handler on the root logger,
+    a span's `WARNING` `"handled"` reaches that handler and the span, and
+    standard error stays as it was.
+  * *A record marked for the user.* A message `log_for_source` gives
+    (`INFO` `"noted"`, `timetoalign` at `INFO`) is in the span's log once,
+    and the record the user's handler gets has the same attributes as a
+    plain `INFO` record logged after it.
+  * *A bad logging call aborting the read.* A reading logging
+    `WARNING` `"bad %d"` with the argument `"x"`, then `"after"`, reads its
+    file (one event) with the log `"WARNING: after"`: the bad call is
+    reported as logging reports it (silenced in the test) and left out.
   * *Repeats flooding the log.* A reading logging `WARNING` `"again"`
     three times and `"once"` once has the log
     `"WARNING: again (3 times)\nWARNING: once"`: one line per distinct

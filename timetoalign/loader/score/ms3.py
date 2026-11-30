@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from fractions import Fraction
 from numbers import Integral, Real
 from pathlib import Path
@@ -303,25 +304,36 @@ class Ms3Loader(ScoreLoader):
         """Warn that auto-discovery found no companion facet for *source*.
 
         Called while *source* is read, so that its parse's log holds the
-        warning (naming no path: the parse names the file).
+        warning. The log names no path but the candidates', relative to the
+        source's folder (the parse names the file); the warning shown names
+        every path as it is.
         """
         candidates = Ms3Loader._companion_candidates(source)
         if not candidates:
-            detail = (
+            detail = logged = (
                 "its file name states no facet (expected '<piece>.<facet>.tsv' "
                 f"with a facet among {list(Ms3Loader._FACETS)})"
             )
         else:
-            looked_at = [
-                describe_source(path) for paths in candidates.values() for path in paths
+            looked_at = [path for paths in candidates.values() for path in paths]
+            detail = (
+                "none of these files exists: "
+                f"{[describe_source(path) for path in looked_at]}"
+            )
+            # The log names them relative to the source's folder, so that it
+            # reads alike wherever the files lie.
+            folder = str(source_parent(source))
+            relative = [
+                Path(os.path.relpath(str(path), folder)).as_posix()
+                for path in looked_at
             ]
-            detail = f"none of these files exists: {looked_at}"
+            logged = f"none of these files exists: {relative}"
         warn_for_source(
             f"auto_discover found no companion facet file for '{describe_source(source)}': "
             f"{detail}. It is loaded alone.",
-            # The caller of load(), through Loader.load and _load_source.
-            stacklevel=5,
-            logged=f"auto_discover found no companion facet file: {detail}. "
+            # The user's call that led to the reading (load, from_file).
+            stacklevel=None,
+            logged=f"auto_discover found no companion facet file: {logged}. "
             "It is loaded alone.",
         )
 

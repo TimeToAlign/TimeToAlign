@@ -36,6 +36,8 @@ as it would without the span (once, however many spans are open).
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import threading
 import warnings
 from collections.abc import Generator
@@ -56,6 +58,9 @@ LOGGER_NAME = "timetoalign"
 
 #: The lowest level a source's log collects.
 LOG_LEVEL = logging.INFO
+
+#: This library's folder: a warning given at the caller names no frame in it.
+_LIBRARY = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
 class SourceLog:
@@ -171,20 +176,28 @@ def note_for_source(message: object, label: str) -> None:
 def warn_for_source(
     message: str,
     category: type[Warning] = UserWarning,
-    stacklevel: int = 1,
+    stacklevel: int | None = 1,
     *,
     logged: str | None = None,
 ) -> None:
     """Warn *message*, and note it for the source being read.
 
     The warning is ``warnings.warn(message, category, stacklevel)`` as
-    called where this is called (*stacklevel* counts from there); the log
-    of every span the calling thread has open holds ``Category: logged``
-    (*logged* defaulting to *message*) whatever the filters do with the
-    warning. A message naming the file it is about passes *logged*
-    without the name: the parse names the file.
+    called where this is called (*stacklevel* counts from there; None
+    names the first frame outside this library, the line of the user's
+    code that led to it); the log of every span the calling thread has
+    open holds ``Category: logged`` (*logged* defaulting to *message*)
+    whatever the filters do with the warning. A message naming the file
+    it is about passes *logged* without the name: the parse names the
+    file.
     """
     note_for_source(message if logged is None else logged, category.__name__)
+    if stacklevel is None:
+        frame, stacklevel = sys._getframe(1), 1
+        while frame.f_back is not None and frame.f_code.co_filename.startswith(
+            _LIBRARY
+        ):
+            frame, stacklevel = frame.f_back, stacklevel + 1
     warnings.warn(message, category, stacklevel=stacklevel + 1)
 
 

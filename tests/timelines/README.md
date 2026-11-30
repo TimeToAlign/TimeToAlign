@@ -575,7 +575,12 @@ the library writes back against the same literal text.
   length `932.2326510101616` holding a child at offset `76.70371459980326`
   of length `855.5289364103584` ends, in doubles, exactly at the page's
   length, while the exact sum lies one rounding beyond it: the page is read,
-  and so is a segment line whose second segment ends there. The same values
+  and so is a segment line whose second segment ends there. Reading the
+  child does not grow the page: its length stays `932.2326510101616`, the
+  child's end placed on the page by the same double sum the validator
+  computes (`test_a_float_child_ending_at_the_double_sum_keeps_the_length`).
+  A position carried across an offset is decimal-exact instead
+  (`test_offset_arithmetic.py`, the known issue under "Lanes agree"). The same values
   as Fraction pairs on a `fraction` page are refused with the exact end
   `[65600040932999587, 70368744177664]`; a `ticks` parent of length `2**53`
   holding a child at offset 1 of length `2**53` is refused with `ends at
@@ -2783,6 +2788,24 @@ a lane deciding otherwise would differ:
   set of timelines in the root's stamp, its table row and the bundle's stamp,
   on an exact (quarters), a float (seconds) and an int (samples) axis, and the
   table's values equal the stamp's.
+- **Known issue: a float child's end and a position carried onto it.** A
+  position carried across an offset on a `float` axis is decimal-exact
+  (the shortest decimals of the two doubles summed exactly), while a child's
+  end is the format's double sum of its offset and length, which a reader
+  computes and the validator checks (TimeToShare's `child_end`). Where the
+  two sums differ by one rounding, a position can land on a child's end by
+  one rule and inside it by the other. In the seconds case of
+  `test_lanes_agree_at_every_position`, `A2` at `0.1` of length `0.2` ends on
+  `A` at `0.1 + 0.2`, the double `0.30000000000000004`, so `A` (length `0.3`)
+  grows to that end; the root's `0.4`, carried to `A` decimal-exactly, is
+  `0.3`, inside the grown `A` and at `A2`'s own end, so `A` and `A2` hold the
+  position `B` starts at as well, and the stamp at `0.4` names `A` and `A2`
+  beside `B` and `B1`. The format's rule for the end is kept for now, so the
+  data is not bent and no tolerance is added: that case alone is marked
+  `xfail(strict=True)`, so a fix that brings the two rules together shows as
+  an unexpected pass. Every position of the sweep still agrees across stamp,
+  table and bundle in that case; only the boundary assertion fails. The
+  quarters and samples cases pass.
 - **A zero-length child** is held at its offset, which is its end, even where
   a sibling starts there too; it takes no position from the child ending
   there either: `Z` (length 0) and `C` (length 4) at 4 with `A` (length 4) at

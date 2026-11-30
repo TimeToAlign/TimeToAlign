@@ -1926,6 +1926,17 @@ def test_a_float_child_ends_at_the_double_sum(manifest: dict[str, Any]) -> None:
     assert bare(page.to_dict())["timelines"][0]["children"][-1]["offset"] == AT
 
 
+def test_a_float_child_ending_at_the_double_sum_keeps_the_length() -> None:
+    manifest = _root(
+        unit="points",
+        length=PAGE,
+        children=[{"id": "system", "unit": "points", "offset": AT, "length": SYSTEM}],
+    )
+    page = Timeline.from_dict(filed(manifest))
+    assert page.length.value == PAGE
+    assert bare(page.to_dict())["timelines"][0]["length"] == PAGE
+
+
 @pytest.mark.parametrize(
     ("manifest", "message"),
     [

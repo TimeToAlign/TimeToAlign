@@ -2647,6 +2647,42 @@ def shift_number(value: Any, offset: Any, *, subtract: bool) -> Fraction | float
     return _shift_float(left, right, subtract=subtract)
 
 
+def child_end_number(
+    offset: Any, length: Any, number_type: NumberType
+) -> int | float | Fraction:
+    """Where a child of known length ends on its parent's axis, as TimeToShare reads it.
+
+    The format specifies a child's end as its offset plus its length, summed
+    as a reader sums the two numbers: on a ``float`` axis their IEEE binary64
+    double sum, on an ``int`` or ``fraction`` axis their exact sum
+    (TimeToShare's ``child_end``, README "A child's end"). Every child end,
+    child extent placed on its parent and parent length grown to hold a
+    child is this sum, so the library accepts, refuses and grows exactly
+    what the format does. A *position* carried across an offset is
+    :func:`shift_number` instead, decimal-exact on a float axis; where the
+    two sums have 16 or 17 significant digits they can differ by one
+    rounding (``0.1 + 0.2`` ends a child at ``0.30000000000000004``, while
+    the position ``0.2`` carried by ``0.1`` is ``0.3``).
+
+    Args:
+        offset: The child's offset on its parent's axis.
+        length: The child's length (or extent) on its own axis, which has
+            the parent's number type.
+        number_type: The representation the parent's axis declares.
+
+    Returns:
+        The end on the parent's axis, in *number_type*.
+    """
+    if number_type is NumberType.float:
+        return float(coordinate_numeric_value(offset)) + float(
+            coordinate_numeric_value(length)
+        )
+    return express_as(
+        coordinate_numeric_value(offset) + coordinate_numeric_value(length),
+        number_type,
+    )
+
+
 def shift_number_column(
     cells: pa.Array[Any] | pa.ChunkedArray[Any],
     offset: int | float | Fraction,

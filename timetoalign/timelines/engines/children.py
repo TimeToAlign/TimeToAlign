@@ -28,6 +28,7 @@ from timetoalign.core.ids import (
     timeline_id_prefix,
 )
 from timetoalign.core.time import (
+    child_end_number,
     compare_number_column,
     coordinate_numeric_value,
     express_as,
@@ -89,6 +90,37 @@ def placed_on(
     for offset in reversed(offsets):
         value = shift_number(value, offset, subtract=False)
     return float(value) if as_float else value
+
+
+def end_placed_on(
+    extent: CoordinateValue,
+    offsets: Sequence[CoordinateValue],
+    number_type: NumberType,
+    *,
+    as_float: bool,
+) -> CoordinateValue:
+    """The end of a descendant of *extent*, placed on the axis of an ancestor.
+
+    The innermost offset places the end on the descendant's parent as the
+    format reads a child's end (:func:`~timetoalign.core.time.child_end_number`:
+    the double sum on a ``float`` axis); the outer offsets carry that
+    position further up as :func:`placed_on` carries any position.
+
+    Args:
+        extent: The descendant's extent on its own axis.
+        offsets: The offsets of the path from the ancestor down to the
+            descendant, outermost first; none for the descendant's own axis.
+        number_type: The representation the axes declare.
+        as_float: Whether the end is compared with a float key: then its
+            double is returned.
+
+    Returns:
+        The end on the ancestor's axis, its double where *as_float*.
+    """
+    if not offsets:
+        return float(extent) if as_float else extent
+    end = child_end_number(offsets[-1], extent, number_type)
+    return placed_on(end, offsets[:-1], as_float=as_float)
 
 
 class _MeasureSlice(NamedTuple):
@@ -181,8 +213,8 @@ class ChildrenMixin(_Host):
         extent = self._extent
         if parent is None or extent is None or extent == 0:
             return True
-        end = shift_number(
-            parent._child_offsets[self._id].value, extent, subtract=False
+        end = child_end_number(
+            parent._child_offsets[self._id].value, extent, parent._number_type
         )
         return not any(
             child_id != self._id
@@ -239,7 +271,9 @@ class ChildrenMixin(_Host):
         extent = self._extent
         if extent is None:
             return True
-        end = placed_on(extent, offsets, as_float=isinstance(value, float))
+        end = end_placed_on(
+            extent, offsets, self._number_type, as_float=isinstance(value, float)
+        )
         if value < end:
             return True
         return value == end and (self._holds_own_end if end_held is None else end_held)
@@ -278,7 +312,7 @@ class ChildrenMixin(_Host):
         within = compare_number_column(positions, start, "greater_equal", number_type)
         extent = self._extent
         if extent is not None:
-            end = shift_number(start, extent, subtract=False)
+            end = child_end_number(start, extent, self._number_type)
             below = compare_number_column(positions, end, "less", number_type)
             if self._holds_own_end if end_held is None else end_held:
                 below = pc.or_(
@@ -348,10 +382,7 @@ class ChildrenMixin(_Host):
             "end": (
                 None
                 if length is None
-                else express_as(
-                    shift_number(length.value, offset, subtract=False),
-                    self._number_type,
-                )
+                else child_end_number(offset, length.value, self._number_type)
             ),
             "duration": None if length is None else length.value,
         }
@@ -673,9 +704,8 @@ class ChildrenMixin(_Host):
         child_end = (
             None
             if child.length is None
-            else express_as(
-                shift_number(child.length.value, offset_coord.value, subtract=False),
-                self._number_type,
+            else child_end_number(
+                offset_coord.value, child.length.value, self._number_type
             )
         )
         # The whole subtree joins this manifest: an id held here raises
@@ -1178,9 +1208,7 @@ class ChildrenMixin(_Host):
             child_end = (
                 offset
                 if extent is None
-                else express_as(
-                    shift_number(extent, offset, subtract=False), self._number_type
-                )
+                else child_end_number(offset, extent, self._number_type)
             )
             max_coord = max(max_coord, child_end)
 
@@ -2011,13 +2039,7 @@ class ChildrenMixin(_Host):
             overlap_end = (
                 end
                 if extent is None
-                else min(
-                    express_as(
-                        shift_number(extent, child_offset, subtract=False),
-                        self._number_type,
-                    ),
-                    end,
-                )
+                else min(child_end_number(child_offset, extent, self._number_type), end)
             )
 
             if overlap_start >= overlap_end:

@@ -37,7 +37,7 @@ from timetoalign.core.retrieval import (
     resolve_key_collection,
     validate_table_format,
 )
-from timetoalign.core.time import shift_number, shift_number_column
+from timetoalign.core.time import shift_number_column
 from timetoalign.core.timestamp import (
     ConversionMapsSpec,
     TimeIntervalStamp,
@@ -47,6 +47,8 @@ from timetoalign.core.timestamp import (
     timestamp_table_to_dataframe,
 )
 from timetoalign.maps import ConversionMap
+
+from .children import end_placed_on, placed_on
 
 if TYPE_CHECKING:
     from timetoalign.core.enums import ColumnNaming
@@ -733,15 +735,16 @@ class TabularExportMixin(_Host):
         """
         declared = self._number_type if number_type is None else number_type
 
-        # This timeline's boundaries, shifted in Python one offset at a time so
-        # an exact length on an exact offset stays exact. An unknown length has
-        # no end boundary.
-        local = [0] if self._length is None else [0, self._length.value]
-        bounds: list[int | float | Fraction] = []
-        for value in local:
-            for offset in offsets:
-                value = shift_number(value, offset, subtract=False)
-            bounds.append(value)
+        # This timeline's boundaries, in Python so an exact length on an exact
+        # offset stays exact: its start carried up one offset at a time, its
+        # end placed on its parent as the format reads a child's end, then
+        # carried up the same way. An unknown length has no end boundary.
+        path = tuple(reversed(offsets))
+        bounds: list[int | float | Fraction] = [placed_on(0, path, as_float=False)]
+        if self._length is not None:
+            bounds.append(
+                end_placed_on(self._length.value, path, declared, as_float=False)
+            )
         arrays = [_coordinate_column(bounds, declared)]
 
         # Recurse into children

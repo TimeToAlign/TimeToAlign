@@ -45,11 +45,11 @@ from timetoalign.core.ids import (
     validate_id,
 )
 from timetoalign.core.time import (
+    child_end_number,
     express_as,
     express_scalar_as,
     number_from_json,
     number_to_json,
-    shift_number,
     struct_to_rational,
 )
 from timetoalign.core.timestamp import _format_coordinate_value
@@ -825,11 +825,7 @@ class Timeline(
             offset = self._child_offsets[child_id].value
             extent = child._extent
             local_end = child.reach.value if extent is None else extent
-            candidates.append(
-                express_as(
-                    shift_number(local_end, offset, subtract=False), self._number_type
-                )
-            )
+            candidates.append(child_end_number(offset, local_end, self._number_type))
         for region in self._regions.values():
             candidates.append(region.end.value)
         registry = self._flow_control

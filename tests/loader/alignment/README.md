@@ -978,7 +978,8 @@ equal length) changes one file in a copy of the extracted archive.
   claims' events in those timelines, so the excerpts and tracks of
   `create_timelines()` already hold their Projections, and the claims name
   them: the Projection IDs of excerpts and tracks, together, equal the
-  claims' node-2 event IDs (64 each, the same set). A second
+  claims' node-2 event IDs (64 each, in claim order: theme by theme, its
+  excerpt's, then its last note's on the track). A second
   `create_timelines()` of the same loader gives excerpts and tracks
   holding the same Projection IDs, each once (no Projection added twice),
   and those of `create_bundle()` hold the same IDs too; two fresh loaders
@@ -1100,8 +1101,10 @@ equal length) changes one file in a copy of the extracted archive.
   each track (written
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
-  IDs, durations, `projection_of`, locators and parses unchanged (a track of two themes holds both their parses, compared by ID: their order is not kept); the
-  package's `tables/parses.parquet` holds the four alignment files' parses (parser
+  IDs, durations, `projection_of`, locators and parses unchanged (a
+  track of two themes holds both their parses, compared by ID: their
+  order is not kept); the package's `tables/parses.parquet` holds the
+  four alignment files' parses (parser
   `MtdLoader`) and no other, the MIDI files' notes being left out with
   `events=False`. Writing warns that these parses' sources lie outside
   the package's folder and are written as `file:` URIs (the library's
@@ -1145,7 +1148,7 @@ long). Both ends are treated alike. Each test edits MTD0807 (excerpt at
 * the row `2.35321` (onset `7`, data row 9, the last note) → `2.90000`
   and the last row `2.85000` → `3.00000` (the end must follow the onset):
   the last note's Projection on the track at `3.1` (`1/5 + 29/10`),
-  duration `0.1`, locator `row=9`; the excerpt holds rows 0 to 8,
+  ending at `3.2` (`1/5 + 3`), locator `row=9`; the excerpt holds rows 0 to 8,
   unchanged, and stays `2.8` seconds long (an excerpt grown to `2.9` or
   `3` would show the row added); `rows_outside_excerpt` is `("MTD0807",
   9, 7, 29/10)` then `("MTD0807", 10, 7.99792, 3)`.
@@ -1154,30 +1157,70 @@ long). Both ends are treated alike. Each test edits MTD0807 (excerpt at
   lower one is (the first rows at `0.00000` above). Every Projection lies
   on the excerpt (10, locators `row=0` … `row=9`), row 8's at `2.8` (a
   float, exactly the excerpt's length), the last note's at `2.35321`
-  with duration `0.44679` (`2.8 − 2.35321` exactly, then the float),
-  ending at the excerpt's end; the track holds no Projection;
+  ending at `2.8`, the excerpt's end; the track holds no Projection;
   `rows_outside_excerpt` is empty. A bound turned exclusive, or compared
   in floats that miss `2.8`, sends a row to the track and shows here.
+* the last note's row `2.35321` → `2.28852` and the last row `2.85000`
+  → `2.80000`: the last note's Projection on the excerpt at `2.28852`,
+  ending at `2.8`, and the excerpt stays `2.8` seconds long. Its end is
+  written as the float of the exact end, `2.8`; the float start plus the
+  float of the duration `2.8 − 2.28852` would be `2.8000000000000003`,
+  past the excerpt's end, and would grow the excerpt by that much (float
+  rounding is monotone, so the float of an exact end within the excerpt
+  never passes the excerpt's float length, whereas a float sum may).
+  Written as a package (`events=False`) and read back, the excerpt is
+  still `2.8` seconds long and the Projection still ends at `2.8`.
 
-### The last note's Projection carries its end
+### The notes ending last carry their end
 
-MTD states one end, the last note's (its last row); no other note's
-end, so only the last note's Projection has a duration, and every note
-keeps exactly one Projection. The last note is the note ending at the end
-the last row states. Its Projection lies on the excerpt with duration
-`end − onset` when its onset and end both lie within the excerpt;
-otherwise on the track, from `StartTime + onset seconds`, with the same
-duration (computed exactly, then written as a float). In the corpus every
-end lies past the excerpt, so every last note's Projection is on its
-track, read off the CSVs and META: MTD0807 at `2.55321` (`0.2 +
-2.35321`), duration `0.49679`, ending at `3.05` (`61/20`); MTD0808 at
-`88.9931` (`84.7 + 4.2931`), duration `0.2569`; MTD1044 at `254.26158`
-(`247.1 + 7.16158`), duration `0.78842`; MTD1080 at `66.05` (`60.75 +
-5.3`), duration `0.3`; each with locator `row=` its last onset row (9,
-15, 9, 27) and its claim naming it on the track at that start. No
-excerpt Projection has a duration (a duration on any other note would
-be an end MTD does not state), and every excerpt keeps its length (`2.8`,
-`4.5`, `7.9`, `5.55`).
+MTD states one end (its last row): the end of the notes ending last, the
+notes of the MIDI file whose end is its latest, which the last row is
+checked to be. No other note's end is stated, so only these notes'
+Projections have an end, and every note keeps exactly one Projection.
+Each note is placed on its own. A note ending last lies on the excerpt,
+ending at the last row's second, when its onset and its end both lie
+within the excerpt; otherwise on the track, from `StartTime + onset
+seconds` to `StartTime` plus the last row's second (each computed
+exactly, then written as a float). Every other note lies where its own
+onset puts it, also a note sharing its onset row with a note ending
+last: its row is not moved with it. The end is read as written: a last
+row whose second lies before the last onset's gives a Projection ending
+before it starts, never a refusal. In the corpus each theme has one note
+ending last and every end lies past the excerpt, so every such
+Projection is on its track, read off the CSVs and META: MTD0807 at
+`2.55321` (`0.2 + 2.35321`) ending at `3.05` (`0.2 + 2.85`); MTD0808 at
+`88.9931` (`84.7 + 4.2931`) ending at `89.25`; MTD1044 at `254.26158`
+(`247.1 + 7.16158`) ending at `255.05`; MTD1080 at `66.05` (`60.75 +
+5.3`) ending at `66.35`; each with locator `row=` its last onset row (9,
+15, 9, 27), `projection_of` the theme's last note, and its claim naming
+it on the track at that start. No excerpt Projection has an end (an end
+on any other note would be one MTD does not state), and every excerpt
+keeps its length (`2.8`, `4.5`, `7.9`, `5.55`). The duration the library
+derives from start and end is not pinned. Three edits of MTD0807's
+EDM-corr MIDI file and alignment, in a copy, decide what the corpus does
+not show:
+
+* a held note: the note at tick `2400` (row 5, `1.713`) held to the last
+  note's end, tick `3839`. Both end last: the held note's Projection
+  lies on the track from `1.913` (`0.2 + 1.713`) to `3.05`, the last
+  note's from `2.55321` to `3.05`, each with its own row's locator
+  (`row=5`, `row=9`); the excerpt holds the other eight, without end;
+  the claims stay in the order of the rows (the held note's sixth).
+  Moving whole rows, or giving only one of the two its end, shows here.
+* a chord at the last onset: a note added at tick `3360`, ending at
+  `3600`, before the last note's end. The last note goes to the track as
+  in the corpus; the added note stays on the excerpt at `2.35321`,
+  without end (its row lies within the excerpt, and its end is not the
+  one MTD states). 11 claims, one per note. Known issue: the test is
+  marked `xfail(strict=True, raises=ValueError)`. Every Projection read
+  from one row takes that row's locator, `row=<n>`, and a locator names
+  one event of its parse, so two notes at one onset are refused when the
+  timelines are made ("the locator 'row=9' is given to 2 events"); the
+  sample themes hold one note per onset. A locator telling the notes of
+  one row apart turns the test into an unexpected pass.
+* the last row `2.85000` → `2.30000`, before the last onset row's
+  `2.35321`: every Projection lies on the excerpt, the last note's from
+  `2.35321` to `2.3`, and nothing is refused or listed outside.
 
 ### Rows outside the CD track
 

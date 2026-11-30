@@ -674,15 +674,15 @@ class TestNonEventRows:
         # non-event rows, no event row among them.
         assert pq.read_metadata(tmp_path / "registry" / _FIRST).num_rows == 600
         assert _rolled(tmp_path, "registry", _LIMIT) == [
-            (19, 1287, 1283),
+            (19, 1299, 1295),
             (400, 6168, 1530),
-            (600, 12393, 2061),
+            (600, 12403, 2060),
             (700, 10802, 1530),
             (700, 10846, 1574),
         ]
         assert _rolled(tmp_path, "tables/MatchClaim", _LIMIT) == [
-            (300, 13044, 4319),
-            (300, 13059, 4317),
+            (300, 11112, 3644),
+            (300, 11120, 3636),
         ]
         assert package_problems(path) == []
         before = after
@@ -718,9 +718,9 @@ class TestNonEventRows:
         # The registry part rolled over into and the two MatchClaim parts.
         assert rolled == [
             [
-                "registry/part_2pg2ls9zq2x4h.parquet",
-                "tables/MatchClaim/part_2knuky99r7yae.parquet",
-                "tables/MatchClaim/part_2wet5ncp0xag5.parquet",
+                "registry/part_4yfc5ay2fik86.parquet",
+                "tables/MatchClaim/part_0m05njjlc5u2j.parquet",
+                "tables/MatchClaim/part_2yjpci3ixe7ik.parquet",
             ]
         ]
         assert _files(tmp_path) == before

@@ -108,6 +108,7 @@ if TYPE_CHECKING:
     from timetoalign.core.timestamp import ConversionMapsSpec
     from timetoalign.display.ascii import Diagram
     from timetoalign.maps.base import ConversionMap
+    from timetoalign.storage import Parse
     from timetoalign.timelines import Timeline
 
 module_logger = logging.getLogger(__name__)
@@ -233,6 +234,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
     # None outside a package.
     _package_registries: tuple[Path, ...] | None = field(
         default=None, init=False, repr=False, compare=False
+    )
+    # The parses the MatchClaims' nodes name (``parse_id``), by ID, each
+    # once: given with the claims or held by the families' events.
+    _claim_parses: dict[str, Parse] = field(
+        default_factory=dict, init=False, repr=False, compare=False
     )
     # Where the files the parses read are published, each local path with its
     # URL, while ``to_file`` writes (its ``published``); empty otherwise.
@@ -1074,6 +1080,17 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         """List of all group IDs in the bundle."""
         return list(self.groups.keys())
 
+    @property
+    def match_claim_parses(self) -> list[Parse]:
+        """The parses the nodes of the MatchClaims name (``parse_id``), sorted by ID.
+
+        Each once, as given with the claims (:meth:`add_match_claims`,
+        :meth:`add_match_claim_field`) or held for the events of the
+        bundle's timelines; the Parse table of a package holds them with
+        the parses of its events (:attr:`registry`).
+        """
+        return [self._claim_parses[key] for key in sorted(self._claim_parses)]
+
     # endregion
 
     # region Coordinate Transfer
@@ -1322,7 +1339,9 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             date=date,
         )
 
-    def add_match_claims(self, claims: Iterable[MatchClaim]) -> "AlignmentBundle":
+    def add_match_claims(
+        self, claims: Iterable[MatchClaim], *, parses: Iterable[Parse] = ()
+    ) -> "AlignmentBundle":
         """Add MatchClaims to the bundle's MatchClaim table.
 
         A claim belongs to the bundle: the bundle's trees hold at least two
@@ -1345,11 +1364,20 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         the bundle equals the one added but is another object. Every check
         precedes any change.
 
+        A node read from a file names, in ``parse_id``, the parse of that
+        file (:class:`~timetoalign.storage.Parse`): one given in *parses*,
+        or one the bundle holds already, for its MatchClaims
+        (:attr:`match_claim_parses`) or for the events of its timelines.
+        The parses the nodes name are held with the claims, each once, and
+        written into a package's Parse table with the parses of its
+        events; a parse no node names is not held.
+
         WarpMaps are built lazily on first transfer or ``get_matchstamp_at()``
         call, so adding claims is cheap.
 
         Args:
             claims: The MatchClaims.
+            parses: The parses the nodes' ``parse_id`` names.
 
         Returns:
             self (for method chaining)
@@ -1360,12 +1388,16 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 lies on a timeline neither the bundle nor (read through a
                 package) another manifest of it holds.
             ValueError: If a claim's id is held by another claim of the
-                bundle or by two of the claims, or a coordinate is not on
-                its timeline's axis.
+                bundle or by two of the claims, a coordinate is not on
+                its timeline's axis, a node names a parse neither given
+                nor held, or a parse given is held under its ID with
+                other content (or given twice so, its date aside).
         """
-        return claim_store._add_match_claims(self, claims)
+        return claim_store._add_match_claims(self, claims, parses=parses)
 
-    def add_match_claim_field(self, claim_field: MatchClaimField) -> "AlignmentBundle":
+    def add_match_claim_field(
+        self, claim_field: MatchClaimField, *, parses: Iterable[Parse] = ()
+    ) -> "AlignmentBundle":
         """Add the rows of a :class:`MatchClaimField` to the bundle's table.
 
         The columnar counterpart of :meth:`add_match_claims`, for a bulk
@@ -1373,11 +1405,13 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         file): no claim is materialised. The same checks hold: every row
         belongs to the bundle, its nodes on timelines the bundle (or, read
         through a package, another manifest of it) holds, its coordinates on
-        timelines the bundle holds on their axes, and no row's id is held by
-        the bundle (ids never change). The field passed in is left as it is.
+        timelines the bundle holds on their axes, no row's id is held by the
+        bundle (ids never change), and every parse a node names is given in
+        *parses* or held. The field passed in is left as it is.
 
         Args:
             claim_field: The MatchClaims.
+            parses: The parses the nodes' ``parse_id`` names.
 
         Returns:
             self (for method chaining)
@@ -1387,11 +1421,14 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
                 on a timeline neither the bundle nor (read through a package)
                 another manifest of it holds.
             ValueError: If a row's id is held by another claim of the
-                bundle, or a coordinate is not on its timeline's axis.
+                bundle, a coordinate is not on its timeline's axis, a node
+                names a parse neither given nor held, or a parse given is
+                held under its ID with other content (or given twice so,
+                its date aside).
         """
-        self._check_rows(claim_field)
+        held = self._check_rows(claim_field, parses)
         self._append_rows(
-            claim_field._joined(self.match_claim_table._ids, holder="bundle")
+            claim_field._joined(self.match_claim_table._ids, holder="bundle"), held
         )
         return self
 
@@ -1458,8 +1495,11 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
             self, claim_id, actor=actor, belief=belief, date=date, note=note
         )
 
-    def _check_rows(self, rows: MatchClaimField) -> None:
-        """Refuse rows not belonging to the bundle or a coordinate off its axis.
+    def _check_rows(
+        self, rows: MatchClaimField, parses: Iterable[Parse] = ()
+    ) -> dict[str, Parse]:
+        """Refuse rows not belonging to the bundle, a coordinate off its
+        axis or a parse unknown; return the parses the rows' nodes name.
 
         A MatchClaim belongs to the bundle where the bundle holds at least
         two of its distinct timelines, or the one timeline all its nodes lie
@@ -1469,15 +1509,23 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         registry lists (:meth:`_timelines_elsewhere`); such a node is kept
         as data, its axis compared by the package check, not here.
 
+        Each parse a node names is held by the bundle or given in
+        *parses* (``claim_events._claim_parses``).
+
+        Returns:
+            The parses the rows' nodes name, by ID, for :meth:`_append_rows`.
+
         Raises:
             KeyError: Naming a MatchClaim that does not belong to the
                 bundle, its timelines and those the bundle holds; or one
                 with a node on a timeline neither the bundle nor (read
                 through a package) another manifest of it holds.
             ValueError: If a coordinate on a timeline the bundle holds is
-                not on its axis.
+                not on its axis, a node names a parse neither held nor
+                given, or a parse given is held with other content.
         """
-        return claim_store._check_rows(self, rows)
+        claim_store._check_rows(self, rows)
+        return claim_events._claim_parses(self, rows, parses)
 
     def _timelines_elsewhere(self, wanted: Collection[str]) -> frozenset[str]:
         """Of *wanted*, the timelines another manifest of the bundle's package holds.
@@ -1488,11 +1536,16 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         """
         return package._timelines_elsewhere(self, wanted)
 
-    def _append_rows(self, rows: MatchClaimField) -> None:
-        """Append checked, admitted rows to the table."""
+    def _append_rows(
+        self, rows: MatchClaimField, parses: Mapping[str, Parse] | None = None
+    ) -> None:
+        """Append checked, admitted rows to the table, holding *parses*
+        (:meth:`_check_rows`), each held parse staying."""
         if len(rows) == 0:
             return
         self.match_claim_table = self.match_claim_table._concatenated(rows)
+        for parse_id, parse in (parses or {}).items():
+            self._claim_parses.setdefault(parse_id, parse)
         self._invalidate_warp_cache()
 
     def _take_claims_of(self, bundle: "AlignmentBundle") -> None:
@@ -1504,8 +1557,7 @@ class AlignmentBundle(_IdScope, MutableStatementsMixin, ManifestFileMixin, _Open
         rows = bundle.match_claim_table
         if len(rows) == 0:
             return
-        self._check_rows(rows)
-        self._append_rows(rows)
+        self._append_rows(rows, self._check_rows(rows, bundle._claim_parses.values()))
 
     def _claims_in_force(
         self, belief_key: _BeliefKey = _ALL_BELIEFS

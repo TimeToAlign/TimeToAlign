@@ -33,6 +33,7 @@ from timetoalign.timelines.statements import _day
 if TYPE_CHECKING:
     from timetoalign.alignment.bundle import AlignmentBundle
     from timetoalign.alignment.claims import MatchClaim, MatchClaimField
+    from timetoalign.storage import Parse
 
 
 def _refuse_held_claim_ids(ids: pa.Array, taken: pa.Array, *, holder: str) -> None:
@@ -318,7 +319,7 @@ def _further_concatenated(
 
 
 def _add_match_claims(
-    self: AlignmentBundle, claims: Iterable[MatchClaim]
+    self: AlignmentBundle, claims: Iterable[MatchClaim], *, parses: Iterable[Parse] = ()
 ) -> "AlignmentBundle":
     """Implement :meth:`AlignmentBundle.add_match_claims`."""
     from timetoalign.alignment.claims import MatchClaim, MatchClaimField
@@ -331,11 +332,11 @@ def _add_match_claims(
             )
     if not claims:
         return self
-    self._check_rows(MatchClaimField.from_claims(claims))
+    held = self._check_rows(MatchClaimField.from_claims(claims), parses)
     joined = _join_claims(claims, self.match_claim_table._ids, holder="bundle")
     for claim in joined:
         claim.set_bundle(self)
-    self._append_rows(MatchClaimField.from_claims(joined))
+    self._append_rows(MatchClaimField.from_claims(joined), held)
     return self
 
 

@@ -64,7 +64,7 @@ from timetoshare.tables.package import non_event_rows_of, table_non_event_rows
 from timetoshare.validation.diagnostics import axes_by_id, manifest_ids
 
 from timetoalign.alignment.claim_store import _refuse_shared_claim_ids
-from timetoalign.alignment.claims import MatchClaimField, _belonging
+from timetoalign.alignment.claims import MatchClaimField, _belonging, _flat_nodes
 from timetoalign.core import NumberType, TimeUnit
 from timetoalign.core.fields import _filled
 from timetoalign.core.ids import (
@@ -494,11 +494,16 @@ the table its ``location`` names."""
 
 
 def _read_parses(
-    registries: Sequence[Path], root: Path, named: Sequence[str], what: str
+    registries: Sequence[Path],
+    root: Path,
+    named: Sequence[str],
+    what: str,
+    *,
+    rows: str = "events",
 ) -> dict[str, Parse]:
-    """The parses *named*, read from the Parse tables the
-    non-event rows of the registries lying at *registries* (every one the
-    manifest names) locate, each by ID.
+    """The parses *named* by the *rows* of *what*, read from the Parse
+    tables the non-event rows of the registries lying at *registries*
+    (every one the manifest names) locate, each by ID.
 
     Raises:
         ValueError: If a parse is located by no non-event row, or its
@@ -512,6 +517,11 @@ def _read_parses(
         [
             read_table(path, ids=named, columns=_LOCATING_COLUMNS, type="Registry")
             for path in registries
+        ]
+        or [
+            pa.table(
+                {column: pa.array([], pa.string()) for column in _LOCATING_COLUMNS}
+            )
         ],
         promote_options="default",
     )
@@ -531,9 +541,9 @@ def _read_parses(
     missing = [parse_id for parse_id in named if parse_id not in found]
     if missing:
         raise ValueError(
-            f"The events of {what} name the parse {quote_id(missing[0])}, which "
-            f"no Parse table its non-event rows locate holds: an event names the "
-            f"parse that made it."
+            f"The {rows} of {what} name the parse {quote_id(missing[0])}, which "
+            f"no Parse table the registry's non-event rows locate holds: a row "
+            f"names the parse that made it."
         )
     return found
 
@@ -763,7 +773,18 @@ def _read_tables(self: AlignmentBundle, path: Path, data: Mapping[str, Any]) -> 
                 if listed or resource.names_folder
                 else pq.read_table(target)
             )
-            self.add_match_claim_field(MatchClaimField.from_package_table(table))
+            claims = MatchClaimField.from_package_table(table)
+            named = distinct_strings(
+                _flat_nodes(claims._struct_array())[0].field("parse_id")
+            )
+            parses = _read_parses(
+                registries,
+                root,
+                named,
+                f"the MatchClaim table '{target.name}'",
+                rows="MatchClaims",
+            )
+            self.add_match_claim_field(claims, parses=parses.values())
     return others
 
 
@@ -806,10 +827,21 @@ def _non_event_rows_of(
     return non_event_table(pa.concat_tables(parts))
 
 
+def _written_parses(bundle: AlignmentBundle, tables: EventTables) -> tuple[Parse, ...]:
+    """The parses a package holds of *bundle*: those its event rows name
+    (*tables*) and those its MatchClaims' nodes name
+    (:attr:`AlignmentBundle.match_claim_parses`), each once (the events'
+    where both hold it), sorted by ID."""
+    found = {parse.id: parse for parse in tables.parses}
+    for parse in bundle.match_claim_parses:
+        found.setdefault(parse.id, parse)
+    return tuple(found[key] for key in sorted(found))
+
+
 def _kept_parses(
-    tables: EventTables, target: Path, root: Path, published: _Addresses
+    parses: Sequence[Parse], target: Path, root: Path, published: _Addresses
 ) -> pa.Table:
-    """The Parse table of *tables* to write at *target*, for a manifest
+    """The Parse table of *parses* to write at *target*, for a manifest
     alone in the folder *root*: each source written as that folder holds it,
     the files *published* maps by their public URLs
     (:func:`_source_written`); a parse the table lying there holds
@@ -820,7 +852,7 @@ def _kept_parses(
     if target.is_file():
         for row in read_table(target, type="Parse").to_pylist():
             held.setdefault(row["id"], Parse.from_row(row))
-    pairs = [(parse, _parse_written(parse, root, published)) for parse in tables.parses]
+    pairs = [(parse, _parse_written(parse, root, published)) for parse in parses]
     _warn_local_sources(pairs, root)
     rows = []
     for _, parse in pairs:
@@ -865,7 +897,10 @@ def _write_tables(
     directory = path.parent
     tables = event_tables(self.registry, events=events)
     claims = self.match_claim_table
-    with_events = tables.rows.num_rows > 0
+    parses = _written_parses(self, tables)
+    # The registry locates the Parse table: written for the parses of
+    # MatchClaims as well, its non-event rows alone where no event is.
+    with_events = tables.rows.num_rows > 0 or bool(parses)
     kinds = {
         *(("Registry",) if with_events else ()),
         *(("MatchClaim",) if len(claims) else ()),
@@ -949,7 +984,7 @@ def _write_tables(
             if "MatchClaim" in planned
             else None
         )
-        parse_ids = pa.array([parse.id for parse in tables.parses], pa.string())
+        parse_ids = pa.array([parse.id for parse in parses], pa.string())
         non_events = _non_event_rows_of(
             manifest,
             quote(path.name),
@@ -962,7 +997,7 @@ def _write_tables(
         files.append((resource_path(directory, planned["Registry"].url), registry))
         if len(parse_ids):
             target = resource_path(directory, parse_url)
-            files.append((target, _kept_parses(tables, target, directory, published)))
+            files.append((target, _kept_parses(parses, target, directory, published)))
         for kind, content in tables.contents.items():
             files.append((resource_path(directory, urls[kind]), content))
     stale = (
@@ -1359,7 +1394,7 @@ class _Written:
         rows: Its registry's event rows, each pre-parsed row's location the
             URL of its kind's pre-parsed table (:meth:`Package._url`).
         contents: Its pre-parsed table of each kind.
-        parses: The parses its rows name.
+        parses: The parses its event rows and its MatchClaims' nodes name.
         claims: Its MatchClaim table as a package file holds it, or None.
         removed: The timelines whose rows the write removes from the files
             on disk: the manifest's and the one it replaces; none for a
@@ -3153,7 +3188,7 @@ class Package:
                 tables.located({kind: self._url(kind) for kind in tables.contents})
             ),
             contents={kind: _Held(table) for kind, table in tables.contents.items()},
-            parses=tables.parses,
+            parses=_written_parses(bundle, tables),
             claims=None if claim_table is None else _Held(claim_table),
             resources=resources,
             timelines=timelines,

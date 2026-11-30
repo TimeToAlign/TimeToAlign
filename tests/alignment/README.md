@@ -3888,6 +3888,84 @@ i` for `w`), as `float` (`60.0 + i`) or as `str` (`"60"` …).
 
 ---
 
+## The Parses a MatchClaim's Nodes Name (`test_claim_parses.py`)
+
+### What We're Validating
+
+A MatchClaim's node names, in `parse_id`, the parse of the file it was
+read from: a row of the package's Parse table, as an event row names the
+parse that made it. A file may give MatchClaims and no events (a dataset's
+measure or beat annotations), so the parses a bundle writes are those its
+event rows name **and** those its MatchClaims' nodes name. The bundle
+takes them as a timeline takes the parses of its events: given with the
+claims (`add_match_claims(..., parses=)`,
+`add_match_claim_field(..., parses=)`), checked before anything is added,
+held once each, and answered by `AlignmentBundle.match_claim_parses`.
+
+What would prove it works: a bundle holding no event at all, whose one
+claim names two parses, writes a package whose Parse table holds exactly
+those two parses, which TimeToShare's own package check
+(`package_problems`, an independent implementation of the format's rules,
+among them `unknown_parse` for a node) accepts, in each of the three
+layouts and beside a manifest written alone (`to_file`); and the bundle
+read back holds the same MatchClaim table (its nodes' `parse_id`s
+included) and the same two parses, compared whole, dates included. What
+would show it broken: a parse dropped on writing (the package check's
+`unknown_parse`), a parse written twice or one no node names written, a
+parse lost on reading back, a node naming a parse nobody gave accepted
+(the package would be refused only when written, far from the cause), a
+refusal that leaves half the claims added, two different parses under one
+ID both accepted, a parse the bundle's events hold refused for a node
+naming it, a merge (`from_bundles`) dropping its sources' claim parses.
+
+### Fixture
+
+- `cp_score` (`ContinuousLogicalTimeline`, quarters, fraction, length 16)
+  and `cp_take` (`ContinuousPhysicalTimeline`, seconds, float, length
+  10.0), no events, in the bundle `cp`.
+- Two parses, built directly with fixed IDs and dates (no source file, so
+  no path is rewritten on writing): `parse_beats` (parser
+  `BeatAnnotations` 1) and `parse_measures` (parser `MeasureAnnotations`
+  2), both dated `2026-11-30T08:00:00Z`; a third, `parse_unused`, named
+  by no node.
+- One synchronous MatchClaim (`MatchClaimField.from_node_columns`, seed
+  0) of two CHUNK nodes: `cp_score` at 1/2 naming `parse_measures`,
+  `cp_take` at 1.25 naming `parse_beats`.
+
+### Exact Expected Values
+
+- **Held.** `add_match_claim_field(field, parses=[beats, measures,
+  unused])`: `match_claim_parses == [beats, measures]` (sorted by ID; the
+  parse no node names is not held); the same through
+  `add_match_claims(list(field), parses=...)`.
+- **Refused at add time, nothing added.** Only `beats` given:
+  `ValueError` `The MatchClaim '<id>' names the parse 'parse_measures' at
+  its node 0 (timeline 'cp_score'), which the bundle neither holds nor is
+  given (parses=); nothing is added.`, the claim's ID the one the seed
+  mints; the table and `match_claim_parses` stay empty. The same through
+  `add_match_claims`. Two different parses under the ID `parse_beats`
+  given together, and a parse given under the ID of one the bundle holds
+  with other content (its date aside): `ValueError` `parse 'parse_beats'
+  is held already, of other content`, the registry's wording.
+- **A parse of the bundle's events.** A Beat added to `cp_score` with
+  `parses=[measures]` (its row naming it): the claim is admitted with
+  `parses=[beats]` alone, and `match_claim_parses` is `[beats, measures]`.
+- **Written as a package**, in `"file"`, `"per_write"` and `Chunks()`:
+  the Parse table (`tables/parses.parquet` or `tables/parses/`) holds the
+  rows of exactly `beats` and `measures`, in that order;
+  `package_problems` reports nothing; `Package.from_file(...).bundle(
+  "cp.tts.yaml")` holds a MatchClaim table equal to the one written (node
+  `parse_id`s `parse_measures`, `parse_beats`) and `match_claim_parses ==
+  [beats, measures]`.
+- **Written alone** (`to_file`): beside the manifest lie
+  `registry.parquet` (its non-event rows alone), `parses.parquet` (the two
+  parses) and `match_claims.parquet`; read back, the same table and
+  parses.
+- **Merged.** `AlignmentBundle.from_bundles([cp])` holds the claim and
+  `match_claim_parses == [beats, measures]`.
+
+---
+
 ## A Package's Memory While It Is Built (`test_package_memory.py`)
 
 ### What We're Validating

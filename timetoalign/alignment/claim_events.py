@@ -688,6 +688,73 @@ def _refuse_unknown_parses(
             )
 
 
+def _claim_parses(
+    bundle: AlignmentBundle, rows: MatchClaimField, parses: Iterable[Parse]
+) -> dict[str, Parse]:
+    """The parses the nodes of *rows* name, by ID, as *bundle* holds them once *rows* join it.
+
+    A node's ``parse_id`` names the parse of the file it was read from:
+    one the bundle holds, for its MatchClaims
+    (:attr:`AlignmentBundle.match_claim_parses`) or in the families of its
+    timelines for their events (:attr:`AlignmentBundle.registry`), else
+    one of *parses* (a parse held stays). A parse given that no node
+    names is not held. Checks only: the bundle holds them once the rows are
+    added. Vectorized over the nodes; the registry is read only where a
+    parse is given or not held for MatchClaims already.
+
+    Raises:
+        ValueError: If two parses given, or a parse given and one the
+            bundle holds, share an ID with other content (their dates
+            aside), or a node names a parse neither held nor given,
+            naming the MatchClaim, the node and the parse.
+    """
+    from timetoalign.alignment.claims import _flat_nodes
+    from timetoalign.storage.registry import _without_date
+
+    data = rows._struct_array()
+    nodes, parents = _flat_nodes(data)
+    named_ids = nodes.field("parse_id")
+    named = [str(value) for value in pc.unique(named_ids.drop_null()).to_pylist()]
+    given: dict[str, Parse] = {}
+    for parse in parses:
+        if parse.id not in named:
+            continue
+        kept = given.setdefault(parse.id, parse)
+        if _without_date(kept) != _without_date(parse):
+            raise ValueError(
+                f"parse {quote_id(parse.id)} is held already, of other content"
+            )
+    held: dict[str, Parse] = dict(bundle._claim_parses)
+    if given or any(parse_id not in held for parse_id in named):
+        for parse in bundle.registry.parses:
+            held.setdefault(parse.id, parse)
+    for parse in given.values():
+        kept = held.get(parse.id)
+        if kept is not None and _without_date(kept) != _without_date(parse):
+            raise ValueError(
+                f"parse {quote_id(parse.id)} is held already, of other content"
+            )
+    known = {**given, **held}
+    unknown = pc.and_(
+        named_ids.is_valid(),
+        pc.invert(pc.is_in(named_ids, value_set=pa.array(list(known), pa.string()))),
+    )
+    if pc.any(unknown).as_py():
+        at = int(np.flatnonzero(unknown.to_numpy(zero_copy_only=False))[0])
+        row = parents[at].as_py()
+        node = at - pc.index(parents, row).as_py()
+        claim_id = data.field("id")[row].as_py()
+        parse_id = named_ids[at].as_py()
+        timeline_id = nodes.field("timeline_id")[at].as_py()
+        raise ValueError(
+            f"The MatchClaim {quote_id(claim_id)} names the parse "
+            f"{quote_id(parse_id)} at its node {node} (timeline "
+            f"{quote_id(timeline_id)}), which the bundle "
+            f"neither holds nor is given (parses=); nothing is added."
+        )
+    return {parse_id: known[parse_id] for parse_id in named}
+
+
 def _resolved_side(
     side: ClaimSide,
     timeline: Any,

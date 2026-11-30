@@ -2053,10 +2053,16 @@ class TestBundle:
             assert registry_of(again).select(["id", "locator", "parse_id"]) == (
                 registry_of(holder).select(["id", "locator", "parse_id"])
             ), holder.name
-            # A track of two themes holds two parses; their order is not kept.
-            assert sorted(again.registry.parses, key=lambda parse: parse.id) == sorted(
-                holder.registry.parses, key=lambda parse: parse.id
-            )
+        # The parses are the manifest's: compared on the bundle, by ID (their
+        # order is not kept), the MIDI files' left out with their notes.
+        assert sorted(read.registry.parses, key=lambda parse: parse.id) == sorted(
+            (
+                parse
+                for parse in bundle.registry.parses
+                if parse.parser != "ScoreMidiLoader"
+            ),
+            key=lambda parse: parse.id,
+        )
         parses = pq.read_table(tmp_path / "tables" / "parses.parquet")
         assert (
             sorted(parses.column("parser").to_pylist())

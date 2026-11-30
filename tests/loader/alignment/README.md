@@ -1120,9 +1120,13 @@ equal length) changes one file in a copy of the extracted archive.
   each track (written
   although `events=False`: the Projections table holds them, so the
   claims' events resolve) read back, as many as were written, with their
-  IDs, durations, `projection_of`, locators and parses unchanged (a
-  track of two themes holds both their parses, compared by ID: their
-  order is not kept); the package's `tables/parses.parquet` holds the
+  IDs, durations, `projection_of` and locators unchanged; the read
+  bundle's parses equal, field for field, the bundle's parses but the
+  MIDI files' (compared by ID: their order is not kept). The parses are
+  compared on the bundle because a parse that no row names (a MusicXML
+  file's structure reading) is the manifest's on reading: it is held at
+  the manifest's registry and surfaces on every timeline of its trees,
+  not on the score timeline alone; the package's `tables/parses.parquet` holds the
   four alignment files' parses (parser
   `MtdLoader`) and the four MusicXML files' (parser `PartituraLoader`,
   the score timelines' structure readings, written with their timelines

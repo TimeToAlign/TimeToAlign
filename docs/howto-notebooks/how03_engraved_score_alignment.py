@@ -100,37 +100,36 @@ def ids_at(timeline, position) -> list[str]:
 
 
 def claims_table(claims, *timelines) -> pd.DataFrame:
-    """One row per claim: its type, the events it names, and both sides.
+    """One row per claim: its type, the events it names, and both nodes.
 
-    A synchronous claim gives the two coordinates of its anchor. A NOMATCH
+    A synchronous claim gives the coordinates of its two nodes. A NOMATCH
     claim holds no coordinate: it names one event and the sentinel. MAPS
-    states that event on timeline A and the sentinel on timeline B, so its
-    ``at`` is the event's start, read from the event on timeline A among
-    *timelines*; its ``there`` is empty, and its ``event there`` is the
-    sentinel as the MatchClaim table writes it, ``NOMATCH_SENTINEL``.
+    states that event in the first node and the sentinel in the second, so
+    its ``at`` is the event's start, read from the event on the first node's
+    timeline among *timelines*; its ``there`` is empty, and its ``event
+    there`` is the sentinel as the MatchClaim table writes it,
+    ``NOMATCH_SENTINEL``.
     """
     by_id = {timeline.id: timeline for timeline in timelines}
     rows = []
     for claim in claims:
+        first, second = claim.nodes
         if claim.is_synchronous:
-            here, there = (
-                claim.start_anchor.coordinate_a,
-                claim.start_anchor.coordinate_b,
-            )
+            here, there = first.start, second.start
         else:
-            here = by_id[claim.timeline_a_id].get_coordinate_for(
-                claim.event_a_id, format="coordinate"
+            here = by_id[first.timeline_id].get_coordinate_for(
+                first.event_id, format="coordinate"
             )
             there = None
         rows.append(
             {
                 "claim_type": claim.claim_type.value,
-                "event": claim.event_a_id,
-                "from": claim.timeline_a_id,
+                "event": first.event_id,
+                "from": first.timeline_id,
                 "at": str(here),
-                "to": claim.timeline_b_id,
+                "to": second.timeline_id,
                 "there": "" if there is None else str(there),
-                "event there": claim.event_b_id,
+                "event there": second.event_id,
             }
         )
     return pd.DataFrame(rows)

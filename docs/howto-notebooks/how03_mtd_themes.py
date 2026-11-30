@@ -31,8 +31,9 @@
 #    made from;
 # 3. per theme, four {{< glossary TimelineGroup >}}s, one per encoding;
 # 4. MTD's alignment as {{< glossary Projection >}}s of the notes on the
-#    excerpt, or on the CD track where a row lies outside the excerpt, with
-#    a {{< glossary MatchClaim >}} from each note to its Projection;
+#    excerpt or on the CD track (the notes of rows outside the excerpt, and
+#    the last note where its end lies past the excerpt), with a
+#    {{< glossary MatchClaim >}} from each note to its Projection;
 #
 # and writes the {{< glossary AlignmentBundle >}} as a TimeToShare manifest.
 
@@ -135,7 +136,7 @@ def members(bundle, theme):
 
 def projections(timeline):
     """One row per Projection on *timeline* itself (an excerpt or a track, not its
-    children): its second and duration, its note, its row and file."""
+    children): its second and end, its note, its row and file."""
     registry = timeline.registry
     sources = {parse.id: parse.source.rpartition("!/")[2] for parse in registry.parses}
     located = {
@@ -147,7 +148,7 @@ def projections(timeline):
         {
             "Projection": event["id"],
             "seconds": event["start"]["value"],
-            "duration": event["duration"] and event["duration"]["value"],
+            "end": event["end"] and event["end"]["value"],
             "projection of": event["projection_of"]["event_id"],
             "locator": ", ".join(
                 f"{step['name']}={step['value']}"
@@ -369,10 +370,12 @@ edm_corr.get_timestamp_at(3200)
 # the same second of the recording. The last row, the end of the last note,
 # lies 0.05 seconds past the excerpt's end in all but one theme of MTD
 # 1.0.0, so the last note's Projection lies on the track: from `StartTime`
-# plus its onset's second, with the duration to the last row's second, the
-# one end MTD states. The loader lists the rows outside the excerpt in
-# `rows_outside_excerpt`, with the quarters and seconds the row writes, as
-# exact values of its decimals, and the row counted as a locator counts it.
+# plus its onset's second to `StartTime` plus the last row's second, the
+# one end MTD states. The loader lists the rows whose second lies outside
+# the excerpt in `rows_outside_excerpt`, with the quarters and seconds the
+# row writes, as exact values of its decimals, and the row counted as a
+# locator counts it: here the last rows, not the rows of the last notes'
+# onsets, which lie within the excerpt.
 
 # %%
 pd.DataFrame(loader.rows_outside_excerpt)

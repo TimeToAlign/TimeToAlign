@@ -57,15 +57,15 @@ makes, for the movements or themes selected::
   encoding: EDM-orig, EDM-corr, SCORE, and EDM-alig with the excerpt;
 * per alignment row but the last, for each note at that onset of the
   EDM-corr MIDI timeline, a :class:`~timetoalign.core.Projection` of the
-  note at the row's second, on the excerpt, or on the CD track where the
-  row lies outside the excerpt, and a synchronous
+  note at the row's second, on the excerpt or its CD track (below), and a
+  synchronous
   :class:`~timetoalign.alignment.claims.MatchClaim` from the note to its
   Projection, anchored at the onset in ticks and the Projection's start:
   the row's quarters reach the MIDI file's ticks through its C-Map. The
   alignment places events of the MIDI file on the recording, so each
   position it states is the note's Projection, never a position holding
-  no event. MTD's last row is the end of the last note: the duration of
-  that note's Projection, the only one with a duration.
+  no event. MTD's last row is the end of the notes ending last: the end
+  of their Projections, the only ones with an end.
 
 Each timeline is as long as its file states: a MIDI file its end of track,
 the MusicXML file the end of its last measure, the excerpt
@@ -92,19 +92,15 @@ keep their encoding's pitches; ``MidiTransposition`` is stated as a comment
 on the excerpt.
 
 Every excerpt keeps the length META states, and MTD's rows are read as
-they are. A row whose second lies outside the excerpt places its notes'
-Projections on the CD track, at ``StartTime`` plus the row's second,
-computed exactly from the decimals and written in the track's number type;
-so does the row of the last note's onset where the last row (its end)
-lies outside the excerpt, which it does, 0.05 seconds past its end, in all
-but one theme of MTD 1.0.0. Besides, 25 onset rows of MTD 1.0.0, in 25
-themes, state a second outside their excerpt: 19 before its start
-(MTD1275: ``0.00000;-0.30000``) and 6 after its end (MTD1063:
-``7.75000;3.32070`` on an excerpt 3.3 seconds long).
-:attr:`MtdLoader.rows_outside_excerpt` lists these rows. A row lying
-before the track's start as well has no Projection and no claim, and is
-listed in :attr:`MtdLoader.rows_outside_track`; no row is clamped or
-shifted.
+they are. A note's Projection lies on the excerpt when its row's second
+does and, for a note ending last, its end as well; otherwise on the CD
+track, at ``StartTime`` plus the row's second, computed exactly from the
+decimals, unless that lies before the track's start: then the note has
+no Projection and no claim. No row is clamped or shifted, and the end
+is read as written, also one before its onset.
+:attr:`MtdLoader.rows_outside_excerpt` lists the rows whose second lies
+outside the excerpt, :attr:`MtdLoader.rows_outside_track` those lying
+before the track's start as well.
 
 Matchstamps of the bundle :meth:`MtdLoader.create_bundle` returns raise
 :exc:`~timetoalign.timelines.UnknownLengthError`, at every claim: each of
@@ -137,7 +133,6 @@ from typing_extensions import Self
 from timetoalign.alignment.claims import MatchClaim, MatchClaimField
 from timetoalign.core import (
     Coordinate,
-    Duration,
     EventReference,
     NumberType,
     Provenance,
@@ -416,8 +411,8 @@ class _Projected:
     One per claim, in the order of the claims: ``ids`` the Projections'
     IDs, ``timelines`` the timeline holding each (the excerpt or its CD
     track), ``notes`` the IDs of the notes they stand for on the timeline
-    ``of``, ``starts`` and ``durations`` their seconds in the number type
-    of the timeline holding them (a duration only for the last note,
+    ``of``, ``starts`` and ``ends`` their seconds in the number type of
+    the timeline holding them (an end only for the notes ending last,
     ``None`` otherwise), ``rows`` the data rows of the alignment file they
     were read from (counted from 0). ``parse`` is the parse of that file,
     which the Projections name.
@@ -428,21 +423,23 @@ class _Projected:
     timelines: tuple[str, ...]
     notes: tuple[str, ...]
     starts: tuple[int | float | Fraction, ...]
-    durations: tuple[int | float | Fraction | None, ...]
+    ends: tuple[int | float | Fraction | None, ...]
     rows: tuple[int, ...]
     parse: Parse
 
 
-class _PlacedRow(NamedTuple):
-    """An onset row as its notes' Projections are placed.
+class _PlacedNote(NamedTuple):
+    """A note's Projection as placed.
 
-    ``row`` the data row (counted from 0), ``tick`` the onset it meets,
-    ``on_track`` whether the Projections lie on the CD track rather than
-    the excerpt, ``start`` the row's second on that timeline, exact;
-    ``end`` the last row's second on that timeline, exact, for the row
-    holding the onset of the last note, ``None`` for every other row.
+    ``note`` the note's place among the notes of its MIDI file (counted
+    from 0), ``row`` the data row of its onset (counted from 0), ``tick``
+    that onset, ``on_track`` whether the Projection lies on the CD track
+    rather than the excerpt, ``start`` the row's second on that timeline,
+    exact; ``end`` the last row's second on that timeline, exact, for a
+    note ending last, ``None`` for every other note.
     """
 
+    note: int
     row: int
     tick: int
     on_track: bool
@@ -454,10 +451,10 @@ class _PlacedRow(NamedTuple):
 class _Theme:
     """One theme as the loader holds it after ``load``.
 
-    ``rows`` are the onset rows that become Projections, as placed;
-    ``outside`` the rows outside the excerpt, ``outside_track`` those
-    outside the CD track as well; ``alignment`` the parse of the alignment
-    file.
+    ``placed`` are the notes' Projections, as placed, in the order of the
+    claims; ``outside`` the rows outside the excerpt, ``outside_track``
+    those outside the CD track as well; ``alignment`` the parse of the
+    alignment file.
     """
 
     stem: str
@@ -468,7 +465,7 @@ class _Theme:
     parts: tuple[_Part, ...]
     group_ids: dict[str, str]
     claimed: str
-    rows: tuple[_PlacedRow, ...]
+    placed: tuple[_PlacedNote, ...]
     outside: tuple[RowOutsideExcerpt, ...]
     outside_track: tuple[RowOutsideExcerpt, ...]
     alignment: Parse
@@ -581,14 +578,15 @@ class MtdLoader(AlignmentLoader):
     EDM-alig); and per alignment row but the last, for each note at that
     onset of the EDM-corr MIDI timeline, a Projection of the note at the
     row's second, on the excerpt or, outside it, on the CD track, and a
-    MatchClaim from the note to it; the last note's Projection ends at the
-    last row's second.
+    MatchClaim from the note to it; the Projections of the notes ending
+    last end at the last row's second.
 
     The notes keep their encoding's pitches; MTD's ``MidiTransposition``
     between the encodings and the recording is a comment on the excerpt.
-    :attr:`rows_outside_excerpt` lists the rows placed on the track,
-    :attr:`rows_outside_track` those before the track's start, which have
-    no Projection and no claim (see the module).
+    :attr:`rows_outside_excerpt` lists the rows whose second lies outside
+    the excerpt, :attr:`rows_outside_track` those before the track's start,
+    which have no Projection and no claim; which Projections lie on the
+    track the module's placement rule says.
 
     The bundle's groups each hold a member of unknown length, so every
     matchstamp of the bundle :meth:`create_bundle` returns raises
@@ -671,10 +669,9 @@ class MtdLoader(AlignmentLoader):
         is checked to be the end of the last note within half a tick. Each
         note at an onset gives a Projection and a claim from the note to
         it, placed as the module says: on the excerpt at the row's second,
-        or on the CD track at ``StartTime`` plus it (the rows of
-        :attr:`rows_outside_excerpt`), the last note's ending at the last
-        row's second; a row before the track's start gives neither
-        (:attr:`rows_outside_track`).
+        or on the CD track at ``StartTime`` plus it, a note ending last
+        ending at the last row's second; a row before the track's start
+        gives neither (:attr:`rows_outside_track`).
 
         :meth:`from_file` passes *movements*, *themes* and *theme_midi* to
         this method and ``seed`` to the constructor.
@@ -739,7 +736,7 @@ class MtdLoader(AlignmentLoader):
         for theme in self._themes:
             if theme.track not in self._track_ids:
                 self._track_ids[theme.track] = mint_timeline_id(
-                    TimeUnit.seconds, self._id_minter
+                    _TRACK_AXIS[0], self._id_minter
                 )
         self._refuse_two_performers()
         self._claim_field = self._build_claim_field()
@@ -920,7 +917,7 @@ class MtdLoader(AlignmentLoader):
             file.label for file in THEME_FILES if file.folder == self._theme_midi
         )
         alignment = join_source(root, f"data_ALIGNMENT/{stem}.csv")
-        rows, outside, outside_track = _placed_rows(
+        placed, outside, outside_track = _placed_notes(
             _mtd_id(stem),
             *self._match_rows(
                 self._read_alignment(alignment),
@@ -941,7 +938,7 @@ class MtdLoader(AlignmentLoader):
             parts=tuple(parts),
             group_ids=group_ids,
             claimed=claimed,
-            rows=rows,
+            placed=placed,
             outside=outside,
             outside_track=outside_track,
             alignment=self._parse_of(alignment),
@@ -1018,12 +1015,15 @@ class MtdLoader(AlignmentLoader):
     ) -> tuple[
         tuple[tuple[int, Fraction, Fraction], ...],
         tuple[Fraction, Fraction],
-        frozenset[int],
+        tuple[tuple[int, bool], ...],
     ]:
         """Each row but the last as ``(onset in ticks, quarters, seconds)``, the last row's
-        ``(quarters, seconds)``, and the onsets in ticks of the notes ending last.
+        ``(quarters, seconds)``, and each note as ``(onset in ticks, ends last)``.
 
-        Quarters and seconds are the exact decimals the file writes.
+        Quarters and seconds are the exact decimals the file writes. The
+        notes are in the order the MIDI file's loader holds them; a note
+        ends last when its end is the latest end of the file, the one the
+        last row states (several notes may share it).
 
         A row's quarters, read as the exact decimal it writes, times the
         file's ticks per quarter (the scalar of its C-Map, unrounded: the
@@ -1075,14 +1075,19 @@ class MtdLoader(AlignmentLoader):
                 f"the end of the last note of {describe_source(midi)}, "
                 f"{Fraction(last_end, ppq)} quarters, within half a tick." + reading
             )
-        ends = pc.struct_field(notes.column("end"), "numerator")
-        last_onsets = pc.struct_field(notes.column("start"), "numerator").filter(
-            pc.equal(ends, last_end)
+        ends_last = pc.equal(
+            pc.struct_field(notes.column("end"), "numerator"), last_end
         )
         return (
             tuple(matched),
             (last_quarters, _decimal(last_wav, alignment)),
-            frozenset(last_onsets.to_pylist()),
+            tuple(
+                zip(
+                    pc.struct_field(notes.column("start"), "numerator").to_pylist(),
+                    ends_last.to_pylist(),
+                    strict=True,
+                )
+            ),
         )
 
     def _refuse_two_performers(self) -> None:
@@ -1102,16 +1107,16 @@ class MtdLoader(AlignmentLoader):
     def _build_claim_field(self) -> MatchClaimField:
         """One Projection and one synchronous claim per note at an aligned onset.
 
-        Per theme the notes of the MIDI file matched against, in the order
-        its loader holds them, are joined to the placed rows by onset tick,
-        row by row. Each note gives a Projection of it at its row's second
-        on the excerpt or the CD track (:func:`_placed_rows`), in that
-        timeline's number type, the last note's with the duration to the
-        last row's second; it is held in ``_projected`` until
-        :meth:`create_timelines` adds it to its timeline. Each note gives a
-        claim too, from the note, at its onset in ticks, to that
-        Projection, at its start. The Projections' IDs are minted in one
-        batch, in the order of the claims, before the claims' IDs.
+        Per theme, each note placed (:func:`_placed_notes`, in the order of
+        its onset rows, the notes of one onset in the order the MIDI file's
+        loader holds them) gives a Projection of it at its row's second on
+        the excerpt or the CD track, in that timeline's number type, a note
+        ending last with its end at the last row's second; it is held in
+        ``_projected`` until :meth:`create_timelines` adds it to its
+        timeline. Each note gives a claim too, from the note, at its onset
+        in ticks, to that Projection, at its start. The Projections' IDs are
+        minted in one batch, in the order of the claims, before the claims'
+        IDs.
         """
         excerpt_unit, excerpt_number_type = _AXES[EXCERPT_FILE.kind][1:]
         track_unit, track_number_type = _TRACK_AXIS
@@ -1120,7 +1125,7 @@ class MtdLoader(AlignmentLoader):
         note_ids: list[str] = []
         ticks: list[int] = []
         seconds: list[int | float | Fraction] = []
-        durations: list[int | float | Fraction | None] = []
+        ends: list[int | float | Fraction | None] = []
         data_rows: list[int] = []
         counts: list[int] = []
         axes: dict[str, tuple[TimeUnit, NumberType]] = {}
@@ -1132,48 +1137,19 @@ class MtdLoader(AlignmentLoader):
             axes[encoding.id] = (TimeUnit.ticks, NumberType.int)
             axes[excerpt.id] = (excerpt_unit, excerpt_number_type)
             axes[track] = (track_unit, track_number_type)
-            notes = _notes(encoding.midi)
-            ends = pc.struct_field(notes.column("end"), "numerator").combine_chunks()
-            held = pa.Table.from_arrays(
-                [
-                    notes.column("id").combine_chunks(),
-                    pc.struct_field(
-                        notes.column("start"), "numerator"
-                    ).combine_chunks(),
-                    pc.equal(ends, pc.max(ends)),
-                    pa.array(np.arange(notes.num_rows), pa.int64()),
-                ],
-                names=["id", "tick", "last", "note"],
-            )
-            aligned = pa.Table.from_arrays(
-                [
-                    pa.array([placed.tick for placed in theme.rows], pa.int64()),
-                    pa.array(np.arange(len(theme.rows)), pa.int64()),
-                ],
-                names=["tick", "row"],
-            )
-            joined = held.join(aligned, "tick", join_type="inner").sort_by(
-                [("row", "ascending"), ("note", "ascending")]
-            )
-            counts.append(joined.num_rows)
-            encoding_ids += [encoding.id] * joined.num_rows
-            note_ids += joined.column("id").to_numpy(zero_copy_only=False).tolist()
-            ticks += joined.column("tick").to_numpy().tolist()
-            for position, last in zip(
-                joined.column("row").to_numpy().tolist(),
-                joined.column("last").to_numpy(zero_copy_only=False).tolist(),
-                strict=True,
-            ):
-                placed = theme.rows[position]
+            ids = _notes(encoding.midi).column("id").to_pylist()
+            counts.append(len(theme.placed))
+            for placed in theme.placed:
                 number_type = (
                     track_number_type if placed.on_track else excerpt_number_type
                 )
+                encoding_ids.append(encoding.id)
+                note_ids.append(ids[placed.note])
+                ticks.append(placed.tick)
                 target_ids.append(track if placed.on_track else excerpt.id)
                 seconds.append(express_as(placed.start, number_type))
-                durations.append(
-                    express_as(placed.end - placed.start, number_type)
-                    if last and placed.end is not None
-                    else None
+                ends.append(
+                    None if placed.end is None else express_as(placed.end, number_type)
                 )
                 data_rows.append(placed.row)
         projection_ids: list[str] = (
@@ -1191,7 +1167,7 @@ class MtdLoader(AlignmentLoader):
                 timelines=tuple(target_ids[first:end]),
                 notes=tuple(note_ids[first:end]),
                 starts=tuple(seconds[first:end]),
-                durations=tuple(durations[first:end]),
+                ends=tuple(ends[first:end]),
                 rows=tuple(data_rows[first:end]),
                 parse=theme.alignment,
             )
@@ -1368,8 +1344,8 @@ class MtdLoader(AlignmentLoader):
         """The root timelines: the CD tracks', then per theme its files'.
 
         A CD track holds its themes' excerpts as children, each holding the
-        Projections of its theme's notes, and itself the Projections placed
-        outside its excerpts (:attr:`rows_outside_excerpt`), all under the
+        Projections of its theme's notes, and itself the Projections the
+        module's placement rule puts on the track, all under the
         IDs minted at ``load``, which the claims of ``get_field(MatchClaim)``
         name; every excerpt keeps the length META states. A track length
         given is grown, as an unlocked timeline is, to the end of an
@@ -1580,7 +1556,9 @@ class MtdLoader(AlignmentLoader):
         for theme in themes:
             timeline.add_child(self._make_file(theme, EXCERPT_FILE), float(theme.start))
         projections = [
-            row for theme in themes for row in self._projections(theme, timeline.id)
+            row
+            for theme in themes
+            for row in self._projections(theme, timeline.id, unit)
         ]
         timeline.add_events(
             projections,
@@ -1671,7 +1649,7 @@ class MtdLoader(AlignmentLoader):
             timeline.add_statement(property, value, provenance=meta)
         if file is EXCERPT_FILE:
             timeline.add_events(
-                self._projections(theme, held.id),
+                self._projections(theme, held.id, unit),
                 parses=[self._projected[theme.stem].parse],
             )
         part = theme.part_of(file.label)
@@ -1687,24 +1665,27 @@ class MtdLoader(AlignmentLoader):
             timeline.add_child(child, express_as(0, number_type))
         return timeline
 
-    def _projections(self, theme: _Theme, timeline: str) -> list[dict[str, Any]]:
+    def _projections(
+        self, theme: _Theme, timeline: str, unit: TimeUnit
+    ) -> list[dict[str, Any]]:
         """The Projections of a theme's notes on *timeline*, its excerpt or track.
 
-        Each under the ID minted at ``load``, naming the parse of the
-        theme's alignment file and, as its locator, the data row it was
-        read from (``row=<n>``, counted from 0 after the header, empty lines
-        not counted, as :attr:`RowOutsideExcerpt.row` counts); the last
-        note's with its duration.
+        Each under the ID minted at ``load``, in *unit*, the unit of
+        *timeline*'s axis, naming the parse of the theme's alignment file
+        and, as its locator, the data row it was read from (``row=<n>``,
+        counted from 0 after the header, empty lines not counted, as
+        :attr:`RowOutsideExcerpt.row` counts); a note ending last with its
+        end, written in the timeline's number type as its start is, so that
+        an end within the excerpt never passes the excerpt's end.
         """
         projected = self._projected[theme.stem]
-        unit = TimeUnit.seconds
         rows: list[dict[str, Any]] = []
-        for uid, held_by, note, start, duration, row in zip(
+        for uid, held_by, note, start, end, row in zip(
             projected.ids,
             projected.timelines,
             projected.notes,
             projected.starts,
-            projected.durations,
+            projected.ends,
             projected.rows,
             strict=True,
         ):
@@ -1720,8 +1701,8 @@ class MtdLoader(AlignmentLoader):
                 LOCATOR: locate(("row", row)),
                 PARSE_ID: projected.parse.id,
             }
-            if duration is not None:
-                event["duration"] = Duration(duration, unit)
+            if end is not None:
+                event["end"] = Coordinate(end, unit)
             rows.append(event)
         return rows
 
@@ -1794,68 +1775,79 @@ def _span(whole: _File, extent: Fraction) -> Fraction | float | int:
     return int(whole.to_ticks(extent))
 
 
-def _placed_rows(
+def _placed_notes(
     theme: str,
     onsets: tuple[tuple[int, Fraction, Fraction], ...],
     last: tuple[Fraction, Fraction],
-    last_onsets: frozenset[int],
+    notes: tuple[tuple[int, bool], ...],
     start: Fraction,
     length: Fraction,
 ) -> tuple[
-    tuple[_PlacedRow, ...],
+    tuple[_PlacedNote, ...],
     tuple[RowOutsideExcerpt, ...],
     tuple[RowOutsideExcerpt, ...],
 ]:
-    """Where each alignment row places its notes' Projections and MatchClaims.
+    """Where each note's Projection and MatchClaim lie.
 
-    The one place deciding it, every comparison exact, as the files write
-    their decimals. An onset row lies on the excerpt when its second does,
-    ``0 <= seconds <= length``; the row holding the onset of the last note
-    when its second and the last row's (the last note's end) both do. A
-    row not on the excerpt lies on the CD track at ``start + seconds``
-    (the last note's end at ``start`` plus the last row's second), unless
-    that is below 0: such a row has no Projection and no claim. The
-    excerpt is never grown, a row never clamped or shifted.
+    The one place deciding it, note by note, every comparison exact, as
+    the files write their decimals. A note lies on the excerpt when its
+    onset row's second does, ``0 <= seconds <= length``, and, for a note
+    ending last, the last row's second (its end) as well; otherwise on the
+    CD track at ``start + seconds`` (its end at ``start`` plus the last
+    row's second), unless that is below 0: then it has no Projection and
+    no claim. A note sharing its onset with a note ending last stays where
+    its own row's second puts it. The end is read as written, also where
+    it lies before the onset. The excerpt is never grown, a row never
+    clamped or shifted.
 
     Args:
         theme: The theme's MTD ID.
         onsets: Every row but the last, as ``(onset in ticks, quarters,
             seconds)``.
         last: The last row's ``(quarters, seconds)``.
-        last_onsets: The onsets in ticks of the notes ending last.
+        notes: Every note of the MIDI file, as ``(onset in ticks, ends
+            last)``, in its loader's order.
         start: The excerpt's start on its track (``StartTime``), seconds.
         length: The excerpt's length in seconds, as META's decimals give it.
 
     Returns:
-        The onset rows placed, in order; every row outside the excerpt, the
-        last row included; every row outside the track as well.
+        The notes placed, by onset row and, within one, in the notes'
+        order; every row outside the excerpt, the last row included; every
+        row outside the track as well.
     """
     last_quarters, last_seconds = last
 
     def within(seconds: Fraction) -> bool:
         return 0 <= seconds <= length
 
-    placed: list[_PlacedRow] = []
+    at_onset: dict[int, list[tuple[int, bool]]] = {}
+    for note, (tick, ends_last) in enumerate(notes):
+        at_onset.setdefault(tick, []).append((note, ends_last))
+    placed: list[_PlacedNote] = []
     outside: list[RowOutsideExcerpt] = []
     outside_track: list[RowOutsideExcerpt] = []
     for row, (tick, quarters, seconds) in enumerate(onsets):
-        end = last_seconds if tick in last_onsets else None
+        listed = RowOutsideExcerpt(theme, row, quarters, seconds)
         if not within(seconds):
-            outside.append(RowOutsideExcerpt(theme, row, quarters, seconds))
-        if within(seconds) and (end is None or within(end)):
-            placed.append(_PlacedRow(row, tick, False, seconds, end))
-        elif start + seconds >= 0:
-            placed.append(
-                _PlacedRow(
-                    row,
-                    tick,
-                    True,
-                    start + seconds,
-                    None if end is None else start + end,
+            outside.append(listed)
+        if start + seconds < 0:
+            outside_track.append(listed)
+            continue
+        for note, ends_last in at_onset[tick]:
+            end = last_seconds if ends_last else None
+            if within(seconds) and (end is None or within(end)):
+                placed.append(_PlacedNote(note, row, tick, False, seconds, end))
+            else:
+                placed.append(
+                    _PlacedNote(
+                        note,
+                        row,
+                        tick,
+                        True,
+                        start + seconds,
+                        None if end is None else start + end,
+                    )
                 )
-            )
-        else:
-            outside_track.append(RowOutsideExcerpt(theme, row, quarters, seconds))
     final = RowOutsideExcerpt(theme, len(onsets), last_quarters, last_seconds)
     if not within(last_seconds):
         outside.append(final)

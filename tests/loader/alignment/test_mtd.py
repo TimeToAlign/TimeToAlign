@@ -135,7 +135,9 @@ def write_edm_shaped(path: Path, notes: list[tuple[int, int, int]]) -> None:
     Type 1, 480 ticks per quarter; a meta track (tempo 1,000,000 µs per
     quarter, MTD0807's 2/2 and A♭ major, ending at tick 1) and a note track
     (a program change, the notes at velocity 60 each ended by a note-on of
-    velocity 0).
+    velocity 0). Notes may overlap: the messages are written in the order
+    of their ticks, at one tick the ends before the onsets, each kind in
+    the order of *notes*.
     """
     meta = mido.MidiTrack(
         [
@@ -146,11 +148,17 @@ def write_edm_shaped(path: Path, notes: list[tuple[int, int, int]]) -> None:
         ]
     )
     track = mido.MidiTrack([mido.Message("program_change", program=0, time=0)])
+    messages = sorted(
+        [(end, 0, index, pitch) for index, (_, end, pitch) in enumerate(notes)]
+        + [(start, 1, index, pitch) for index, (start, _, pitch) in enumerate(notes)]
+    )
     now = 0
-    for start, end, pitch in notes:
-        track.append(mido.Message("note_on", note=pitch, velocity=60, time=start - now))
-        track.append(mido.Message("note_on", note=pitch, velocity=0, time=end - start))
-        now = end
+    for tick, onset, _, pitch in messages:
+        velocity = 60 if onset else 0
+        track.append(
+            mido.Message("note_on", note=pitch, velocity=velocity, time=tick - now)
+        )
+        now = tick
     track.append(mido.MetaMessage("end_of_track", time=1))
     midi = mido.MidiFile(type=1, ticks_per_beat=480)
     midi.tracks += [meta, track]
@@ -229,6 +237,18 @@ def projections_of(timeline: Any) -> list[dict[str, Any]]:
     """A timeline's own Projection rows (not its children's), in the order it holds them."""
     table = timeline.get_events(include_children=False).table
     return table.filter(pc.equal(table.column("event_type"), "Projection")).to_pylist()
+
+
+def spans(timeline: Any) -> list[tuple[float, float | None, str]]:
+    """A timeline's own Projections as (start, end or None, the note's ID), in its order."""
+    return [
+        (
+            row["start"]["value"],
+            row["end"] and row["end"]["value"],
+            row["projection_of"]["event_id"],
+        )
+        for row in projections_of(timeline)
+    ]
 
 
 def projection_ids(timeline: Any) -> list[str]:
@@ -1343,7 +1363,18 @@ class TestProjections:
         ]
         # Three tracks (Brendel's holding two last notes), then four excerpts.
         assert [len(ids) for ids in first] == [2, 1, 1, 9, 15, 9, 27]
-        assert sorted(id for ids in first for id in ids) == sorted(named)
+        brendel, mtd1044, mtd1080, *on_excerpts = first
+        # In claim order: theme by theme, its excerpt's, then its last note's.
+        assert [
+            *on_excerpts[0],
+            brendel[0],
+            *on_excerpts[1],
+            brendel[1],
+            *on_excerpts[2],
+            *mtd1044,
+            *on_excerpts[3],
+            *mtd1080,
+        ] == named
         assert len(set(named)) == 64
         assert second == first
         assert in_bundle == first
@@ -1393,18 +1424,12 @@ class TestSecondsOutsideTheExcerpt:
         loader = MtdLoader.from_file(archive)
         timelines = loader.create_timelines()
         tracks = timelines[: len(loader.tracks)]
-        placed = [
-            [
-                (row["start"]["value"], row["duration"]["value"])
-                for row in projections_of(track)
-            ]
-            for track in tracks
-        ]
-        # StartTime + the last onset row's second; the last row's second less it.
+        placed = [[(start, end) for start, end, _ in spans(track)] for track in tracks]
+        # StartTime + the last onset row's second, StartTime + the last row's.
         assert placed == [
-            [(2.55321, 0.49679), (88.9931, 0.2569)],
-            [(254.26158, 0.78842)],
-            [(66.05, 0.3)],
+            [(2.55321, 3.05), (88.9931, 89.25)],
+            [(254.26158, 255.05)],
+            [(66.05, 66.35)],
         ]
         assert [locators_of(track) for track in tracks] == [
             [steps("row=9"), steps("row=15")],
@@ -1417,9 +1442,9 @@ class TestSecondsOutsideTheExcerpt:
             for row in registry_of(track).select(["unit", "number_type"]).to_pylist()
         } == {("seconds", "float")}
         assert all(
-            row["duration"] is None
+            end is None
             for excerpt in excerpts(loader, timelines)
-            for row in projections_of(excerpt)
+            for _, end, _ in spans(excerpt)
         )
         on_tracks = {
             row["id"]: (track.id, row["start"]["value"])
@@ -1432,11 +1457,17 @@ class TestSecondsOutsideTheExcerpt:
             if node["event_id"] in on_tracks
         }
         assert claimed == on_tracks
-        for name in ("B689 (MTD 0807)", "B690 (MTD 0808)"):
-            last_note = by_label(timelines, name)["EDM-corr MIDI"].get_events().table
-            assert projections_of(tracks[0])[name.endswith("0808)")]["projection_of"][
-                "event_id"
-            ] == (last_note.column("id").to_pylist()[-1])
+        # Each track's Projections are the last notes of its themes.
+        for track, place, name in [
+            (0, 0, "B689 (MTD 0807)"),
+            (0, 1, "B690 (MTD 0808)"),
+            (1, 0, "B926 (MTD 1044)"),
+            (2, 0, "B962 (MTD 1080)"),
+        ]:
+            notes = by_label(timelines, name)["EDM-corr MIDI"].get_events().table
+            assert (
+                spans(tracks[track])[place][2] == notes.column("id").to_pylist()[-1]
+            ), name
 
     def test_the_end_of_mtd0807_on_its_track(self, archive: Path) -> None:
         loader = MtdLoader.from_file(archive, themes=["MTD0807"])
@@ -1444,10 +1475,9 @@ class TestSecondsOutsideTheExcerpt:
         (last,) = track.get_events(
             include_children=False, event_type="Projection"
         ).table.to_pylist()
-        assert (last["start"]["value"], last["duration"]["value"]) == (2.55321, 0.49679)
-        assert (track.unit, track.number_type) == (TimeUnit.seconds, NumberType.float)
         # It ends at the last row's second of the recording: 0.2 + 2.85 = 61/20.
-        assert last["end"]["value"] == 3.05
+        assert (last["start"]["value"], last["end"]["value"]) == (2.55321, 3.05)
+        assert (track.unit, track.number_type) == (TimeUnit.seconds, NumberType.float)
         # Computed exactly, never as the float sum 247.1 + 7.16158 = 254.26157999999998.
         (mtd1044,) = projections_of(
             MtdLoader.from_file(archive, themes=["MTD1044"]).create_timelines()[0]
@@ -1477,10 +1507,10 @@ class TestSecondsOutsideTheExcerpt:
         assert [row["start"]["value"] for row in projections_of(excerpt)] == (
             self.EXCERPT_0807[1:]
         )
-        assert [
-            (row["start"]["value"], row["duration"] and row["duration"]["value"])
-            for row in projections_of(track)
-        ] == [(0.1, None), (2.55321, 0.49679)]
+        assert [(start, end) for start, end, _ in spans(track)] == [
+            (0.1, None),
+            (2.55321, 3.05),
+        ]
         assert [
             row["projection_of"]["event_id"] for row in projections_of(excerpt)
         ] == (note_ids[1:-1])
@@ -1522,14 +1552,7 @@ class TestSecondsOutsideTheExcerpt:
         assert [row["start"]["value"] for row in projections_of(excerpt)] == (
             self.EXCERPT_0807
         )
-        assert [
-            (
-                row["start"]["value"],
-                row["duration"]["value"],
-                row["projection_of"]["event_id"],
-            )
-            for row in projections_of(track)
-        ] == [(3.1, 0.1, note_ids[-1])]
+        assert spans(track) == [(3.1, 3.2, note_ids[-1])]
         assert [row["nodes"][1]["event_id"] for row in rows] == projection_ids(
             excerpt
         ) + projection_ids(track)
@@ -1549,15 +1572,14 @@ class TestSecondsOutsideTheExcerpt:
         rows = claims_of(loader)
         assert [row["nodes"][0]["event_id"] for row in rows] == note_ids
         held = projections_of(excerpt)
-        assert [
-            (row["start"]["value"], row["duration"] and row["duration"]["value"])
-            for row in held
-        ] == [
-            *[(second, None) for second in self.EXCERPT_0807[:8]],
-            (2.8, None),
-            (2.35321, 0.44679),
+        assert spans(excerpt) == [
+            *[
+                (second, None, note)
+                for second, note in zip(self.EXCERPT_0807[:8], note_ids, strict=False)
+            ],
+            (2.8, None, note_ids[8]),
+            (2.35321, 2.8, note_ids[9]),
         ]
-        assert [row["projection_of"]["event_id"] for row in held] == note_ids
         assert projection_ids(excerpt) == [row["nodes"][1]["event_id"] for row in rows]
         assert projections_of(track) == []
         assert length(excerpt) == 2.8
@@ -1568,6 +1590,104 @@ class TestSecondsOutsideTheExcerpt:
         )
         assert loader.rows_outside_excerpt == []
         assert locators_of(excerpt) == [steps(f"row={n}") for n in range(10)]
+
+    def test_an_end_at_the_excerpts_end_does_not_grow_it(
+        self, folder: Path, tmp_path: Path
+    ) -> None:
+        loader, excerpt, track, notes = self.loaded(
+            folder, ("2.35321", "2.28852"), ("2.85000", "2.80000")
+        )
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        # The float sum start + duration would be 2.8000000000000003.
+        assert spans(excerpt)[-1] == (2.28852, 2.8, note_ids[-1])
+        assert projections_of(track) == []
+        assert length(excerpt) == 2.8
+        manifest = tmp_path / "package" / "mtd0807.tts.json"
+        manifest.parent.mkdir()
+        with pytest.warns(UserWarning, match="lies outside the package's root"):
+            loader.create_bundle().to_file(manifest, serialization="json", events=False)
+        again = AlignmentBundle.from_file(manifest).get_timeline(excerpt.id)
+        assert length(again) == 2.8
+        assert spans(again)[-1][1:] == (2.8, note_ids[-1])
+
+    @staticmethod
+    def note_ids_at(notes: Any) -> dict[tuple[int, int], str]:
+        """A MIDI timeline's note IDs by (onset in ticks, MIDI pitch)."""
+        table = notes.get_events().table
+        return dict(
+            zip(
+                zip(
+                    exact(table.column("start")),
+                    table.column("midi_pitch").to_pylist(),
+                    strict=True,
+                ),
+                table.column("id").to_pylist(),
+                strict=True,
+            )
+        )
+
+    def test_a_held_note_ending_last(self, folder: Path) -> None:
+        midi = folder / f"MTD/data_EDM-corr_MID/{STEM_0807}.mid"
+        held = [
+            (start, 3839 if start == 2400 else end, pitch)
+            for start, end, pitch in notes_of(midi)
+        ]
+        write_edm_shaped(midi, held)
+        loader, excerpt, track, notes = self.loaded(folder)
+        at = self.note_ids_at(notes)
+        assert spans(track) == [
+            (1.913, 3.05, at[(2400, 80)]),
+            (2.55321, 3.05, at[(3360, 77)]),
+        ]
+        assert locators_of(track) == [steps("row=5"), steps("row=9")]
+        others = [(tick, pitch) for tick, pitch in zip(TICKS_0807, PITCHES_0807)]
+        del others[9], others[5]
+        expected = [*self.EXCERPT_0807[:5], *self.EXCERPT_0807[6:]]
+        assert spans(excerpt) == [
+            (second, None, at[note])
+            for second, note in zip(expected, others, strict=True)
+        ]
+        assert [row["nodes"][1]["event_id"] for row in claims_of(loader)] == [
+            *projection_ids(excerpt)[:5],
+            projection_ids(track)[0],
+            *projection_ids(excerpt)[5:],
+            projection_ids(track)[1],
+        ]
+        assert length(excerpt) == 2.8
+        assert loader.rows_outside_excerpt[:-1] == []
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=ValueError,
+        reason=(
+            "The Projections of one row share its locator row=<n>, and a locator names "
+            "one event of its parse: two notes at one onset are refused."
+        ),
+    )
+    def test_a_chord_at_the_last_onset(self, folder: Path) -> None:
+        midi = folder / f"MTD/data_EDM-corr_MID/{STEM_0807}.mid"
+        write_edm_shaped(midi, [*notes_of(midi), (3360, 3600, 72)])
+        loader, excerpt, track, notes = self.loaded(folder)
+        at = self.note_ids_at(notes)
+        assert spans(track) == [(2.55321, 3.05, at[(3360, 77)])]
+        assert spans(excerpt)[-1] == (2.35321, None, at[(3360, 72)])
+        assert [len(projections_of(excerpt)), len(claims_of(loader))] == [10, 11]
+        assert length(excerpt) == 2.8
+
+    def test_a_last_row_before_the_last_onset(self, folder: Path) -> None:
+        loader, excerpt, track, notes = self.loaded(folder, ("2.85000", "2.30000"))
+        note_ids = notes.get_events().table.column("id").to_pylist()
+        assert spans(excerpt) == [
+            *[
+                (second, None, note)
+                for second, note in zip(self.EXCERPT_0807, note_ids, strict=False)
+            ],
+            (2.35321, 2.3, note_ids[9]),
+        ]
+        assert projections_of(track) == []
+        assert loader.rows_outside_excerpt == []
+        assert loader.rows_outside_track == []
+        assert length(excerpt) == 2.8
 
     def test_a_second_before_the_track(self, folder: Path) -> None:
         loader, excerpt, track, notes = self.loaded(folder, ("0.12855", "-0.30000"))

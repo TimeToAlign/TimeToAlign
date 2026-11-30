@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
+from pydantic import ValidationError
 from timetoshare.tables import MATCH_CLAIM_SCHEMA
 
 from timetoalign.alignment.claims import ClaimNode, MatchClaim, MatchClaimField
@@ -317,6 +318,60 @@ class TestRefusals:
             f"MatchClaim.from_events nodes[1] is {CHUNK} without a start: an "
             f"event dict without an id states a position, under 'start'."
         )
+
+    @pytest.mark.parametrize(
+        ("build", "message"),
+        [
+            (
+                lambda: claim(SCORE),
+                "A MatchClaim has at least two nodes; this one has 1.",
+            ),
+            (
+                lambda: claim(SCORE, node("take_1", "t1")),
+                "MatchClaim nodes[1] (timeline 'take_1') has no start: every node "
+                "of a synchronous MatchClaim has one. Use is_synchronous=False for "
+                "conceptual and NOMATCH claims.",
+            ),
+            (
+                lambda: claim(node("score", "m1", 1, 2), TAKE_1),
+                "MatchClaim nodes[1] has no end, nodes[0] has one: every node of a "
+                "synchronous MatchClaim has an end, or none (an interval or an "
+                "instant as a whole).",
+            ),
+            (
+                lambda: claim(SCORE, node("take_1", "t1", 1.5, 2.5)),
+                "MatchClaim nodes[1] has an end, nodes[0] none: every node of a "
+                "synchronous MatchClaim has an end, or none (an interval or an "
+                "instant as a whole).",
+            ),
+            (
+                lambda: claim(
+                    node("score", "m1"),
+                    node("take_1", NOMATCH),
+                    node("take_1", NOMATCH),
+                    is_synchronous=False,
+                ),
+                f"MatchClaim nodes[2] is a second {NOMATCH} node on timeline "
+                f"'take_1': at most one per timeline.",
+            ),
+            (
+                lambda: node("score", "m1", end=2),
+                "A node on timeline 'score' has an end but no start.",
+            ),
+        ],
+        ids=[
+            "fewer-than-two",
+            "synchronous-without-start",
+            "end-missing-on-some",
+            "end-on-some",
+            "two-nomatch-on-one-timeline",
+            "end-without-start",
+        ],
+    )
+    def test_scalar_refuses(self, build, message: str) -> None:
+        with pytest.raises(ValidationError) as caught:
+            build()
+        assert str(caught.value.errors()[0]["ctx"]["error"]) == message
 
     def test_scalar_refuses_identical_nodes(self) -> None:
         with pytest.raises(

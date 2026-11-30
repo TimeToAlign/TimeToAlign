@@ -529,6 +529,9 @@ class MatchClaim(BaseModel):
             )
         seen: dict[tuple[Any, ...], int] = {}
         for index, node in enumerate(nodes):
+            if node.event_id == NOMATCH:
+                # Refused by the NOMATCH rules below, which name the reason.
+                continue
             key = (node.timeline_id, node.event_id, node.start, node.end)
             if key in seen:
                 raise ValueError(
